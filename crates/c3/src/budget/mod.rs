@@ -33,6 +33,8 @@ pub const ROUTING_BUDGET_MAX: f64 = 2.0;
 const CACHE_SECS: i64 = 300;
 /// The kimi `/usages` GET timeout.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
+/// The `agy usage` CLI probe timeout.
+const AGY_USAGE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// One cap window of a plan, judged at a fixed instant.
 #[derive(Debug, Clone)]
@@ -50,7 +52,7 @@ pub struct BudgetWindow {
     /// 24 h or more.
     pub period_secs: f64,
     pub resets_at: DateTime<Utc>,
-    /// `codex-rollout` | `kimi-usages` | `snapshot`.
+    /// `codex-rollout` | `kimi-usages` | `zai-quota` | `muse-usage` | `agy-usage` | `snapshot`.
     pub source: String,
     pub observed_at: DateTime<Utc>,
     /// A snapshot older than [`STALE_DAYS`]: not used for the multiplier at all.
@@ -229,18 +231,32 @@ pub fn plan_windows(
             return w;
         }
     }
-    // 5. snapshot: a file the operator writes with `c3 budget set`.
+    // 5. agy: the local `agy usage` probe (cached).
+    if entries.iter().any(is_agy) {
+        let w = agy_windows(plan, entries, now, network);
+        if !w.is_empty() {
+            return w;
+        }
+    }
+    // 6. snapshot: a file the operator writes with `c3 budget set`.
     snapshot_windows(plan, now)
 }
 
 /// The budget group of a roster entry: all built-in openai entries share one ChatGPT account
 /// (`openai-account`, whatever their `plan` slug); every other entry's group is its `plan` slug;
-/// an entry with no plan and no account has no budget group (`""` -> multiplier 1.0).
+/// `agy` entries without an explicit `plan` share one key per model group (`agy-gemini` or
+/// `agy-claude-gpt`); any other entry with no plan has no budget group (`""` -> multiplier 1.0).
 pub fn budget_key(e: &RosterEntry) -> String {
     if is_openai_builtin(e) {
         "openai-account".to_string()
     } else if !e.plan.is_empty() {
         e.plan.clone()
+    } else if is_agy(e) {
+        if agy_model_group(&e.model) == "Claude and GPT models" {
+            "agy-claude-gpt".to_string()
+        } else {
+            "agy-gemini".to_string()
+        }
     } else {
         String::new()
     }
@@ -363,6 +379,21 @@ const ZAI_ENV_KEY_DEFAULT: &str = "ZAI_API_KEY";
 /// A roster entry on the Meta Muse Code plan: the native `muse` engine.
 fn is_muse(e: &RosterEntry) -> bool {
     e.engine.eq_ignore_ascii_case("muse")
+}
+
+/// A roster entry on the Google Antigravity CLI (`agy`) engine.
+fn is_agy(e: &RosterEntry) -> bool {
+    e.engine.eq_ignore_ascii_case("agy")
+}
+
+/// The `agy usage` quota group a roster model draws from.
+fn agy_model_group(model: &str) -> &'static str {
+    let lower = model.trim().to_ascii_lowercase();
+    if lower.starts_with("claude-") || lower.starts_with("gpt-") {
+        "Claude and GPT models"
+    } else {
+        "Gemini Models"
+    }
 }
 
 // --------------------------------------------------------------------------- openai (codex)
@@ -866,6 +897,142 @@ fn muse_window(
     })
 }
 
+// --------------------------------------------------------------------------- agy (usage)
+
+/// The Antigravity (`agy`) plan's 5-hour and weekly windows. Cached under
+/// `<codex home>/c3-budget/.cache-agy-<plan>.json` for [`CACHE_SECS`]; `network == false` reads
+/// the cache only (the probe spawns `agy usage`, bounded to [`AGY_USAGE_TIMEOUT`]).
+fn agy_windows(
+    plan: &str,
+    entries: &[RosterEntry],
+    now: DateTime<Utc>,
+    network: bool,
+) -> Vec<BudgetWindow> {
+    let cache_plan = if plan.is_empty() { "account" } else { plan };
+    let cache = cache_path("agy", cache_plan);
+    let group = entries
+        .iter()
+        .find(|e| is_agy(e))
+        .map(|e| agy_model_group(&e.model))
+        .unwrap_or("Gemini Models");
+    if let Some((fetched_at, body)) = read_cache(cache.as_deref()) {
+        let fresh = (now - fetched_at).num_seconds() < CACHE_SECS;
+        if fresh || !network {
+            return parse_agy(&body, plan, group, fetched_at, now);
+        }
+    } else if !network {
+        return Vec::new();
+    }
+    let body = match agy_get() {
+        Some(b) => b,
+        None => return Vec::new(),
+    };
+    write_cache(cache.as_deref(), now, &body);
+    parse_agy(&body, plan, group, now, now)
+}
+
+/// Run `agy usage` bounded to [`AGY_USAGE_TIMEOUT`] with tree kill and host-marker scrubbing.
+fn agy_get() -> Option<String> {
+    let launcher = crate::providers::resolve_engine_launcher("agy", "")
+        .ok()
+        .flatten()
+        .filter(|l| !l.trim().is_empty())?;
+    crate::bounded::within(AGY_USAGE_TIMEOUT, move || {
+        let is_batch = cfg!(windows)
+            && Path::new(&launcher)
+                .extension()
+                .map(|e| {
+                    let e = e.to_string_lossy().to_ascii_lowercase();
+                    e == "cmd" || e == "bat"
+                })
+                .unwrap_or(false);
+        let mut cmd = if is_batch {
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/c", &launcher, "usage"]);
+            c
+        } else {
+            let mut c = std::process::Command::new(&launcher);
+            c.arg("usage");
+            c
+        };
+        cmd.stdin(std::process::Stdio::null());
+        crate::engines::scrub_host_markers(&mut cmd);
+        let out = crate::bounded::run_registered(cmd).ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    })
+}
+
+/// Parse `agy usage` tab-separated lines (`group \t label \t remaining% \t reset_rfc3339`) for
+/// `group`. Epoch 0 (`1970-01-01T00:00:00Z`) denotes an unstarted window (`used_ratio = 0`,
+/// `elapsed_ratio = 0`).
+fn parse_agy(
+    body: &str,
+    plan: &str,
+    group: &str,
+    observed_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Vec<BudgetWindow> {
+    let mut out = Vec::new();
+    for line in body.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() != 4 {
+            continue;
+        }
+        if !parts[0].trim().eq_ignore_ascii_case(group) {
+            continue;
+        }
+        let (name, period_secs) = match parts[1].trim() {
+            "Five Hour Limit Remaining" => ("5h", 5.0 * 3600.0),
+            "Weekly Limit Remaining" => ("week", 7.0 * 86_400.0),
+            _ => continue,
+        };
+        let rem_str = parts[2].trim();
+        let Some(num_str) = rem_str.strip_suffix('%') else {
+            continue;
+        };
+        let Ok(remaining) = num_str.trim().parse::<f64>() else {
+            continue;
+        };
+        if !remaining.is_finite() || !(0.0..=100.0).contains(&remaining) {
+            continue;
+        }
+        let Ok(resets_fixed) = DateTime::parse_from_rfc3339(parts[3].trim()) else {
+            continue;
+        };
+        let resets_at = resets_fixed.with_timezone(&Utc);
+        let (used_ratio, elapsed_ratio) = if resets_at == DateTime::<Utc>::UNIX_EPOCH {
+            (0.0, 0.0)
+        } else if resets_at <= now {
+            continue;
+        } else {
+            (
+                ((100.0 - remaining) / 100.0).clamp(0.0, 1.0),
+                elapsed_ratio(resets_at, period_secs, now),
+            )
+        };
+        out.push(BudgetWindow {
+            plan: plan.to_string(),
+            name: name.to_string(),
+            used_ratio,
+            elapsed_ratio,
+            period_secs,
+            resets_at,
+            source: "agy-usage".to_string(),
+            observed_at,
+            stale: false,
+            fresh: observed_fresh(observed_at, now),
+        });
+    }
+    out.sort_by_key(|w| if w.name == "5h" { 0 } else { 1 });
+    out
+}
+
 // --------------------------------------------------------------------------- snapshot
 
 /// The snapshot file of a plan: `<codex home>/c3-budget/<plan>.json`.
@@ -1139,8 +1306,12 @@ pub fn providers_quota_cell(windows: &[BudgetWindow], now: DateTime<Utc>) -> Str
         .map(|w| {
             let label = short_label(&w.name);
             let pct = (w.used_ratio * 100.0).round() as i64;
-            let until = format_until(w.resets_at, now);
-            let mut s = format!("{label} {pct}% until {until}");
+            let mut s = if w.resets_at == DateTime::<Utc>::UNIX_EPOCH {
+                format!("{label} {pct}%")
+            } else {
+                let until = format_until(w.resets_at, now);
+                format!("{label} {pct}% until {until}")
+            };
             if w.source == "snapshot" {
                 let days = (now - w.observed_at).num_days().max(0);
                 if w.resets_at <= now {

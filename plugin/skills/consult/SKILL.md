@@ -15,7 +15,7 @@ default and **you keep the final word**. Every consultation leaves two files you
 groups one conversation: reuse the id and the thread continues.
 
 The full flag surface, the engines (codex / agy / muse / claude / grok / kimi / http), the panel, and detach/status/
-wait/kick mechanics are in **`${CLAUDE_PLUGIN_ROOT}/skills/consult/reference.md`** — read it
+wait/kick mechanics are in **`reference.md` next to this file** — read it
 before running a panel, a background run, or a non-codex engine. `c3 consult --help` is always
 the authoritative current list. Coordinator-wide rules (workers, waves, the live-member rule)
 are the `coordinate` skill.
@@ -64,10 +64,10 @@ ledger's `quota` and `tokens` say what each run spent (`docs/port/wave8-quota.md
 
 ## 1. Write the brief
 
-Write it yourself, in English, to `.collab/<task>/handoffs/<NN>-claude-<slug>.md` — `<NN>` is
-the next free 2-digit prefix (`c3 consult` picks the next one for its reply). Start from
-`${CLAUDE_PLUGIN_ROOT}/templates/brief-framing.md` (framing/decision/stuck) or
-`brief-review.md` (checkpoint/core-contract/acceptance/diff-review). Keep it to **one page**.
+Write it yourself, in English, to `.collab/<task>/handoffs/<NN>-<coordinator>-<slug>.md` — `<NN>` is
+the next free 2-digit prefix (`c3 consult` picks the next one for its reply), and `<coordinator>` defaults to `claude` (override with `--brief-prefix` or `CODEX_CONSULT_BRIEF_PREFIX`). Start from
+the plugin's `templates/` folder (`brief-framing.md` for framing/decision/stuck, or
+`brief-review.md` for checkpoint/core-contract/acceptance/diff-review). Keep it to **one page**.
 On a resume, write it as a **delta since the last review** plus pointers, but state the CURRENT
 invariants explicitly. Do not paste the brief body into `--prompt`: the reviewer reads the
 file; the prompt only points at it.
@@ -84,7 +84,7 @@ out of the brief too.
 One reviewer:
 
 ```
-c3 consult --task <task> --mode fork --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-claude-<slug>.md --prompt "<one-line ask>" --reply-name <slug>
+c3 consult --task <task> --mode fork --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-<coordinator>-<slug>.md --prompt "<one-line ask>" --reply-name <slug>
 ```
 
 On the FIRST consultation of a task, leave `--mode` out (auto) or pass `--mode new`. A specific
@@ -145,7 +145,7 @@ Muse and Grok expose none, so their limits are known only from `failed: quota` o
 A panel (same brief to several roster reviewers, sized by purpose, seated by track record):
 
 ```
-c3 consult --task <task> --panel --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-claude-<slug>.md --reply-name <slug> [--detach]
+c3 consult --task <task> --panel --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-<coordinator>-<slug>.md --reply-name <slug> [--detach]
 ```
 
 Add `--require`, `--role`/`--roles`, `--topic`, `--panel-size`, `--panel-all` as needed — see
@@ -184,7 +184,7 @@ resume it instead.
 
 ## The operator's council (role split)
 
-Treat every reviewer in play — Claude (this coordinator) and each reviewer — as a council:
+Treat every reviewer in play — the coordinator and each reviewer — as a council:
 
 - **The coordinator is an equal participant and the judge by default**; its own ideas are on
   the table. Hand the judge role to a reviewer only through a deliberate `--purpose decision`
@@ -196,7 +196,7 @@ Treat every reviewer in play — Claude (this coordinator) and each reviewer —
 - **A provider without a credential or tokens is not used.** **Acceptance authority stays with
   the reviewer who raised the findings** — a stand-in's ACCEPT is recorded, the tag waits.
 
-A fresh-context verifier of Claude's own family (mechanics: build/lint/test wiring, does the
+A fresh-context verifier of the coordinator's own family (mechanics: build/lint/test wiring, does the
 code do what the summary claims) is an orthogonal division of labour from the reviewer
 (protocol/state-machine correctness, naming what the evidence does not show) — either may
 challenge the other.
@@ -205,7 +205,7 @@ challenge the other.
 
 1. **Read-only by default.** `--sandbox workspace-write` only when the user made the reviewer
    the author of a stage; `danger-full-access` is refused with no override.
-2. **Claude keeps the final word.** A consultation is evidence, not an instruction.
+2. **The coordinator keeps the final word.** A consultation is evidence, not an instruction.
 3. **Project isolation.** Everything is scoped to the git repository you run from; the parent
    thread for fork/resume comes only from THAT repository's `sessions.json`. Never pass a
    `--thread` from another project, never point a brief outside the repository.

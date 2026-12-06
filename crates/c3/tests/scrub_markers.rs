@@ -31,6 +31,16 @@ fn seeded_names() -> Vec<String> {
     ] {
         v.push(z.to_string());
     }
+    for a in [
+        "ANTIGRAVITY_AGENT",
+        "ANTIGRAVITY_CONVERSATION_ID",
+        "ANTIGRAVITY_LS_ADDRESS",
+        "ANTIGRAVITY_CSRF_TOKEN",
+        "ANTIGRAVITY_PROJECT_ID",
+        "ANTIGRAVITY_TRAJECTORY_ID",
+    ] {
+        v.push(a.to_string());
+    }
     v
 }
 
@@ -41,11 +51,12 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
     for name in seeded_names() {
         std::env::set_var(&name, seed(&name));
     }
-    // KEPT: the operator's own settings and the plugin roots are NOT markers (exact names only,
-    // never the whole CLAUDE_CODE_ prefix).
+    // KEPT: the operator's own settings, plugin roots and AGY_ACCOUNT are NOT markers (never
+    // the whole CLAUDE_CODE_ or AGY_ prefix).
     std::env::set_var("CLAUDE_CODE_USE_BEDROCK", "KEEP-BEDROCK-27b");
     std::env::set_var("CLAUDE_PLUGIN_ROOT", "KEEP-ROOT-27b");
     std::env::set_var("CLAUDE_PLUGIN_DATA", "KEEP-DATA-27b");
+    std::env::set_var("AGY_ACCOUNT", "KEEP-AGY-ACCOUNT-1");
 
     // Launch a plain env-dump helper (NOT a reviewer) through the reviewer scrub.
     let mut cmd = if cfg!(windows) {
@@ -81,6 +92,10 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
         dump.contains("KEEP-DATA-27b"),
         "CLAUDE_PLUGIN_DATA must survive the scrub"
     );
+    assert!(
+        dump.contains("KEEP-AGY-ACCOUNT-1"),
+        "AGY_ACCOUNT must survive the scrub"
+    );
 
     // `host_marker_names` reports the NAMES only (sorted), never a value — the ledger value.
     let names = c3_core::host::host_marker_names();
@@ -90,8 +105,10 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
             "host_marker_names must list {name} when it is set"
         );
     }
+    assert!(names.iter().any(|n| n == "ANTIGRAVITY_CSRF_TOKEN"));
     assert!(!names.iter().any(|n| n == "CLAUDE_CODE_USE_BEDROCK"));
     assert!(!names.iter().any(|n| n == "CLAUDE_PLUGIN_ROOT"));
+    assert!(!names.iter().any(|n| n == "AGY_ACCOUNT"));
 
     // Cleanup so no other test in this binary inherits the seeds.
     for name in seeded_names() {
@@ -100,4 +117,5 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
     std::env::remove_var("CLAUDE_CODE_USE_BEDROCK");
     std::env::remove_var("CLAUDE_PLUGIN_ROOT");
     std::env::remove_var("CLAUDE_PLUGIN_DATA");
+    std::env::remove_var("AGY_ACCOUNT");
 }

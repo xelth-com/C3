@@ -91,9 +91,33 @@ fn write_frame<W: Write>(writer: &mut W, v: &Value) -> std::io::Result<()> {
     writer.flush()
 }
 
+/// Read-only MCP tools allowed when `c3 mcp` runs inside a C3 child (`C3_CHILD` set).
+/// Reason: an `agy` CLI reviewer loads the user's global Antigravity plugins, including C3's own
+/// MCP server, so write/consultation/finish tools must be hidden and refused there.
+const CHILD_READ_ONLY_TOOLS: &[&str] = &[
+    "c3_providers",
+    "c3_status",
+    "c3_router_explain",
+    "c3_router_replay",
+    "c3_findings_list",
+    "c3_findings_stats",
+    "c3_scoreboard",
+    "c3_telemetry_status",
+    "c3_index_stats",
+    "c3_index_query",
+];
+
+fn is_child_allowed_tool(name: &str) -> bool {
+    CHILD_READ_ONLY_TOOLS.contains(&name)
+}
+
 /// Route one parsed JSON-RPC message. Returns `None` for notifications (no `id`),
 /// which take no response.
 pub fn handle_message(msg: &Value) -> Option<Value> {
+    handle_message_with_child(msg, crate::engines::in_c3_child())
+}
+
+fn handle_message_with_child(msg: &Value, in_child: bool) -> Option<Value> {
     let method = msg
         .get("method")
         .and_then(Value::as_str)
@@ -119,7 +143,7 @@ pub fn handle_message(msg: &Value) -> Option<Value> {
             ))
         }
         "ping" => Some(rpc_result(id, json!({}))),
-        "tools/list" => Some(rpc_result(id, json!({ "tools": tool_defs() }))),
+        "tools/list" => Some(rpc_result(id, json!({ "tools": tool_defs_for(in_child) }))),
         "tools/call" => {
             let name = params
                 .get("name")
@@ -129,7 +153,7 @@ pub fn handle_message(msg: &Value) -> Option<Value> {
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let (text, is_error) = match call_tool(name, &args) {
+            let (text, is_error) = match call_tool_with_child(name, &args, in_child) {
                 Ok(t) => (t, false),
                 Err(t) => (t, true),
             };
@@ -253,7 +277,10 @@ fn canonicalize_best_effort(path: &Path) -> std::io::Result<PathBuf> {
 // Tool dispatch: build the CLI argv, validate paths, run the child, format.
 // ---------------------------------------------------------------------------
 
-fn call_tool(name: &str, args: &Value) -> Result<String, String> {
+fn call_tool_with_child(name: &str, args: &Value, in_child: bool) -> Result<String, String> {
+    if in_child && !is_child_allowed_tool(name) {
+        return Err("refused inside a C3 child (C3_CHILD is set)".to_string());
+    }
     let (argv, timeout) = build_argv(name, args)?;
     let result = run_cli(&argv, timeout)?;
     let text = format_result(&result);
@@ -262,6 +289,28 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
     } else {
         Ok(text)
     }
+}
+
+fn tool_defs_for(in_child: bool) -> Value {
+    let all = tool_defs();
+    if !in_child {
+        return all;
+    }
+    let filtered: Vec<Value> = all
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter(|t| {
+                    t.get("name")
+                        .and_then(Value::as_str)
+                        .is_some_and(is_child_allowed_tool)
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    Value::Array(filtered)
 }
 
 /// Map a tool name + its JSON arguments to the `c3` CLI argv and a timeout.
@@ -1904,5 +1953,43 @@ mod tests {
         )
         .unwrap();
         assert!(argv.windows(2).any(|w| w[0] == "--target" && w[1] == "old"));
+    }
+
+    #[test]
+    fn inside_c3_child_lists_only_readonly_tools_and_refuses_others() {
+        let list = handle_message_with_child(&req(1, "tools/list", json!({})), true).unwrap();
+        let tools = list["result"]["tools"].as_array().unwrap();
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert_eq!(names, CHILD_READ_ONLY_TOOLS);
+
+        for refused_tool in [
+            "c3_consult",
+            "c3_panel",
+            "c3_findings_status",
+            "c3_rate",
+            "c3_pack",
+            "c3_explain",
+            "c3_snapshot",
+            "c3_finish_task",
+            "c3_fail_task",
+            "c3_manifest_edit",
+            "c3_unknown",
+        ] {
+            let reply = handle_message_with_child(
+                &req(
+                    2,
+                    "tools/call",
+                    json!({ "name": refused_tool, "arguments": {} }),
+                ),
+                true,
+            )
+            .unwrap();
+            assert_eq!(reply["result"]["isError"], true, "{refused_tool}: {reply}");
+            assert_eq!(
+                reply["result"]["content"][0]["text"],
+                "refused inside a C3 child (C3_CHILD is set)",
+                "{refused_tool}: {reply}"
+            );
+        }
     }
 }

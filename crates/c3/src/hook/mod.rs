@@ -28,6 +28,37 @@ use crate::providers::{resolve_codex_launcher, short_line, Options};
 /// --detach` and `c3 work --detach` print on stderr when they start - where the waiting begins.
 pub const WAITING_NOTICE: &str = "waiting rule (every session, with or without c3): before you end a turn while this runs, call ScheduleWakeup with delaySeconds 1800 and a one-line prompt saying what to check - a wake-up inside the cache lifetime keeps your context cached, a notice after a long idle gap makes you re-read it at full price";
 
+/// The Antigravity SessionStart waiting rule appended after the computed hook lines when
+/// `c3 hook --host antigravity` runs.
+pub const ANTIGRAVITY_WAITING_RULE: &str = "c3: WAITING RULE (Antigravity host). Anything you start in the background - a c3 panel or detached consultation, a c3 work run, a build - is waited for with the host's own notification: run `c3 consult --task <t> --wait --id <id>` / `c3 work --task <t> --wait --id <id>` as a background run_command (set NotificationTimeoutSeconds) and end your turn; you are woken when it exits. Do not poll in a loop and do not schedule cache-warming timers.";
+
+/// The Antigravity detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`
+/// when the coordinator host is `antigravity`.
+pub const ANTIGRAVITY_WAITING_NOTICE: &str = "waiting rule (Antigravity): do not poll and do not set cache-warming timers - start `c3 consult --task <task> --wait --id <id>` (or `c3 work --task <task> --wait --id <id>`) as a background run_command with NotificationTimeoutSeconds; you are woken when it exits, then read --status";
+
+/// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
+/// `c3 work --detach`).
+pub fn waiting_notice(host: &str) -> &'static str {
+    if host == "antigravity" {
+        ANTIGRAVITY_WAITING_NOTICE
+    } else {
+        WAITING_NOTICE
+    }
+}
+
+/// Host mode for `c3 hook --host`.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HookHost {
+    #[default]
+    Auto,
+    #[value(name = "claude-code")]
+    ClaudeCode,
+    Antigravity,
+}
+
+/// Maximum stdin payload read by `c3 hook --host antigravity` (1 MiB).
+pub const MAX_HOOK_STDIN_BYTES: usize = 1024 * 1024;
+
 /// The exact message the plugin prints when `codex` is not on PATH.
 const CODEX_MISSING: &str =
     "codex-consult: codex CLI not found on PATH - follow the setup-providers skill before consulting a reviewer";
@@ -38,35 +69,55 @@ const CODEX_MISSING: &str =
 /// own `consult --explain coordinate`). `source` is the SessionStart source (`startup`/`resume`/
 /// `compact`); only `compact` adds the (R30) re-hydration line, so startup/resume stay unchanged.
 pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
+    run_for_host(collab_dir, explain_command, source, HookHost::Auto)
+}
+
+/// [`run`] with an explicit `--host` selection (`auto`/`claude-code` keep the plain-line stdout;
+/// `antigravity` reads stdin JSON, switches cwd to `cwd`/`workspacePaths[0]`, appends the
+/// Antigravity waiting rule, and prints one `injectSteps` JSON line).
+pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
+    match host {
+        HookHost::Auto | HookHost::ClaudeCode => {
+            for l in collect_lines(collab_dir, explain_command, source) {
+                println!("{l}");
+            }
+            0
+        }
+        HookHost::Antigravity => run_antigravity(collab_dir, explain_command),
+    }
+}
+
+fn collect_lines(collab_dir: &str, explain_command: &str, source: &str) -> Vec<String> {
     // (0.2.5, S1) the hook never moves C3's project folder, whatever collab path it looks at
     crate::state_dir::forbid_moves();
-    // (0.2.5) every line goes out through `emit`: at most MAX_LINE_CHARS characters, cut at a
+    // (0.2.5) every line goes out through `Printed`: at most MAX_LINE_CHARS characters, cut at a
     // character boundary - the SessionStart scripts forward the lines as they are; (F46-8) a line
     // printed before (its whole text) is not printed again
     let mut out = Printed::default();
-    out.emit(&line(collab_dir));
-    out.emit(&pointer_line(explain_command));
+    let mut lines = Vec::new();
+    lines.extend(out.lines(&line(collab_dir)));
+    lines.extend(out.lines(&pointer_line(explain_command)));
     // (R30 wave-boundary compaction) after a compaction the coordinator has lost the in-context
     // memory of who it is coordinating; restore it from the record it would itself write
     // (CODEX_CONSULT_COORDINATOR, resolved against the roster) so it can pick its detached runs
     // (the first line already names them) back up. Printed ONLY for the `compact` source.
     if source.eq_ignore_ascii_case("compact") {
         if let Some(l) = compaction_line() {
-            out.emit(&l);
+            lines.extend(out.lines(&l));
         }
     }
     // (wave 11) one extra line when C3 has a newer release on record: the cache is refreshed if it
     // is stale (within the 3 s budget) and the check is on; any error, a disabled check or an
     // up-to-date install prints nothing, so startup/resume/compact output is otherwise unchanged.
     if let Some(l) = crate::update::hook_line(chrono::Utc::now()) {
-        out.emit(&l);
+        lines.extend(out.lines(&l));
     }
     // (c3 maintain) one extra line when a finished maintenance pass has not been reported yet; the
     // hook also starts a detached pass when one is due and the feature is on. Silent on any error,
     // nothing printed when there is nothing to say, so startup/resume/compact output is otherwise
     // unchanged and never blocked.
     if let Some(l) = crate::maintain::hook_line(chrono::Utc::now()) {
-        out.emit(&l);
+        lines.extend(out.lines(&l));
     }
     // (repo model settings) C3 repairs this repository's stale agent model pins and lets AGENTS.md
     // follow the roster's successor, printing one line only when it changed something or could not
@@ -74,7 +125,7 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
     // child. No process at all is started (the root is found by walking up to `.git`), nothing is
     // written outside the repo root, a file is replaced by rename, never written through.
     if let Some(l) = crate::setup::repo_models::hook_line() {
-        out.emit(&l);
+        lines.extend(out.lines(&l));
     }
     // (branches) one line when a branch or worktree has no recorded state, the default branch is
     // unknown, or the start folder is not on the default branch. Default ON (`C3_BRANCH_CHECK=off`
@@ -83,7 +134,7 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
     // git repository - and (0.2.5, F02-6) all of its git calls share ONE deadline: past it the line
     // is dropped, its git children are killed (R2, F13-5) and the hook goes on.
     if let Some(l) = branch_line_within(branch_line_deadline()) {
-        out.emit(&l);
+        lines.extend(out.lines(&l));
     }
     // (0.2.5, red CI) one line when the latest completed CI run of the default branch failed, read
     // through `gh`: at most one call per repository and day (the attempt is cached in C3's state
@@ -91,7 +142,103 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
     // `"ci_check": false`, and inside a C3 child. (R4, F16-3) Every git and `gh` process of the check
     // runs under ONE deadline (`ci_check::HOOK_DEADLINE`, 3 s) and is killed when it fires.
     if let Some(l) = crate::ci_check::hook_line() {
-        out.emit(&l);
+        lines.extend(out.lines(&l));
+    }
+    lines
+}
+
+fn antigravity_json_line(message: &str) -> String {
+    serde_json::json!({
+        "injectSteps": [
+            {
+                "systemMessage": {
+                    "systemMessage": message
+                }
+            }
+        ]
+    })
+    .to_string()
+}
+
+fn read_stdin_capped<R: std::io::Read>(reader: R, max_bytes: usize) -> Result<String, String> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    reader
+        .take((max_bytes as u64).saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("reading stdin: {e}"))?;
+    if buf.len() > max_bytes {
+        return Err("stdin exceeds 1 MiB".to_string());
+    }
+    String::from_utf8(buf).map_err(|e| format!("stdin is not valid UTF-8: {e}"))
+}
+
+fn extract_antigravity_cwd(
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Option<String>, String> {
+    if let Some(v) = obj.get("cwd") {
+        if let Some(s) = v.as_str() {
+            let s = s.trim();
+            if !s.is_empty() {
+                return Ok(Some(s.to_string()));
+            }
+        } else if !v.is_null() {
+            return Err("hook input 'cwd' must be a string".to_string());
+        }
+    }
+    if let Some(v) = obj.get("workspacePaths") {
+        if let Some(arr) = v.as_array() {
+            if let Some(first) = arr.first() {
+                if let Some(s) = first.as_str() {
+                    let s = s.trim();
+                    if !s.is_empty() {
+                        return Ok(Some(s.to_string()));
+                    }
+                } else if !first.is_null() {
+                    return Err("hook input 'workspacePaths[0]' must be a string".to_string());
+                }
+            }
+        } else if !v.is_null() {
+            return Err("hook input 'workspacePaths' must be an array".to_string());
+        }
+    }
+    Ok(None)
+}
+
+fn run_antigravity(collab_dir: &str, explain_command: &str) -> i32 {
+    if crate::engines::in_c3_child() {
+        println!("{{}}");
+        return 0;
+    }
+    let res = (|| -> Result<String, String> {
+        use std::io::IsTerminal;
+        let stdin = std::io::stdin();
+        let raw = if stdin.is_terminal() {
+            String::new()
+        } else {
+            read_stdin_capped(stdin.lock(), MAX_HOOK_STDIN_BYTES)?
+        };
+        let trimmed = raw.trim();
+        let json_src = if trimmed.is_empty() { "{}" } else { trimmed };
+        let val: serde_json::Value =
+            serde_json::from_str(json_src).map_err(|e| format!("invalid hook JSON: {e}"))?;
+        let obj = val
+            .as_object()
+            .ok_or_else(|| "hook input must be a JSON object".to_string())?;
+        if let Some(dir) = extract_antigravity_cwd(obj)? {
+            std::env::set_current_dir(&dir)
+                .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+        }
+        let mut lines = collect_lines(collab_dir, explain_command, "startup");
+        lines.push(ANTIGRAVITY_WAITING_RULE.to_string());
+        Ok(lines.join("\n"))
+    })();
+    match res {
+        Ok(msg) => println!("{}", antigravity_json_line(&msg)),
+        Err(reason) => {
+            let msg = format!("c3: hook check failed - {}", one_line(&reason));
+            println!("{}", antigravity_json_line(&msg));
+        }
     }
     0
 }
@@ -137,16 +284,9 @@ struct Printed {
 }
 
 impl Printed {
-    /// Print one hook message: each of its lines (a message is one line; an inner line break starts
-    /// a line of its own) that was not printed before, through [`capped_line`].
-    fn emit(&mut self, text: &str) {
-        for l in self.lines(text) {
-            println!("{l}");
-        }
-    }
-
-    /// [`Printed::emit`]'s lines (F46-8): a line is a repeat when its WHOLE text was printed
-    /// before - compared before the cap, so lines that differ past the cut are both printed.
+    /// Collect one hook message's lines (F46-8): each line (an inner line break starts a line of
+    /// its own) whose WHOLE text was not seen before — compared before the cap, so lines that
+    /// differ past the cut are both kept — formatted through [`capped_line`].
     fn lines(&mut self, text: &str) -> Vec<String> {
         text.split('\n')
             .map(whole_line)
@@ -499,5 +639,62 @@ mod tests {
             .unwrap();
         assert_eq!(body.chars().count(), 120);
         assert!(body.ends_with("..."));
+    }
+
+    #[test]
+    fn waiting_notice_varies_by_host() {
+        for h in ["claude-code", "unknown", "codex"] {
+            assert_eq!(waiting_notice(h), WAITING_NOTICE, "{h}");
+        }
+        assert_eq!(waiting_notice("antigravity"), ANTIGRAVITY_WAITING_NOTICE);
+        assert!(waiting_notice("antigravity").contains("NotificationTimeoutSeconds"));
+        assert!(!waiting_notice("antigravity").contains("ScheduleWakeup"));
+    }
+
+    #[test]
+    fn antigravity_stdin_and_cwd_parsing() {
+        let v: serde_json::Value = serde_json::json!({
+            "cwd": "/tmp/proj",
+            "workspacePaths": ["/tmp/other"],
+            "hookEventName": "SessionStart"
+        });
+        assert_eq!(
+            extract_antigravity_cwd(v.as_object().unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("/tmp/proj")
+        );
+
+        let v2: serde_json::Value = serde_json::json!({
+            "workspacePaths": ["/tmp/ws0", "/tmp/ws1"]
+        });
+        assert_eq!(
+            extract_antigravity_cwd(v2.as_object().unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("/tmp/ws0")
+        );
+
+        let v3: serde_json::Value = serde_json::json!({});
+        assert_eq!(
+            extract_antigravity_cwd(v3.as_object().unwrap()).unwrap(),
+            None
+        );
+
+        assert_eq!(
+            read_stdin_capped(&b""[..], MAX_HOOK_STDIN_BYTES).unwrap(),
+            ""
+        );
+        let too_big = vec![b'a'; MAX_HOOK_STDIN_BYTES + 1];
+        assert!(read_stdin_capped(&too_big[..], MAX_HOOK_STDIN_BYTES)
+            .unwrap_err()
+            .contains("1 MiB"));
+
+        let json_line = antigravity_json_line("line1\nline2");
+        let parsed: serde_json::Value = serde_json::from_str(&json_line).unwrap();
+        assert_eq!(
+            parsed["injectSteps"][0]["systemMessage"]["systemMessage"],
+            "line1\nline2"
+        );
     }
 }

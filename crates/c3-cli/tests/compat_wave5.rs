@@ -106,7 +106,10 @@ impl Env {
             if k.starts_with("CODEX_CONSULT_")
                 || k.starts_with("FAKE_")
                 || k.starts_with("C3_")
-                || k == "CLAUDE_PLUGIN_ROOT"
+                || k.starts_with("CLAUDE")
+                || k.starts_with("ANTIGRAVITY_")
+                || k == "CODEX_SESSION_ID"
+                || k == "AI_AGENT"
             {
                 cmd.env_remove(&k);
             }
@@ -404,5 +407,68 @@ fn the_coordinator_line_is_the_plugins() {
     assert!(
         l.starts_with("coordinator : openai :: gpt-5.1; host "),
         "{l}"
+    );
+}
+
+#[test]
+fn antigravity_markers_record_host_and_scrub_names_without_agy_account() {
+    let e = setup("agyhost");
+    let o = e.consult(
+        &["--reply-name", "agy"],
+        &[
+            ("ANTIGRAVITY_AGENT", "1"),
+            ("ANTIGRAVITY_CSRF_TOKEN", "secret-csrf"),
+            ("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:9999"),
+            ("AGY_ACCOUNT", "work-acc"),
+        ],
+    );
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    let p = e.repo.join(".collab").join("t").join("sessions.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
+    assert_eq!(entry["coordinator"]["host"], "antigravity");
+    assert_eq!(entry["coordinator"]["host_by"], "markers");
+    assert_eq!(entry["coordinator"]["source"], "inferred");
+    let scrubbed: Vec<String> = entry["child_env_scrubbed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect();
+    assert!(
+        scrubbed.contains(&"ANTIGRAVITY_AGENT".to_string()),
+        "{scrubbed:?}"
+    );
+    assert!(
+        scrubbed.contains(&"ANTIGRAVITY_CSRF_TOKEN".to_string()),
+        "{scrubbed:?}"
+    );
+    assert!(
+        scrubbed.contains(&"ANTIGRAVITY_LS_ADDRESS".to_string()),
+        "{scrubbed:?}"
+    );
+    assert!(
+        !scrubbed.contains(&"AGY_ACCOUNT".to_string()),
+        "AGY_ACCOUNT must not be scrubbed: {scrubbed:?}"
+    );
+}
+
+#[test]
+fn antigravity_detach_uses_antigravity_notice_and_skips_compact_hint() {
+    let e = setup("agydetach");
+    let o = e.consult(
+        &["--detach", "--reply-name", "d1"],
+        &[("C3_HOST", "antigravity")],
+    );
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(
+        stderr.contains("waiting rule (Antigravity):"),
+        "expected antigravity waiting notice on stderr: {stderr}"
+    );
+    assert!(
+        !stderr.contains("compact now (wave boundary):"),
+        "antigravity must not print R30 /compact hint: {stderr}"
     );
 }

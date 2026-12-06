@@ -103,7 +103,7 @@ Conventions:
 - Only in the user-level `<codex home>/config.toml`: the bridge reads no other Codex
   config, so a table anywhere else is invisible to its identity and preflight.
 
-Then tell the user to set the key themselves and restart Claude Code (a running session
+Then tell the user to set the key themselves and restart your host session (Claude Code or Antigravity; a running session
 does not see a variable set after it started):
 
 - Windows: `setx ZAI_API_KEY "<key>"` in their own terminal
@@ -387,7 +387,7 @@ Expect exit `0`, a first line `codex config: <path>`, then `endpoint health: <re
 declared models)  -`, then (with a roster) `roster: <path> -> would select <provider> ::
 <model>` and `availability: all <n> reviewers available`. For the one-line view, run
 `c3 providers --short`. Other verdicts — the roster walk's own: `unavailable (missing:
-env <NAME> not set)` (not set, or Claude Code not restarted), `unavailable (usage limit
+env <NAME> not set)` (not set, or host session not restarted), `unavailable (usage limit
 until <iso>)`, `unknown (<reason>)` (login check failed, or the config cannot be
 scanned). Exit `1` means an unusable roster, or a `CODEX_CONSULT_ROSTER` file that does
 not exist; the message names it. Per provider: `c3 providers --provider <name>` (exit `0`

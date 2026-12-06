@@ -55,14 +55,11 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "CLAUDE_EFFORT",
 ];
 
-/// The wildcard marker prefixes (`$script:HostMarkerPrefixes`): every `CODEX_SANDBOX*` and (wave
-/// 27c, D21) the WHOLE `ZCODE_` prefix — it replaces the two exact `ZCODE_SESSION_ID`/
-/// `ZCODE_PROJECT_DIR` names and the narrower `ZCODE_PLUGIN` prefix of 27b. Read live inside a Z
-/// Code session on 2026-09-29: two `ZCODE_*` names point at the operator's provider-config files,
-/// no reviewer engine reads any `ZCODE_` variable, so removing the whole prefix loses nothing and
-/// covers a name a later build adds. The `CLAUDE_CODE_` names stay EXACT (a future claude engine's
-/// settings must survive).
-pub const HOST_MARKER_PREFIXES: &[&str] = &["CODEX_SANDBOX", "ZCODE_"];
+/// The wildcard marker prefixes (`$script:HostMarkerPrefixes`): every `CODEX_SANDBOX*`, the
+/// WHOLE `ZCODE_` prefix (wave 27c, D21), and the WHOLE `ANTIGRAVITY_` prefix so no reviewer or
+/// worker child inherits the coordinator's language-server address, CSRF token, or session ids.
+/// Other `AGY_*` names (such as `AGY_ACCOUNT`) and `CLAUDE_CODE_*` non-marker settings survive.
+pub const HOST_MARKER_PREFIXES: &[&str] = &["CODEX_SANDBOX", "ZCODE_", "ANTIGRAVITY_"];
 
 /// The variable C3 sets (to `1`) in the environment of every process it starts: reviewer and worker
 /// CLIs (the claude engine's allow-listed environment included), launcher probes and its own
@@ -105,11 +102,24 @@ pub fn host_marker_names() -> Vec<String> {
     host_marker_names_in(&names)
 }
 
-/// The coordinator host, from an env accessor. C3 supports ONE coordinator host, Claude Code
-/// (operator decision 2026-09-29, single host): `claude-code` when the Claude Code markers are
-/// present, otherwise `unknown`. The multi-host inference (Codex CLI, Z Code, …) stays with the
-/// PowerShell bridge. A set-but-empty variable is not a hint (PowerShell truthiness).
+/// The coordinator host, from an env accessor:
+/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|codex|unknown`.
+/// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
+/// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
+/// 4. `CODEX_SESSION_ID` non-empty -> `codex`.
+/// 5. Otherwise `unknown`.
+///
+/// A set-but-empty variable is not a hint (PowerShell truthiness).
 pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
+    if let Some(explicit) = get("C3_HOST") {
+        match explicit.as_str() {
+            "claude-code" => return "claude-code",
+            "antigravity" => return "antigravity",
+            "codex" => return "codex",
+            "unknown" => return "unknown",
+            _ => {}
+        }
+    }
     let nonempty = |k: &str| get(k).map(|v| !v.is_empty()).unwrap_or(false);
     let ai = get("AI_AGENT").unwrap_or_default();
     if nonempty("CLAUDECODE")
@@ -117,6 +127,12 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
         || ai.to_lowercase().starts_with("claude-code")
     {
         return "claude-code";
+    }
+    if nonempty("ANTIGRAVITY_AGENT") || nonempty("ANTIGRAVITY_CONVERSATION_ID") {
+        return "antigravity";
+    }
+    if nonempty("CODEX_SESSION_ID") {
+        return "codex";
     }
     "unknown"
 }
@@ -379,7 +395,7 @@ pub fn coordinator_refusal(value: &str, why: &str) -> String {
 /// `CODEX_CONSULT_COORDINATOR` was set and parsed (source `explicit`); `None` means no value —
 /// then `source` is `inferred` when the host is known, else `none`.
 pub fn build_coordinator(host: &str, matched: Option<&CoordinatorMatch>) -> Coordinator {
-    // (wave 6) `host_by` (`Get-CoordinatorHostHint`'s By): C3 infers its one host from the markers
+    // (wave 6) `host_by` (`Get-CoordinatorHostHint`'s By): C3 infers its host from the markers
     // only (no install-path hint), so `markers` for a known host, else `none`.
     let host_by = Some(if host == "unknown" { "none" } else { "markers" }.to_string());
     match matched {
@@ -599,16 +615,52 @@ mod tests {
     }
 
     #[test]
-    fn host_single() {
-        // C3 supports one coordinator host: claude-code, else unknown (operator decision, single
-        // host). The Claude Code markers name it; nothing else is inferred.
-        let cc1 = |k: &str| (k == "CLAUDECODE").then(|| "1".to_string());
+    fn host_detection_order() {
+        // 1. Explicit C3_HOST override (claude-code|antigravity|codex|unknown), even if markers disagree.
+        for h in ["claude-code", "antigravity", "codex", "unknown"] {
+            let env = |k: &str| match k {
+                "C3_HOST" => Some(h.to_string()),
+                "CLAUDECODE" => Some("1".to_string()),
+                _ => None,
+            };
+            assert_eq!(coordinator_host_from(&env), h);
+        }
+        // Invalid or empty C3_HOST falls through to markers.
+        let invalid_override = |k: &str| match k {
+            "C3_HOST" => Some("bogus".to_string()),
+            "ANTIGRAVITY_AGENT" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&invalid_override), "antigravity");
+
+        // 2. Claude Code markers (win over Antigravity and Codex markers).
+        let cc1 = |k: &str| match k {
+            "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "CODEX_SESSION_ID" => Some("1".to_string()),
+            _ => None,
+        };
         assert_eq!(coordinator_host_from(&cc1), "claude-code");
         let cc2 = |k: &str| (k == "AI_AGENT").then(|| "claude-code/1".to_string());
         assert_eq!(coordinator_host_from(&cc2), "claude-code");
-        // A Codex or Z Code marker is NOT inferred (single host): unknown.
-        let codex = |k: &str| (k == "CODEX_THREAD_ID").then(|| "t".to_string());
-        assert_eq!(coordinator_host_from(&codex), "unknown");
+        let cc3 = |k: &str| (k == "CLAUDE_CODE_ENTRYPOINT").then(|| "cli".to_string());
+        assert_eq!(coordinator_host_from(&cc3), "claude-code");
+
+        // 3. Antigravity markers (win over Codex marker).
+        let agy1 = |k: &str| match k {
+            "ANTIGRAVITY_AGENT" | "CODEX_SESSION_ID" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&agy1), "antigravity");
+        let agy2 = |k: &str| (k == "ANTIGRAVITY_CONVERSATION_ID").then(|| "conv-1".to_string());
+        assert_eq!(coordinator_host_from(&agy2), "antigravity");
+        // Empty Antigravity markers do not match.
+        let empty_agy = |k: &str| (k == "ANTIGRAVITY_AGENT").then(String::new);
+        assert_eq!(coordinator_host_from(&empty_agy), "unknown");
+
+        // 4. CODEX_SESSION_ID non-empty -> codex; CODEX_THREAD_ID alone stays unknown.
+        let codex = |k: &str| (k == "CODEX_SESSION_ID").then(|| "s1".to_string());
+        assert_eq!(coordinator_host_from(&codex), "codex");
+        let codex_thread = |k: &str| (k == "CODEX_THREAD_ID").then(|| "t".to_string());
+        assert_eq!(coordinator_host_from(&codex_thread), "unknown");
         let zcode = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
         assert_eq!(coordinator_host_from(&zcode), "unknown");
         let none = |_: &str| None;
@@ -629,6 +681,13 @@ mod tests {
         assert!(is_host_marker("ZCODE_BASE_URL"));
         assert!(is_host_marker("ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"));
         assert!(is_host_marker("ZCODE_ANYTHING_A_LATER_BUILD_ADDS"));
+        // The whole ANTIGRAVITY_ prefix is a marker, while AGY_* (e.g. AGY_ACCOUNT) is kept.
+        assert!(is_host_marker("ANTIGRAVITY_CSRF_TOKEN"));
+        assert!(is_host_marker("ANTIGRAVITY_LS_ADDRESS"));
+        assert!(is_host_marker("ANTIGRAVITY_AGENT"));
+        assert!(is_host_marker("ANTIGRAVITY_CONVERSATION_ID"));
+        assert!(!is_host_marker("AGY_ACCOUNT"));
+        assert!(!is_host_marker("CODEX_CONSULT_AGY_EXE"));
         // The CLAUDE_CODE_ names stay EXACT — a future claude engine's settings survive.
         assert!(!is_host_marker("CLAUDE_CODE_USE_BEDROCK"));
         assert!(!is_host_marker("CLAUDE_PLUGIN_ROOT"));

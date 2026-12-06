@@ -283,3 +283,88 @@ fn mcp_stdio_session() {
     drop(stdin); // closing stdin ends the serve loop
     let _ = child.wait();
 }
+
+#[test]
+fn mcp_inside_c3_child_restricts_tools_list_and_refuses_mutating_calls() {
+    let bin = c3_bin();
+    let mut child = Command::new(&bin)
+        .arg("mcp")
+        .env("C3_CHILD", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn c3 mcp");
+
+    let mut stdin = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+
+    let send = |w: &mut std::process::ChildStdin, v: &Value| {
+        w.write_all(v.to_string().as_bytes()).unwrap();
+        w.write_all(b"\n").unwrap();
+        w.flush().unwrap();
+    };
+    let recv = |r: &mut BufReader<std::process::ChildStdout>| -> Value {
+        let mut line = String::new();
+        r.read_line(&mut line).unwrap();
+        serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("bad frame {line:?}: {e}"))
+    };
+
+    send(
+        &mut stdin,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }),
+    );
+    let list = recv(&mut reader);
+    let names: Vec<String> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            "c3_providers",
+            "c3_status",
+            "c3_router_explain",
+            "c3_router_replay",
+            "c3_findings_list",
+            "c3_findings_stats",
+            "c3_scoreboard",
+            "c3_telemetry_status",
+            "c3_index_stats",
+            "c3_index_query",
+        ]
+    );
+
+    send(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "c3_finish_task", "arguments": { "status": "done", "message": "x" } }
+        }),
+    );
+    let refused = recv(&mut reader);
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert_eq!(
+        refused["result"]["content"][0]["text"],
+        "refused inside a C3 child (C3_CHILD is set)"
+    );
+
+    send(
+        &mut stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": { "name": "c3_telemetry_status", "arguments": {} }
+        }),
+    );
+    let allowed = recv(&mut reader);
+    assert_eq!(allowed["result"]["isError"], false, "{allowed}");
+
+    drop(stdin);
+    let _ = child.wait();
+}

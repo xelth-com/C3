@@ -145,6 +145,8 @@ impl Env {
                 || k.starts_with("FAKE_")
                 || k.starts_with("C3_")
                 || k.starts_with("CLAUDE")
+                || k.starts_with("ANTIGRAVITY_")
+                || k == "CODEX_SESSION_ID"
                 || k == "AI_AGENT"
             {
                 cmd.env_remove(&k);

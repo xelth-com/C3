@@ -9,6 +9,16 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Added
+
+- **Multi-host coordinator support: Antigravity alongside Claude Code (`docs/hosts.md`).**
+  - `c3_core::host::coordinator_host_from` now checks `C3_HOST` (`claude-code|antigravity|codex|unknown`), Claude Code markers, `ANTIGRAVITY_AGENT` / `ANTIGRAVITY_CONVERSATION_ID` (`antigravity`), `CODEX_SESSION_ID` (`codex`), then `unknown`.
+  - `HOST_MARKER_PREFIXES` now includes `ANTIGRAVITY_` so reviewer/worker children never inherit the coordinator's language-server address or CSRF token (while `AGY_ACCOUNT` and other `AGY_*` variables survive).
+  - `c3 hook --host <auto|claude-code|antigravity>` adds Antigravity SessionStart mode: reads stdin JSON (`cwd` / `workspacePaths[0]`), switches directory before resolving `.collab`, appends the Antigravity waiting rule, emits one `{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}` JSON line, and prints `{}` when `C3_CHILD` is set.
+  - `c3::hook::waiting_notice(host)` provides host-specific detach notices; `c3 consult --detach` omits the R30 `/compact` hint on `antigravity`.
+  - `c3 mcp` restricts `tools/list` to the 10 read-only tools and refuses all other `tools/call` requests with `refused inside a C3 child (C3_CHILD is set)` when `in_c3_child()` is true.
+  - `plugin/skills/**` and `plugin/.claude-plugin/plugin.json` updated to be host-neutral across Claude Code and Antigravity.
+
 ### Changed
 
 - **A launcher probe that runs into its time limit says what was still running.** `claude

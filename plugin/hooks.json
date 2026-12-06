@@ -1,0 +1,11 @@
+{
+  "c3-session": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "c3 hook --host antigravity",
+        "timeout": 20
+      }
+    ]
+  }
+}

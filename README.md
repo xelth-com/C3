@@ -15,9 +15,9 @@ SurrealDB behind the opt-in `index-surreal` feature), the **router** (milestone 
 `docs/port/m1-acceptance.md` (byte-for-byte against `codex-providers.ps1`) and the per-milestone
 `m*-acceptance.md` / `m7-status.md` notes, plus `cargo test` (the c3 lib, `c3-core`, and the
 `http_engine` integration suite incl. a seeded-secret grep of every written file) and
-`cargo clippy -D warnings`. **Deliberately not ported: multi-host coordination.** The PowerShell
-plugin coordinates from Claude Code, Codex CLI, Z Code, Kimi Code or a plain shell; C3's
-coordinator host is **Claude Code only** (host-invariance across shells stays with the plugin).
+`cargo clippy -D warnings`. **Multi-host coordination:** C3 supports **Claude Code** and
+**Antigravity** as coordinator hosts (plus Codex CLI / plain shells via `C3_HOST` — see
+[docs/hosts.md](docs/hosts.md)).
 The PowerShell plugin [`codex-consult`](https://github.com/xelth-com/claude-codex-consult)
 remains installable (`/plugin marketplace add xelth-com/claude-codex-consult`, then
 `/plugin install codex-consult@claude-codex-consult`) and its `.collab` files are byte-compatible

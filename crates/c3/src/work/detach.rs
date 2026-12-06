@@ -177,7 +177,10 @@ pub fn start_detached(o: &Options, pre: &Prepared, id: &str, rec_dir: &Path) -> 
     );
     // (0.2.5) the operator's waiting rule, where the waiting begins (stderr: stdout keeps the
     // lines callers parse).
-    eprintln!("{}", crate::hook::WAITING_NOTICE);
+    eprintln!(
+        "{}",
+        crate::hook::waiting_notice(c3_core::host::coordinator_host())
+    );
     0
 }
 

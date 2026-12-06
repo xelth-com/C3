@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "c3": {
+      "command": "c3",
+      "args": ["mcp"]
+    }
+  }
+}

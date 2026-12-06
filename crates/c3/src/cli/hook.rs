@@ -22,10 +22,19 @@ pub struct HookArgs {
     /// re-hydration line); any other value, or none, prints the startup/resume output unchanged.
     #[arg(long, default_value = "", hide = true)]
     pub source: String,
+    /// Host output mode (`auto` and `claude-code` print plain lines; `antigravity` reads stdin JSON
+    /// and emits one `injectSteps` JSON line).
+    #[arg(long, value_enum, default_value_t = crate::hook::HookHost::Auto)]
+    pub host: crate::hook::HookHost,
 }
 
 /// Print the SessionStart line and return the process exit code (always 0, as the
 /// plugin hook is: a session must never fail because a reviewer check did).
 pub fn run(args: HookArgs) -> i32 {
-    crate::hook::run(&args.collab_dir, &args.explain_command, &args.source)
+    crate::hook::run_for_host(
+        &args.collab_dir,
+        &args.explain_command,
+        &args.source,
+        args.host,
+    )
 }

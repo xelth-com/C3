@@ -605,3 +605,74 @@ fn a_past_reset_live_window_is_dropped() {
     );
     assert_eq!(w[0].name, "week");
 }
+
+const AGY_FIXTURE: &str = "\
+Gemini Models\tWeekly Limit Remaining\t98%\t2026-12-13T18:00:55Z
+Gemini Models\tFive Hour Limit Remaining\t98%\t2026-12-06T23:00:55Z
+Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z
+Claude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z
+";
+
+#[test]
+fn agy_usage_parses_groups_epoch_zero_and_malformed_lines() {
+    let now = utc("2026-12-06T18:15:00Z");
+    let with_noise = format!(
+        "{AGY_FIXTURE}\n\
+         Gemini Models\tBad Column\n\
+         Gemini Models\tUnknown Window\t50%\t2026-12-10T00:00:00Z\n\
+         Gemini Models\tFive Hour Limit Remaining\tnotpct\t2026-12-06T23:00:55Z\n\
+         Gemini Models\tFive Hour Limit Remaining\t120%\t2026-12-06T23:00:55Z\n\
+         Gemini Models\tFive Hour Limit Remaining\t50%\tbad-date\n"
+    );
+
+    // Gemini group: 5h sorted before week, remaining 98% -> used 2%.
+    let gw = parse_agy(&with_noise, "", "Gemini Models", now, now);
+    assert_eq!(gw.len(), 2);
+    assert_eq!(gw[0].name, "5h");
+    assert_eq!(gw[1].name, "week");
+    assert_eq!(gw[0].source, "agy-usage");
+    assert!((gw[0].used_ratio - 0.02).abs() < 1e-9);
+    assert!((gw[1].used_ratio - 0.02).abs() < 1e-9);
+    assert!(gw[0].fresh && gw[1].fresh);
+
+    // Claude/GPT group: 1970-01-01T00:00:00Z means unstarted -> 0% used, 0 elapsed, no "Jan 1".
+    let cw = parse_agy(&with_noise, "", "Claude and GPT models", now, now);
+    assert_eq!(cw.len(), 2);
+    assert_eq!(cw[0].name, "5h");
+    assert_eq!(cw[1].name, "week");
+    assert_eq!(cw[0].used_ratio, 0.0);
+    assert_eq!(cw[0].elapsed_ratio, 0.0);
+    assert_eq!(cw[1].used_ratio, 0.0);
+    assert_eq!(cw[1].elapsed_ratio, 0.0);
+    let cell = providers_quota_cell(&cw, now);
+    assert_eq!(cell, "5h 0%; wk 0%");
+    assert!(!cell.contains("Jan"));
+    assert!(reserve_hold(&cw, 15, now).is_none());
+}
+
+#[test]
+fn agy_entries_without_plan_share_budget_key_by_group() {
+    let e1 = RosterEntry {
+        provider: "gemini".into(),
+        engine: "agy".into(),
+        model: "gemini-4-carbon-high".into(),
+        ..Default::default()
+    };
+    let e2 = RosterEntry {
+        model: "gemini-4-neon-high".into(),
+        ..e1.clone()
+    };
+    let e3 = RosterEntry {
+        model: "gemini-4-hydrogen-high".into(),
+        ..e1.clone()
+    };
+    let e_claude = RosterEntry {
+        model: "claude-opus-5-5-high".into(),
+        ..e1.clone()
+    };
+
+    assert_eq!(budget_key(&e1), "agy-gemini");
+    assert_eq!(budget_key(&e2), "agy-gemini");
+    assert_eq!(budget_key(&e3), "agy-gemini");
+    assert_eq!(budget_key(&e_claude), "agy-claude-gpt");
+}
