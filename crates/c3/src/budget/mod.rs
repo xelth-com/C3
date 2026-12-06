@@ -249,14 +249,19 @@ pub fn plan_windows(
 pub fn budget_key(e: &RosterEntry) -> String {
     if is_openai_builtin(e) {
         "openai-account".to_string()
+    } else if is_agy(e) {
+        let group = if agy_model_group(&e.model) == "Claude and GPT models" {
+            "claude-gpt"
+        } else {
+            "gemini"
+        };
+        if e.plan.is_empty() {
+            format!("agy-{group}")
+        } else {
+            format!("{}:{group}", e.plan)
+        }
     } else if !e.plan.is_empty() {
         e.plan.clone()
-    } else if is_agy(e) {
-        if agy_model_group(&e.model) == "Claude and GPT models" {
-            "agy-claude-gpt".to_string()
-        } else {
-            "agy-gemini".to_string()
-        }
     } else {
         String::new()
     }
@@ -899,6 +904,27 @@ fn muse_window(
 
 // --------------------------------------------------------------------------- agy (usage)
 
+fn agy_cache_plan(plan: &str) -> String {
+    let base = if plan.is_empty() { "account" } else { plan };
+    let acct = std::env::var("AGY_ACCOUNT").unwrap_or_default();
+    let acct = acct.trim();
+    if acct.is_empty() {
+        base.to_string()
+    } else {
+        let slug: String = acct
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        format!("{base}-{slug}")
+    }
+}
+
 /// The Antigravity (`agy`) plan's 5-hour and weekly windows. Cached under
 /// `<codex home>/c3-budget/.cache-agy-<plan>.json` for [`CACHE_SECS`]; `network == false` reads
 /// the cache only (the probe spawns `agy usage`, bounded to [`AGY_USAGE_TIMEOUT`]).
@@ -908,8 +934,7 @@ fn agy_windows(
     now: DateTime<Utc>,
     network: bool,
 ) -> Vec<BudgetWindow> {
-    let cache_plan = if plan.is_empty() { "account" } else { plan };
-    let cache = cache_path("agy", cache_plan);
+    let cache = cache_path("agy", &agy_cache_plan(plan));
     let group = entries
         .iter()
         .find(|e| is_agy(e))

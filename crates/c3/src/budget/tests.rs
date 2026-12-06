@@ -676,3 +676,122 @@ fn agy_entries_without_plan_share_budget_key_by_group() {
     assert_eq!(budget_key(&e3), "agy-gemini");
     assert_eq!(budget_key(&e_claude), "agy-claude-gpt");
 }
+
+#[test]
+fn agy_entries_with_shared_plan_keep_separate_model_groups() {
+    let _g = ENV_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join("c3-budget-agy-shared-plan");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::env::set_var("CODEX_HOME", &dir);
+    std::env::remove_var("AGY_ACCOUNT");
+
+    let e_gem = RosterEntry {
+        provider: "agy".into(),
+        engine: "agy".into(),
+        model: "gemini-4-hydrogen-high".into(),
+        plan: "antigravity".into(),
+        ..Default::default()
+    };
+    let e_claude = RosterEntry {
+        provider: "agy".into(),
+        engine: "agy".into(),
+        model: "claude-opus-5-5-high".into(),
+        plan: "antigravity".into(),
+        ..Default::default()
+    };
+    assert_eq!(budget_key(&e_gem), "antigravity:gemini");
+    assert_eq!(budget_key(&e_claude), "antigravity:claude-gpt");
+
+    let now = utc("2026-12-06T18:15:00Z");
+    let cache = cache_path("agy", &agy_cache_plan("antigravity")).unwrap();
+    write_cache(Some(&cache), now, AGY_FIXTURE);
+
+    let roster = c3_core::roster::Roster {
+        entries: vec![e_gem.clone(), e_claude.clone()],
+        ..Default::default()
+    };
+    let gem_w = entry_windows(&roster, &e_gem, now, false);
+    assert_eq!(gem_w.len(), 2);
+    assert!((gem_w[0].used_ratio - 0.02).abs() < 1e-9);
+
+    let claude_w = entry_windows(&roster, &e_claude, now, false);
+    assert_eq!(claude_w.len(), 2);
+    assert_eq!(claude_w[0].used_ratio, 0.0);
+    assert_eq!(providers_quota_cell(&claude_w, now), "5h 0%; wk 0%");
+
+    std::env::remove_var("CODEX_HOME");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn agy_cache_plan_isolates_accounts_and_runs_launcher() {
+    let _g = ENV_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join("c3-budget-agy-exec");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::env::set_var("CODEX_HOME", &dir);
+
+    std::env::set_var("AGY_ACCOUNT", "work");
+    let p_work = cache_path("agy", &agy_cache_plan("")).unwrap();
+    std::env::set_var("AGY_ACCOUNT", "personal");
+    let p_personal = cache_path("agy", &agy_cache_plan("")).unwrap();
+    assert_ne!(p_work, p_personal);
+
+    // Execute agy_get() / agy_windows() end-to-end against a fake agy launcher.
+    #[cfg(windows)]
+    let launcher = {
+        let p = dir.join("fake-agy.cmd");
+        std::fs::write(
+            &p,
+            "@echo off\r\n\
+             if \"%1\"==\"usage\" (\r\n\
+               echo Gemini Models\tWeekly Limit Remaining\t98%%\t2026-12-13T18:00:55Z\r\n\
+               echo Gemini Models\tFive Hour Limit Remaining\t98%%\t2026-12-06T23:00:55Z\r\n\
+               exit /b 0\r\n\
+             )\r\n\
+             exit /b 1\r\n",
+        )
+        .unwrap();
+        p
+    };
+    #[cfg(not(windows))]
+    let launcher = {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join("fake-agy.sh");
+        std::fs::write(
+            &p,
+            "#!/bin/sh\n\
+             if [ \"$1\" = \"usage\" ]; then\n\
+               printf 'Gemini Models\\tWeekly Limit Remaining\\t98%%\\t2026-12-13T18:00:55Z\\n'\n\
+               printf 'Gemini Models\\tFive Hour Limit Remaining\\t98%%\\t2026-12-06T23:00:55Z\\n'\n\
+               exit 0\n\
+             fi\n\
+             exit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    };
+
+    std::env::set_var("CODEX_CONSULT_AGY_EXE", &launcher);
+    let now = utc("2026-12-06T18:15:00Z");
+    let entry = RosterEntry {
+        provider: "gemini".into(),
+        engine: "agy".into(),
+        model: "gemini-4-hydrogen-high".into(),
+        ..Default::default()
+    };
+    let live = agy_windows("", std::slice::from_ref(&entry), now, true);
+    assert_eq!(live.len(), 2);
+    assert_eq!(live[0].source, "agy-usage");
+    assert!(p_personal.is_file(), "cache file should be populated");
+
+    // Cache hit with network == false even after removing the launcher override.
+    std::env::remove_var("CODEX_CONSULT_AGY_EXE");
+    let cached = agy_windows("", &[entry], now, false);
+    assert_eq!(cached.len(), 2);
+
+    std::env::remove_var("AGY_ACCOUNT");
+    std::env::remove_var("CODEX_HOME");
+    let _ = std::fs::remove_dir_all(&dir);
+}

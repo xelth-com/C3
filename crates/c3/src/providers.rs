@@ -2201,37 +2201,71 @@ fn print_table(
                     .filter(|e| e.provider == r.name && e.engine == r.engine)
                     .cloned()
                     .collect();
-                let e0 = group.first()?;
-                let key = crate::budget::budget_key(e0);
-                if key.is_empty() {
+                let mut keys: Vec<String> = Vec::new();
+                for e in &group {
+                    let k = crate::budget::budget_key(e);
+                    if !k.is_empty() && !keys.contains(&k) {
+                        keys.push(k);
+                    }
+                }
+                if keys.is_empty() {
                     return None;
                 }
-                let plan_arg = if key == "openai-account" {
-                    ""
-                } else {
-                    e0.plan.as_str()
-                };
-                let windows =
-                    crate::budget::plan_windows(plan_arg, &group, ctx.utc_now, !ctx.no_network);
-                if windows.is_empty() {
+                let mut cells: Vec<(String, String)> = Vec::new();
+                for k in &keys {
+                    let sub: Vec<_> = group
+                        .iter()
+                        .filter(|e| crate::budget::budget_key(e) == *k)
+                        .cloned()
+                        .collect();
+                    let plan_arg = if k == "openai-account" {
+                        ""
+                    } else {
+                        sub.first().map(|e| e.plan.as_str()).unwrap_or("")
+                    };
+                    let windows =
+                        crate::budget::plan_windows(plan_arg, &sub, ctx.utc_now, !ctx.no_network);
+                    if !windows.is_empty() {
+                        cells.push((
+                            k.clone(),
+                            crate::budget::providers_quota_cell(&windows, ctx.utc_now),
+                        ));
+                    }
+                }
+                if cells.is_empty() {
                     return None;
                 }
-                Some(crate::budget::providers_quota_cell(&windows, ctx.utc_now))
+                if cells.len() == 1 {
+                    return Some(cells.into_iter().next().unwrap().1);
+                }
+                let joined: Vec<String> = cells
+                    .into_iter()
+                    .map(|(k, cell)| {
+                        let tag = k
+                            .split(':')
+                            .nth(1)
+                            .unwrap_or_else(|| k.strip_prefix("agy-").unwrap_or(&k));
+                        format!("{tag}: {cell}")
+                    })
+                    .collect();
+                Some(joined.join(" | "))
             })
             .unwrap_or_else(|| "-".to_string());
         // (0.2.4, reviewer-protection) when an active protected entry of this row's group is held by
         // its reserve, note it on the row (VERDICT stays available, like "low quota" is added).
-        if let Some(held_note) = ctx
-            .roster
-            .entries
-            .iter()
-            .find(|e| {
-                !e.inactive && e.provider == r.name && e.engine == r.engine && e.reserve_percent > 0
-            })
-            .and_then(|e| {
+        let mut held_notes: Vec<String> = Vec::new();
+        for e in ctx.roster.entries.iter().filter(|e| {
+            !e.inactive && e.provider == r.name && e.engine == r.engine && e.reserve_percent > 0
+        }) {
+            if let Some(note) =
                 crate::budget::entry_reserve_hold(&ctx.roster, e, ctx.utc_now, !ctx.no_network)
-            })
-        {
+            {
+                if !held_notes.contains(&note) {
+                    held_notes.push(note);
+                }
+            }
+        }
+        for held_note in held_notes {
             if quota_text == "-" {
                 quota_text = format!("held (reserve): {held_note}");
             } else {

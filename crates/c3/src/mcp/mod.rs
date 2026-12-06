@@ -278,10 +278,32 @@ fn canonicalize_best_effort(path: &Path) -> std::io::Result<PathBuf> {
 // ---------------------------------------------------------------------------
 
 fn call_tool_with_child(name: &str, args: &Value, in_child: bool) -> Result<String, String> {
-    if in_child && !is_child_allowed_tool(name) {
-        return Err("refused inside a C3 child (C3_CHILD is set)".to_string());
-    }
-    let (argv, timeout) = build_argv(name, args)?;
+    let mut owned_args;
+    let effective_args = if in_child {
+        if !is_child_allowed_tool(name) {
+            return Err("refused inside a C3 child (C3_CHILD is set)".to_string());
+        }
+        if name == "c3_status" && opt_bool(args, "wait") {
+            return Err(
+                "c3_status with wait=true is refused inside a C3 child (C3_CHILD is set)"
+                    .to_string(),
+            );
+        }
+        if name == "c3_providers" {
+            owned_args = args.clone();
+            if let Some(obj) = owned_args.as_object_mut() {
+                obj.insert("no_network".to_string(), json!(true));
+            } else {
+                owned_args = json!({ "no_network": true });
+            }
+            &owned_args
+        } else {
+            args
+        }
+    } else {
+        args
+    };
+    let (argv, timeout) = build_argv(name, effective_args)?;
     let result = run_cli(&argv, timeout)?;
     let text = format_result(&result);
     if is_failure(&result) {
@@ -1991,5 +2013,21 @@ mod tests {
                 "{refused_tool}: {reply}"
             );
         }
+
+        // c3_status with wait=true is refused inside a C3 child.
+        let wait_reply = handle_message_with_child(
+            &req(
+                3,
+                "tools/call",
+                json!({ "name": "c3_status", "arguments": { "task": "t", "wait": true } }),
+            ),
+            true,
+        )
+        .unwrap();
+        assert_eq!(wait_reply["result"]["isError"], true);
+        assert_eq!(
+            wait_reply["result"]["content"][0]["text"],
+            "c3_status with wait=true is refused inside a C3 child (C3_CHILD is set)"
+        );
     }
 }

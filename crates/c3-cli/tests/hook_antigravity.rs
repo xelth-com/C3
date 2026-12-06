@@ -123,6 +123,10 @@ fn antigravity_hook_switches_cwd_and_emits_inject_steps_json() {
         msg.contains("Do not poll in a loop and do not schedule cache-warming timers."),
         "waiting rule must not be truncated: {msg}"
     );
+    assert!(
+        msg.contains("without --detach"),
+        "waiting rule must explain non-detach background run_command: {msg}"
+    );
 
     // Same with C3_CHILD=1 -> {}
     let child_out = run_hook(
@@ -203,6 +207,51 @@ fn antigravity_hook_switches_cwd_and_emits_inject_steps_json() {
     assert!(
         default_stdout.contains("codex-consult:"),
         "{default_stdout}"
+    );
+
+    // Open stdin pipe with no EOF must degrade gracefully within the bounded stdin timeout.
+    let mut open_cmd = Command::new(c3_bin());
+    for (k, _) in std::env::vars() {
+        if k.starts_with("CODEX_CONSULT_")
+            || k.starts_with("C3_")
+            || k == "CLAUDE_PLUGIN_ROOT"
+            || k.starts_with("ANTIGRAVITY_")
+        {
+            open_cmd.env_remove(&k);
+        }
+    }
+    open_cmd
+        .args(["hook", "--host", "antigravity"])
+        .current_dir(&repo)
+        .env("CODEX_HOME", &home)
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("C3_UPDATE_CHECK", "off")
+        .env("C3_CI_CHECK", "off")
+        .env("CODEX_CONSULT_TELEMETRY", "off")
+        .env("C3_PRIORS", "off")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let start = std::time::Instant::now();
+    let mut open_child = open_cmd.spawn().expect("spawn open-pipe c3 hook");
+    let held_stdin = open_child.stdin.take();
+    let open_out = open_child.wait_with_output().expect("wait open-pipe hook");
+    drop(held_stdin);
+    assert_eq!(open_out.status.code(), Some(0));
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(5),
+        "open-pipe hook hung for {:?}",
+        start.elapsed()
+    );
+    let open_v: serde_json::Value =
+        serde_json::from_str(String::from_utf8_lossy(&open_out.stdout).trim()).unwrap();
+    assert!(
+        open_v["injectSteps"][0]["systemMessage"]["systemMessage"]
+            .as_str()
+            .unwrap()
+            .contains("c3: WAITING RULE (Antigravity host)."),
+        "{open_v}"
     );
 
     let _ = std::fs::remove_dir_all(&work);

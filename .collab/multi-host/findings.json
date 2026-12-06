@@ -1,0 +1,547 @@
+{
+    "task_id":  "multi-host",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  249
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  913
+                                           }
+                                       ],
+                         "claim":  "When agy roster entries specify a non-empty `plan` field, `budget_key` collapses Gemini and Claude/GPT entries under that single plan key and `agy_windows` uses only the first entry\u0027s `agy_model_group`, silently applying Gemini quota windows (multiplier and `reserve_hold`) to Claude/GPT `agy` entries (or vice versa).",
+                         "trigger":  "A roster with both a `gemini-*` and a `claude-*` (or `gpt-*`) `agy` entry sharing an explicit `\"plan\": \"antigravity\"` (or any non-empty `plan`).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:249-263",
+                                              "observation":  "`budget_key` checks `!e.plan.is_empty()` before `is_agy(e)`, returning `e.plan.clone()` regardless of model group."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:267-321",
+                                              "observation":  "`multipliers_for` and `entry_windows` group entries by `budget_key(x) == key` and pass `\u0026group` to `plan_windows`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:913-917",
+                                              "observation":  "`agy_windows` computes `group` with `entries.iter().find(|e| is_agy(e)).map(|e| agy_model_group(\u0026e.model))`, taking only the first entry\u0027s group for the entire slice."
+                                          }
+                                      ],
+                         "verification":  "Call `multipliers_for` or `entry_windows` on two `agy` `RosterEntry` values with `plan: \"agy\"`, one `gemini-4-hydrogen-high` and one `claude-opus-5-5-high`, against `AGY_FIXTURE` where Gemini has usage and Claude is unstarted (or exhausted).",
+                         "remedy":  "Key `agy` budget groups by both `plan` and `agy_model_group(\u0026e.model)` (e.g. `format!(\"{plan}:gemini\")` / `format!(\"{plan}:claude-gpt\")` when `!e.plan.is_empty()`), while passing the base `plan` slug to `agy_windows` for `.cache-agy-\u003cplan\u003e.json` and `snapshot_windows` fallback.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-agy-diff-review.md",
+                                        "thread":  "674f4fff-e2a1-4223-ae39-1f88338903ec",
+                                        "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                        "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4",
+                                        "live_head":  "09ed0a49c365069fa30c7914ef24b402e455eba7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-06T22:28:29+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                         },
+                                         {
+                                             "when":  "2026-12-06T22:41:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Split agy budget_key by model group even when plan is non-empty; added unit test agy_entries_with_shared_plan_keep_separate_model_groups and agy_get/agy_windows fake-launcher test",
+                                             "evidence":  "cargo fmt/clippy -D warnings, cargo test -p c3-core -p c3 -j 2 (976 unit + integration), and c3-cli hook_antigravity/compat_wave5/mcp_integration all passed",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "f99fad161aeae3a93bc692cfa8e63113712a9ace71dc6f3549cffb7cd7096b58"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-06T22:32:11+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "budget_key still returns plan verbatim when non-empty; agy_windows still derives one group from the first agy entry only.",
+                                                     "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                                     "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  2204
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  2224
+                                           }
+                                       ],
+                         "claim":  "In `c3 providers`, the QUOTA column and reserve-hold note for a provider row inspect only the first roster entry matching `(r.name, r.engine)`, omitting the second `agy` quota group (and any held sibling entry) when one provider label hosts both Gemini and Claude/GPT `agy` models.",
+                         "trigger":  "A roster with two `agy` entries under the same `provider` label (e.g., `\"agy\"`), one `gemini-*` and one `claude-*`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:2197-2220",
+                                              "observation":  "`print_table` filters `e.provider == r.name \u0026\u0026 e.engine == r.engine`, takes `let e0 = group.first()?;`, and calls `plan_windows` once using `e0`\u0027s `budget_key`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:2224-2240",
+                                              "observation":  "The held-reserve suffix uses `.find(|e| ... \u0026\u0026 e.reserve_percent \u003e 0)` instead of checking all entries of the row."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 providers` with a roster containing two `agy` entries under one `provider` label (one `gemini-*`, one `claude-*`) and inspect the row\u0027s `QUOTA` cell.",
+                         "remedy":  "Iterate distinct `budget_key` values across `group` in `print_table` (labeling each group if \u003e1, e.g. `gemini: ... | claude/gpt: ...`) and check `entry_reserve_hold` across all active protected entries in the row.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-agy-diff-review.md",
+                                        "thread":  "674f4fff-e2a1-4223-ae39-1f88338903ec",
+                                        "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                        "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4",
+                                        "live_head":  "09ed0a49c365069fa30c7914ef24b402e455eba7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-06T22:28:29+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                         },
+                                         {
+                                             "when":  "2026-12-06T22:41:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Iterate distinct budget_keys and all active protected entries per (provider, engine) row in providers.rs",
+                                             "evidence":  "cargo fmt/clippy -D warnings, cargo test -p c3-core -p c3 -j 2 (976 unit + integration), and c3-cli hook_antigravity/compat_wave5/mcp_integration all passed",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "f99fad161aeae3a93bc692cfa8e63113712a9ace71dc6f3549cffb7cd7096b58"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-06T22:32:11+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "providers.rs still groups the QUOTA/reserve lookup by (provider,engine) and shows only the first entry\u0027s key/group windows.",
+                                                     "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                                     "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  40
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  62
+                                           }
+                                       ],
+                         "claim":  "`C3_HOST` is not included in `HOST_MARKER_NAMES` or `HOST_MARKER_PREFIXES`, so if the coordinator sets `C3_HOST=antigravity`, non-allow-listed reviewer/worker subprocesses (`codex`, `agy`, `muse`, `grok`, `kimi`) inherit `C3_HOST`.",
+                         "trigger":  "Coordinator runs with `C3_HOST=antigravity` and launches a non-`claude` engine child.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:40-62",
+                                              "observation":  "`HOST_MARKER_NAMES` and `HOST_MARKER_PREFIXES` list `ANTIGRAVITY_`, `ZCODE_`, `CLAUDE*`, `CODEX_*`, `AI_AGENT`, but not `C3_HOST`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:113-122",
+                                              "observation":  "`coordinator_host_from` checks `C3_HOST` first, ahead of host markers."
+                                          }
+                                      ],
+                         "verification":  "Inspect the child environment of a `codex`/`agy`/`muse` launch when `C3_HOST=antigravity` is set in the parent process.",
+                         "remedy":  "Decide whether `C3_HOST` should be removed in `scrub_host_markers` alongside host markers (while keeping it out of `child_env_scrubbed` if treated like `C3_*` internal vars, or documenting it as intentionally inherited).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-agy-diff-review.md",
+                                        "thread":  "674f4fff-e2a1-4223-ae39-1f88338903ec",
+                                        "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                        "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4",
+                                        "live_head":  "09ed0a49c365069fa30c7914ef24b402e455eba7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-06T22:28:29+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                         },
+                                         {
+                                             "when":  "2026-12-06T22:41:51+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "C3_HOST is an explicit operator override rather than a host-app session marker; children are gated by C3_CHILD=1",
+                                             "evidence":  "",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "f99fad161aeae3a93bc692cfa8e63113712a9ace71dc6f3549cffb7cd7096b58"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-06T22:32:11+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "HOST_MARKER_NAMES/PREFIXES still omit C3_HOST; scrub_host_markers still passes it to non-claude children (claude allow-list drops it).",
+                                                     "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                                     "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  911
+                                           }
+                                       ],
+                         "claim":  "`agy_windows` caches `agy usage` output under `.cache-agy-\u003cplan\u003e.json` without keying on `AGY_ACCOUNT`, so switching `AGY_ACCOUNT` within the 5-minute `CACHE_SECS` TTL serves the previous account\u0027s quota windows.",
+                         "trigger":  "Running `c3 providers` or `c3 consult --panel` with `AGY_ACCOUNT=a`, then switching to `AGY_ACCOUNT=b` within 300 seconds.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:911-922",
+                                              "observation":  "`cache_plan` uses only `plan` (or `\"account\"` when empty) and calls `cache_path(\"agy\", cache_plan)` without reading `AGY_ACCOUNT`."
+                                          }
+                                      ],
+                         "verification":  "Populate `.cache-agy-account.json` with `AGY_ACCOUNT=acc1`, then invoke `agy_windows` with `AGY_ACCOUNT=acc2` within 300 s and observe stale `acc1` windows returned.",
+                         "remedy":  "Include a sanitized `AGY_ACCOUNT` suffix (when non-empty) in `cache_plan` for `agy_windows`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-agy-diff-review.md",
+                                        "thread":  "674f4fff-e2a1-4223-ae39-1f88338903ec",
+                                        "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                        "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4",
+                                        "live_head":  "09ed0a49c365069fa30c7914ef24b402e455eba7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-06T22:28:29+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                         },
+                                         {
+                                             "when":  "2026-12-06T22:41:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Key agy_windows cache path on sanitized AGY_ACCOUNT; added agy_cache_plan_isolates_accounts_and_runs_launcher test",
+                                             "evidence":  "cargo fmt/clippy -D warnings, cargo test -p c3-core -p c3 -j 2 (976 unit + integration), and c3-cli hook_antigravity/compat_wave5/mcp_integration all passed",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "f99fad161aeae3a93bc692cfa8e63113712a9ace71dc6f3549cffb7cd7096b58"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-06T22:32:11+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "agy_windows cache path still .cache-agy-\u003cplan\u003e.json with no AGY_ACCOUNT key.",
+                                                     "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                                     "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  97
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  506
+                                           }
+                                       ],
+                         "claim":  "Inside `C3_CHILD`, `CHILD_READ_ONLY_TOOLS` permits `c3_providers` (which without `no_network: true` spawns `agy models`/`agy usage`/`codex login status` and writes `\u003ccodex home\u003e/c3-budget/.cache-agy-*.json`) and `c3_status` with `wait: true` (which runs `c3 consult --wait` up to 3600s).",
+                         "trigger":  "An `agy` reviewer child calls MCP `c3_providers` (default `no_network: false`) or `c3_status` with `wait: true`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:97-108",
+                                              "observation":  "`CHILD_READ_ONLY_TOOLS` includes `c3_providers` and `c3_status` without restricting `no_network` or `wait`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:512-534",
+                                              "observation":  "`c3_status` passes `--wait` and sets `CONSULT_TIMEOUT` (3600s) when `wait: true`."
+                                          }
+                                      ],
+                         "verification":  "Call `tools/call` for `c3_status` with `{ \"task\": \"t\", \"wait\": true }` under `C3_CHILD=1`.",
+                         "remedy":  "Consider forcing `no_network: true` for `c3_providers` and refusing `wait: true` on `c3_status` when `in_child` is true.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-agy-diff-review.md",
+                                        "thread":  "674f4fff-e2a1-4223-ae39-1f88338903ec",
+                                        "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                        "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4",
+                                        "live_head":  "09ed0a49c365069fa30c7914ef24b402e455eba7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-06T22:28:29+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                         },
+                                         {
+                                             "when":  "2026-12-06T22:41:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Inside C3_CHILD, force no_network=true on c3_providers and refuse c3_status with wait=true",
+                                             "evidence":  "cargo fmt/clippy -D warnings, cargo test -p c3-core -p c3 -j 2 (976 unit + integration), and c3-cli hook_antigravity/compat_wave5/mcp_integration all passed",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "f99fad161aeae3a93bc692cfa8e63113712a9ace71dc6f3549cffb7cd7096b58"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-06T22:32:11+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "CHILD_READ_ONLY_TOOLS still allows c3_providers (network/cache write) and c3_status wait:true (consult --wait up to 3600 s).",
+                                                     "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                                     "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  208
+                                           }
+                                       ],
+                         "claim":  "c3 hook --host antigravity can block until stdin EOF: read_stdin_capped uses read_to_end with no timeout, so a SessionStart pipe left open with no bytes hangs the hook past its 20 s timeout. The TTY/empty checks do not cover an open non-TTY pipe.",
+                         "trigger":  "Antigravity launches the SessionStart hook with stdin a pipe that stays open without EOF (no payload yet, slow writer).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:208-220,163-174",
+                                              "observation":  "run_antigravity branches on stdin.is_terminal() else calls read_stdin_capped(stdin.lock(), 1MiB); read_stdin_capped does reader.take(max+1).read_to_end(\u0026mut buf) with no deadline."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks.json:2-9",
+                                              "observation":  "Antigravity hook entry allows 20 s; no timeout is applied around the stdin read."
+                                          }
+                                      ],
+                         "verification":  "Launch c3 hook --host antigravity with stdin a pipe held open and no writer close; observe whether it prints within ~20 s or blocks.",
+                         "remedy":  "Bound the stdin read (e.g. read with a short deadline or read only already-available bytes and treat timeout/no-EOF as empty), so an open pipe degrades to {} behavior instead of hanging.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-meta-diff-review.md",
+                                        "thread":  "01a24d42-d33f-7241-b2b6-bcb08d92d376",
+                                        "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                        "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4",
+                                        "live_head":  "09ed0a49c365069fa30c7914ef24b402e455eba7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-06T22:32:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                         },
+                                         {
+                                             "when":  "2026-12-06T22:41:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Bounded antigravity hook stdin read to 1000 ms via read_stdin_bounded; added open-pipe test in hook_antigravity.rs",
+                                             "evidence":  "cargo fmt/clippy -D warnings, cargo test -p c3-core -p c3 -j 2 (976 unit + integration), and c3-cli hook_antigravity/compat_wave5/mcp_integration all passed",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "f99fad161aeae3a93bc692cfa8e63113712a9ace71dc6f3549cffb7cd7096b58"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  228
+                                           }
+                                       ],
+                         "claim":  "run_antigravity resolves a relative --collab-dir after set_current_dir, so the same relative collab dir resolves to different directories depending on the payload cwd/workspacePaths[0].",
+                         "trigger":  "c3 hook --host antigravity --collab-dir \u003crelative\u003e with a payload cwd different from the invoker cwd.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:208-234",
+                                              "observation":  "run_antigravity extracts cwd then calls std::env::set_current_dir(\u0026dir) before collect_lines(collab_dir, ...); collect_lines/state resolution then interprets a relative collab_dir against the new cwd."
+                                          }
+                                      ],
+                         "verification":  "Run the hook twice with the same relative --collab-dir, once with payload cwd A and once with cwd B, and compare which collab directory is read.",
+                         "remedy":  "Canonicalize collab_dir to an absolute path before set_current_dir (or resolve it against the pre-switch cwd).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-muse-meta-diff-review.md",
+                                        "thread":  "01a24d42-d33f-7241-b2b6-bcb08d92d376",
+                                        "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                        "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4",
+                                        "live_head":  "09ed0a49c365069fa30c7914ef24b402e455eba7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-06T22:32:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "d6ef1b08472dbd177e2da03022569a37a05dcf60f33df97b063cbf37e2e514e4"
+                                         },
+                                         {
+                                             "when":  "2026-12-06T22:41:52+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Resolving relative --collab-dir after set_current_dir is intentional so default .collab resolves inside the workspace from the hook payload, not plugin/",
+                                             "evidence":  "",
+                                             "base_commit":  "09ed0a49c365069fa30c7914ef24b402e455eba7",
+                                             "tree_sha256":  "f99fad161aeae3a93bc692cfa8e63113712a9ace71dc6f3549cffb7cd7096b58"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "a79b3a3c-8c2f-402b-8222-5e66aa96b9c5",
+                        "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-hydrogen-high",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-06T22:20:26+01:00",
+                        "useful":  "yes",
+                        "note":  "Caught real agy plan grouping, multi-group providers row, AGY_ACCOUNT cache key, and child MCP hardening",
+                        "when":  "2026-12-06T22:41:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796593312
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "95c76ed5-5c43-4652-a8dd-f6f79efe8f40",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-06T22:29:13+01:00",
+                        "useful":  "yes",
+                        "note":  "Caught real open-stdin-pipe hang risk in c3 hook --host antigravity",
+                        "when":  "2026-12-06T22:41:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796593312
+                    }
+                ]
+}

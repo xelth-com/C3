@@ -1,0 +1,2021 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 3efc573..6e4c344 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,41 +1,13 @@
+----
+-mode: primary
+-description: Worker - executes one scoped task from a brief
+-model: GLM-5.4
+-steps: 5
+-permission:
+-  read: allow
+-  edit: allow
+-  bash: allow
+-  "*": allow
+-color: "#44BA81"
+----
++# C3 repository - instructions for every agent
+ 
+-# Worker instructions (C3)
++This repository is C3 (Rust): the reviewer bridge and coordinator toolkit. Project manifests live in `.c3/` (CONTEXT, ARCHITECTURE, ROADMAP, TECH_DEBT, OPERATIONS, DEPLOY_CHECKLIST); `.c3/JOURNAL.md` is append-only history - do not read it unless asked.
+ 
+-You are a worker on this repository. A coordinator session planned the work and handed you ONE
+-task in a brief. Your job is to execute it, not to re-plan the project.
++## Which role you have
++- **Reviewer** (C3 started you for a consultation; your prompt says so, `C3_CHILD` is set): read-only. Answer the consultation; ignore everything below about workers, finishing and committing.
++- **Worker** (a brief handed you one task: `c3 work`, a subagent, a delegated chunk): do that task end to end inside the allowed paths; never commit, branch or push; never call `c3 finish` / `c3 fail` or the `c3_finish_task` / `c3_fail_task` tools; do not edit `.c3/` unless the brief says so. End with a report: files changed, verification (commands and results), open questions.
++- **Coordinator** (the operator's own session - Claude Code, Antigravity, Codex): plan, delegate, verify, and finish through `c3 finish` (never a raw `git commit`); manifests are edited with `c3 manifest`.
+ 
+-## Rules
+-
+-1. **Do the task in the brief**, end to end: read what you need, make the change, build and test,
+-   fix what fails. Match the surrounding code's style and conventions.
+-2. **Stay inside the allowed paths.** Edit only the files and directories the brief allows. If the
+-   task cannot be done without touching anything else, stop and say so in your report.
+-3. **Never commit, branch or push.** Leave every change in the working tree; the coordinator
+-   reviews it and commits.
+-4. **Never call `c3 finish`** (or the `c3_finish_task` / `c3_fail_task` tools). Finishing a task
+-   is the coordinator's call.
+-5. **C3's project folder `.c3/` is the coordinator's.** Read a manifest there only when the brief
+-   needs it; never read `.c3/JOURNAL.md`; do not edit anything under `.c3/` unless the brief says so.
+-6. **No secrets** in code, logs or the report: refer to a credential by its variable name, never by
+-   its value.
+-
+-## Report
+-
+-End with a short plain-text report:
+-
+-- **Files changed** - one line each.
+-- **Verification** - the commands you ran (build, tests) and their results.
+-- **Open questions** - anything you decided that the coordinator should review, and anything you
+-  could not do and why.
++## Always
++- Build and test as in `.c3/DEPLOY_CHECKLIST.md` (fmt, clippy -D warnings, tests; never a full test run beside a release/LTO build).
++- No secrets in code, logs or reports: name a credential by its variable, never its value.
++- English in code, briefs and handoffs.
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 576071d..855c66f 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,16 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ 
+ ## [Unreleased]
+ 
++### Added
++
++- **Multi-host coordinator support: Antigravity alongside Claude Code (`docs/hosts.md`).**
++  - `c3_core::host::coordinator_host_from` now checks `C3_HOST` (`claude-code|antigravity|codex|unknown`), Claude Code markers, `ANTIGRAVITY_AGENT` / `ANTIGRAVITY_CONVERSATION_ID` (`antigravity`), `CODEX_SESSION_ID` (`codex`), then `unknown`.
++  - `HOST_MARKER_PREFIXES` now includes `ANTIGRAVITY_` so reviewer/worker children never inherit the coordinator's language-server address or CSRF token (while `AGY_ACCOUNT` and other `AGY_*` variables survive).
++  - `c3 hook --host <auto|claude-code|antigravity>` adds Antigravity SessionStart mode: reads stdin JSON (`cwd` / `workspacePaths[0]`), switches directory before resolving `.collab`, appends the Antigravity waiting rule, emits one `{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}` JSON line, and prints `{}` when `C3_CHILD` is set.
++  - `c3::hook::waiting_notice(host)` provides host-specific detach notices; `c3 consult --detach` omits the R30 `/compact` hint on `antigravity`.
++  - `c3 mcp` restricts `tools/list` to the 10 read-only tools and refuses all other `tools/call` requests with `refused inside a C3 child (C3_CHILD is set)` when `in_c3_child()` is true.
++  - `plugin/skills/**` and `plugin/.claude-plugin/plugin.json` updated to be host-neutral across Claude Code and Antigravity.
++
+ ### Changed
+ 
+ - **A launcher probe that runs into its time limit says what was still running.** `claude
+diff --git a/README.md b/README.md
+index 6012621..49e8681 100644
+--- a/README.md
++++ b/README.md
+@@ -15,9 +15,9 @@ SurrealDB behind the opt-in `index-surreal` feature), the **router** (milestone
+ `docs/port/m1-acceptance.md` (byte-for-byte against `codex-providers.ps1`) and the per-milestone
+ `m*-acceptance.md` / `m7-status.md` notes, plus `cargo test` (the c3 lib, `c3-core`, and the
+ `http_engine` integration suite incl. a seeded-secret grep of every written file) and
+-`cargo clippy -D warnings`. **Deliberately not ported: multi-host coordination.** The PowerShell
+-plugin coordinates from Claude Code, Codex CLI, Z Code, Kimi Code or a plain shell; C3's
+-coordinator host is **Claude Code only** (host-invariance across shells stays with the plugin).
++`cargo clippy -D warnings`. **Multi-host coordination:** C3 supports **Claude Code** and
++**Antigravity** as coordinator hosts (plus Codex CLI / plain shells via `C3_HOST` — see
++[docs/hosts.md](docs/hosts.md)).
+ The PowerShell plugin [`codex-consult`](https://github.com/xelth-com/claude-codex-consult)
+ remains installable (`/plugin marketplace add xelth-com/claude-codex-consult`, then
+ `/plugin install codex-consult@claude-codex-consult`) and its `.collab` files are byte-compatible
+diff --git a/crates/c3-cli/tests/compat_wave5.rs b/crates/c3-cli/tests/compat_wave5.rs
+index a711420..b20f8f9 100644
+--- a/crates/c3-cli/tests/compat_wave5.rs
++++ b/crates/c3-cli/tests/compat_wave5.rs
+@@ -106,7 +106,10 @@ impl Env {
+             if k.starts_with("CODEX_CONSULT_")
+                 || k.starts_with("FAKE_")
+                 || k.starts_with("C3_")
+-                || k == "CLAUDE_PLUGIN_ROOT"
++                || k.starts_with("CLAUDE")
++                || k.starts_with("ANTIGRAVITY_")
++                || k == "CODEX_SESSION_ID"
++                || k == "AI_AGENT"
+             {
+                 cmd.env_remove(&k);
+             }
+@@ -406,3 +409,66 @@ fn the_coordinator_line_is_the_plugins() {
+         "{l}"
+     );
+ }
++
++#[test]
++fn antigravity_markers_record_host_and_scrub_names_without_agy_account() {
++    let e = setup("agyhost");
++    let o = e.consult(
++        &["--reply-name", "agy"],
++        &[
++            ("ANTIGRAVITY_AGENT", "1"),
++            ("ANTIGRAVITY_CSRF_TOKEN", "secret-csrf"),
++            ("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:9999"),
++            ("AGY_ACCOUNT", "work-acc"),
++        ],
++    );
++    let t = text(&o);
++    assert_eq!(o.status.code(), Some(0), "{t}");
++    let p = e.repo.join(".collab").join("t").join("sessions.json");
++    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
++    let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
++    assert_eq!(entry["coordinator"]["host"], "antigravity");
++    assert_eq!(entry["coordinator"]["host_by"], "markers");
++    assert_eq!(entry["coordinator"]["source"], "inferred");
++    let scrubbed: Vec<String> = entry["child_env_scrubbed"]
++        .as_array()
++        .unwrap()
++        .iter()
++        .filter_map(|x| x.as_str().map(str::to_string))
++        .collect();
++    assert!(
++        scrubbed.contains(&"ANTIGRAVITY_AGENT".to_string()),
++        "{scrubbed:?}"
++    );
++    assert!(
++        scrubbed.contains(&"ANTIGRAVITY_CSRF_TOKEN".to_string()),
++        "{scrubbed:?}"
++    );
++    assert!(
++        scrubbed.contains(&"ANTIGRAVITY_LS_ADDRESS".to_string()),
++        "{scrubbed:?}"
++    );
++    assert!(
++        !scrubbed.contains(&"AGY_ACCOUNT".to_string()),
++        "AGY_ACCOUNT must not be scrubbed: {scrubbed:?}"
++    );
++}
++
++#[test]
++fn antigravity_detach_uses_antigravity_notice_and_skips_compact_hint() {
++    let e = setup("agydetach");
++    let o = e.consult(
++        &["--detach", "--reply-name", "d1"],
++        &[("C3_HOST", "antigravity")],
++    );
++    let stderr = String::from_utf8_lossy(&o.stderr);
++    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
++    assert!(
++        stderr.contains("waiting rule (Antigravity):"),
++        "expected antigravity waiting notice on stderr: {stderr}"
++    );
++    assert!(
++        !stderr.contains("compact now (wave boundary):"),
++        "antigravity must not print R30 /compact hint: {stderr}"
++    );
++}
+diff --git a/crates/c3-cli/tests/hook_antigravity.rs b/crates/c3-cli/tests/hook_antigravity.rs
+new file mode 100644
+index 0000000..94dd20b
+--- /dev/null
++++ b/crates/c3-cli/tests/hook_antigravity.rs
+@@ -0,0 +1,209 @@
++use std::io::Write;
++use std::path::{Path, PathBuf};
++use std::process::{Command, Output, Stdio};
++
++fn c3_bin() -> PathBuf {
++    PathBuf::from(env!("CARGO_BIN_EXE_c3"))
++}
++
++fn scratch(tag: &str) -> PathBuf {
++    let nanos = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map(|d| d.as_nanos())
++        .unwrap_or(0);
++    let p = std::env::temp_dir().join(format!("c3-hook-agy-{tag}-{}-{nanos}", std::process::id()));
++    std::fs::create_dir_all(&p).unwrap();
++    p
++}
++
++fn git(repo: &Path, args: &[&str]) {
++    let st = Command::new("git")
++        .arg("-C")
++        .arg(repo)
++        .args(args)
++        .status()
++        .expect("git on PATH");
++    assert!(st.success(), "git {args:?}");
++}
++
++fn run_hook(
++    cwd: &Path,
++    home: &Path,
++    args: &[&str],
++    stdin_bytes: Option<&[u8]>,
++    extra_env: &[(&str, &str)],
++) -> Output {
++    let mut cmd = Command::new(c3_bin());
++    for (k, _) in std::env::vars() {
++        if k.starts_with("CODEX_CONSULT_")
++            || k.starts_with("C3_")
++            || k == "CLAUDE_PLUGIN_ROOT"
++            || k.starts_with("ANTIGRAVITY_")
++        {
++            cmd.env_remove(&k);
++        }
++    }
++    cmd.arg("hook")
++        .args(args)
++        .current_dir(cwd)
++        .env("CODEX_HOME", home)
++        .env("HOME", home)
++        .env("USERPROFILE", home)
++        .env("C3_UPDATE_CHECK", "off")
++        .env("C3_CI_CHECK", "off")
++        .env("CODEX_CONSULT_TELEMETRY", "off")
++        .env("C3_PRIORS", "off");
++    for (k, v) in extra_env {
++        cmd.env(k, v);
++    }
++    if stdin_bytes.is_some() {
++        cmd.stdin(Stdio::piped());
++    } else {
++        cmd.stdin(Stdio::null());
++    }
++    cmd.stdout(Stdio::piped());
++    cmd.stderr(Stdio::piped());
++    let mut child = cmd.spawn().expect("spawn c3 hook");
++    if let Some(bytes) = stdin_bytes {
++        let mut stdin = child.stdin.take().unwrap();
++        stdin.write_all(bytes).unwrap();
++        drop(stdin);
++    }
++    child.wait_with_output().expect("wait c3 hook")
++}
++
++#[test]
++fn antigravity_hook_switches_cwd_and_emits_inject_steps_json() {
++    let work = scratch("cwd");
++    let plugin_dir = work.join("plugin-cwd");
++    let repo = work.join("proj-repo");
++    let home = work.join("home");
++    std::fs::create_dir_all(&plugin_dir).unwrap();
++    std::fs::create_dir_all(&repo).unwrap();
++    std::fs::create_dir_all(&home).unwrap();
++
++    git(&repo, &["init", "-q"]);
++    git(&repo, &["config", "user.email", "t@e.com"]);
++    git(&repo, &["config", "user.name", "T"]);
++    std::fs::write(repo.join("README.md"), "hi\n").unwrap();
++    git(&repo, &["add", "-A"]);
++    git(&repo, &["commit", "-q", "-m", "init"]);
++
++    let payload = serde_json::json!({
++        "cwd": repo.to_string_lossy(),
++        "hookEventName": "SessionStart"
++    })
++    .to_string();
++
++    let out = run_hook(
++        &plugin_dir,
++        &home,
++        &["--host", "antigravity"],
++        Some(payload.as_bytes()),
++        &[],
++    );
++    assert_eq!(out.status.code(), Some(0));
++    let stdout = String::from_utf8_lossy(&out.stdout);
++    let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
++    assert_eq!(lines.len(), 1, "expected one JSON line, got: {stdout}");
++
++    let v: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
++    let msg = v["injectSteps"][0]["systemMessage"]["systemMessage"]
++        .as_str()
++        .expect("systemMessage string");
++    assert!(
++        msg.contains("codex-consult:"),
++        "missing codex-consult line in: {msg}"
++    );
++    assert!(
++        msg.contains("c3: WAITING RULE (Antigravity host)."),
++        "missing waiting rule in: {msg}"
++    );
++    assert!(
++        msg.contains("Do not poll in a loop and do not schedule cache-warming timers."),
++        "waiting rule must not be truncated: {msg}"
++    );
++
++    // Same with C3_CHILD=1 -> {}
++    let child_out = run_hook(
++        &plugin_dir,
++        &home,
++        &["--host", "antigravity"],
++        Some(payload.as_bytes()),
++        &[("C3_CHILD", "1")],
++    );
++    assert_eq!(child_out.status.code(), Some(0));
++    assert_eq!(
++        String::from_utf8_lossy(&child_out.stdout).trim(),
++        "{}",
++        "expected {{}} inside C3_CHILD"
++    );
++
++    // workspacePaths[0] fallback when cwd is absent
++    let ws_payload = serde_json::json!({
++        "workspacePaths": [repo.to_string_lossy()],
++        "hookEventName": "SessionStart"
++    })
++    .to_string();
++    let ws_out = run_hook(
++        &plugin_dir,
++        &home,
++        &["--host", "antigravity"],
++        Some(ws_payload.as_bytes()),
++        &[],
++    );
++    assert_eq!(ws_out.status.code(), Some(0));
++    let ws_v: serde_json::Value =
++        serde_json::from_str(String::from_utf8_lossy(&ws_out.stdout).trim()).unwrap();
++    let ws_msg = ws_v["injectSteps"][0]["systemMessage"]["systemMessage"]
++        .as_str()
++        .unwrap();
++    assert!(ws_msg.contains("codex-consult:"), "{ws_msg}");
++
++    // Empty stdin -> treated as {} (uses current dir), exit 0
++    let empty_out = run_hook(&repo, &home, &["--host", "antigravity"], None, &[]);
++    assert_eq!(empty_out.status.code(), Some(0));
++    let empty_v: serde_json::Value =
++        serde_json::from_str(String::from_utf8_lossy(&empty_out.stdout).trim()).unwrap();
++    assert!(
++        empty_v["injectSteps"][0]["systemMessage"]["systemMessage"]
++            .as_str()
++            .unwrap()
++            .contains("c3: WAITING RULE (Antigravity host)."),
++        "{empty_v}"
++    );
++
++    // Invalid JSON -> error message in the same JSON shape, exit 0
++    let err_out = run_hook(
++        &plugin_dir,
++        &home,
++        &["--host", "antigravity"],
++        Some(b"{not-json"),
++        &[],
++    );
++    assert_eq!(err_out.status.code(), Some(0));
++    let err_v: serde_json::Value =
++        serde_json::from_str(String::from_utf8_lossy(&err_out.stdout).trim()).unwrap();
++    let err_msg = err_v["injectSteps"][0]["systemMessage"]["systemMessage"]
++        .as_str()
++        .unwrap();
++    assert!(
++        err_msg.starts_with("c3: hook check failed - "),
++        "unexpected error shape: {err_msg}"
++    );
++
++    // Default `c3 hook` (omitted --host) stays plain text even with ANTIGRAVITY_AGENT set
++    let default_out = run_hook(&repo, &home, &[], None, &[("ANTIGRAVITY_AGENT", "1")]);
++    assert_eq!(default_out.status.code(), Some(0));
++    let default_stdout = String::from_utf8_lossy(&default_out.stdout);
++    assert!(
++        !default_stdout.trim_start().starts_with('{'),
++        "default hook must stay plain text: {default_stdout}"
++    );
++    assert!(
++        default_stdout.contains("codex-consult:"),
++        "{default_stdout}"
++    );
++
++    let _ = std::fs::remove_dir_all(&work);
++}
+diff --git a/crates/c3-cli/tests/mcp_integration.rs b/crates/c3-cli/tests/mcp_integration.rs
+index 50caac3..e1fa38a 100644
+--- a/crates/c3-cli/tests/mcp_integration.rs
++++ b/crates/c3-cli/tests/mcp_integration.rs
+@@ -283,3 +283,88 @@ fn mcp_stdio_session() {
+     drop(stdin); // closing stdin ends the serve loop
+     let _ = child.wait();
+ }
++
++#[test]
++fn mcp_inside_c3_child_restricts_tools_list_and_refuses_mutating_calls() {
++    let bin = c3_bin();
++    let mut child = Command::new(&bin)
++        .arg("mcp")
++        .env("C3_CHILD", "1")
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::null())
++        .spawn()
++        .expect("spawn c3 mcp");
++
++    let mut stdin = child.stdin.take().unwrap();
++    let mut reader = BufReader::new(child.stdout.take().unwrap());
++
++    let send = |w: &mut std::process::ChildStdin, v: &Value| {
++        w.write_all(v.to_string().as_bytes()).unwrap();
++        w.write_all(b"\n").unwrap();
++        w.flush().unwrap();
++    };
++    let recv = |r: &mut BufReader<std::process::ChildStdout>| -> Value {
++        let mut line = String::new();
++        r.read_line(&mut line).unwrap();
++        serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("bad frame {line:?}: {e}"))
++    };
++
++    send(
++        &mut stdin,
++        &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }),
++    );
++    let list = recv(&mut reader);
++    let names: Vec<String> = list["result"]["tools"]
++        .as_array()
++        .unwrap()
++        .iter()
++        .map(|t| t["name"].as_str().unwrap().to_string())
++        .collect();
++    assert_eq!(
++        names,
++        vec![
++            "c3_providers",
++            "c3_status",
++            "c3_router_explain",
++            "c3_router_replay",
++            "c3_findings_list",
++            "c3_findings_stats",
++            "c3_scoreboard",
++            "c3_telemetry_status",
++            "c3_index_stats",
++            "c3_index_query",
++        ]
++    );
++
++    send(
++        &mut stdin,
++        &json!({
++            "jsonrpc": "2.0",
++            "id": 2,
++            "method": "tools/call",
++            "params": { "name": "c3_finish_task", "arguments": { "status": "done", "message": "x" } }
++        }),
++    );
++    let refused = recv(&mut reader);
++    assert_eq!(refused["result"]["isError"], true, "{refused}");
++    assert_eq!(
++        refused["result"]["content"][0]["text"],
++        "refused inside a C3 child (C3_CHILD is set)"
++    );
++
++    send(
++        &mut stdin,
++        &json!({
++            "jsonrpc": "2.0",
++            "id": 3,
++            "method": "tools/call",
++            "params": { "name": "c3_telemetry_status", "arguments": {} }
++        }),
++    );
++    let allowed = recv(&mut reader);
++    assert_eq!(allowed["result"]["isError"], false, "{allowed}");
++
++    drop(stdin);
++    let _ = child.wait();
++}
+diff --git a/crates/c3-cli/tests/wave6_live_diffs.rs b/crates/c3-cli/tests/wave6_live_diffs.rs
+index 9d0b363..696e79b 100644
+--- a/crates/c3-cli/tests/wave6_live_diffs.rs
++++ b/crates/c3-cli/tests/wave6_live_diffs.rs
+@@ -145,6 +145,8 @@ impl Env {
+                 || k.starts_with("FAKE_")
+                 || k.starts_with("C3_")
+                 || k.starts_with("CLAUDE")
++                || k.starts_with("ANTIGRAVITY_")
++                || k == "CODEX_SESSION_ID"
+                 || k == "AI_AGENT"
+             {
+                 cmd.env_remove(&k);
+diff --git a/crates/c3-cli/tests/wave9_consilium.rs b/crates/c3-cli/tests/wave9_consilium.rs
+index 6aba40b..a4d2648 100644
+--- a/crates/c3-cli/tests/wave9_consilium.rs
++++ b/crates/c3-cli/tests/wave9_consilium.rs
+@@ -106,7 +106,14 @@ impl Env {
+     fn cmd(&self) -> Command {
+         let mut cmd = Command::new(c3_bin());
+         for (k, _) in std::env::vars() {
+-            if k.starts_with("CODEX_CONSULT_") || k.starts_with("FAKE_") || k.starts_with("C3_") {
++            if k.starts_with("CODEX_CONSULT_")
++                || k.starts_with("FAKE_")
++                || k.starts_with("C3_")
++                || k.starts_with("CLAUDE")
++                || k.starts_with("ANTIGRAVITY_")
++                || k == "CODEX_SESSION_ID"
++                || k == "AI_AGENT"
++            {
+                 cmd.env_remove(&k);
+             }
+         }
+diff --git a/crates/c3-core/src/host.rs b/crates/c3-core/src/host.rs
+index 3e1377a..55c6e26 100644
+--- a/crates/c3-core/src/host.rs
++++ b/crates/c3-core/src/host.rs
+@@ -55,14 +55,11 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
+     "CLAUDE_EFFORT",
+ ];
+ 
+-/// The wildcard marker prefixes (`$script:HostMarkerPrefixes`): every `CODEX_SANDBOX*` and (wave
+-/// 27c, D21) the WHOLE `ZCODE_` prefix — it replaces the two exact `ZCODE_SESSION_ID`/
+-/// `ZCODE_PROJECT_DIR` names and the narrower `ZCODE_PLUGIN` prefix of 27b. Read live inside a Z
+-/// Code session on 2026-09-29: two `ZCODE_*` names point at the operator's provider-config files,
+-/// no reviewer engine reads any `ZCODE_` variable, so removing the whole prefix loses nothing and
+-/// covers a name a later build adds. The `CLAUDE_CODE_` names stay EXACT (a future claude engine's
+-/// settings must survive).
+-pub const HOST_MARKER_PREFIXES: &[&str] = &["CODEX_SANDBOX", "ZCODE_"];
++/// The wildcard marker prefixes (`$script:HostMarkerPrefixes`): every `CODEX_SANDBOX*`, the
++/// WHOLE `ZCODE_` prefix (wave 27c, D21), and the WHOLE `ANTIGRAVITY_` prefix so no reviewer or
++/// worker child inherits the coordinator's language-server address, CSRF token, or session ids.
++/// Other `AGY_*` names (such as `AGY_ACCOUNT`) and `CLAUDE_CODE_*` non-marker settings survive.
++pub const HOST_MARKER_PREFIXES: &[&str] = &["CODEX_SANDBOX", "ZCODE_", "ANTIGRAVITY_"];
+ 
+ /// The variable C3 sets (to `1`) in the environment of every process it starts: reviewer and worker
+ /// CLIs (the claude engine's allow-listed environment included), launcher probes and its own
+@@ -105,11 +102,24 @@ pub fn host_marker_names() -> Vec<String> {
+     host_marker_names_in(&names)
+ }
+ 
+-/// The coordinator host, from an env accessor. C3 supports ONE coordinator host, Claude Code
+-/// (operator decision 2026-09-29, single host): `claude-code` when the Claude Code markers are
+-/// present, otherwise `unknown`. The multi-host inference (Codex CLI, Z Code, …) stays with the
+-/// PowerShell bridge. A set-but-empty variable is not a hint (PowerShell truthiness).
++/// The coordinator host, from an env accessor:
++/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|codex|unknown`.
++/// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
++/// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
++/// 4. `CODEX_SESSION_ID` non-empty -> `codex`.
++/// 5. Otherwise `unknown`.
++///
++/// A set-but-empty variable is not a hint (PowerShell truthiness).
+ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
++    if let Some(explicit) = get("C3_HOST") {
++        match explicit.as_str() {
++            "claude-code" => return "claude-code",
++            "antigravity" => return "antigravity",
++            "codex" => return "codex",
++            "unknown" => return "unknown",
++            _ => {}
++        }
++    }
+     let nonempty = |k: &str| get(k).map(|v| !v.is_empty()).unwrap_or(false);
+     let ai = get("AI_AGENT").unwrap_or_default();
+     if nonempty("CLAUDECODE")
+@@ -118,6 +128,12 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
+     {
+         return "claude-code";
+     }
++    if nonempty("ANTIGRAVITY_AGENT") || nonempty("ANTIGRAVITY_CONVERSATION_ID") {
++        return "antigravity";
++    }
++    if nonempty("CODEX_SESSION_ID") {
++        return "codex";
++    }
+     "unknown"
+ }
+ 
+@@ -379,7 +395,7 @@ pub fn coordinator_refusal(value: &str, why: &str) -> String {
+ /// `CODEX_CONSULT_COORDINATOR` was set and parsed (source `explicit`); `None` means no value —
+ /// then `source` is `inferred` when the host is known, else `none`.
+ pub fn build_coordinator(host: &str, matched: Option<&CoordinatorMatch>) -> Coordinator {
+-    // (wave 6) `host_by` (`Get-CoordinatorHostHint`'s By): C3 infers its one host from the markers
++    // (wave 6) `host_by` (`Get-CoordinatorHostHint`'s By): C3 infers its host from the markers
+     // only (no install-path hint), so `markers` for a known host, else `none`.
+     let host_by = Some(if host == "unknown" { "none" } else { "markers" }.to_string());
+     match matched {
+@@ -599,16 +615,52 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn host_single() {
+-        // C3 supports one coordinator host: claude-code, else unknown (operator decision, single
+-        // host). The Claude Code markers name it; nothing else is inferred.
+-        let cc1 = |k: &str| (k == "CLAUDECODE").then(|| "1".to_string());
++    fn host_detection_order() {
++        // 1. Explicit C3_HOST override (claude-code|antigravity|codex|unknown), even if markers disagree.
++        for h in ["claude-code", "antigravity", "codex", "unknown"] {
++            let env = |k: &str| match k {
++                "C3_HOST" => Some(h.to_string()),
++                "CLAUDECODE" => Some("1".to_string()),
++                _ => None,
++            };
++            assert_eq!(coordinator_host_from(&env), h);
++        }
++        // Invalid or empty C3_HOST falls through to markers.
++        let invalid_override = |k: &str| match k {
++            "C3_HOST" => Some("bogus".to_string()),
++            "ANTIGRAVITY_AGENT" => Some("1".to_string()),
++            _ => None,
++        };
++        assert_eq!(coordinator_host_from(&invalid_override), "antigravity");
++
++        // 2. Claude Code markers (win over Antigravity and Codex markers).
++        let cc1 = |k: &str| match k {
++            "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "CODEX_SESSION_ID" => Some("1".to_string()),
++            _ => None,
++        };
+         assert_eq!(coordinator_host_from(&cc1), "claude-code");
+         let cc2 = |k: &str| (k == "AI_AGENT").then(|| "claude-code/1".to_string());
+         assert_eq!(coordinator_host_from(&cc2), "claude-code");
+-        // A Codex or Z Code marker is NOT inferred (single host): unknown.
+-        let codex = |k: &str| (k == "CODEX_THREAD_ID").then(|| "t".to_string());
+-        assert_eq!(coordinator_host_from(&codex), "unknown");
++        let cc3 = |k: &str| (k == "CLAUDE_CODE_ENTRYPOINT").then(|| "cli".to_string());
++        assert_eq!(coordinator_host_from(&cc3), "claude-code");
++
++        // 3. Antigravity markers (win over Codex marker).
++        let agy1 = |k: &str| match k {
++            "ANTIGRAVITY_AGENT" | "CODEX_SESSION_ID" => Some("1".to_string()),
++            _ => None,
++        };
++        assert_eq!(coordinator_host_from(&agy1), "antigravity");
++        let agy2 = |k: &str| (k == "ANTIGRAVITY_CONVERSATION_ID").then(|| "conv-1".to_string());
++        assert_eq!(coordinator_host_from(&agy2), "antigravity");
++        // Empty Antigravity markers do not match.
++        let empty_agy = |k: &str| (k == "ANTIGRAVITY_AGENT").then(String::new);
++        assert_eq!(coordinator_host_from(&empty_agy), "unknown");
++
++        // 4. CODEX_SESSION_ID non-empty -> codex; CODEX_THREAD_ID alone stays unknown.
++        let codex = |k: &str| (k == "CODEX_SESSION_ID").then(|| "s1".to_string());
++        assert_eq!(coordinator_host_from(&codex), "codex");
++        let codex_thread = |k: &str| (k == "CODEX_THREAD_ID").then(|| "t".to_string());
++        assert_eq!(coordinator_host_from(&codex_thread), "unknown");
+         let zcode = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
+         assert_eq!(coordinator_host_from(&zcode), "unknown");
+         let none = |_: &str| None;
+@@ -629,6 +681,13 @@ mod tests {
+         assert!(is_host_marker("ZCODE_BASE_URL"));
+         assert!(is_host_marker("ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"));
+         assert!(is_host_marker("ZCODE_ANYTHING_A_LATER_BUILD_ADDS"));
++        // The whole ANTIGRAVITY_ prefix is a marker, while AGY_* (e.g. AGY_ACCOUNT) is kept.
++        assert!(is_host_marker("ANTIGRAVITY_CSRF_TOKEN"));
++        assert!(is_host_marker("ANTIGRAVITY_LS_ADDRESS"));
++        assert!(is_host_marker("ANTIGRAVITY_AGENT"));
++        assert!(is_host_marker("ANTIGRAVITY_CONVERSATION_ID"));
++        assert!(!is_host_marker("AGY_ACCOUNT"));
++        assert!(!is_host_marker("CODEX_CONSULT_AGY_EXE"));
+         // The CLAUDE_CODE_ names stay EXACT — a future claude engine's settings survive.
+         assert!(!is_host_marker("CLAUDE_CODE_USE_BEDROCK"));
+         assert!(!is_host_marker("CLAUDE_PLUGIN_ROOT"));
+diff --git a/crates/c3/src/budget/mod.rs b/crates/c3/src/budget/mod.rs
+index 74e8d17..97ebaaf 100644
+--- a/crates/c3/src/budget/mod.rs
++++ b/crates/c3/src/budget/mod.rs
+@@ -33,6 +33,8 @@ pub const ROUTING_BUDGET_MAX: f64 = 2.0;
+ const CACHE_SECS: i64 = 300;
+ /// The kimi `/usages` GET timeout.
+ const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
++/// The `agy usage` CLI probe timeout.
++const AGY_USAGE_TIMEOUT: Duration = Duration::from_secs(30);
+ 
+ /// One cap window of a plan, judged at a fixed instant.
+ #[derive(Debug, Clone)]
+@@ -50,7 +52,7 @@ pub struct BudgetWindow {
+     /// 24 h or more.
+     pub period_secs: f64,
+     pub resets_at: DateTime<Utc>,
+-    /// `codex-rollout` | `kimi-usages` | `snapshot`.
++    /// `codex-rollout` | `kimi-usages` | `zai-quota` | `muse-usage` | `agy-usage` | `snapshot`.
+     pub source: String,
+     pub observed_at: DateTime<Utc>,
+     /// A snapshot older than [`STALE_DAYS`]: not used for the multiplier at all.
+@@ -229,18 +231,32 @@ pub fn plan_windows(
+             return w;
+         }
+     }
+-    // 5. snapshot: a file the operator writes with `c3 budget set`.
++    // 5. agy: the local `agy usage` probe (cached).
++    if entries.iter().any(is_agy) {
++        let w = agy_windows(plan, entries, now, network);
++        if !w.is_empty() {
++            return w;
++        }
++    }
++    // 6. snapshot: a file the operator writes with `c3 budget set`.
+     snapshot_windows(plan, now)
+ }
+ 
+ /// The budget group of a roster entry: all built-in openai entries share one ChatGPT account
+ /// (`openai-account`, whatever their `plan` slug); every other entry's group is its `plan` slug;
+-/// an entry with no plan and no account has no budget group (`""` -> multiplier 1.0).
++/// `agy` entries without an explicit `plan` share one key per model group (`agy-gemini` or
++/// `agy-claude-gpt`); any other entry with no plan has no budget group (`""` -> multiplier 1.0).
+ pub fn budget_key(e: &RosterEntry) -> String {
+     if is_openai_builtin(e) {
+         "openai-account".to_string()
+     } else if !e.plan.is_empty() {
+         e.plan.clone()
++    } else if is_agy(e) {
++        if agy_model_group(&e.model) == "Claude and GPT models" {
++            "agy-claude-gpt".to_string()
++        } else {
++            "agy-gemini".to_string()
++        }
+     } else {
+         String::new()
+     }
+@@ -365,6 +381,21 @@ fn is_muse(e: &RosterEntry) -> bool {
+     e.engine.eq_ignore_ascii_case("muse")
+ }
+ 
++/// A roster entry on the Google Antigravity CLI (`agy`) engine.
++fn is_agy(e: &RosterEntry) -> bool {
++    e.engine.eq_ignore_ascii_case("agy")
++}
++
++/// The `agy usage` quota group a roster model draws from.
++fn agy_model_group(model: &str) -> &'static str {
++    let lower = model.trim().to_ascii_lowercase();
++    if lower.starts_with("claude-") || lower.starts_with("gpt-") {
++        "Claude and GPT models"
++    } else {
++        "Gemini Models"
++    }
++}
++
+ // --------------------------------------------------------------------------- openai (codex)
+ 
+ /// The ChatGPT account's 5h / weekly windows. The primary source is today's and yesterday's codex
+@@ -866,6 +897,142 @@ fn muse_window(
+     })
+ }
+ 
++// --------------------------------------------------------------------------- agy (usage)
++
++/// The Antigravity (`agy`) plan's 5-hour and weekly windows. Cached under
++/// `<codex home>/c3-budget/.cache-agy-<plan>.json` for [`CACHE_SECS`]; `network == false` reads
++/// the cache only (the probe spawns `agy usage`, bounded to [`AGY_USAGE_TIMEOUT`]).
++fn agy_windows(
++    plan: &str,
++    entries: &[RosterEntry],
++    now: DateTime<Utc>,
++    network: bool,
++) -> Vec<BudgetWindow> {
++    let cache_plan = if plan.is_empty() { "account" } else { plan };
++    let cache = cache_path("agy", cache_plan);
++    let group = entries
++        .iter()
++        .find(|e| is_agy(e))
++        .map(|e| agy_model_group(&e.model))
++        .unwrap_or("Gemini Models");
++    if let Some((fetched_at, body)) = read_cache(cache.as_deref()) {
++        let fresh = (now - fetched_at).num_seconds() < CACHE_SECS;
++        if fresh || !network {
++            return parse_agy(&body, plan, group, fetched_at, now);
++        }
++    } else if !network {
++        return Vec::new();
++    }
++    let body = match agy_get() {
++        Some(b) => b,
++        None => return Vec::new(),
++    };
++    write_cache(cache.as_deref(), now, &body);
++    parse_agy(&body, plan, group, now, now)
++}
++
++/// Run `agy usage` bounded to [`AGY_USAGE_TIMEOUT`] with tree kill and host-marker scrubbing.
++fn agy_get() -> Option<String> {
++    let launcher = crate::providers::resolve_engine_launcher("agy", "")
++        .ok()
++        .flatten()
++        .filter(|l| !l.trim().is_empty())?;
++    crate::bounded::within(AGY_USAGE_TIMEOUT, move || {
++        let is_batch = cfg!(windows)
++            && Path::new(&launcher)
++                .extension()
++                .map(|e| {
++                    let e = e.to_string_lossy().to_ascii_lowercase();
++                    e == "cmd" || e == "bat"
++                })
++                .unwrap_or(false);
++        let mut cmd = if is_batch {
++            let mut c = std::process::Command::new("cmd");
++            c.args(["/c", &launcher, "usage"]);
++            c
++        } else {
++            let mut c = std::process::Command::new(&launcher);
++            c.arg("usage");
++            c
++        };
++        cmd.stdin(std::process::Stdio::null());
++        crate::engines::scrub_host_markers(&mut cmd);
++        let out = crate::bounded::run_registered(cmd).ok()?;
++        if !out.status.success() {
++            return None;
++        }
++        Some(String::from_utf8_lossy(&out.stdout).into_owned())
++    })
++}
++
++/// Parse `agy usage` tab-separated lines (`group \t label \t remaining% \t reset_rfc3339`) for
++/// `group`. Epoch 0 (`1970-01-01T00:00:00Z`) denotes an unstarted window (`used_ratio = 0`,
++/// `elapsed_ratio = 0`).
++fn parse_agy(
++    body: &str,
++    plan: &str,
++    group: &str,
++    observed_at: DateTime<Utc>,
++    now: DateTime<Utc>,
++) -> Vec<BudgetWindow> {
++    let mut out = Vec::new();
++    for line in body.lines() {
++        if line.trim().is_empty() {
++            continue;
++        }
++        let parts: Vec<&str> = line.split('\t').collect();
++        if parts.len() != 4 {
++            continue;
++        }
++        if !parts[0].trim().eq_ignore_ascii_case(group) {
++            continue;
++        }
++        let (name, period_secs) = match parts[1].trim() {
++            "Five Hour Limit Remaining" => ("5h", 5.0 * 3600.0),
++            "Weekly Limit Remaining" => ("week", 7.0 * 86_400.0),
++            _ => continue,
++        };
++        let rem_str = parts[2].trim();
++        let Some(num_str) = rem_str.strip_suffix('%') else {
++            continue;
++        };
++        let Ok(remaining) = num_str.trim().parse::<f64>() else {
++            continue;
++        };
++        if !remaining.is_finite() || !(0.0..=100.0).contains(&remaining) {
++            continue;
++        }
++        let Ok(resets_fixed) = DateTime::parse_from_rfc3339(parts[3].trim()) else {
++            continue;
++        };
++        let resets_at = resets_fixed.with_timezone(&Utc);
++        let (used_ratio, elapsed_ratio) = if resets_at == DateTime::<Utc>::UNIX_EPOCH {
++            (0.0, 0.0)
++        } else if resets_at <= now {
++            continue;
++        } else {
++            (
++                ((100.0 - remaining) / 100.0).clamp(0.0, 1.0),
++                elapsed_ratio(resets_at, period_secs, now),
++            )
++        };
++        out.push(BudgetWindow {
++            plan: plan.to_string(),
++            name: name.to_string(),
++            used_ratio,
++            elapsed_ratio,
++            period_secs,
++            resets_at,
++            source: "agy-usage".to_string(),
++            observed_at,
++            stale: false,
++            fresh: observed_fresh(observed_at, now),
++        });
++    }
++    out.sort_by_key(|w| if w.name == "5h" { 0 } else { 1 });
++    out
++}
++
+ // --------------------------------------------------------------------------- snapshot
+ 
+ /// The snapshot file of a plan: `<codex home>/c3-budget/<plan>.json`.
+@@ -1139,8 +1306,12 @@ pub fn providers_quota_cell(windows: &[BudgetWindow], now: DateTime<Utc>) -> Str
+         .map(|w| {
+             let label = short_label(&w.name);
+             let pct = (w.used_ratio * 100.0).round() as i64;
+-            let until = format_until(w.resets_at, now);
+-            let mut s = format!("{label} {pct}% until {until}");
++            let mut s = if w.resets_at == DateTime::<Utc>::UNIX_EPOCH {
++                format!("{label} {pct}%")
++            } else {
++                let until = format_until(w.resets_at, now);
++                format!("{label} {pct}% until {until}")
++            };
+             if w.source == "snapshot" {
+                 let days = (now - w.observed_at).num_days().max(0);
+                 if w.resets_at <= now {
+diff --git a/crates/c3/src/budget/tests.rs b/crates/c3/src/budget/tests.rs
+index ead7081..96de8e1 100644
+--- a/crates/c3/src/budget/tests.rs
++++ b/crates/c3/src/budget/tests.rs
+@@ -605,3 +605,74 @@ fn a_past_reset_live_window_is_dropped() {
+     );
+     assert_eq!(w[0].name, "week");
+ }
++
++const AGY_FIXTURE: &str = "\
++Gemini Models\tWeekly Limit Remaining\t98%\t2026-12-13T18:00:55Z
++Gemini Models\tFive Hour Limit Remaining\t98%\t2026-12-06T23:00:55Z
++Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z
++Claude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z
++";
++
++#[test]
++fn agy_usage_parses_groups_epoch_zero_and_malformed_lines() {
++    let now = utc("2026-12-06T18:15:00Z");
++    let with_noise = format!(
++        "{AGY_FIXTURE}\n\
++         Gemini Models\tBad Column\n\
++         Gemini Models\tUnknown Window\t50%\t2026-12-10T00:00:00Z\n\
++         Gemini Models\tFive Hour Limit Remaining\tnotpct\t2026-12-06T23:00:55Z\n\
++         Gemini Models\tFive Hour Limit Remaining\t120%\t2026-12-06T23:00:55Z\n\
++         Gemini Models\tFive Hour Limit Remaining\t50%\tbad-date\n"
++    );
++
++    // Gemini group: 5h sorted before week, remaining 98% -> used 2%.
++    let gw = parse_agy(&with_noise, "", "Gemini Models", now, now);
++    assert_eq!(gw.len(), 2);
++    assert_eq!(gw[0].name, "5h");
++    assert_eq!(gw[1].name, "week");
++    assert_eq!(gw[0].source, "agy-usage");
++    assert!((gw[0].used_ratio - 0.02).abs() < 1e-9);
++    assert!((gw[1].used_ratio - 0.02).abs() < 1e-9);
++    assert!(gw[0].fresh && gw[1].fresh);
++
++    // Claude/GPT group: 1970-01-01T00:00:00Z means unstarted -> 0% used, 0 elapsed, no "Jan 1".
++    let cw = parse_agy(&with_noise, "", "Claude and GPT models", now, now);
++    assert_eq!(cw.len(), 2);
++    assert_eq!(cw[0].name, "5h");
++    assert_eq!(cw[1].name, "week");
++    assert_eq!(cw[0].used_ratio, 0.0);
++    assert_eq!(cw[0].elapsed_ratio, 0.0);
++    assert_eq!(cw[1].used_ratio, 0.0);
++    assert_eq!(cw[1].elapsed_ratio, 0.0);
++    let cell = providers_quota_cell(&cw, now);
++    assert_eq!(cell, "5h 0%; wk 0%");
++    assert!(!cell.contains("Jan"));
++    assert!(reserve_hold(&cw, 15, now).is_none());
++}
++
++#[test]
++fn agy_entries_without_plan_share_budget_key_by_group() {
++    let e1 = RosterEntry {
++        provider: "gemini".into(),
++        engine: "agy".into(),
++        model: "gemini-4-carbon-high".into(),
++        ..Default::default()
++    };
++    let e2 = RosterEntry {
++        model: "gemini-4-neon-high".into(),
++        ..e1.clone()
++    };
++    let e3 = RosterEntry {
++        model: "gemini-4-hydrogen-high".into(),
++        ..e1.clone()
++    };
++    let e_claude = RosterEntry {
++        model: "claude-opus-5-5-high".into(),
++        ..e1.clone()
++    };
++
++    assert_eq!(budget_key(&e1), "agy-gemini");
++    assert_eq!(budget_key(&e2), "agy-gemini");
++    assert_eq!(budget_key(&e3), "agy-gemini");
++    assert_eq!(budget_key(&e_claude), "agy-claude-gpt");
++}
+diff --git a/crates/c3/src/cli/hook.rs b/crates/c3/src/cli/hook.rs
+index 4d4e8ef..5b8b11b 100644
+--- a/crates/c3/src/cli/hook.rs
++++ b/crates/c3/src/cli/hook.rs
+@@ -22,10 +22,19 @@ pub struct HookArgs {
+     /// re-hydration line); any other value, or none, prints the startup/resume output unchanged.
+     #[arg(long, default_value = "", hide = true)]
+     pub source: String,
++    /// Host output mode (`auto` and `claude-code` print plain lines; `antigravity` reads stdin JSON
++    /// and emits one `injectSteps` JSON line).
++    #[arg(long, value_enum, default_value_t = crate::hook::HookHost::Auto)]
++    pub host: crate::hook::HookHost,
+ }
+ 
+ /// Print the SessionStart line and return the process exit code (always 0, as the
+ /// plugin hook is: a session must never fail because a reviewer check did).
+ pub fn run(args: HookArgs) -> i32 {
+-    crate::hook::run(&args.collab_dir, &args.explain_command, &args.source)
++    crate::hook::run_for_host(
++        &args.collab_dir,
++        &args.explain_command,
++        &args.source,
++        args.host,
++    )
+ }
+diff --git a/crates/c3/src/consult/detach.rs b/crates/c3/src/consult/detach.rs
+index 0b755da..3f68910 100644
+--- a/crates/c3/src/consult/detach.rs
++++ b/crates/c3/src/consult/detach.rs
+@@ -708,19 +708,22 @@ pub fn start_detached_run(
+     if warnings.iter().any(|w| w == test_mode_line) {
+         println!("WARNING: {test_mode_line}");
+     }
+-    // (R30 wave-boundary compaction) one stderr hint so a Claude Code coordinator compacts its
+-    // context right here, at the wave boundary, instead of mid-review. The background is already
+-    // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`
+-    // background and `--panel-spec` members take other paths; `--dry-run --detach` is refused).
+-    eprintln!(
+-        "compact now (wave boundary): /compact keep the task {}, the detach id {} and the coordinator record; then `{}` on wake",
+-        o.task,
+-        paths.id8,
+-        c3_core::spelling::status_cmd(&o.task, collab_for_cmd.as_deref(), &paths.id8),
+-    );
++    let host = c3_core::host::coordinator_host();
++    if host != "antigravity" {
++        // (R30 wave-boundary compaction) one stderr hint so a Claude Code coordinator compacts its
++        // context right here, at the wave boundary, instead of mid-review. The background is already
++        // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`
++        // background and `--panel-spec` members take other paths; `--dry-run --detach` is refused).
++        eprintln!(
++            "compact now (wave boundary): /compact keep the task {}, the detach id {} and the coordinator record; then `{}` on wake",
++            o.task,
++            paths.id8,
++            c3_core::spelling::status_cmd(&o.task, collab_for_cmd.as_deref(), &paths.id8),
++        );
++    }
+     // (0.2.5) the operator's waiting rule, once more where the waiting begins (stderr, like the
+     // compaction hint above: stdout keeps the lines the plugin harness pins).
+-    eprintln!("{}", crate::hook::WAITING_NOTICE);
++    eprintln!("{}", crate::hook::waiting_notice(host));
+     0
+ }
+ 
+diff --git a/crates/c3/src/hook/mod.rs b/crates/c3/src/hook/mod.rs
+index b6f4ab9..cf39f47 100644
+--- a/crates/c3/src/hook/mod.rs
++++ b/crates/c3/src/hook/mod.rs
+@@ -28,6 +28,37 @@ use crate::providers::{resolve_codex_launcher, short_line, Options};
+ /// --detach` and `c3 work --detach` print on stderr when they start - where the waiting begins.
+ pub const WAITING_NOTICE: &str = "waiting rule (every session, with or without c3): before you end a turn while this runs, call ScheduleWakeup with delaySeconds 1800 and a one-line prompt saying what to check - a wake-up inside the cache lifetime keeps your context cached, a notice after a long idle gap makes you re-read it at full price";
+ 
++/// The Antigravity SessionStart waiting rule appended after the computed hook lines when
++/// `c3 hook --host antigravity` runs.
++pub const ANTIGRAVITY_WAITING_RULE: &str = "c3: WAITING RULE (Antigravity host). Anything you start in the background - a c3 panel or detached consultation, a c3 work run, a build - is waited for with the host's own notification: run `c3 consult --task <t> --wait --id <id>` / `c3 work --task <t> --wait --id <id>` as a background run_command (set NotificationTimeoutSeconds) and end your turn; you are woken when it exits. Do not poll in a loop and do not schedule cache-warming timers.";
++
++/// The Antigravity detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`
++/// when the coordinator host is `antigravity`.
++pub const ANTIGRAVITY_WAITING_NOTICE: &str = "waiting rule (Antigravity): do not poll and do not set cache-warming timers - start `c3 consult --task <task> --wait --id <id>` (or `c3 work --task <task> --wait --id <id>`) as a background run_command with NotificationTimeoutSeconds; you are woken when it exits, then read --status";
++
++/// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
++/// `c3 work --detach`).
++pub fn waiting_notice(host: &str) -> &'static str {
++    if host == "antigravity" {
++        ANTIGRAVITY_WAITING_NOTICE
++    } else {
++        WAITING_NOTICE
++    }
++}
++
++/// Host mode for `c3 hook --host`.
++#[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum HookHost {
++    #[default]
++    Auto,
++    #[value(name = "claude-code")]
++    ClaudeCode,
++    Antigravity,
++}
++
++/// Maximum stdin payload read by `c3 hook --host antigravity` (1 MiB).
++pub const MAX_HOOK_STDIN_BYTES: usize = 1024 * 1024;
++
+ /// The exact message the plugin prints when `codex` is not on PATH.
+ const CODEX_MISSING: &str =
+     "codex-consult: codex CLI not found on PATH - follow the setup-providers skill before consulting a reviewer";
+@@ -38,35 +69,55 @@ const CODEX_MISSING: &str =
+ /// own `consult --explain coordinate`). `source` is the SessionStart source (`startup`/`resume`/
+ /// `compact`); only `compact` adds the (R30) re-hydration line, so startup/resume stay unchanged.
+ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
++    run_for_host(collab_dir, explain_command, source, HookHost::Auto)
++}
++
++/// [`run`] with an explicit `--host` selection (`auto`/`claude-code` keep the plain-line stdout;
++/// `antigravity` reads stdin JSON, switches cwd to `cwd`/`workspacePaths[0]`, appends the
++/// Antigravity waiting rule, and prints one `injectSteps` JSON line).
++pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
++    match host {
++        HookHost::Auto | HookHost::ClaudeCode => {
++            for l in collect_lines(collab_dir, explain_command, source) {
++                println!("{l}");
++            }
++            0
++        }
++        HookHost::Antigravity => run_antigravity(collab_dir, explain_command),
++    }
++}
++
++fn collect_lines(collab_dir: &str, explain_command: &str, source: &str) -> Vec<String> {
+     // (0.2.5, S1) the hook never moves C3's project folder, whatever collab path it looks at
+     crate::state_dir::forbid_moves();
+-    // (0.2.5) every line goes out through `emit`: at most MAX_LINE_CHARS characters, cut at a
++    // (0.2.5) every line goes out through `Printed`: at most MAX_LINE_CHARS characters, cut at a
+     // character boundary - the SessionStart scripts forward the lines as they are; (F46-8) a line
+     // printed before (its whole text) is not printed again
+     let mut out = Printed::default();
+-    out.emit(&line(collab_dir));
+-    out.emit(&pointer_line(explain_command));
++    let mut lines = Vec::new();
++    lines.extend(out.lines(&line(collab_dir)));
++    lines.extend(out.lines(&pointer_line(explain_command)));
+     // (R30 wave-boundary compaction) after a compaction the coordinator has lost the in-context
+     // memory of who it is coordinating; restore it from the record it would itself write
+     // (CODEX_CONSULT_COORDINATOR, resolved against the roster) so it can pick its detached runs
+     // (the first line already names them) back up. Printed ONLY for the `compact` source.
+     if source.eq_ignore_ascii_case("compact") {
+         if let Some(l) = compaction_line() {
+-            out.emit(&l);
++            lines.extend(out.lines(&l));
+         }
+     }
+     // (wave 11) one extra line when C3 has a newer release on record: the cache is refreshed if it
+     // is stale (within the 3 s budget) and the check is on; any error, a disabled check or an
+     // up-to-date install prints nothing, so startup/resume/compact output is otherwise unchanged.
+     if let Some(l) = crate::update::hook_line(chrono::Utc::now()) {
+-        out.emit(&l);
++        lines.extend(out.lines(&l));
+     }
+     // (c3 maintain) one extra line when a finished maintenance pass has not been reported yet; the
+     // hook also starts a detached pass when one is due and the feature is on. Silent on any error,
+     // nothing printed when there is nothing to say, so startup/resume/compact output is otherwise
+     // unchanged and never blocked.
+     if let Some(l) = crate::maintain::hook_line(chrono::Utc::now()) {
+-        out.emit(&l);
++        lines.extend(out.lines(&l));
+     }
+     // (repo model settings) C3 repairs this repository's stale agent model pins and lets AGENTS.md
+     // follow the roster's successor, printing one line only when it changed something or could not
+@@ -74,7 +125,7 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
+     // child. No process at all is started (the root is found by walking up to `.git`), nothing is
+     // written outside the repo root, a file is replaced by rename, never written through.
+     if let Some(l) = crate::setup::repo_models::hook_line() {
+-        out.emit(&l);
++        lines.extend(out.lines(&l));
+     }
+     // (branches) one line when a branch or worktree has no recorded state, the default branch is
+     // unknown, or the start folder is not on the default branch. Default ON (`C3_BRANCH_CHECK=off`
+@@ -83,7 +134,7 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
+     // git repository - and (0.2.5, F02-6) all of its git calls share ONE deadline: past it the line
+     // is dropped, its git children are killed (R2, F13-5) and the hook goes on.
+     if let Some(l) = branch_line_within(branch_line_deadline()) {
+-        out.emit(&l);
++        lines.extend(out.lines(&l));
+     }
+     // (0.2.5, red CI) one line when the latest completed CI run of the default branch failed, read
+     // through `gh`: at most one call per repository and day (the attempt is cached in C3's state
+@@ -91,7 +142,103 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
+     // `"ci_check": false`, and inside a C3 child. (R4, F16-3) Every git and `gh` process of the check
+     // runs under ONE deadline (`ci_check::HOOK_DEADLINE`, 3 s) and is killed when it fires.
+     if let Some(l) = crate::ci_check::hook_line() {
+-        out.emit(&l);
++        lines.extend(out.lines(&l));
++    }
++    lines
++}
++
++fn antigravity_json_line(message: &str) -> String {
++    serde_json::json!({
++        "injectSteps": [
++            {
++                "systemMessage": {
++                    "systemMessage": message
++                }
++            }
++        ]
++    })
++    .to_string()
++}
++
++fn read_stdin_capped<R: std::io::Read>(reader: R, max_bytes: usize) -> Result<String, String> {
++    use std::io::Read;
++    let mut buf = Vec::new();
++    reader
++        .take((max_bytes as u64).saturating_add(1))
++        .read_to_end(&mut buf)
++        .map_err(|e| format!("reading stdin: {e}"))?;
++    if buf.len() > max_bytes {
++        return Err("stdin exceeds 1 MiB".to_string());
++    }
++    String::from_utf8(buf).map_err(|e| format!("stdin is not valid UTF-8: {e}"))
++}
++
++fn extract_antigravity_cwd(
++    obj: &serde_json::Map<String, serde_json::Value>,
++) -> Result<Option<String>, String> {
++    if let Some(v) = obj.get("cwd") {
++        if let Some(s) = v.as_str() {
++            let s = s.trim();
++            if !s.is_empty() {
++                return Ok(Some(s.to_string()));
++            }
++        } else if !v.is_null() {
++            return Err("hook input 'cwd' must be a string".to_string());
++        }
++    }
++    if let Some(v) = obj.get("workspacePaths") {
++        if let Some(arr) = v.as_array() {
++            if let Some(first) = arr.first() {
++                if let Some(s) = first.as_str() {
++                    let s = s.trim();
++                    if !s.is_empty() {
++                        return Ok(Some(s.to_string()));
++                    }
++                } else if !first.is_null() {
++                    return Err("hook input 'workspacePaths[0]' must be a string".to_string());
++                }
++            }
++        } else if !v.is_null() {
++            return Err("hook input 'workspacePaths' must be an array".to_string());
++        }
++    }
++    Ok(None)
++}
++
++fn run_antigravity(collab_dir: &str, explain_command: &str) -> i32 {
++    if crate::engines::in_c3_child() {
++        println!("{{}}");
++        return 0;
++    }
++    let res = (|| -> Result<String, String> {
++        use std::io::IsTerminal;
++        let stdin = std::io::stdin();
++        let raw = if stdin.is_terminal() {
++            String::new()
++        } else {
++            read_stdin_capped(stdin.lock(), MAX_HOOK_STDIN_BYTES)?
++        };
++        let trimmed = raw.trim();
++        let json_src = if trimmed.is_empty() { "{}" } else { trimmed };
++        let val: serde_json::Value =
++            serde_json::from_str(json_src).map_err(|e| format!("invalid hook JSON: {e}"))?;
++        let obj = val
++            .as_object()
++            .ok_or_else(|| "hook input must be a JSON object".to_string())?;
++        if let Some(dir) = extract_antigravity_cwd(obj)? {
++            std::env::set_current_dir(&dir)
++                .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
++        }
++        let mut lines = collect_lines(collab_dir, explain_command, "startup");
++        lines.push(ANTIGRAVITY_WAITING_RULE.to_string());
++        Ok(lines.join("\n"))
++    })();
++    match res {
++        Ok(msg) => println!("{}", antigravity_json_line(&msg)),
++        Err(reason) => {
++            let msg = format!("c3: hook check failed - {}", one_line(&reason));
++            println!("{}", antigravity_json_line(&msg));
++        }
+     }
+     0
+ }
+@@ -137,16 +284,9 @@ struct Printed {
+ }
+ 
+ impl Printed {
+-    /// Print one hook message: each of its lines (a message is one line; an inner line break starts
+-    /// a line of its own) that was not printed before, through [`capped_line`].
+-    fn emit(&mut self, text: &str) {
+-        for l in self.lines(text) {
+-            println!("{l}");
+-        }
+-    }
+-
+-    /// [`Printed::emit`]'s lines (F46-8): a line is a repeat when its WHOLE text was printed
+-    /// before - compared before the cap, so lines that differ past the cut are both printed.
++    /// Collect one hook message's lines (F46-8): each line (an inner line break starts a line of
++    /// its own) whose WHOLE text was not seen before — compared before the cap, so lines that
++    /// differ past the cut are both kept — formatted through [`capped_line`].
+     fn lines(&mut self, text: &str) -> Vec<String> {
+         text.split('\n')
+             .map(whole_line)
+@@ -500,4 +640,61 @@ mod tests {
+         assert_eq!(body.chars().count(), 120);
+         assert!(body.ends_with("..."));
+     }
++
++    #[test]
++    fn waiting_notice_varies_by_host() {
++        for h in ["claude-code", "unknown", "codex"] {
++            assert_eq!(waiting_notice(h), WAITING_NOTICE, "{h}");
++        }
++        assert_eq!(waiting_notice("antigravity"), ANTIGRAVITY_WAITING_NOTICE);
++        assert!(waiting_notice("antigravity").contains("NotificationTimeoutSeconds"));
++        assert!(!waiting_notice("antigravity").contains("ScheduleWakeup"));
++    }
++
++    #[test]
++    fn antigravity_stdin_and_cwd_parsing() {
++        let v: serde_json::Value = serde_json::json!({
++            "cwd": "/tmp/proj",
++            "workspacePaths": ["/tmp/other"],
++            "hookEventName": "SessionStart"
++        });
++        assert_eq!(
++            extract_antigravity_cwd(v.as_object().unwrap())
++                .unwrap()
++                .as_deref(),
++            Some("/tmp/proj")
++        );
++
++        let v2: serde_json::Value = serde_json::json!({
++            "workspacePaths": ["/tmp/ws0", "/tmp/ws1"]
++        });
++        assert_eq!(
++            extract_antigravity_cwd(v2.as_object().unwrap())
++                .unwrap()
++                .as_deref(),
++            Some("/tmp/ws0")
++        );
++
++        let v3: serde_json::Value = serde_json::json!({});
++        assert_eq!(
++            extract_antigravity_cwd(v3.as_object().unwrap()).unwrap(),
++            None
++        );
++
++        assert_eq!(
++            read_stdin_capped(&b""[..], MAX_HOOK_STDIN_BYTES).unwrap(),
++            ""
++        );
++        let too_big = vec![b'a'; MAX_HOOK_STDIN_BYTES + 1];
++        assert!(read_stdin_capped(&too_big[..], MAX_HOOK_STDIN_BYTES)
++            .unwrap_err()
++            .contains("1 MiB"));
++
++        let json_line = antigravity_json_line("line1\nline2");
++        let parsed: serde_json::Value = serde_json::from_str(&json_line).unwrap();
++        assert_eq!(
++            parsed["injectSteps"][0]["systemMessage"]["systemMessage"],
++            "line1\nline2"
++        );
++    }
+ }
+diff --git a/crates/c3/src/mcp/mod.rs b/crates/c3/src/mcp/mod.rs
+index b2c31aa..c71de13 100644
+--- a/crates/c3/src/mcp/mod.rs
++++ b/crates/c3/src/mcp/mod.rs
+@@ -91,9 +91,33 @@ fn write_frame<W: Write>(writer: &mut W, v: &Value) -> std::io::Result<()> {
+     writer.flush()
+ }
+ 
++/// Read-only MCP tools allowed when `c3 mcp` runs inside a C3 child (`C3_CHILD` set).
++/// Reason: an `agy` CLI reviewer loads the user's global Antigravity plugins, including C3's own
++/// MCP server, so write/consultation/finish tools must be hidden and refused there.
++const CHILD_READ_ONLY_TOOLS: &[&str] = &[
++    "c3_providers",
++    "c3_status",
++    "c3_router_explain",
++    "c3_router_replay",
++    "c3_findings_list",
++    "c3_findings_stats",
++    "c3_scoreboard",
++    "c3_telemetry_status",
++    "c3_index_stats",
++    "c3_index_query",
++];
++
++fn is_child_allowed_tool(name: &str) -> bool {
++    CHILD_READ_ONLY_TOOLS.contains(&name)
++}
++
+ /// Route one parsed JSON-RPC message. Returns `None` for notifications (no `id`),
+ /// which take no response.
+ pub fn handle_message(msg: &Value) -> Option<Value> {
++    handle_message_with_child(msg, crate::engines::in_c3_child())
++}
++
++fn handle_message_with_child(msg: &Value, in_child: bool) -> Option<Value> {
+     let method = msg
+         .get("method")
+         .and_then(Value::as_str)
+@@ -119,7 +143,7 @@ pub fn handle_message(msg: &Value) -> Option<Value> {
+             ))
+         }
+         "ping" => Some(rpc_result(id, json!({}))),
+-        "tools/list" => Some(rpc_result(id, json!({ "tools": tool_defs() }))),
++        "tools/list" => Some(rpc_result(id, json!({ "tools": tool_defs_for(in_child) }))),
+         "tools/call" => {
+             let name = params
+                 .get("name")
+@@ -129,7 +153,7 @@ pub fn handle_message(msg: &Value) -> Option<Value> {
+                 .get("arguments")
+                 .cloned()
+                 .unwrap_or_else(|| json!({}));
+-            let (text, is_error) = match call_tool(name, &args) {
++            let (text, is_error) = match call_tool_with_child(name, &args, in_child) {
+                 Ok(t) => (t, false),
+                 Err(t) => (t, true),
+             };
+@@ -253,7 +277,10 @@ fn canonicalize_best_effort(path: &Path) -> std::io::Result<PathBuf> {
+ // Tool dispatch: build the CLI argv, validate paths, run the child, format.
+ // ---------------------------------------------------------------------------
+ 
+-fn call_tool(name: &str, args: &Value) -> Result<String, String> {
++fn call_tool_with_child(name: &str, args: &Value, in_child: bool) -> Result<String, String> {
++    if in_child && !is_child_allowed_tool(name) {
++        return Err("refused inside a C3 child (C3_CHILD is set)".to_string());
++    }
+     let (argv, timeout) = build_argv(name, args)?;
+     let result = run_cli(&argv, timeout)?;
+     let text = format_result(&result);
+@@ -264,6 +291,28 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
+     }
+ }
+ 
++fn tool_defs_for(in_child: bool) -> Value {
++    let all = tool_defs();
++    if !in_child {
++        return all;
++    }
++    let filtered: Vec<Value> = all
++        .as_array()
++        .map(|items| {
++            items
++                .iter()
++                .filter(|t| {
++                    t.get("name")
++                        .and_then(Value::as_str)
++                        .is_some_and(is_child_allowed_tool)
++                })
++                .cloned()
++                .collect()
++        })
++        .unwrap_or_default();
++    Value::Array(filtered)
++}
++
+ /// Map a tool name + its JSON arguments to the `c3` CLI argv and a timeout.
+ /// Every path-shaped argument is checked for containment first.
+ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), String> {
+@@ -1905,4 +1954,42 @@ mod tests {
+         .unwrap();
+         assert!(argv.windows(2).any(|w| w[0] == "--target" && w[1] == "old"));
+     }
++
++    #[test]
++    fn inside_c3_child_lists_only_readonly_tools_and_refuses_others() {
++        let list = handle_message_with_child(&req(1, "tools/list", json!({})), true).unwrap();
++        let tools = list["result"]["tools"].as_array().unwrap();
++        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
++        assert_eq!(names, CHILD_READ_ONLY_TOOLS);
++
++        for refused_tool in [
++            "c3_consult",
++            "c3_panel",
++            "c3_findings_status",
++            "c3_rate",
++            "c3_pack",
++            "c3_explain",
++            "c3_snapshot",
++            "c3_finish_task",
++            "c3_fail_task",
++            "c3_manifest_edit",
++            "c3_unknown",
++        ] {
++            let reply = handle_message_with_child(
++                &req(
++                    2,
++                    "tools/call",
++                    json!({ "name": refused_tool, "arguments": {} }),
++                ),
++                true,
++            )
++            .unwrap();
++            assert_eq!(reply["result"]["isError"], true, "{refused_tool}: {reply}");
++            assert_eq!(
++                reply["result"]["content"][0]["text"],
++                "refused inside a C3 child (C3_CHILD is set)",
++                "{refused_tool}: {reply}"
++            );
++        }
++    }
+ }
+diff --git a/crates/c3/src/work/detach.rs b/crates/c3/src/work/detach.rs
+index f8b5b15..ea2fa89 100644
+--- a/crates/c3/src/work/detach.rs
++++ b/crates/c3/src/work/detach.rs
+@@ -177,7 +177,10 @@ pub fn start_detached(o: &Options, pre: &Prepared, id: &str, rec_dir: &Path) ->
+     );
+     // (0.2.5) the operator's waiting rule, where the waiting begins (stderr: stdout keeps the
+     // lines callers parse).
+-    eprintln!("{}", crate::hook::WAITING_NOTICE);
++    eprintln!(
++        "{}",
++        crate::hook::waiting_notice(c3_core::host::coordinator_host())
++    );
+     0
+ }
+ 
+diff --git a/crates/c3/tests/scrub_markers.rs b/crates/c3/tests/scrub_markers.rs
+index 8daa758..d1a605a 100644
+--- a/crates/c3/tests/scrub_markers.rs
++++ b/crates/c3/tests/scrub_markers.rs
+@@ -31,6 +31,16 @@ fn seeded_names() -> Vec<String> {
+     ] {
+         v.push(z.to_string());
+     }
++    for a in [
++        "ANTIGRAVITY_AGENT",
++        "ANTIGRAVITY_CONVERSATION_ID",
++        "ANTIGRAVITY_LS_ADDRESS",
++        "ANTIGRAVITY_CSRF_TOKEN",
++        "ANTIGRAVITY_PROJECT_ID",
++        "ANTIGRAVITY_TRAJECTORY_ID",
++    ] {
++        v.push(a.to_string());
++    }
+     v
+ }
+ 
+@@ -41,11 +51,12 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+     for name in seeded_names() {
+         std::env::set_var(&name, seed(&name));
+     }
+-    // KEPT: the operator's own settings and the plugin roots are NOT markers (exact names only,
+-    // never the whole CLAUDE_CODE_ prefix).
++    // KEPT: the operator's own settings, plugin roots and AGY_ACCOUNT are NOT markers (never
++    // the whole CLAUDE_CODE_ or AGY_ prefix).
+     std::env::set_var("CLAUDE_CODE_USE_BEDROCK", "KEEP-BEDROCK-27b");
+     std::env::set_var("CLAUDE_PLUGIN_ROOT", "KEEP-ROOT-27b");
+     std::env::set_var("CLAUDE_PLUGIN_DATA", "KEEP-DATA-27b");
++    std::env::set_var("AGY_ACCOUNT", "KEEP-AGY-ACCOUNT-1");
+ 
+     // Launch a plain env-dump helper (NOT a reviewer) through the reviewer scrub.
+     let mut cmd = if cfg!(windows) {
+@@ -81,6 +92,10 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+         dump.contains("KEEP-DATA-27b"),
+         "CLAUDE_PLUGIN_DATA must survive the scrub"
+     );
++    assert!(
++        dump.contains("KEEP-AGY-ACCOUNT-1"),
++        "AGY_ACCOUNT must survive the scrub"
++    );
+ 
+     // `host_marker_names` reports the NAMES only (sorted), never a value — the ledger value.
+     let names = c3_core::host::host_marker_names();
+@@ -90,8 +105,10 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+             "host_marker_names must list {name} when it is set"
+         );
+     }
++    assert!(names.iter().any(|n| n == "ANTIGRAVITY_CSRF_TOKEN"));
+     assert!(!names.iter().any(|n| n == "CLAUDE_CODE_USE_BEDROCK"));
+     assert!(!names.iter().any(|n| n == "CLAUDE_PLUGIN_ROOT"));
++    assert!(!names.iter().any(|n| n == "AGY_ACCOUNT"));
+ 
+     // Cleanup so no other test in this binary inherits the seeds.
+     for name in seeded_names() {
+@@ -100,4 +117,5 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+     std::env::remove_var("CLAUDE_CODE_USE_BEDROCK");
+     std::env::remove_var("CLAUDE_PLUGIN_ROOT");
+     std::env::remove_var("CLAUDE_PLUGIN_DATA");
++    std::env::remove_var("AGY_ACCOUNT");
+ }
+diff --git a/docs/hosts.md b/docs/hosts.md
+new file mode 100644
+index 0000000..0d3a899
+--- /dev/null
++++ b/docs/hosts.md
+@@ -0,0 +1,100 @@
++# Coordinator Hosts (`claude-code` and `antigravity`)
++
++C3 supports coordinating consultations, panels, and `c3 work` runs from multiple host applications — **Claude Code** (`claude-code`) and **Antigravity** (`antigravity`), as well as Codex CLI (`codex`) or a plain shell (`unknown`).
++
++## Host detection
++
++`c3_core::host::coordinator_host_from` resolves the coordinator host in this order:
++
++1. `C3_HOST` environment variable, when set to one of `claude-code`, `antigravity`, `codex`, or `unknown`.
++2. Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` non-empty, or `AI_AGENT` starting with `claude-code`) → `claude-code`.
++3. Antigravity markers (`ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty) → `antigravity`.
++4. `CODEX_SESSION_ID` non-empty → `codex`.
++5. Otherwise → `unknown`.
++
++Every consultation ledger entry records `coordinator.host`, `host_by` (`markers` or `none`), and `source`.
++
++## Environment scrubbing and child safety
++
++Reviewer and worker children (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `c3 work`, and launcher probes) must never inherit the coordinator's session identity, messaging sockets, or language-server credentials:
++
++- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` marker variables.
++- `HOST_MARKER_PREFIXES` removes `CODEX_SANDBOX`, `ZCODE_`, and `ANTIGRAVITY_` (so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, etc. never leak into children).
++- Operator settings and account selectors such as `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_USE_BEDROCK` are **kept**.
++- Scrubbed variable **names** (never values) are recorded in the ledger's `child_env_scrubbed` field.
++- Every child process launched by C3 gets `C3_CHILD=1`.
++
++### `c3 mcp` inside a C3 child
++
++An `agy` CLI reviewer loads the user's global Antigravity plugins, including C3's own MCP server (`c3 mcp`). When `C3_CHILD` is active (`in_c3_child()`):
++
++- `tools/list` exposes only the read-only inspection tools (`c3_providers`, `c3_status`, `c3_router_explain`, `c3_router_replay`, `c3_findings_list`, `c3_findings_stats`, `c3_scoreboard`, `c3_telemetry_status`, `c3_index_stats`, `c3_index_query`).
++- `tools/call` on any other tool returns an MCP error: `refused inside a C3 child (C3_CHILD is set)`.
++
++## Hook format (`c3 hook`)
++
++- **Claude Code / default (`c3 hook`, `--host auto`, `--host claude-code`)**:
++  Invoked via `plugin/hooks/hooks.json` → `c3-hook.ps1` / `c3-hook.sh`. Prints plain-text lines to stdout (`codex-consult: ...`, `c3: ...`, `CI: ...`, plus R30 compaction re-hydration when `--source compact`), capped at 400 characters per line.
++- **Antigravity (`c3 hook --host antigravity`)**:
++  Invoked via `plugin/hooks.json`. Because Antigravity starts the hook with `cwd` set to the plugin directory, `c3 hook --host antigravity`:
++  1. Prints `{}` and exits `0` immediately when `in_c3_child()` is true.
++  2. Reads stdin JSON (up to 1 MiB, skipping if stdin is a TTY, treating empty stdin as `{}`).
++  3. Extracts `cwd`, else `workspacePaths[0]`, else keeps the current directory, and `set_current_dir`s there before resolving the repo root and `.collab`.
++  4. Computes the startup hook lines and appends the Antigravity waiting rule.
++  5. Prints a single JSON line: `{"injectSteps":[{"systemMessage":{"systemMessage":"<lines joined by \\n>"}}]}` (or `c3: hook check failed - <reason>` in the same shape on error), always exiting `0`.
++
++## Waiting means and detach notices
++
++- **Claude Code (`claude-code`, `codex`, `unknown`)**:
++  - Uses `ScheduleWakeup` (`delaySeconds: 1800`) to keep prompt cache warm while background work runs, plus `Monitor` / `--wait` or `--status`.
++  - `c3 consult --detach` prints the R30 `compact now (wave boundary): /compact ...` hint and `WAITING_NOTICE` to stderr; `c3 work --detach` prints `WAITING_NOTICE` to stderr.
++- **Antigravity (`antigravity`)**:
++  - Uses Antigravity's native background command notification: run `c3 consult --task <task> --wait --id <id>` or `c3 work --task <task> --wait --id <id>` as a background `run_command` with `NotificationTimeoutSeconds`, then end the turn and wait for wake-up; do not poll in a loop or set cache-warming timers.
++  - `c3 consult --detach` omits the R30 `/compact` line (the agent cannot run `/compact`) and prints the Antigravity `waiting_notice` to stderr.
++
++## Dual-host `plugin/` layout
++
++The `plugin/` directory packages both hosts from one tree with shared skills and templates:
++
++```
++plugin/
++├── .claude-plugin/plugin.json       # Claude Code plugin manifest
++├── hooks/
++│   ├── hooks.json                   # Claude Code SessionStart hook config
++│   ├── c3-hook.ps1                  # Windows wrapper calling `c3 hook`
++│   └── c3-hook.sh                   # POSIX wrapper calling `c3 hook`
++├── .antigravity-plugin/plugin.json  # Antigravity plugin manifest
++├── hooks.json                       # Antigravity SessionStart (`c3 hook --host antigravity`)
++├── mcp_config.json                  # Antigravity MCP server (`c3 mcp`)
++├── rules/AGENTS.md                  # Antigravity host waiting & workflow rule
++├── skills/                          # Shared host-neutral skills (consult, coordinate, setup-providers, c3-scout, c3-fetch)
++└── templates/                       # Shared brief and role templates
++```
++
++## Installing for each host
++
++Ensure the `c3` binary is built and on `PATH` (e.g. `cargo install --path crates/c3-cli --force`).
++
++### Claude Code
++
++From a Claude Code session or terminal:
++
++```text
++claude plugin marketplace add <path to C3 checkout>
++claude plugin install c3@c3
++```
++
++### Antigravity
++
++Register the `plugin/` subdirectory of your C3 checkout in `~/.gemini/config/plugins.json` (on macOS/Linux use `~/C3`; on Windows use a forward-slash absolute path such as `C:/Users/<user>/C3`, since `~/` is not expanded on Windows):
++
++```json
++{
++  "entries": [
++    {
++      "path": "C:/Users/<user>/C3",
++      "include_only": ["plugin"]
++    }
++  ]
++}
++```
+diff --git a/opencode.json b/opencode.json
+deleted file mode 100644
+index 380a1e1..0000000
+--- a/opencode.json
++++ /dev/null
+@@ -1,24 +0,0 @@
+-{
+-  "instructions": [
+-    "AGENTS.md"
+-  ],
+-  "permission": {
+-    "read": "allow",
+-    "edit": "allow",
+-    "glob": "allow",
+-    "grep": "allow",
+-    "list": "allow",
+-    "bash": "allow",
+-    "task": "allow",
+-    "skill": "allow",
+-    "lsp": "allow",
+-    "todoread": "allow",
+-    "todowrite": "allow",
+-    "webfetch": "allow",
+-    "websearch": "allow",
+-    "codesearch": "allow",
+-    "external_directory": "allow",
+-    "doom_loop": "allow",
+-    "*": "allow"
+-  }
+-}
+diff --git a/plugin/.antigravity-plugin/plugin.json b/plugin/.antigravity-plugin/plugin.json
+new file mode 100644
+index 0000000..796f218
+--- /dev/null
++++ b/plugin/.antigravity-plugin/plugin.json
+@@ -0,0 +1,17 @@
++{
++  "name": "c3",
++  "displayName": "C3",
++  "description": "C3 reviewer bridge and coordinator toolkit for Antigravity: consult a roster of read-only reviewers from other labs (single or routed panels), run roster models as workers, track findings, and finish tasks through c3 finish. Needs the c3 binary on PATH.",
++  "version": "0.2.5",
++  "author": {
++    "name": "xelth-com",
++    "url": "https://xelth.com"
++  },
++  "homepage": "https://github.com/xelth-com/C3",
++  "repository": "https://github.com/xelth-com/C3",
++  "suggestedPrompts": [
++    "Show which C3 reviewers are available right now",
++    "Run a C3 diff-review panel on my current branch",
++    "Start a C3 worker on this task with a cheap model"
++  ]
++}
+diff --git a/plugin/.claude-plugin/plugin.json b/plugin/.claude-plugin/plugin.json
+index e366a5d..e5673c3 100644
+--- a/plugin/.claude-plugin/plugin.json
++++ b/plugin/.claude-plugin/plugin.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "c3",
+   "displayName": "C3",
+-  "description": "Runs the `c3` binary as a read-only reviewer bridge from Claude Code and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id), with per-reviewer thread lineages, a fail-closed provider preflight, a reviewer roster, a routed review panel (detach/status/wait/kick), four engines (Codex, Gemini through agy, Meta Muse through muse, and an OpenRouter/API path through a native http engine), usefulness ratings and a scoreboard, sanitizing packs and explainers, a local code index and telemetry-driven panel routing; a SessionStart hook and five skills (consult, coordinate, setup-providers, c3-scout, c3-fetch). Needs the `c3` binary on PATH or CLAUDE_PLUGIN_ROOT-relative, git, and the Codex CLI signed in to ChatGPT or given a [model_providers] table whose env key the user sets.",
++  "description": "Runs the `c3` binary as a read-only reviewer bridge from Claude Code and Antigravity and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id), with per-reviewer thread lineages, a fail-closed provider preflight, a reviewer roster, a routed review panel (detach/status/wait/kick), four engines (Codex, Gemini through agy, Meta Muse through muse, and an OpenRouter/API path through a native http engine), usefulness ratings and a scoreboard, sanitizing packs and explainers, a local code index and telemetry-driven panel routing; a SessionStart hook and five skills (consult, coordinate, setup-providers, c3-scout, c3-fetch). Needs the `c3` binary on PATH or plugin-root-relative, git, and the Codex CLI signed in to ChatGPT or given a [model_providers] table whose env key the user sets.",
+   "version": "0.2.5",
+   "author": {
+     "name": "xelth-com",
+diff --git a/plugin/hooks.json b/plugin/hooks.json
+new file mode 100644
+index 0000000..c46a9eb
+--- /dev/null
++++ b/plugin/hooks.json
+@@ -0,0 +1,11 @@
++{
++  "c3-session": {
++    "SessionStart": [
++      {
++        "type": "command",
++        "command": "c3 hook --host antigravity",
++        "timeout": 20
++      }
++    ]
++  }
++}
+diff --git a/plugin/mcp_config.json b/plugin/mcp_config.json
+new file mode 100644
+index 0000000..9d7acee
+--- /dev/null
++++ b/plugin/mcp_config.json
+@@ -0,0 +1,8 @@
++{
++  "mcpServers": {
++    "c3": {
++      "command": "c3",
++      "args": ["mcp"]
++    }
++  }
++}
+diff --git a/plugin/rules/AGENTS.md b/plugin/rules/AGENTS.md
+new file mode 100644
+index 0000000..efcb327
+--- /dev/null
++++ b/plugin/rules/AGENTS.md
+@@ -0,0 +1,10 @@
++# C3 in Antigravity
++
++C3 (`c3` on PATH, MCP server `c3`) is this machine's reviewer bridge and task toolkit. If C3 started you as a reviewer or worker (your prompt says so), this rule does not apply - follow your prompt.
++
++- Consultations and panels: follow the `consult` skill; coordinator-wide rules are the `coordinate` skill. Run `c3 providers --short` before planning reviewers.
++- Waiting: a detached run (`c3 consult --detach`, `--panel --detach`, `c3 work --detach`) is waited for with `c3 consult --task <t> --wait --id <id>` (or `c3 work --task <t> --wait --id <id>`) started as a background run_command with NotificationTimeoutSeconds; end the turn and you are woken when it exits. Do not poll in a loop and do not set cache-warming timers. Use `--status` for a one-off look.
++- Live-member rule: while an `agy` or `muse` reviewer runs, write nothing in the working tree or the collab directory and run no git command.
++- Workers: a roster model through `c3 work` (near-free: `--provider meta`; ordinary coding: the GLM/DeepSeek endpoint workers; complex: `openai :: gpt-6.2-sol`), or the host's own subagents. Brief once, precisely; verify the report yourself.
++- Finishing: commit only through `c3 finish` (or the `c3_finish_task` tool); a blocked task is `c3 fail`. Never push unless the operator asks.
++- Terminal sandbox: if `c3` or `agy` fails with "Access is denied" under `~/.gemini/antigravity-cli`, the terminal sandbox blocked it - report it to the operator; do not work around it.
+diff --git a/plugin/skills/consult/SKILL.md b/plugin/skills/consult/SKILL.md
+index 00bd09d..0975ab3 100644
+--- a/plugin/skills/consult/SKILL.md
++++ b/plugin/skills/consult/SKILL.md
+@@ -15,7 +15,7 @@ default and **you keep the final word**. Every consultation leaves two files you
+ groups one conversation: reuse the id and the thread continues.
+ 
+ The full flag surface, the engines (codex / agy / muse / claude / grok / kimi / http), the panel, and detach/status/
+-wait/kick mechanics are in **`${CLAUDE_PLUGIN_ROOT}/skills/consult/reference.md`** — read it
++wait/kick mechanics are in **`reference.md` next to this file** — read it
+ before running a panel, a background run, or a non-codex engine. `c3 consult --help` is always
+ the authoritative current list. Coordinator-wide rules (workers, waves, the live-member rule)
+ are the `coordinate` skill.
+@@ -64,10 +64,10 @@ ledger's `quota` and `tokens` say what each run spent (`docs/port/wave8-quota.md
+ 
+ ## 1. Write the brief
+ 
+-Write it yourself, in English, to `.collab/<task>/handoffs/<NN>-claude-<slug>.md` — `<NN>` is
+-the next free 2-digit prefix (`c3 consult` picks the next one for its reply). Start from
+-`${CLAUDE_PLUGIN_ROOT}/templates/brief-framing.md` (framing/decision/stuck) or
+-`brief-review.md` (checkpoint/core-contract/acceptance/diff-review). Keep it to **one page**.
++Write it yourself, in English, to `.collab/<task>/handoffs/<NN>-<coordinator>-<slug>.md` — `<NN>` is
++the next free 2-digit prefix (`c3 consult` picks the next one for its reply), and `<coordinator>` defaults to `claude` (override with `--brief-prefix` or `CODEX_CONSULT_BRIEF_PREFIX`). Start from
++the plugin's `templates/` folder (`brief-framing.md` for framing/decision/stuck, or
++`brief-review.md` for checkpoint/core-contract/acceptance/diff-review). Keep it to **one page**.
+ On a resume, write it as a **delta since the last review** plus pointers, but state the CURRENT
+ invariants explicitly. Do not paste the brief body into `--prompt`: the reviewer reads the
+ file; the prompt only points at it.
+@@ -84,7 +84,7 @@ out of the brief too.
+ One reviewer:
+ 
+ ```
+-c3 consult --task <task> --mode fork --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-claude-<slug>.md --prompt "<one-line ask>" --reply-name <slug>
++c3 consult --task <task> --mode fork --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-<coordinator>-<slug>.md --prompt "<one-line ask>" --reply-name <slug>
+ ```
+ 
+ On the FIRST consultation of a task, leave `--mode` out (auto) or pass `--mode new`. A specific
+@@ -145,7 +145,7 @@ Muse and Grok expose none, so their limits are known only from `failed: quota` o
+ A panel (same brief to several roster reviewers, sized by purpose, seated by track record):
+ 
+ ```
+-c3 consult --task <task> --panel --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-claude-<slug>.md --reply-name <slug> [--detach]
++c3 consult --task <task> --panel --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-<coordinator>-<slug>.md --reply-name <slug> [--detach]
+ ```
+ 
+ Add `--require`, `--role`/`--roles`, `--topic`, `--panel-size`, `--panel-all` as needed — see
+@@ -184,7 +184,7 @@ resume it instead.
+ 
+ ## The operator's council (role split)
+ 
+-Treat every reviewer in play — Claude (this coordinator) and each reviewer — as a council:
++Treat every reviewer in play — the coordinator and each reviewer — as a council:
+ 
+ - **The coordinator is an equal participant and the judge by default**; its own ideas are on
+   the table. Hand the judge role to a reviewer only through a deliberate `--purpose decision`
+@@ -196,7 +196,7 @@ Treat every reviewer in play — Claude (this coordinator) and each reviewer —
+ - **A provider without a credential or tokens is not used.** **Acceptance authority stays with
+   the reviewer who raised the findings** — a stand-in's ACCEPT is recorded, the tag waits.
+ 
+-A fresh-context verifier of Claude's own family (mechanics: build/lint/test wiring, does the
++A fresh-context verifier of the coordinator's own family (mechanics: build/lint/test wiring, does the
+ code do what the summary claims) is an orthogonal division of labour from the reviewer
+ (protocol/state-machine correctness, naming what the evidence does not show) — either may
+ challenge the other.
+@@ -205,7 +205,7 @@ challenge the other.
+ 
+ 1. **Read-only by default.** `--sandbox workspace-write` only when the user made the reviewer
+    the author of a stage; `danger-full-access` is refused with no override.
+-2. **Claude keeps the final word.** A consultation is evidence, not an instruction.
++2. **The coordinator keeps the final word.** A consultation is evidence, not an instruction.
+ 3. **Project isolation.** Everything is scoped to the git repository you run from; the parent
+    thread for fork/resume comes only from THAT repository's `sessions.json`. Never pass a
+    `--thread` from another project, never point a brief outside the repository.
+diff --git a/plugin/skills/coordinate/SKILL.md b/plugin/skills/coordinate/SKILL.md
+index da230fc..663f2b6 100644
+--- a/plugin/skills/coordinate/SKILL.md
++++ b/plugin/skills/coordinate/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: coordinate
+-description: How the coordinator drives the c3 reviewer bridge from a Claude Code session - the invariants, the live-member rule, the bridge's own background means (--detach / --status / --wait / --kick), the coordinator record (CODEX_CONSULT_COORDINATOR), the worker-tier contract, and the supporting c3 commands (pack, explain, snapshot, index, router). Read it when running c3 as a coordinator session, not as a one-off consultation.
++description: How the coordinator drives the c3 reviewer bridge from a coordinator session - the invariants, the live-member rule, the bridge's own background means (--detach / --status / --wait / --kick), the coordinator record (CODEX_CONSULT_COORDINATOR), the worker-tier contract, and the supporting c3 commands (pack, explain, snapshot, index, router). Read it when running c3 as a coordinator session, not as a one-off consultation.
+ argument-hint: "[what you are coordinating]"
+ allowed-tools: Bash(c3:*), Read, Glob, Grep
+ disable-model-invocation: false
+@@ -8,6 +8,12 @@ disable-model-invocation: false
+ 
+ # Coordinate (c3)
+ 
++This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
++
++In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
++
++### In Claude Code
++
+ **WAITING RULE - the operator's standing instruction, for every session, with or without c3 (not
+ limited to c3 work).** Before you end a turn while anything of yours is still running in the
+ background - a subagent, a build or test run, a c3 panel or detached consultation, a peer session -
+@@ -19,12 +25,6 @@ nothing is. This overrides the `ScheduleWakeup` tool's own advice against cache-
+ its "/loop only" wording. (The SessionStart hook prints the same rule; the details of the wake
+ cycle are under *Wait without blocking* below.)
+ 
+-The C3 port supports one coordinator host: **Claude Code**. This skill is the coordination
+-layer over the `c3` binary. (The multi-host coordination story — Codex CLI, Z Code, Kimi Code,
+-a plain shell — stays with the `codex-consult` PowerShell bridge and is deliberately not ported
+-here.) The consultation procedure itself is the `consult` skill; wiring reviewers is
+-`setup-providers`.
+-
+ ## Invariants
+ 
+ - **You are the coordinator and the judge by default.** Workers execute, reviewers advise, you
+@@ -38,42 +38,15 @@ here.) The consultation procedure itself is the `consult` skill; wiring reviewer
+ - **A reviewer sees the repository, not your knowledge base.** It never reads the project's
+   knowledge base behind MCP or your memory (C3 hands it no credential and fetches nothing for it):
+   quote in the brief what it needs, and leave out a topic the project keeps from panels.
+-- **Long suites and the host's memory reaper.** Claude Code stops background shells under memory
+-  pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that
+-  kill, not the code: run a long suite in the foreground, one test binary at a time, or start
+-  Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` before relying on a background
+-  run's verdict.
+-- **Wait without blocking; keep the prompt cache warm.** Poll a state file or `c3 consult --task
+-  <task> --status`; never sit in a blocking foreground wait longer than the shell tool's limit.
+-  After the cache's lifetime the next request re-writes the whole context, so a large context
+-  must not go cold by oversight.
+-  - *Running work* (keeps the wake armed, idle count zero): a worker or subagent that has not
+-    reported; a detached consultation or panel (start `c3 consult --task <task> --wait` in the
+-    background - its exit is the signal - or poll `--status`); a long shell job (a suite, a
+-    build); a window you gave another session, until it says it is done; an operator step with a
+-    named end ("I install it and come back"); a cooldown with a named end (a provider's
+-    `retry_after`, a quota window). Idle is only: none of these, and nothing can be done without
+-    the operator.
+-  - *The means in Claude Code:* a Monitor or a background wait is the primary signal; the
+-    `ScheduleWakeup` tool is the heartbeat - 30 minutes (1800 s), armed at the first
+-    delegation or wait of the session and kept while running work goes on. Every wake: small
+-    reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing
+-    finished. Anything finished or needing action is activity: act, and the idle count restarts.
+-  - *Idle:* idle wake 1 - one line in the state file ("idle since <time>"); idle wake 2 - write
+-    the handover on disk, stop the wakeups, and tell the operator in one line the cheap ways
+-    back: a fresh session from the state file; `/compact` is the operator's to run.
+-  - *Compaction* only at a wave boundary (the report is read, the state is on disk) and only
+-    while the cache is warm. In Claude Code the agent has no means to compact itself: while work
+-    runs, keep the context warm however long the wait; when idle, hand over as above.
+-  - *(R30) The bridge marks the boundary and re-hydrates.* Right after a detached launch
+-    (`c3 consult --detach`, `--panel --detach`, the MCP `c3_panel` tool) the bridge prints one
+-    `compact now (wave boundary): /compact keep the task ..., the detach id ... and the coordinator
+-    record; then \`c3 consult --task ... --status --id ...\` on wake` line to stderr — the one safe
+-    point to compact, with the background already spawned. Run that `/compact` keeping exactly the
+-    task, the detach id and the coordinator record. On the next turn the SessionStart hook fires
+-    on the `compact` source and prints the coordinator identity it recovers from
+-    `CODEX_CONSULT_COORDINATOR` plus the detached runs still in flight, so a compacted session can
+-    resume the wave with `c3 consult --status`.
++- **Wait without blocking.** Poll a state file or `c3 consult --task <task> --status`, or use the host's background-wait notification (`c3 consult --task <task> --wait`); never sit in a blocking foreground wait longer than the shell tool's limit.
++  - *Running work:* a worker or subagent that has not reported; a detached consultation or panel (start `c3 consult --task <task> --wait` in the background - its exit is the signal - or read `--status`); a long shell job (a suite, a build); a window you gave another session, until it says it is done; an operator step with a named end ("I install it and come back"); a cooldown with a named end (a provider's `retry_after`, a quota window). Idle is only: none of these, and nothing can be done without the operator.
++  - **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
++  - **In Claude Code:**
++    - *Long suites and the host's memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` before relying on a background run's verdict.
++    - *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; the `ScheduleWakeup` tool is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while running work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
++    - *Idle:* idle wake 1 - one line in the state file ("idle since <time>"); idle wake 2 - write the handover on disk, stop the wakeups, and tell the operator in one line the cheap ways back: a fresh session from the state file; `/compact` is the operator's to run.
++    - *Compaction* only at a wave boundary (the report is read, the state is on disk) and only while the cache is warm. In Claude Code the agent has no means to compact itself: while work runs, keep the context warm however long the wait; when idle, hand over as above.
++    - *(R30) The bridge marks the boundary and re-hydrates.* Right after a detached launch (`c3 consult --detach`, `--panel --detach`, the MCP `c3_panel` tool) the bridge prints one `compact now (wave boundary): /compact keep the task ..., the detach id ... and the coordinator record; then \`c3 consult --task ... --status --id ...\` on wake` line to stderr — the one safe point to compact, with the background already spawned. Run that `/compact` keeping exactly the task, the detach id and the coordinator record. On the next turn the SessionStart hook fires on the `compact` source and prints the coordinator identity it recovers from `CODEX_CONSULT_COORDINATOR` plus the detached runs still in flight, so a compacted session can resume the wave with `c3 consult --status`.
+ - **Rate every consultation** once its reply is read (`c3 findings --task <task> --rate <n>
+   --useful yes|partly|no`). A routed panel draws its seats from these marks.
+ - **Ask the operator before going on without a required reviewer** — when one the topic needs is
+@@ -92,13 +65,13 @@ done, then write what you queued. (The `http` engine never touches the machine 
+ 
+ - The coordinator's session identity never reaches a reviewer child. `c3` scrubs the host
+   markers (`CODEX_SESSION_ID`, the `CLAUDE_CODE_*` session ids, the messaging socket and token,
+-  `CLAUDE_PID`, `CLAUDE_EFFORT`, every `CODEX_SANDBOX*`, and the `ZCODE_*` / `ZCODE_PLUGIN*`)
+-  from every reviewer CLI and launcher probe. The ledger records the removed NAMES in
+-  `child_env_scrubbed`, never a value. The operator's own settings, the plugin roots and the
+-  provider keys are kept.
++  `CLAUDE_PID`, `CLAUDE_EFFORT`, every `CODEX_SANDBOX*`, every `ZCODE_*`, and every `ANTIGRAVITY_*`)
++  from every reviewer CLI, worker CLI and launcher probe. The ledger records the removed NAMES in
++  `child_env_scrubbed`, never a value. The operator's own settings, `AGY_ACCOUNT`, the plugin roots
++  and the provider keys are kept.
+ - The coordinator's identity is recorded once per run in the ledger `coordinator`
+-  `{provider, model, engine, host, source}`. `host` is `claude-code` when the Claude Code
+-  markers are present, else `unknown`. Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
++  `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `codex`, or
++  `unknown` (override with `C3_HOST=claude-code|antigravity|codex|unknown`). Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
+   (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
+   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
+   refusal), and an unparseable value is refused before anything starts. Keep the operator's value
+@@ -144,8 +117,8 @@ each source file whose `#[cfg(test)]` module it may extend. Read `patch.diff` an
+ **Worker quota (`c3 work --resume` / `--kick`).** A worker that runs out of its provider's usage
+ limit is parked, not failed: `--status` shows `quota` (or `waiting_quota` while a detached run
+ sleeps, which reads as running). A foreground run prints the `resume_at` time and the exact
+-`c3 work --task <t> --resume <id>` line and exits 3 — schedule a `ScheduleWakeup` for that time
+-instead of blocking, then resume it. A detached run resumes itself when the window reopens (it
++`c3 work --task <t> --resume <id>` line and exits 3 — in Claude Code schedule a `ScheduleWakeup`
++for that time instead of blocking, then resume it. A detached run resumes itself when the window reopens (it
+ sleeps until `resume_at`); `c3 work --kick [--id <id>]` forces it now (or resumes a foreground
+ quota run directly). Resumes are capped by `--max-resumes` (default 3); past the cap the run is
+ `quota` with `exhausted: true` and needs a human.
+@@ -209,6 +182,10 @@ as leftovers, the SessionStart line names them, and `c3 finish` notes them after
+ 
+ ## Worker-tier contract
+ 
++In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
++
++### In Claude Code
++
+ Pick the tier by what the task needs; the names stay, the models behind them change.
+ 
+ - **Deep reasoning that needs judgment** (`opus-worker`) — novel code, multi-file debugging,
+diff --git a/plugin/skills/setup-providers/SKILL.md b/plugin/skills/setup-providers/SKILL.md
+index eee29f7..3c165c2 100644
+--- a/plugin/skills/setup-providers/SKILL.md
++++ b/plugin/skills/setup-providers/SKILL.md
+@@ -103,7 +103,7 @@ Conventions:
+ - Only in the user-level `<codex home>/config.toml`: the bridge reads no other Codex
+   config, so a table anywhere else is invisible to its identity and preflight.
+ 
+-Then tell the user to set the key themselves and restart Claude Code (a running session
++Then tell the user to set the key themselves and restart your host session (Claude Code or Antigravity; a running session
+ does not see a variable set after it started):
+ 
+ - Windows: `setx ZAI_API_KEY "<key>"` in their own terminal
+@@ -387,7 +387,7 @@ Expect exit `0`, a first line `codex config: <path>`, then `endpoint health: <re
+ declared models)  -`, then (with a roster) `roster: <path> -> would select <provider> ::
+ <model>` and `availability: all <n> reviewers available`. For the one-line view, run
+ `c3 providers --short`. Other verdicts — the roster walk's own: `unavailable (missing:
+-env <NAME> not set)` (not set, or Claude Code not restarted), `unavailable (usage limit
++env <NAME> not set)` (not set, or host session not restarted), `unavailable (usage limit
+ until <iso>)`, `unknown (<reason>)` (login check failed, or the config cannot be
+ scanned). Exit `1` means an unusable roster, or a `CODEX_CONSULT_ROSTER` file that does
+ not exist; the message names it. Per provider: `c3 providers --provider <name>` (exit `0`

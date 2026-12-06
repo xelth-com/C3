@@ -30,11 +30,11 @@ pub const WAITING_NOTICE: &str = "waiting rule (every session, with or without c
 
 /// The Antigravity SessionStart waiting rule appended after the computed hook lines when
 /// `c3 hook --host antigravity` runs.
-pub const ANTIGRAVITY_WAITING_RULE: &str = "c3: WAITING RULE (Antigravity host). Anything you start in the background - a c3 panel or detached consultation, a c3 work run, a build - is waited for with the host's own notification: run `c3 consult --task <t> --wait --id <id>` / `c3 work --task <t> --wait --id <id>` as a background run_command (set NotificationTimeoutSeconds) and end your turn; you are woken when it exits. Do not poll in a loop and do not schedule cache-warming timers.";
+pub const ANTIGRAVITY_WAITING_RULE: &str = "c3: WAITING RULE (Antigravity host). Run consultations, panels, and c3 work directly (without --detach) as a background run_command with NotificationTimeoutSeconds, then end your turn; you are woken when it exits. On Windows, Antigravity's run_command Job object kills --detach children when the command returns (if using --detach on Unix or via c3_panel MCP, wait with --wait as a background run_command). Do not poll in a loop and do not schedule cache-warming timers.";
 
 /// The Antigravity detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`
 /// when the coordinator host is `antigravity`.
-pub const ANTIGRAVITY_WAITING_NOTICE: &str = "waiting rule (Antigravity): do not poll and do not set cache-warming timers - start `c3 consult --task <task> --wait --id <id>` (or `c3 work --task <task> --wait --id <id>`) as a background run_command with NotificationTimeoutSeconds; you are woken when it exits, then read --status";
+pub const ANTIGRAVITY_WAITING_NOTICE: &str = "waiting rule (Antigravity): on Windows run_command kills --detach children when the command exits - prefer running c3 consult / c3 work without --detach as a background run_command (set NotificationTimeoutSeconds), or chain --wait in the same command; do not poll or set cache-warming timers";
 
 /// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
 /// `c3 work --detach`).
@@ -58,6 +58,8 @@ pub enum HookHost {
 
 /// Maximum stdin payload read by `c3 hook --host antigravity` (1 MiB).
 pub const MAX_HOOK_STDIN_BYTES: usize = 1024 * 1024;
+/// Maximum time `run_antigravity` waits for a non-TTY stdin pipe to close before falling back to `{}`.
+const HOOK_STDIN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// The exact message the plugin prints when `codex` is not on PATH.
 const CODEX_MISSING: &str =
@@ -173,6 +175,20 @@ fn read_stdin_capped<R: std::io::Read>(reader: R, max_bytes: usize) -> Result<St
     String::from_utf8(buf).map_err(|e| format!("stdin is not valid UTF-8: {e}"))
 }
 
+fn read_stdin_bounded(max_bytes: usize, timeout: std::time::Duration) -> Result<String, String> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let stdin = std::io::stdin();
+        let res = read_stdin_capped(stdin.lock(), max_bytes);
+        let _ = tx.send(res);
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(res) => res,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Ok(String::new()),
+    }
+}
+
 fn extract_antigravity_cwd(
     obj: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<Option<String>, String> {
@@ -188,14 +204,16 @@ fn extract_antigravity_cwd(
     }
     if let Some(v) = obj.get("workspacePaths") {
         if let Some(arr) = v.as_array() {
-            if let Some(first) = arr.first() {
-                if let Some(s) = first.as_str() {
+            for (idx, item) in arr.iter().enumerate() {
+                if let Some(s) = item.as_str() {
                     let s = s.trim();
                     if !s.is_empty() {
                         return Ok(Some(s.to_string()));
                     }
-                } else if !first.is_null() {
-                    return Err("hook input 'workspacePaths[0]' must be a string".to_string());
+                } else if !item.is_null() {
+                    return Err(format!(
+                        "hook input 'workspacePaths[{idx}]' must be a string"
+                    ));
                 }
             }
         } else if !v.is_null() {
@@ -212,11 +230,10 @@ fn run_antigravity(collab_dir: &str, explain_command: &str) -> i32 {
     }
     let res = (|| -> Result<String, String> {
         use std::io::IsTerminal;
-        let stdin = std::io::stdin();
-        let raw = if stdin.is_terminal() {
+        let raw = if std::io::stdin().is_terminal() {
             String::new()
         } else {
-            read_stdin_capped(stdin.lock(), MAX_HOOK_STDIN_BYTES)?
+            read_stdin_bounded(MAX_HOOK_STDIN_BYTES, HOOK_STDIN_TIMEOUT)?
         };
         let trimmed = raw.trim();
         let json_src = if trimmed.is_empty() { "{}" } else { trimmed };

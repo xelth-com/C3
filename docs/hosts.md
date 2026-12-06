@@ -49,7 +49,8 @@ An `agy` CLI reviewer loads the user's global Antigravity plugins, including C3'
   - Uses `ScheduleWakeup` (`delaySeconds: 1800`) to keep prompt cache warm while background work runs, plus `Monitor` / `--wait` or `--status`.
   - `c3 consult --detach` prints the R30 `compact now (wave boundary): /compact ...` hint and `WAITING_NOTICE` to stderr; `c3 work --detach` prints `WAITING_NOTICE` to stderr.
 - **Antigravity (`antigravity`)**:
-  - Uses Antigravity's native background command notification: run `c3 consult --task <task> --wait --id <id>` or `c3 work --task <task> --wait --id <id>` as a background `run_command` with `NotificationTimeoutSeconds`, then end the turn and wait for wake-up; do not poll in a loop or set cache-warming timers.
+  - Uses Antigravity's native background command notification: run `c3 consult` / `c3 work` directly (**without `--detach`**) as a background `run_command` with `NotificationTimeoutSeconds`, then end the turn and wait for wake-up; do not poll in a loop or set cache-warming timers.
+  - On Windows, Antigravity's `run_command` executes inside a kill-on-close Job object that forbids breakaway (`JobBreakaway::Denied`), so a `--detach` background child started in one `run_command` is terminated as soon as that `run_command` exits. Only use `--detach` when chained with `--wait` in the same `run_command`, on Unix, or via `c3_panel` MCP.
   - `c3 consult --detach` omits the R30 `/compact` line (the agent cannot run `/compact`) and prints the Antigravity `waiting_notice` to stderr.
 
 ## Dual-host `plugin/` layout
