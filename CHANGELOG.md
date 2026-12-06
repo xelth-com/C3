@@ -7,7 +7,7 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
-## [Unreleased]
+## [0.2.6] - 2026-12-06
 
 ### Added
 
@@ -18,6 +18,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   - `c3::hook::waiting_notice(host)` provides host-specific detach notices; `c3 consult --detach` omits the R30 `/compact` hint on `antigravity`.
   - `c3 mcp` restricts `tools/list` to the 10 read-only tools and refuses all other `tools/call` requests with `refused inside a C3 child (C3_CHILD is set)` when `in_c3_child()` is true.
   - `plugin/skills/**` and `plugin/.claude-plugin/plugin.json` updated to be host-neutral across Claude Code and Antigravity.
+  - Antigravity dual-host bundle (`plugin/.antigravity-plugin/plugin.json`, `plugin/hooks.json`, `plugin/mcp_config.json`, `plugin/rules/AGENTS.md`) with bounded non-blocking stdin reading in `c3 hook --host antigravity`, child-hardened `c3_providers`/`c3_status` inside `C3_CHILD`, and Windows `run_command` Job-object waiting guidance.
+  - Live `agy usage` quota source (`crates/c3/src/budget/mod.rs`) with `AGY_ACCOUNT`-keyed cache, per-model-group `budget_key` separation (`gemini` / `claude-gpt`), multi-group `c3 providers` display, and `1970-01-01T00:00:00Z` unstarted-window handling.
 
 ### Changed
 
