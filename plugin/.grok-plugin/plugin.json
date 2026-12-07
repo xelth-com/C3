@@ -1,0 +1,7 @@
+{
+  "name": "c3",
+  "description": "C3 reviewer bridge and coordinator toolkit for Grok CLI: consult read-only reviewers from other labs, run routed panels and workers, and track findings. Needs the c3 binary on PATH.",
+  "skills": "./skills",
+  "hooks": "./hooks/grok.json",
+  "mcpServers": "./mcp_config.json"
+}

@@ -8,7 +8,7 @@ disable-model-invocation: false
 
 # Coordinate (c3)
 
-This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
+This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
 
 In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
@@ -60,6 +60,7 @@ cycle are under *Wait without blocking* below.)
   - **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits â€” that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check) for the run that never reports; at the wake do one small read (`c3 consult --task <task> --status`), answer in a line or two, and re-arm only while work is still running. Do not poll in a tight loop. A `--detach` child survives the shell command's exit (Windows Job breakaway, verified live; its own process group on Unix) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress` (it takes keep-instructions): the bridge's R30 wave-boundary hint names it, and the SessionStart hook fires on the `compact` source afterwards with the coordinator record re-hydrated.
   - **In Muse:** run `c3 consult` / `c3 work` without `--detach` as a background shell command â€” Muse delivers its completion to the session automatically, then end the turn. A `--detach` run survives the shell command that starts it (its Job forbids breakaway, so it ends when the Muse session's Job closes: the bridge prints a note when that happens), but nothing delivers it â€” track it with `c3 consult --task <task> --wait --id <id>` in a background shell command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
   - **In Z Code:** run `c3 consult` (or `c3 work`) with the Bash tool's `run_in_background` and end the turn; Z Code calls you back when the command exits. A detached run is collected the same way: `c3 consult --task <task> --wait --id <id>` as a background command, or `--status` for a one-off look. A `--detach` child outlives its command and ends with the Z Code app. There is no `ScheduleWakeup` and no timer to set; never a polling loop. Compaction is `/compact`, and the SessionStart hook fires on its `compact` source too.
+  - **In Grok CLI:** background command (`block_until_ms` 0), not `--detach`; no polling
   - **In Claude Code:**
     - *Long suites and the host's memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` before relying on a background run's verdict.
     - *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; the `ScheduleWakeup` tool is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while running work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
@@ -87,8 +88,8 @@ done, then write what you queued. (The `http` engine never touches the machine â
   `CLAUDE_PID`, `CLAUDE_EFFORT`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`,
   `CLAUDE_PROJECT_DIR`, `CLAUDE_SESSION_ID` (the two names a Z Code session exports the Claude
   Code way), every `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`, the bare `QWEN_CODE`
-  flag, every `QWEN_CODE_*`, and the Muse session ids `MUSE_SESSION_ID` / `MUSE_THREAD_ID` /
-  `MUSE_TOOL_USE_ID`) from every reviewer CLI, worker CLI and launcher probe. The ledger records
+  flag, every `QWEN_CODE_*`, the Muse session ids `MUSE_SESSION_ID` / `MUSE_THREAD_ID` /
+  `MUSE_TOOL_USE_ID`, and `GROK_SESSION_ID` / `GROK_AGENT`) from every reviewer CLI, worker CLI and launcher probe. The ledger records
   the removed NAMES in `child_env_scrubbed`, never a value. The operator's own settings,
   `AGY_ACCOUNT`, the plugin roots and provider keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`,
   `KIMI_API_KEY`, `META_API_KEY`, `MODEL_API_KEY`, ...) are kept - for Z Code the rest of the
@@ -97,8 +98,8 @@ done, then write what you queued. (The `http` engine never touches the machine â
   `KIMI_VERSION`, and `MUSE_RELEASE_INFO` survive).
 - The coordinator's identity is recorded once per run in the ledger `coordinator`
   `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `kimi-code`,
-  `codex`, `qwen-code`, `muse`, `zcode`, or `unknown` (override with
-  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|unknown`). A live Z Code
+  `codex`, `qwen-code`, `muse`, `zcode`, `grok`, or `unknown` (override with
+  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|unknown`). A live Z Code
   session is recognised first, whatever other markers it inherited. Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
   (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a

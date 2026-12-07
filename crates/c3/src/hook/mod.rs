@@ -72,6 +72,23 @@ pub const ZCODE_WAITING_RULE: &str = "c3: WAITING RULE (Z Code host). Run consul
 /// command that printed it names its own `--status` line.
 pub const ZCODE_WAITING_NOTICE: &str = "waiting rule (Z Code): a --detach child outlives this command (it ends with the Z Code app) - come back with the printed --status command, or run --wait as a background command and end your turn; do not poll or set cache-warming timers";
 
+/// (grok host) The Grok SessionStart waiting rule appended after the computed hook lines.
+/// Grok's native wait is a background shell command (`block_until_ms` 0), whose completion
+/// is delivered to the session. `/compact` is the operator's command: compaction does not
+/// re-run SessionStart, and `PreCompact` / `PostCompact` drop `systemMessage`, so this hook
+/// cannot rehydrate.
+pub const GROK_WAITING_RULE: &str = "c3: WAITING RULE (Grok host). Run consultations, panels, and c3 work without --detach as a background shell command (block_until_ms 0) and end your turn: Grok calls you back when it exits. A --detach child outlives its command and is not delivered automatically - come back with --status, or run --wait as a background command. /compact is the operator's command and SessionStart does not rehydrate after it: resume from the recorded detach id. Do not poll in a loop and do not set cache-warming timers.";
+
+/// (grok host) The detach waiting notice. On Windows the tool shell sits in its own
+/// kill-on-close Job (breakaway refused). Measured live: the Job is not closed when the
+/// command returns, so a `--detach` child survives that command and later commands, and
+/// ends when the Job handle closes. It is not a background shell command, so Grok does not
+/// deliver its completion. On Unix the child runs in its own process group.
+#[cfg(windows)]
+pub const GROK_WAITING_NOTICE: &str = "waiting rule (Grok): prefer running c3 consult / c3 work without --detach as a background shell command (block_until_ms 0) - Grok delivers its completion to this session. A --detach child survives the launching command (Windows: breakaway is denied, and this command's kill-on-close Job stays open after the command returns) but is not that command, so nothing wakes you when it finishes, and it ends when that Job closes: come back with the printed --status command, or run --wait as a background command. /compact is the operator's command and SessionStart does not rehydrate after it: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
+#[cfg(not(windows))]
+pub const GROK_WAITING_NOTICE: &str = "waiting rule (Grok): prefer running c3 consult / c3 work without --detach as a background shell command (block_until_ms 0) - Grok delivers its completion to this session. A --detach child survives this command's exit (it runs in its own process group) but is not that command, so nothing wakes you when it finishes: come back with the printed --status command, or run --wait as a background command. /compact is the operator's command and SessionStart does not rehydrate after it: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
+
 /// The visible note printed where a detached run begins when the caller's Windows Job object
 /// forbade `CREATE_BREAKAWAY_FROM_JOB`: the child stays in that Job and ends when it closes.
 /// `None` when breakaway succeeded (or there is no Job), so nothing is printed.
@@ -89,6 +106,7 @@ pub fn waiting_notice(host: &str) -> &'static str {
         "codex" => CODEX_WAITING_NOTICE,
         "qwen-code" => QWEN_WAITING_NOTICE,
         "zcode" => ZCODE_WAITING_NOTICE,
+        "grok" => GROK_WAITING_NOTICE,
         _ => WAITING_NOTICE,
     }
 }
@@ -108,6 +126,9 @@ pub enum HookHost {
     QwenCode,
     /// (zcode host) Z Code: the same SessionStart lines as ONE `hookSpecificOutput` JSON line.
     Zcode,
+    /// (grok host) Grok CLI: the same SessionStart lines as ONE top-level `systemMessage`.
+    #[value(name = "grok")]
+    Grok,
 }
 
 /// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
@@ -135,7 +156,10 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
 /// rule, and prints plain lines - Qwen Code injects SessionStart stdout as context; `zcode` reads
 /// bounded stdin JSON the same way and answers with ONE `hookSpecificOutput` JSON line, because Z
 /// Code takes a hook's context from JSON only and drops plain text - the event's `source` wins
-/// over `--source` when it is one Z Code names).
+/// over `--source` when it is one Z Code names). `grok` reads bounded stdin the same way, takes
+/// the workspace from `cwd` or `workspaceRoot`, honours only the sources `new` and `load` (neither
+/// adds the R30 line; `--source` is the fallback when the event names neither), and answers with
+/// ONE `{"systemMessage":...}` line — the only field a Grok SessionStart hook's reply is read for.
 pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
     match host {
         HookHost::Auto | HookHost::ClaudeCode => {
@@ -189,6 +213,7 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
                 ZCODE_WAITING_RULE,
             )
         }),
+        HookHost::Grok => run_grok(collab_dir, explain_command, source),
     }
 }
 
@@ -287,6 +312,11 @@ fn antigravity_json_line(message: &str) -> String {
         ]
     })
     .to_string()
+}
+
+/// (grok host) SessionStart is observe-only and reads only a top-level `systemMessage`.
+fn grok_json_line(message: &str) -> String {
+    serde_json::json!({ "systemMessage": message }).to_string()
 }
 
 fn context_json_line(message: &str) -> String {
@@ -463,6 +493,57 @@ const HOOK_SOURCES: [&str; 4] = ["startup", "resume", "clear", "compact"];
 fn zcode_hook_source(event: &HookEvent) -> Option<String> {
     let s = extract_hook_source(event)?.to_ascii_lowercase();
     HOOK_SOURCES.contains(&s.as_str()).then_some(s)
+}
+
+/// (grok host) The SessionStart sources Grok names. Claude's `startup|resume|clear|compact`
+/// never match a Grok matcher, and neither of these adds the R30 re-hydration line.
+const GROK_HOOK_SOURCES: [&str; 2] = ["new", "load"];
+
+/// (grok host) `new` or `load`, lower-cased; `None` when the event names neither, so the hook
+/// falls back to `--source`.
+fn grok_hook_source(event: &HookEvent) -> Option<String> {
+    let s = extract_hook_source(event)?.to_ascii_lowercase();
+    GROK_HOOK_SOURCES.contains(&s.as_str()).then_some(s)
+}
+
+/// (grok host) Workspace for the Grok hook: the shared `cwd` / `workspacePaths[0]` resolution,
+/// else Grok's `workspaceRoot`. The shared helper is unchanged for the other hosts.
+fn grok_hook_cwd(event: &HookEvent) -> Result<Option<String>, String> {
+    if let Some(dir) = extract_hook_cwd(event)? {
+        return Ok(Some(dir));
+    }
+    Ok(hook_field(event, "workspaceRoot")?.map(str::to_string))
+}
+
+/// `c3 hook --host grok`. Inside a C3 child it prints `{}` and returns. Otherwise it reads
+/// bounded stdin, enters the workspace, appends the Grok waiting rule (on failure too) and
+/// prints one `systemMessage` line. Always exits 0.
+fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+    if crate::engines::in_c3_child() {
+        println!("{{}}");
+        return 0;
+    }
+    let message = (|| -> Result<String, String> {
+        let event = read_hook_object()?;
+        let cwd = grok_hook_cwd(&event)?;
+        let source = grok_hook_source(&event).unwrap_or_else(|| cli_source.to_string());
+        message_around_pointer(
+            collab_dir,
+            cwd.as_deref(),
+            &pointer_line_with_skill(explain_command, "c3:coordinate"),
+            &source,
+            GROK_WAITING_RULE,
+        )
+    })();
+    let message = match message {
+        Ok(text) => text,
+        Err(reason) => format!(
+            "c3: hook check failed - {}\n{GROK_WAITING_RULE}",
+            one_line(&reason)
+        ),
+    };
+    println!("{}", grok_json_line(&message));
+    0
 }
 
 /// `c3 hook --host qwen-code`: Qwen Code's SessionStart hook stdout is injected as context
@@ -980,6 +1061,23 @@ mod tests {
         assert!(waiting_notice("zcode").contains("--wait as a background command"));
         assert!(!waiting_notice("zcode").contains("ScheduleWakeup"));
         assert!(!waiting_notice("zcode").contains("run_command"));
+        // (grok host) prefer a background shell command. /compact is named only as the
+        // operator's command that does not rehydrate; the detach path omits the R30 hint.
+        assert_eq!(waiting_notice("grok"), GROK_WAITING_NOTICE);
+        assert!(waiting_notice("grok").contains("block_until_ms 0"));
+        assert!(waiting_notice("grok").contains("without --detach"));
+        assert!(waiting_notice("grok").contains("SessionStart does not rehydrate"));
+        assert!(!waiting_notice("grok").contains("ScheduleWakeup"));
+        assert!(!waiting_notice("grok").contains("compact now"));
+        if cfg!(windows) {
+            assert!(waiting_notice("grok").contains("breakaway is denied"));
+            assert!(waiting_notice("grok").contains("kill-on-close"));
+        } else {
+            assert!(waiting_notice("grok").contains("its own process group"));
+            assert!(!waiting_notice("grok").contains("Windows"));
+        }
+        assert!(GROK_WAITING_RULE.starts_with("c3: "));
+        assert!(!GROK_WAITING_RULE.contains("ScheduleWakeup"));
     }
 
     #[test]

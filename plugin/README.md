@@ -1,7 +1,7 @@
 # c3 coordinator plugins
 
 This directory packages the `c3` binary as a thin coordinator layer for Claude Code,
-Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, and Z Code. The hosts share the same skills (`consult`, `coordinate`,
+Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, and Grok CLI. The hosts share the same skills (`consult`, `coordinate`,
 `setup-providers`, `c3-scout`, and `c3-fetch`) and brief/role templates; each host has its own
 manifest, SessionStart wiring, and coordinator rules. The layout mirrors the
 [`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin.
@@ -46,6 +46,11 @@ from the PowerShell plugin to `c3`'s subcommands.
   paste a small directory holding only `.claude-plugin/marketplace.json` (this repository's) and a
   copy of `plugin/` - Z Code copies the whole directory into its storage, so never a built
   checkout; then **Personal → c3 → c3 → Install**. See the section "Z Code" below.
+- **Install for Grok CLI:** `grok plugin marketplace add <path to the C3 checkout>`, then
+  `grok plugin install c3@c3 --trust`. The manifest is `plugin/.grok-plugin/plugin.json` (shared
+  skills, `hooks/grok.json`, `mcp_config.json`). If a build ignores that hooks path, copy
+  `plugin/hooks/grok.json` to `~/.grok/hooks/c3.json` and run `grok mcp add c3 -- c3 mcp`.
+  Details are in `docs/hosts.md`.
 - **Install the binary:**
   - from source: `cargo install --path crates/c3-cli --force` (from a checkout of the C3
     repository; the default is the light bundle; add `--features index-surreal` for the embedded

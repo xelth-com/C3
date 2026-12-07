@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "new|load",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "c3",
+            "args": ["hook", "--host", "grok"],
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -711,6 +711,81 @@ fn zcode_markers_record_host_and_scrub_only_session_identity() {
     assert!(!t.contains("-marker"), "{t}");
 }
 
+/// (grok host) A Grok session's exact marker names record `grok` and are scrubbed. Operator
+/// settings and the API key stay, and no seeded value is printed.
+#[test]
+fn grok_markers_record_host_and_scrub_only_session_identity() {
+    let e = setup("grokhost");
+    let o = e.consult(
+        &["--reply-name", "grok1"],
+        &[
+            ("GROK_SESSION_ID", "sess-grok-marker"),
+            ("GROK_AGENT", "1"),
+            ("GROK_WORKSPACE_ROOT", "C:\\work"),
+            ("GROK_HOOK_EVENT", "SessionStart"),
+            ("GROK_HOOK_NAME", "c3"),
+            ("GROK_SANDBOX", "keep-sandbox"),
+            ("GROK_PLUGIN_ROOT", "keep-plugin"),
+            ("XAI_API_KEY", "keep-key"),
+        ],
+    );
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    assert!(!t.contains("sess-grok-marker"), "{t}");
+    assert!(!t.contains("keep-key"), "{t}");
+    assert!(!t.contains("keep-sandbox"), "{t}");
+    let p = e.repo.join(".collab").join("t").join("sessions.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
+    assert_eq!(entry["coordinator"]["host"], "grok");
+    assert_eq!(entry["coordinator"]["host_by"], "markers");
+    assert_eq!(entry["coordinator"]["source"], "inferred");
+    let scrubbed: Vec<String> = entry["child_env_scrubbed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect();
+    for name in [
+        "GROK_SESSION_ID",
+        "GROK_AGENT",
+        "GROK_WORKSPACE_ROOT",
+        "GROK_HOOK_EVENT",
+        "GROK_HOOK_NAME",
+    ] {
+        assert!(
+            scrubbed.iter().any(|s| s == name),
+            "{name} missing: {scrubbed:?}"
+        );
+    }
+    for name in ["GROK_SANDBOX", "GROK_PLUGIN_ROOT", "XAI_API_KEY"] {
+        assert!(
+            !scrubbed.iter().any(|s| s == name),
+            "{name} must survive: {scrubbed:?}"
+        );
+    }
+}
+
+#[test]
+fn grok_detach_uses_grok_notice_and_skips_compact_hint() {
+    let e = setup("grokdetach");
+    let o = e.consult(&["--detach", "--reply-name", "d1"], &[("C3_HOST", "grok")]);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(
+        stderr.contains("waiting rule (Grok):"),
+        "expected grok waiting notice on stderr: {stderr}"
+    );
+    assert!(
+        !stderr.contains("compact now (wave boundary):"),
+        "grok must not print R30 /compact hint: {stderr}"
+    );
+    assert!(
+        !stderr.contains("ScheduleWakeup"),
+        "grok must not print ScheduleWakeup notice: {stderr}"
+    );
+}
+
 /// (zcode host) `--detach` under Z Code: its own waiting notice - a detached child OUTLIVES the
 /// command that started it and ends with the Z Code app, so the wait is `--status` or `--wait` as
 /// a background command - with the wave-boundary hint kept (Z Code has `/compact`) and no other

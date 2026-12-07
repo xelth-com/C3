@@ -5,9 +5,10 @@
 //!
 //! A [`BudgetWindow`] is one cap window of a plan: how much of it is used (`used_ratio`), how much
 //! of its period has elapsed (`elapsed_ratio`), when it resets and where the reading came from.
-//! Sources are tried per plan in order - openai codex rollouts, the kimi `/usages` endpoint, then
-//! a hand-written snapshot the operator refreshes from the vendor's web console - and the first
-//! that yields windows wins.
+//! Sources are tried per plan in order - openai codex rollouts, the kimi `/usages` endpoint, the
+//! z.ai quota endpoint, the muse and agy local probes, a grok engine's local `unified.jsonl`
+//! credits tail (`grok-log`), then a hand-written snapshot the operator refreshes from the vendor's
+//! web console - and the first that yields windows wins.
 //!
 //! The multiplier ([`budget_multiplier`]) gives a plan with lots of headroom (used far below
 //! elapsed) a weight above 1 and a plan burning fast a weight below 1; the most constraining
@@ -238,7 +239,15 @@ pub fn plan_windows(
             return w;
         }
     }
-    // 6. snapshot: a file the operator writes with `c3 budget set`.
+    // 6. grok: the local TUI credits tail (`~/.grok/logs/unified.jsonl`). No network. Only a
+    // plan that seats the grok engine reads it, so other plans never depend on that file.
+    if entries.iter().any(is_grok) {
+        let w = grok_log_windows(plan, now);
+        if !w.is_empty() {
+            return w;
+        }
+    }
+    // 7. snapshot: a file the operator writes with `c3 budget set`.
     snapshot_windows(plan, now)
 }
 
@@ -389,6 +398,127 @@ fn is_muse(e: &RosterEntry) -> bool {
 /// A roster entry on the Google Antigravity CLI (`agy`) engine.
 fn is_agy(e: &RosterEntry) -> bool {
     e.engine.eq_ignore_ascii_case("agy")
+}
+
+/// A roster entry on the xAI Grok CLI (`grok`) engine. The coordinator host id is also `grok`;
+/// this predicate keys off the reviewer engine, which is what spends the weekly credits window.
+fn is_grok(e: &RosterEntry) -> bool {
+    e.engine.eq_ignore_ascii_case("grok")
+}
+
+/// The Grok TUI credits log: `$GROK_HOME/logs/unified.jsonl` when `GROK_HOME` is set and
+/// non-empty, else `%USERPROFILE%\.grok\logs\unified.jsonl` on Windows (`USERPROFILE` only)
+/// and `$HOME/.grok/logs/unified.jsonl` elsewhere.
+fn grok_unified_log_path() -> Option<PathBuf> {
+    let root = std::env::var("GROK_HOME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            #[cfg(windows)]
+            {
+                std::env::var("USERPROFILE")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .map(|h| PathBuf::from(h).join(".grok"))
+            }
+            #[cfg(not(windows))]
+            {
+                std::env::var("HOME")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .map(|h| PathBuf::from(h).join(".grok"))
+            }
+        })?;
+    Some(root.join("logs").join("unified.jsonl"))
+}
+
+fn grok_log_windows(plan: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
+    let Some(path) = grok_unified_log_path() else {
+        return Vec::new();
+    };
+    grok_log_windows_at(&path, plan, now)
+}
+
+/// The weekly credits window from a Grok `unified.jsonl`, or empty when the file is missing
+/// or holds no open weekly reading. The last ~1 MiB is read; a cut lands on a line boundary.
+pub(crate) fn grok_log_windows_at(
+    path: &Path,
+    plan: &str,
+    now: DateTime<Utc>,
+) -> Vec<BudgetWindow> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return Vec::new(),
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = len.saturating_sub(1024 * 1024);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return Vec::new();
+    }
+    let mut buf = String::new();
+    if file.read_to_string(&mut buf).is_err() {
+        return Vec::new();
+    }
+    let body = if start > 0 {
+        buf.split_once('\n').map(|(_, rest)| rest).unwrap_or("")
+    } else {
+        buf.as_str()
+    };
+    windows_from_grok_log(body, plan, now)
+}
+
+/// Parse a Grok credits log. The last line whose message is `billing: fetched credits config`,
+/// whose `creditUsagePercent` is a number in `0..=100`, and whose `currentPeriod.type` is
+/// `USAGE_PERIOD_TYPE_WEEKLY` with `end` still ahead of `now`, wins. A period that has already
+/// ended is skipped so an older open period can apply. No network.
+pub(crate) fn windows_from_grok_log(
+    body: &str,
+    plan: &str,
+    now: DateTime<Utc>,
+) -> Vec<BudgetWindow> {
+    let mut found: Vec<BudgetWindow> = Vec::new();
+    for line in body.lines() {
+        if let Some(window) = grok_log_line_window(line, plan, now) {
+            found.push(window);
+        }
+    }
+    found.into_iter().next_back().into_iter().collect()
+}
+
+fn grok_log_line_window(line: &str, plan: &str, now: DateTime<Utc>) -> Option<BudgetWindow> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v.get("msg")?.as_str()? != "billing: fetched credits config" {
+        return None;
+    }
+    let config = v.get("ctx")?.get("config")?;
+    let percent = config.get("creditUsagePercent")?.as_f64()?;
+    if !(0.0..=100.0).contains(&percent) {
+        return None;
+    }
+    let period = config.get("currentPeriod")?;
+    if period.get("type")?.as_str()? != "USAGE_PERIOD_TYPE_WEEKLY" {
+        return None;
+    }
+    let resets_at = parse_when(period.get("end")?.as_str()?)?.with_timezone(&Utc);
+    if resets_at <= now {
+        return None;
+    }
+    let observed_at = parse_when(v.get("ts")?.as_str()?)?.with_timezone(&Utc);
+    let period_secs = 7.0 * 86_400.0;
+    Some(BudgetWindow {
+        plan: plan.to_string(),
+        name: "week".to_string(),
+        used_ratio: percent / 100.0,
+        elapsed_ratio: elapsed_ratio(resets_at, period_secs, now),
+        period_secs,
+        resets_at,
+        source: "grok-log".to_string(),
+        observed_at,
+        stale: (now - observed_at).num_days() > STALE_DAYS,
+        fresh: observed_fresh(observed_at, now),
+    })
 }
 
 /// The `agy usage` quota group a roster model draws from.

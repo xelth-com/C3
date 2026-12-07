@@ -120,6 +120,15 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
         // hint of a Z Code session and is never swept.
         "ZAI_API_KEY",
         "ZAI_BUSINESS_BASE_URL",
+        // (grok host) operator settings and the API key. Session identity is seeded from
+        // HOST_MARKER_NAMES; these must not be.
+        "GROK_HOME",
+        "GROK_PLUGIN_ROOT",
+        "GROK_PLUGIN_DATA",
+        "GROK_SANDBOX",
+        "GROK_AUTH_PATH",
+        "GROK_AGENT_DASHBOARD",
+        "XAI_API_KEY",
     ];
     for name in markers.iter().map(String::as_str).chain(kept) {
         std::env::set_var(name, "seeded");

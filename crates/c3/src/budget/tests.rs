@@ -795,3 +795,149 @@ fn agy_cache_plan_isolates_accounts_and_runs_launcher() {
     std::env::remove_var("CODEX_HOME");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn grok_credits_line(percent: &str, kind: &str, end: &str, ts: &str) -> String {
+    format!(
+        r#"{{"msg":"billing: fetched credits config","ts":"{ts}","ctx":{{"config":{{"creditUsagePercent":{percent},"currentPeriod":{{"type":"{kind}","end":"{end}"}}}}}}}}"#
+    )
+}
+
+#[test]
+fn grok_log_keeps_the_last_open_weekly_reading() {
+    let now = utc("2026-12-07T12:00:00Z");
+    let open_end = "2026-12-14T00:00:00Z";
+    let ended = "2026-12-01T00:00:00Z";
+    let body = [
+        grok_credits_line(
+            "10",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            open_end,
+            "2026-12-07T10:00:00Z",
+        ),
+        grok_credits_line(
+            "80",
+            "USAGE_PERIOD_TYPE_MONTHLY",
+            open_end,
+            "2026-12-07T11:00:00Z",
+        ),
+        grok_credits_line(
+            "40",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            ended,
+            "2026-12-07T11:30:00Z",
+        ),
+        grok_credits_line(
+            "150",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            open_end,
+            "2026-12-07T11:40:00Z",
+        ),
+        grok_credits_line(
+            "25.5",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            open_end,
+            "2026-12-07T11:50:00Z",
+        ),
+        r#"{"msg":"something else"}"#.to_string(),
+    ]
+    .join("\n");
+    let windows = windows_from_grok_log(&body, "xai", now);
+    assert_eq!(windows.len(), 1);
+    let w = &windows[0];
+    assert_eq!(w.source, "grok-log");
+    assert_eq!(w.name, "week");
+    assert_eq!(w.plan, "xai");
+    assert!((w.used_ratio - 0.255).abs() < 1e-9);
+    assert_eq!(w.period_secs, 7.0 * 86_400.0);
+    assert!(w.fresh);
+    assert!(!w.stale);
+    assert!(w.resets_at > now);
+    // An ended period after the open one is skipped, so the earlier open reading remains.
+    let ended_last = format!(
+        "{}\n{}",
+        grok_credits_line(
+            "25.5",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            open_end,
+            "2026-12-07T11:50:00Z"
+        ),
+        grok_credits_line(
+            "90",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            ended,
+            "2026-12-07T11:55:00Z"
+        ),
+    );
+    let older = windows_from_grok_log(&ended_last, "xai", now);
+    assert_eq!(older.len(), 1);
+    assert!((older[0].used_ratio - 0.255).abs() < 1e-9);
+    assert!(windows_from_grok_log("", "xai", now).is_empty());
+    assert!(windows_from_grok_log(
+        &grok_credits_line(
+            "-1",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            open_end,
+            "2026-12-07T11:50:00Z"
+        ),
+        "xai",
+        now
+    )
+    .is_empty());
+}
+
+#[test]
+fn grok_log_windows_at_reads_a_temp_file_and_not_other_engines() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "c3-grok-log-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(dir.join("logs")).unwrap();
+    let path = dir.join("logs").join("unified.jsonl");
+    let now = utc("2026-12-07T12:00:00Z");
+    std::fs::write(
+        &path,
+        grok_credits_line(
+            "12",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            "2026-12-14T00:00:00Z",
+            "2026-12-07T11:00:00Z",
+        ),
+    )
+    .unwrap();
+    let from_file = grok_log_windows_at(&path, "xai", now);
+    assert_eq!(from_file.len(), 1);
+    assert_eq!(from_file[0].source, "grok-log");
+    assert!((from_file[0].used_ratio - 0.12).abs() < 1e-9);
+
+    let prev = std::env::var("GROK_HOME").ok();
+    std::env::set_var("GROK_HOME", &dir);
+    let grok = RosterEntry {
+        provider: "xai".into(),
+        engine: "grok".into(),
+        model: "grok".into(),
+        plan: "xai".into(),
+        ..Default::default()
+    };
+    let seated = plan_windows("xai", &[grok], now, false);
+    assert_eq!(seated.len(), 1);
+    assert_eq!(seated[0].source, "grok-log");
+    let other = RosterEntry {
+        provider: "otherlab".into(),
+        engine: "claude".into(),
+        model: "other".into(),
+        plan: "other".into(),
+        ..Default::default()
+    };
+    let untouched = plan_windows("other", &[other], now, false);
+    assert!(untouched.iter().all(|w| w.source != "grok-log"));
+    match prev {
+        Some(v) => std::env::set_var("GROK_HOME", v),
+        None => std::env::remove_var("GROK_HOME"),
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

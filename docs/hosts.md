@@ -1,20 +1,21 @@
 # Coordinator hosts
 
-Claude Code (`claude-code`), Antigravity (`antigravity`), Kimi Code (`kimi-code`), Codex CLI (`codex`), Qwen Code (`qwen-code`), Muse Code (`muse`), and Z Code (`zcode`) can coordinate consultations, panels, and `c3 work` runs. A plain shell defaults to `unknown`.
+Claude Code (`claude-code`), Antigravity (`antigravity`), Kimi Code (`kimi-code`), Codex CLI (`codex`), Qwen Code (`qwen-code`), Muse Code (`muse`), Z Code (`zcode`), and Grok CLI (`grok`) can coordinate consultations, panels, and `c3 work` runs. A plain shell defaults to `unknown`.
 
 ## Host detection
 
 `c3_core::host::coordinator_host_from` resolves the coordinator host in this order:
 
-1. `C3_HOST`, when set to one of `claude-code`, `antigravity`, `kimi-code`, `codex`, `qwen-code`, `muse`, `zcode`, or `unknown` (matched as written).
+1. `C3_HOST`, when set to one of `claude-code`, `antigravity`, `kimi-code`, `codex`, `qwen-code`, `muse`, `zcode`, `grok`, or `unknown` (matched as written).
 2. Z Code markers (`ZCODE_SESSION_ID` or `ZCODE_PROJECT_DIR` non-empty) → `zcode`. They come before the other hosts' markers: only Z Code sets them, while `CLAUDECODE` and the `ANTIGRAVITY_*` / `KIMI_CODE_*` names can be inherited by a session started inside those hosts - there the innermost host is the coordinator. Two names, because a Z Code plugin's MCP server is given the workspace root but no session id. No other `ZCODE_*` name is a hint (a user may set one, such as `ZCODE_HTTP_PROXY`, outside any Z Code session).
-3. Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` non-empty, or `AI_AGENT` starting with `claude-code`) → `claude-code`.
-4. Antigravity markers (`ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty) → `antigravity`.
-5. Kimi Code markers (`KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty) → `kimi-code`.
-6. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty → `codex`.
-7. Qwen Code markers (`QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty) → `qwen-code`.
-8. `MUSE_SESSION_ID` non-empty → `muse`.
-9. Otherwise → `unknown`.
+3. Grok CLI markers (`GROK_SESSION_ID` or `GROK_AGENT` non-empty) → `grok`. They come after Z Code and before every other host, so a Grok session that inherited Claude Code, Codex, Kimi, Qwen or Muse markers is still `grok`. A Grok session started inside Z Code is read as `zcode` unless `C3_HOST=grok`. `GROK_WORKSPACE_ROOT`, `GROK_HOOK_EVENT` and `GROK_HOOK_NAME` are scrubbed but are not host hints. `GROK_SANDBOX` alone is not a hint. An empty value never counts.
+4. Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` non-empty, or `AI_AGENT` starting with `claude-code`) → `claude-code`.
+5. Antigravity markers (`ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty) → `antigravity`.
+6. Kimi Code markers (`KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty) → `kimi-code`.
+7. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty → `codex`.
+8. Qwen Code markers (`QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty) → `qwen-code`.
+9. `MUSE_SESSION_ID` non-empty → `muse`.
+10. Otherwise → `unknown`.
 
 Kimi documents the two `KIMI_CODE_*` markers on every Bash execution. They are session/workspace identity, unlike operator settings such as `KIMI_CODE_HOME`. If a host wrapper does not expose the documented markers, set `C3_HOST=kimi-code` explicitly; an empty marker never counts as a hint.
 
@@ -26,7 +27,7 @@ Every consultation ledger entry records `coordinator.host`, `host_by` (`markers`
 
 Reviewer and worker children (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `c3 work`, and launcher probes) must never inherit the coordinator's session identity, messaging sockets, or language-server credentials:
 
-- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` markers plus `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`, the bare `QWEN_CODE` flag, and the Muse session identity names `MUSE_SESSION_ID`, `MUSE_THREAD_ID`, and `MUSE_TOOL_USE_ID` (audited live in a Muse session on Windows; names only, never values), and the two names a Z Code session exports under the `CLAUDE_` spelling: `CLAUDE_PROJECT_DIR` and `CLAUDE_SESSION_ID` (without them a `claude` reviewer would take the coordinator's workspace for its own project directory).
+- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` markers plus `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`, the bare `QWEN_CODE` flag, and the Muse session identity names `MUSE_SESSION_ID`, `MUSE_THREAD_ID`, and `MUSE_TOOL_USE_ID` (audited live in a Muse session on Windows; names only, never values), the two names a Z Code session exports under the `CLAUDE_` spelling: `CLAUDE_PROJECT_DIR` and `CLAUDE_SESSION_ID` (without them a `claude` reviewer would take the coordinator's workspace for its own project directory), and the Grok CLI names `GROK_SESSION_ID`, `GROK_AGENT`, `GROK_WORKSPACE_ROOT`, `GROK_HOOK_EVENT`, and `GROK_HOOK_NAME` (audited live in a Grok CLI session on Windows; names only). There is no `GROK_` prefix: `GROK_HOME`, `GROK_PLUGIN_ROOT`, `GROK_PLUGIN_DATA`, `GROK_SANDBOX`, `GROK_AUTH_PATH`, `GROK_AGENT_DASHBOARD`, and `XAI_API_KEY` stay. No IPC environment variable was found; the leader socket is a file (`~/.grok/leader.sock`).
 - `HOST_MARKER_PREFIXES` removes `CODEX_SANDBOX`, `CODEX_MANAGED_BY_`, `BROWSER_USE_ACCESS_`, `ZCODE_`, `ANTIGRAVITY_`, and `QWEN_CODE_` (so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, `QWEN_CODE_SESSION_ID`, `QWEN_CODE_AGENT_ID`, `QWEN_CODE_PROMPT_ID`, `QWEN_CODE_LAUNCHER_PID`, `QWEN_CODE_PROJECT_DIR`, `QWEN_CODE_MODEL_IDENTITY`, managed-npm pins, etc. never leak into children). The whole `ZCODE_` prefix is swept too - `ZCODE_SESSION_ID`, `ZCODE_PROJECT_DIR`, Z Code's own plugin roots (`ZCODE_PLUGIN_ROOT`, `ZCODE_PLUGIN_DATA`) and every build or provider-config name a live Z Code session was read to export.
 - There is deliberately no `KIMI_` or `MUSE_` prefix scrub. `KIMI_API_KEY`, `KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`, `KIMI_VERSION`, `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY`, and `~/.config/muse/auth.json` are **kept**, as are `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_CODE_USE_BEDROCK`, and API keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`, …). So is the Z.ai provider's own configuration (`ZAI_API_KEY`, `ZAI_BUSINESS_BASE_URL`, `ZAI_OAUTH_*`): it is the operator's, not a session marker. The plugin roots Z Code spells the Claude Code way (`CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA`) stay as on every host; only their `ZCODE_` twins are markers.
 - Scrubbed variable **names** (never values) are recorded in the ledger's `child_env_scrubbed` field.
@@ -43,7 +44,11 @@ An Antigravity reviewer can load C3 from a global plugin. A Codex reviewer can l
 - `tools/list` exposes only the read-only inspection tools (`c3_providers`, `c3_status`, `c3_router_explain`, `c3_router_replay`, `c3_findings_list`, `c3_findings_stats`, `c3_scoreboard`, `c3_telemetry_status`, `c3_index_stats`, `c3_index_query`).
 - `tools/call` on any other tool returns an MCP error: `refused inside a C3 child (C3_CHILD is set)`.
 
-The mark decides whatever host started the run: inside a C3 child that still carries a Z Code session's markers the server is as read-only.
+The mark decides whatever host started the run: inside a C3 child that still carries a Z Code or Grok session's markers the server is as read-only.
+
+### Grok reviewer isolation
+
+C3 also uses `grok` as a reviewer engine (`crates/c3/src/engines/grok.rs`). That child is started with `C3_CHILD=1`, the coordinator's Grok session names removed, and a read-only argv (`--permission-mode dontAsk`, no write tools, no subagents). The prompt carries `REVIEWER_NOT_COORDINATOR`. Grok still loads the repository's `AGENTS.md`; the reviewer prompt tells it to ignore coordinator instructions. A `c3 mcp` server loaded into that child lists the ten inspection tools and refuses a write call. The engine name `grok` and the coordinator host id `grok` are different roles of the same string.
 
 ## Hook format (`c3 hook`)
 
@@ -53,10 +58,15 @@ The mark decides whatever host started the run: inside a C3 child that still car
 - **Codex CLI (`c3 hook --host codex`)** reads the native SessionStart event from stdin. It resolves the workspace from `cwd`, uses the event's `source` for compact recovery and emits one JSON line with `hookSpecificOutput.hookEventName = SessionStart` and the hook lines in `additionalContext`.
 - **Qwen Code (`c3 hook --host qwen-code`)**: invoked via `plugin/hooks/qwen.json` (declared in `plugin/qwen-extension.json`; SessionStart stdout is injected as context). Inside `C3_CHILD`, it prints nothing and exits `0`. Otherwise it reads bounded stdin JSON (`session_id`, `cwd`, `hook_event_name`, `source`, `model`, `permission_mode`), enters `cwd`, computes the hook lines for `source` (`startup`/`resume`/`compact` — Qwen Code fires `SessionStart` with `source: "compact"` after `/compress`, so the R30 re-hydration line applies) using the `c3:coordinate` skill name, appends the Qwen waiting rule, and prints plain lines.
 - **Z Code (`c3 hook --host zcode`)**: declared by `plugin/.zcode-plugin/plugin.json` through `plugin/hooks/zcode.json`, as a `process` hook - an argument vector with no shell, the same under Git Bash and under cmd.exe. Z Code validates a hook's stdout against a strict schema and takes the session's context from JSON only: plain text is dropped without an error, and a non-zero exit is a failed hook. `c3 hook --host zcode` reads bounded stdin JSON as the other JSON hosts do (Z Code names the workspace `cwd` and the source `startup`, `resume`, `clear` or `compact`), switches to that `cwd`, computes the startup lines - the R30 re-hydration line included when the event's `source` is `compact` (`--source` counts only when the event names no source Z Code knows) - with the pointer naming the `c3:coordinate` skill and a command both of Z Code's shells run, appends the Z Code waiting rule, and prints one `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<lines joined by \\n>"}}` line.
+- **Grok CLI (`c3 hook --host grok`)**: declared by `plugin/.grok-plugin/plugin.json` through `plugin/hooks/grok.json`, as a `command` hook with an `args` array (no shell). SessionStart is observe-only and reads only a top-level `systemMessage`. The matcher is `new|load` (`new` covers a fresh session, including `/new` and `/clear`; `load` covers `--resume` / `--continue`). Claude's `startup|resume|clear|compact` never match. `c3 hook --host grok` reads bounded stdin JSON, enters `cwd` or else `workspaceRoot`, computes the startup lines with the `c3:coordinate` skill, appends the Grok waiting rule, and prints one `{"systemMessage":"<lines joined by \\n>"}` line. Sources `new` and `load` do not add the R30 line. `--source` is the fallback when the event names neither; a bare `--source compact` can still emit the shared compaction line inside `systemMessage`. Compaction itself fires only `PreCompact` / `PostCompact`, which drop `systemMessage`, so the shipped hook cannot rehydrate after `/compact`. Inside `C3_CHILD` it prints `{}` and exits 0. A failure still exits 0, and `systemMessage` contains `c3: hook check failed - ...` plus the waiting rule.
 
 The Kimi manifest fields, root-relative `./` paths, inline MCP/hooks, hook event/command fields, and 20-second timeout follow Kimi's official [plugin](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html) and [hook](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html) documentation. The integration test checks the emitted payload against that documented contract; installing the managed plugin remains a separate host-level check. The Z Code hook's fields follow Z Code's own hook schema, read from its session code: a `process` entry (`type`, `command`, `args`, `timeoutMs`, `statusMessage`) under a `|` matcher, in a `{"hooks":{"SessionStart":[...]}}` file.
 
-The JSON-reading hooks (`antigravity`, `kimi-code`, `codex`, `zcode`, `qwen-code`) read at most 1 MiB, skip stdin when it is a TTY, treat empty input as `{}`, and return from an open pipe after a one-second timeout. Inside `C3_CHILD`, the four JSON-output hooks (`antigravity`, `kimi-code`, `codex`, `zcode`) print `{}` immediately while `qwen-code` prints nothing. Invalid input produces `c3: hook check failed - <reason>` in the host's output shape (plus the waiting rule in `qwen-code`). Hook failures still exit `0`.
+The JSON-reading hooks (`antigravity`, `kimi-code`, `codex`, `zcode`, `qwen-code`, `grok`) read at most 1 MiB, skip stdin when it is a TTY, treat empty input as `{}`, and return from an open pipe after a one-second timeout. Inside `C3_CHILD`, the JSON-output hooks (`antigravity`, `kimi-code`, `codex`, `zcode`, `grok`) print `{}` immediately while `qwen-code` prints nothing. Invalid input produces `c3: hook check failed - <reason>` in the host's output shape (plus the waiting rule in `qwen-code` and `grok`). Hook failures still exit `0`.
+
+### The Claude Code hook under Grok
+
+Grok discovers a plugin's `hooks/hooks.json` by convention. That file is left exactly as Claude Code needs it. Its matcher is `startup|resume|compact`, which never matches a Grok SessionStart (`new` or `load`), so the conventional hook does not run. `plugin/hooks/grok.json` does the work when the Grok manifest's `hooks` path is honoured. If a Grok build still loads only `hooks/hooks.json`, copy `plugin/hooks/grok.json` to `~/.grok/hooks/c3.json` (user scope) and add the MCP server with `grok mcp add c3 -- c3 mcp`.
 
 ### The Claude Code hook under Z Code
 
@@ -82,6 +92,13 @@ One consequence where Z Code's shell *does* run the conventional hook (a POSIX s
 - **Z Code (`zcode`)** has no `ScheduleWakeup`. Its native wait is the background command: run `c3 consult` / `c3 work` directly (**without `--detach`**) with the Bash tool's `run_in_background`, then end the turn - Z Code calls the model back when the command exits. Do not poll in a loop or set cache-warming timers; `--status` is for a one-off look.
   - `--detach` is usable. Measured on Windows: the tool shell runs inside Z Code's **app-level** Job object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, breakaway not allowed - `CREATE_BREAKAWAY_FROM_JOB` is refused, and `C3_DEBUG=1` shows `job breakaway = denied`), but that Job is not closed per command. A detached run started in one command kept running across the commands after it and finished `done, exit 0` (an 83 s review against a real provider); it ends with the Z Code app. Come back with the printed `--status` command, or run `--wait` as a background command. The bridge's own note about a Job that forbids breakaway is printed there as well. (The same no-breakaway rule as Antigravity and Muse, a different scope: Antigravity's Job is per `run_command`, Muse's is the session's, Z Code's is the app's.)
   - Z Code has `/compact` and SessionStart sources `startup`, `resume`, `clear` and `compact`, so `c3 consult --detach` prints the R30 `/compact` hint and the Z Code `waiting_notice` on stderr, and the `compact` hook rehydrates the coordinator.
+- **Grok CLI (`grok`)** has no `ScheduleWakeup`. Its native wait is a background shell command (`block_until_ms` 0): run `c3 consult` / `c3 work` **without `--detach`** that way and end the turn; Grok delivers the completion. Do not poll.
+  - `--detach` is usable but is not that notification. Measured on Windows from a Grok CLI tool shell (Grok CLI 1.0.100): the shell sits in its own Job (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, process count 1, breakaway not allowed). `CREATE_BREAKAWAY_FROM_JOB` is refused. The Job is not closed when the command returns: a child started with C3's flags (`CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, retry without breakaway) was still alive in a later command. It ends when that Job handle closes. Come back with the printed `--status` command, or run `--wait` as a background shell command. The bridge also prints the breakaway-denied note.
+  - `/compact` exists as the operator's slash command (and auto-compact). The agent has no compact tool, and SessionStart does not re-run after compaction (`PreCompact` / `PostCompact` drop `systemMessage`), so `c3 consult --detach` omits the R30 hint. Resume from the recorded detach id.
+
+## Coordinator instructions in Grok CLI
+
+Grok loads project instructions from `AGENTS.md` (and `Agents.md`, `CLAUDE.md`, `Claude.md`, plus `.grok/rules/` and `.claude/rules/`). It discovers skills from `.grok/`, `.agents/`, `.claude/`, and `.cursor/` `skills/` and `commands/`, then from plugins. C3 does not copy `plugin/skills/` or `plugin/templates/`: `plugin/.grok-plugin/plugin.json` points at the shared `./skills`. The coordinate skill is `c3:coordinate`. A reviewer Grok still loads the repository `AGENTS.md`; `REVIEWER_NOT_COORDINATOR` and `C3_CHILD=1` keep that run from acting as the coordinator. No Grok file goes in `plugin/rules/` — Antigravity validates that directory and rejects an unknown file.
 
 ## Coordinator instructions in Z Code
 
@@ -100,6 +117,7 @@ plugin/
 │   ├── hooks.json                   # Claude Code SessionStart hook config (Z Code loads it too: inert there)
 │   ├── qwen.json                    # Qwen Code SessionStart (`c3 hook --host qwen-code`)
 │   ├── zcode.json                   # Z Code SessionStart (`c3 hook --host zcode`, a process hook)
+│   ├── grok.json                    # Grok CLI SessionStart (`c3 hook --host grok`)
 │   ├── c3-hook.ps1                  # Windows wrapper calling `c3 hook`
 │   └── c3-hook.sh                   # POSIX wrapper calling `c3 hook`
 ├── .antigravity-plugin/plugin.json  # Antigravity plugin manifest
@@ -110,13 +128,14 @@ plugin/
 │   ├── plugin.json                  # Kimi skills, MCP, SessionStart hook, system prompt
 │   └── KIMI.md                      # Kimi coordinator and waiting rules
 ├── .zcode-plugin/plugin.json        # Z Code manifest: the shared skills, hooks/zcode.json, mcp_config.json
+├── .grok-plugin/plugin.json         # Grok CLI manifest: the shared skills, hooks/grok.json, mcp_config.json
 ├── qwen-extension.json              # Qwen Code extension manifest (skills/, c3 MCP, QWEN.md, hooks/qwen.json)
 ├── QWEN.md                          # Qwen Code host waiting & workflow rule (extension context file)
 ├── skills/                          # Shared host-neutral skills (consult, coordinate, setup-providers, c3-scout, c3-fetch)
 └── templates/                       # Shared brief and role templates
 ```
 
-Kimi's manifest declares `mcpServers` and `hooks` inline; it does not consume Antigravity's `mcp_config.json` or `hooks.json`. Z Code's manifest names the same `./skills` (Z Code discovers `skills/` by itself only when the manifest names no other directory), `./hooks/zcode.json` and Antigravity's `./mcp_config.json`: nothing is duplicated for it, and the other hosts never read `.zcode-plugin/`. Like Kimi's, the Z Code manifest carries no version of its own, so a release has no additional version to bump. A plugin component path may not escape the plugin root, so the plugin root stays `plugin/` for every host. Qwen Code discovers the shared `skills/` directories as `c3:consult`, `c3:coordinate`, `c3:setup-providers`, `c3:c3-scout`, and `c3:c3-fetch`, reads `QWEN.md` as extension context, starts the `c3` MCP server from `qwen-extension.json`, and loads `hooks/qwen.json` (an explicit `hooks` path takes precedence over default `hooks/hooks.json` discovery).
+Kimi's manifest declares `mcpServers` and `hooks` inline; it does not consume Antigravity's `mcp_config.json` or `hooks.json`. Z Code's manifest names the same `./skills` (Z Code discovers `skills/` by itself only when the manifest names no other directory), `./hooks/zcode.json` and Antigravity's `./mcp_config.json`: nothing is duplicated for it, and the other hosts never read `.zcode-plugin/`. Like Kimi's, the Z Code manifest carries no version of its own, so a release has no additional version to bump. Grok's manifest is the same shape (`plugin/.grok-plugin/plugin.json`: `./skills`, `./hooks/grok.json`, `./mcp_config.json`, no version). Grok also discovers `hooks/hooks.json` and a plugin `.mcp.json` by convention; this tree does not add `plugin/.mcp.json` (Claude Code would load it too) and does not edit `hooks/hooks.json`. A plugin component path may not escape the plugin root, so the plugin root stays `plugin/` for every host. Qwen Code discovers the shared `skills/` directories as `c3:consult`, `c3:coordinate`, `c3:setup-providers`, `c3:c3-scout`, and `c3:c3-fetch`, reads `QWEN.md` as extension context, starts the `c3` MCP server from `qwen-extension.json`, and loads `hooks/qwen.json` (an explicit `hooks` path takes precedence over default `hooks/hooks.json` discovery).
 
 ## Installing for each host
 
@@ -262,6 +281,21 @@ Without the plugin, the user configuration `~/.zcode/cli/config.json` wires the 
 
 Configuration-file hooks run only with `hooks.enabled: true`. The skills then come from the plugin alone.
 
+### Grok CLI
+
+Grok reads a marketplace from `.grok-plugin/marketplace.json` or the `.claude-plugin/` equivalent, so the repository's existing marketplace entry applies. From a terminal:
+
+```text
+grok plugin marketplace add <path to the C3 checkout>
+grok plugin install c3@c3 --trust
+```
+
+The `c3` binary must be on `PATH`. Confirm with `grok plugin validate <path to C3 checkout>/plugin` (no `--json`; that flag is not accepted) and, in a new trusted session, the `c3:coordinate` skill and a SessionStart `systemMessage`. The manifest carries no version of its own.
+
+If a build loads only `hooks/hooks.json` and ignores the manifest's `hooks` path, that file's matcher never matches Grok's `new|load` sources. Copy `plugin/hooks/grok.json` to `~/.grok/hooks/c3.json`. If the manifest's `mcpServers` path is not applied, register the server in user scope: `grok mcp add c3 -- c3 mcp`. Do not print or paste `XAI_API_KEY`.
+
+A Grok reviewer that C3 launches is a different role from this coordinator host. `C3_CHILD=1` keeps its `c3 mcp` server read-only (ten tools; a write call is refused) even when the child still sees Grok session markers before the scrub.
+
 ## Running the test suites from a host
 
-The integration tests that read the host start the real binary with every host's markers cleared before they set their own - through `c3_core::host::is_host_marker` where a test reads the host (`CLAUDE*`, `ANTIGRAVITY_*`, `ZCODE_*`, and the Codex, Kimi Code, Qwen Code and Muse names) - so a suite reads the same from a plain shell and from inside any coordinator session, where the markers are simply present in the environment.
+The integration tests that read the host start the real binary with every host's markers cleared before they set their own - through `c3_core::host::is_host_marker` where a test reads the host (`CLAUDE*`, `ANTIGRAVITY_*`, `ZCODE_*`, the Grok session and hook names, and the Codex, Kimi Code, Qwen Code and Muse names) - so a suite reads the same from a plain shell and from inside any coordinator session, where the markers are simply present in the environment.

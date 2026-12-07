@@ -7,6 +7,22 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- **Grok CLI (`grok`) as a first-class coordinator host.** Detection accepts `C3_HOST=grok` and a live session's `GROK_SESSION_ID` or `GROK_AGENT` (after Z Code, before every other host). The child scrub removes those names plus `GROK_WORKSPACE_ROOT`, `GROK_HOOK_EVENT` and `GROK_HOOK_NAME`. There is no `GROK_` prefix, so `GROK_HOME`, the plugin roots, `GROK_SANDBOX`, `GROK_AUTH_PATH` and `XAI_API_KEY` survive. `plugin/.grok-plugin/plugin.json` points at the shared skills, `plugin/hooks/grok.json` and `mcp_config.json` (no version of its own). `c3 hook --host grok` prints one `systemMessage` line (`{}` inside a C3 child, always exit 0). Sources `new` and `load` do not rehydrate; `/compact` does not re-run SessionStart.
+- **Grok waiting notice.** Prefer a background shell command (`block_until_ms` 0) without `--detach`. Measured on Windows: breakaway is denied and the command's kill-on-close Job stays open after the command returns, so a `--detach` child survives that command and ends when the Job closes. `c3 consult --detach` omits the R30 `/compact` hint.
+- **`grok-log` budget window.** A roster plan that seats the `grok` engine reads the last open weekly `billing: fetched credits config` line from the local `unified.jsonl` (`GROK_HOME` or the user `.grok` directory) before the operator snapshot. No network.
+
+### Changed
+
+- `docs/hosts.md`, `AGENTS.md`, `README.md`, `plugin/README.md` and `plugin/skills/coordinate/SKILL.md` name Grok CLI beside the other coordinator hosts.
+
+### Not changed
+
+- `plugin/hooks/hooks.json` (Claude Code's hook) is left exactly as it was. Its matcher does not match a Grok SessionStart (`new`|`load`). `plugin/rules/` stays `AGENTS.md` only. No `plugin/.mcp.json`.
+
 ## [0.2.11] - 2026-12-07
 
 ### Added

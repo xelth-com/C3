@@ -68,6 +68,16 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "MUSE_SESSION_ID",
     "MUSE_THREAD_ID",
     "MUSE_TOOL_USE_ID",
+    // (grok host) Grok CLI session identity, plus the names a hook process is given.
+    // Exact names only: there is no `GROK_` prefix scrub, so operator settings
+    // (`GROK_HOME`, `GROK_PLUGIN_ROOT`, `GROK_PLUGIN_DATA`, `GROK_SANDBOX`,
+    // `GROK_AUTH_PATH`, `GROK_AGENT_DASHBOARD`, skill toggles, `XAI_API_KEY`) survive.
+    // No IPC environment variable was found; the leader socket is a file.
+    "GROK_SESSION_ID",
+    "GROK_AGENT",
+    "GROK_WORKSPACE_ROOT",
+    "GROK_HOOK_EVENT",
+    "GROK_HOOK_NAME",
     // (zcode host) Z Code gives every command and hook it starts the same session id and workspace
     // root under the `CLAUDE_` spelling as under `ZCODE_` (a plugin's MCP server: the workspace
     // root only): its session id (`CLAUDE_CODE_SESSION_ID`, already above, and
@@ -88,7 +98,10 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
 /// session identity is scrubbed by the exact `MUSE_SESSION_ID` /
 /// `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID` names above, never the whole `MUSE_` prefix, so
 /// `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY`, and other operator settings survive;
-/// Kimi Code likewise by its two exact `KIMI_CODE_*` names.
+/// Kimi Code likewise by its two exact `KIMI_CODE_*` names. Grok CLI likewise by the exact
+/// `GROK_SESSION_ID` / `GROK_AGENT` / `GROK_WORKSPACE_ROOT` / `GROK_HOOK_EVENT` /
+/// `GROK_HOOK_NAME` names above, never a `GROK_` prefix, so `GROK_HOME`, the plugin roots,
+/// `GROK_SANDBOX`, `GROK_AUTH_PATH` and `XAI_API_KEY` survive.
 pub const HOST_MARKER_PREFIXES: &[&str] = &[
     "CODEX_SANDBOX",
     // The CLI launcher sets one package-manager flag for its own installation.
@@ -141,17 +154,18 @@ pub fn host_marker_names() -> Vec<String> {
 }
 
 /// The coordinator host, from an env accessor:
-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|unknown`.
+/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|unknown`.
 /// 2. A Z Code marker (`ZCODE_SESSION_ID` or `ZCODE_PROJECT_DIR` non-empty) -> `zcode`.
-/// 3. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
-/// 4. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
-/// 5. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
-/// 6. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
-/// 7. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
-/// 8. `MUSE_SESSION_ID` non-empty -> `muse` (live Muse session markers are
+/// 3. A Grok CLI marker (`GROK_SESSION_ID` or `GROK_AGENT` non-empty) -> `grok`.
+/// 4. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
+/// 5. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
+/// 6. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
+/// 7. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
+/// 8. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
+/// 9. `MUSE_SESSION_ID` non-empty -> `muse` (live Muse session markers are
 ///    `MUSE_SESSION_ID` / `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID`; `MUSE_RELEASE_INFO` and the
 ///    provider keys `META_API_KEY` / `MODEL_API_KEY` are operator settings, never markers).
-/// 9. Otherwise `unknown`.
+/// 10. Otherwise `unknown`.
 ///
 /// A set-but-empty variable is not a hint (PowerShell truthiness).
 pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
@@ -164,6 +178,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
             "qwen-code" => return "qwen-code",
             "muse" => return "muse",
             "zcode" => return "zcode",
+            "grok" => return "grok",
             "unknown" => return "unknown",
             _ => {}
         }
@@ -177,6 +192,14 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     // one, such as `ZCODE_HTTP_PROXY`, outside any Z Code session).
     if nonempty("ZCODE_SESSION_ID") || nonempty("ZCODE_PROJECT_DIR") {
         return "zcode";
+    }
+    // (grok host) After Z Code, before every other host. A Grok session started inside Claude
+    // Code, Codex, Kimi, Qwen or Muse inherits those markers; the innermost host is the
+    // coordinator. A Grok session started inside Z Code is read as `zcode` unless `C3_HOST=grok`.
+    // `GROK_WORKSPACE_ROOT` and the hook names are scrubbed but are not host hints (a hook child
+    // is not the coordinator). `GROK_SANDBOX` alone is not a hint.
+    if nonempty("GROK_SESSION_ID") || nonempty("GROK_AGENT") {
+        return "grok";
     }
     let ai = get("AI_AGENT").unwrap_or_default();
     if nonempty("CLAUDECODE")
@@ -691,6 +714,7 @@ mod tests {
             "qwen-code",
             "muse",
             "zcode",
+            "grok",
             "unknown",
         ] {
             let env = |k: &str| match k {
@@ -747,7 +771,8 @@ mod tests {
             | "KIMI_CODE_SESSION_ID"
             | "CODEX_SESSION_ID"
             | "QWEN_CODE_SESSION_ID"
-            | "MUSE_SESSION_ID" => Some("1".to_string()),
+            | "MUSE_SESSION_ID"
+            | "GROK_SESSION_ID" => Some("1".to_string()),
             "ZCODE_SESSION_ID" => Some("z".to_string()),
             _ => None,
         };
@@ -762,7 +787,41 @@ mod tests {
         let host_zcode = |k: &str| (k == "C3_HOST").then(|| "zcode".to_string());
         assert_eq!(coordinator_host_from(&host_zcode), "zcode");
 
-        // 3. Claude Code markers (win over every later host's markers).
+        // 3. Grok markers win over every later host. Empty values, the hook/workspace names
+        // and operator settings are not hints.
+        let grok_id = |k: &str| (k == "GROK_SESSION_ID").then(|| "g".to_string());
+        assert_eq!(coordinator_host_from(&grok_id), "grok");
+        let grok_agent = |k: &str| (k == "GROK_AGENT").then(|| "1".to_string());
+        assert_eq!(coordinator_host_from(&grok_agent), "grok");
+        let grok_over = |k: &str| match k {
+            "CLAUDECODE"
+            | "ANTIGRAVITY_AGENT"
+            | "KIMI_CODE_SESSION_ID"
+            | "CODEX_SESSION_ID"
+            | "QWEN_CODE_SESSION_ID"
+            | "MUSE_SESSION_ID"
+            | "GROK_SESSION_ID" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&grok_over), "grok");
+        let empty_grok = |k: &str| match k {
+            "GROK_SESSION_ID" | "GROK_AGENT" => Some(String::new()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&empty_grok), "unknown");
+        let not_hints = |k: &str| match k {
+            "GROK_WORKSPACE_ROOT"
+            | "GROK_HOOK_EVENT"
+            | "GROK_HOOK_NAME"
+            | "GROK_SANDBOX"
+            | "GROK_PLUGIN_ROOT"
+            | "GROK_HOME"
+            | "XAI_API_KEY" => Some("x".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&not_hints), "unknown");
+
+        // 4. Claude Code markers (win over every later host's markers).
         let cc1 = |k: &str| match k {
             "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => {
                 Some("1".to_string())
@@ -849,6 +908,7 @@ mod tests {
             "qwen-code",
             "muse",
             "zcode",
+            "grok",
         ] {
             assert_eq!(
                 build_coordinator(h, None).host_by.as_deref(),
@@ -952,6 +1012,30 @@ mod tests {
         // The Z.ai provider's settings are the operator's, not session markers.
         assert!(!is_host_marker("ZAI_API_KEY"));
         assert!(!is_host_marker("ZAI_BUSINESS_BASE_URL"));
+        // (grok host) session and hook identity are exact names. Operator settings, the
+        // plugin roots and the API key survive: there is no GROK_ prefix scrub.
+        for marker in [
+            "GROK_SESSION_ID",
+            "GROK_AGENT",
+            "GROK_WORKSPACE_ROOT",
+            "GROK_HOOK_EVENT",
+            "GROK_HOOK_NAME",
+        ] {
+            assert!(is_host_marker(marker), "{marker}");
+        }
+        for kept in [
+            "GROK_HOME",
+            "GROK_PLUGIN_ROOT",
+            "GROK_PLUGIN_DATA",
+            "GROK_SANDBOX",
+            "GROK_AUTH_PATH",
+            "GROK_AGENT_DASHBOARD",
+            "GROK_FOLDER_TRUST",
+            "XAI_API_KEY",
+            "GROK_CODE_XAI_API_KEY",
+        ] {
+            assert!(!is_host_marker(kept), "{kept} must survive the scrub");
+        }
     }
 
     #[test]
