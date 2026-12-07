@@ -3,7 +3,7 @@
 [mcp_servers.c3]
 command = "c3"
 args = ["mcp"]
-env_vars = ["C3_CHILD"]
+env_vars = ["C3_CHILD", "COMPUTERNAME"]
 
 [mcp_servers.c3.env]
 C3_HOST = "codex"

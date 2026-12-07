@@ -641,9 +641,22 @@ fn codex_detach_prints_a_reconnect_command_and_skips_claude_hints() {
     let o = e.consult(&["--detach"], &[("C3_HOST", "codex")]);
     let stderr = String::from_utf8_lossy(&o.stderr);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o));
-    assert!(text(&o).contains("c3 consult --task t --status --id "));
+    let stdout = String::from_utf8_lossy(&o.stdout);
+    let come_back = stdout
+        .lines()
+        .find(|line| line.starts_with("come back"))
+        .unwrap();
+    assert!(
+        come_back.contains("c3 consult --task t --status --id "),
+        "{come_back}"
+    );
+    assert!(come_back.contains("--wait --id "), "{come_back}");
+    assert!(
+        come_back.contains(" [--wait-timeout-sec <s>]"),
+        "{come_back}"
+    );
     assert!(stderr.contains("waiting rule (Codex CLI):"), "{stderr}");
-    assert!(stderr.contains("--wait"), "{stderr}");
+    assert!(stderr.contains("--wait-timeout-sec"), "{stderr}");
     assert!(
         !stderr.contains("ScheduleWakeup") && !stderr.contains("/compact"),
         "{stderr}"

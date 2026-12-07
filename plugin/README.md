@@ -1,7 +1,7 @@
 # c3 coordinator plugins
 
 This directory packages the `c3` binary as a thin coordinator layer for Claude Code,
-Antigravity, Kimi Code, Muse, and Z Code. The hosts share the same skills (`consult`, `coordinate`,
+Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, and Z Code. The hosts share the same skills (`consult`, `coordinate`,
 `setup-providers`, `c3-scout`, and `c3-fetch`) and brief/role templates; each host has its own
 manifest, SessionStart wiring, and coordinator rules. The layout mirrors the
 [`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin.
@@ -39,6 +39,9 @@ from the PowerShell plugin to `c3`'s subcommands.
 - **Install for Kimi Code:** at the Kimi Code prompt, run
   `/plugins install <path to this repository>/plugin`, then `/reload` or `/new`. Kimi copies the
   directory to `$KIMI_CODE_HOME/plugins/managed/c3/`; reinstall after editing this source tree.
+- **Install for Codex CLI.** Run `codex plugin marketplace add <path to the C3 checkout>`,
+  then `codex plugin add c3@c3`. In a new session, review and trust the C3 SessionStart
+  command in `/hooks`. For MCP registration, follow the [Codex host guide](../docs/hosts.md#codex-cli).
 - **Install for Z Code:** in the app, **Plugin Marketplace → Add → Add Plugin Marketplace**, and
   paste a small directory holding only `.claude-plugin/marketplace.json` (this repository's) and a
   copy of `plugin/` - Z Code copies the whole directory into its storage, so never a built
@@ -75,7 +78,8 @@ locates the `c3` binary (the `C3_EXE` override, then `<plugin root>/bin/`, then 
 Antigravity's `hooks.json` runs `c3 hook --host antigravity`. Kimi's manifest declares
 `c3 hook --host kimi-code` inline, and its hook returns SessionStart `additionalContext`. Z Code's
 manifest declares `hooks/zcode.json`, a process hook running `c3 hook --host zcode`, which answers
-with the same kind of JSON line. The
+with the same kind of JSON line. The Codex manifest (`.codex-plugin/plugin.json`) selects
+`hooks/codex.json`, which runs `c3 hook --host codex` on SessionStart. The
 shared skills remain available as `c3:<skill>`. In reviewer children, C3's reviewer prompt and
 read-only isolation govern; the coordinator system prompt explicitly defers to that reviewer
 prompt. See `docs/hosts.md` for the JSON contracts.
@@ -161,7 +165,9 @@ unsigned-tag limitation.
 `c3 mcp` runs a stdio MCP server that exposes C3's read-and-record tools (providers,
 consult, findings, scoreboard, pack, explain, snapshot, index query) to any MCP client.
 Antigravity declares it through `mcp_config.json`; Kimi declares the same server inline in
-`.kimi-plugin/plugin.json`, and Z Code's manifest points at the same `mcp_config.json`. The Claude Code bundle deliberately does not enable it: Claude already
+`.kimi-plugin/plugin.json`, and Z Code's manifest points at the same `mcp_config.json`. In Codex CLI, merge [the MCP template](templates/codex-config.toml)
+into `~/.codex/config.toml`, keeping `C3_CHILD` in the server's `env_vars` list so the server
+inherits the reviewer restriction. The Claude Code bundle deliberately does not enable it: Claude already
 loads the skills, and enabling the plugin should not start a second, unguided surface. To opt in
 there anyway, add a repository-root `.mcp.json`
 (`{"mcpServers":{"c3":{"command":"c3","args":["mcp"]}}}`) — see `docs/port/mcp.md`.

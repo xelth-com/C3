@@ -20,7 +20,7 @@ Kimi documents the two `KIMI_CODE_*` markers on every Bash execution. They are s
 
 Z Code gives every command and hook it starts the same session id and workspace root under two spellings: `ZCODE_SESSION_ID` / `ZCODE_PROJECT_DIR`, and `CLAUDE_CODE_SESSION_ID` / `CLAUDE_PROJECT_DIR` / `CLAUDE_SESSION_ID`; a plugin's MCP server gets the workspace root under both spellings and no session id. The `ZCODE_` pair names the host; the `CLAUDE_` spelling alone is no hint, because Claude Code itself exports those names. If a wrapper exposes none of them, set `C3_HOST=zcode`. The precedence cuts both ways: a Z Code started from another host's shell inherits that host's markers and is still read as `zcode` (the innermost host), while a Claude Code started from a Z Code shell inherits `ZCODE_*` and is read as `zcode` too - set `C3_HOST=claude-code` there. Either way the hook output is the same (a host's own hook names its `--host`, and the default `c3 hook` prints the same lines under any marker); what follows the host is the waiting notice on a detached run, the ledger's `coordinator.host`, and - when no coordinator model is named - the judge-class hint telemetry reads from `claude-code` alone. `zcode` is no hint of a lab: a Z Code session may run any provider, so name the model with `CODEX_CONSULT_COORDINATOR` where lab-aware seating matters.
 
-Every consultation ledger entry records `coordinator.host`, `host_by` (`markers` or `none`), and `source`.
+Every consultation ledger entry records `coordinator.host`, `host_by` (`markers` or `none`), and `source`. The ledger uses `host_by = "markers"` for every recognized host, including one selected by `C3_HOST`. A Codex MCP server with the configured override therefore records the same provenance label as a Codex shell.
 
 ## Environment scrubbing and child safety
 
@@ -176,13 +176,13 @@ codex plugin add c3@c3
 
 Open a new Codex session. In `/hooks`, review and trust the C3 SessionStart command to enable automatic execution. It runs `c3 hook --host codex` from PATH. The CLI's legacy turn-completion notification is separate. [Hook events and trust](https://developers.openai.com/codex/hooks)
 
-Merge the stdio server entry from `plugin/templates/codex-config.toml` into `~/.codex/config.toml`. Preserve existing settings and add any environment names that MCP-launched reviews need, such as `AGY_ACCOUNT` or the roster's credential variable. The CLI filters inherited variables for MCP. Explicitly forwarding `C3_CHILD` is necessary for reviewer sessions to inherit the restriction. `C3_HOST` identifies the server's coordinator when launched outside a Codex shell tool.
+Merge the stdio server entry from `plugin/templates/codex-config.toml` into `~/.codex/config.toml`. Preserve existing settings and add any environment names that MCP-launched reviews need, such as `AGY_ACCOUNT` or the roster's credential variable. The CLI filters inherited variables for MCP. On Windows, forward `COMPUTERNAME` so status checks can identify a local detached process. Explicitly forwarding `C3_CHILD` is necessary for reviewer sessions to inherit the restriction. `C3_HOST` identifies the server's coordinator when launched outside a Codex shell tool.
 
 ```toml
 [mcp_servers.c3]
 command = "c3"
 args = ["mcp"]
-env_vars = ["C3_CHILD"]
+env_vars = ["C3_CHILD", "COMPUTERNAME"]
 
 [mcp_servers.c3.env]
 C3_HOST = "codex"
@@ -191,6 +191,8 @@ C3_HOST = "codex"
 Check registration with `codex mcp get c3`. In a fresh native app-server session, the coordinator exposed 20 C3 tools. Starting the same session with `C3_CHILD=1` and C3's reviewer flags exposed the ten inspection tools listed above. The bare command registration omitted the marker and exposed all 20 in the same control experiment.
 
 Codex loads global `~/.codex/AGENTS.md` before the repository's `AGENTS.md`. More specific project instructions apply down to the working directory. We checked the assembled prompt with `codex debug prompt-input` both as a coordinator and with `-c features.plugins=false -c skills.include_instructions=false`. Both instruction files remained present. The reviewer flags remove the plugin and skill instructions. C3's reviewer prompt adds `REVIEWER_NOT_COORDINATOR`, and the repository's reviewer role is read-only. [Codex instruction discovery](https://developers.openai.com/codex/guides/agents-md)
+
+Codex-engine workers launched by `c3 work` keep their normal plugin and skill configuration. The work prompt restricts them to the assigned brief and files. C3 sets `C3_CHILD=1`, so the native hook returns an empty response and the configured MCP server exposes only inspection tools.
 
 A names-only Windows audit found `CODEX_SESSION_ID`, `CODEX_THREAD_ID` and `CODEX_TOOL_CALL_ID` in the standalone CLI. The desktop shell also supplied the app-tools pipe, browser executor/pipe/identity and workspace verification markers. C3 removes those names at the reviewer and worker boundary. `CODEX_HOME`, provider credentials and tool configuration paths retain their existing handling.
 

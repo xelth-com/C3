@@ -39,7 +39,9 @@ pub const KIMI_WAITING_RULE: &str = "c3: WAITING RULE (Kimi Code host). Start re
 /// The Kimi Code detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`.
 pub const KIMI_WAITING_NOTICE: &str = "waiting rule (Kimi Code): c3 consult --detach returns immediately; use non-blocking --status for one-off checks or bounded --wait as a background Bash task and rely on Kimi's automatic completion notification; Kimi has no compact-source SessionStart, so after /compact resume from the recorded detach id/status command instead of relying on compact-specific hook rehydration; do not poll or set cache-warming timers";
 
-const CODEX_WAITING_NOTICE: &str = "waiting rule (Codex CLI): keep the task and run id, then use the printed --wait command in a shell session and collect its result. Use --status to reconnect in a later shell call.";
+const CODEX_WAITING_RULE: &str = "c3: WAITING RULE (Codex CLI host). Start a long consultation or worker with --detach and keep its task and run id. Use --wait --id <id> to collect the result. If your shell has a deadline, bound the wait with --wait-timeout-sec. Use --status --id <id> to reconnect.";
+
+const CODEX_WAITING_NOTICE: &str = "waiting rule (Codex CLI): keep the task and run id. Use --wait in a shell session and collect its result. If the shell has a deadline, set --wait-timeout-sec below it. Use --status to reconnect in a later shell call.";
 
 /// The Qwen Code SessionStart waiting rule appended after the computed hook lines when
 /// `c3 hook --host qwen-code` runs. Qwen Code wakes the coordinator with a task-notification
@@ -173,7 +175,7 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
                 explain_command,
                 hook_field(event, "cwd")?,
                 hook_field(event, "source")?.unwrap_or("startup"),
-                CODEX_WAITING_NOTICE,
+                CODEX_WAITING_RULE,
                 "c3:coordinate",
             )
         }),

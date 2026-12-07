@@ -702,8 +702,14 @@ pub fn start_detached_run(
         paths.status.display(),
         paths.log.display()
     );
+    let host = c3_core::host::coordinator_host();
+    let wait_timeout_option = if host == "codex" && !c3_core::spelling::plugin() {
+        " [--wait-timeout-sec <s>]"
+    } else {
+        ""
+    };
     println!(
-        "come back  : {} (exit 0 done and usable, 1 a failure, 2 still running); {} waits until it is done (default: its budget, {budget} s)",
+        "come back  : {} (exit 0 done and usable, 1 a failure, 2 still running); {}{wait_timeout_option} waits until it is done (default: its budget, {budget} s)",
         c3_core::spelling::status_cmd(&o.task, collab_for_cmd.as_deref(), &paths.id8),
         c3_core::spelling::wait_flags(&paths.id8)
     );
@@ -712,7 +718,6 @@ pub fn start_detached_run(
     if warnings.iter().any(|w| w == test_mode_line) {
         println!("WARNING: {test_mode_line}");
     }
-    let host = c3_core::host::coordinator_host();
     if !matches!(host, "antigravity" | "codex" | "muse") {
         // (R30 wave-boundary compaction) one stderr hint so the coordinator compacts its context
         // right here, at the wave boundary, instead of mid-review. The background is already

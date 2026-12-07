@@ -22,7 +22,9 @@ In Z Code: the repository's `AGENTS.md` (the only instruction file Z Code reads)
 
 ### In Codex CLI
 
-Keep the task and detach id. Run the printed `--wait` command, collecting its shell result in the current turn. A later shell call can reconnect with `--status --id <id>`. The operator can use `/compact` interactively.
+Start a long consultation or worker with `--detach` and keep the task and detach id. Run the printed `--wait` command with `--wait-timeout-sec <seconds>` below the shell command's timeout. Collect the result in the current turn. A later shell call can reconnect with `--status --id <id>`. The operator can use `/compact` interactively.
+
+Use the CLI's `c3 consult --detach` for long reviews. In a live Gemini review, the Codex MCP client timed out after 300 seconds while C3 continued and later recorded the verdict. If an MCP call times out, check the task's `sessions.json` and reply under `handoffs/` before retrying.
 
 ### In Claude Code
 
@@ -53,6 +55,7 @@ cycle are under *Wait without blocking* below.)
 - **Wait without blocking.** Read a state file or `c3 consult --task <task> --status` for a one-off check, or use the host's background-wait notification (`c3 consult --task <task> --wait`); never sit in a blocking foreground wait longer than the shell tool's limit.
   - *Running work:* a worker or subagent that has not reported; a detached consultation or panel (start `c3 consult --task <task> --wait` in the background - its exit is the signal - or read `--status`); a long shell job (a suite, a build); a window you gave another session, until it says it is done; an operator step with a named end ("I install it and come back"); a cooldown with a named end (a provider's `retry_after`, a quota window). Idle is only: none of these, and nothing can be done without the operator.
   - **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+  - **In Codex CLI**, follow the [shell waiting instructions](#in-codex-cli) for the detached run.
   - **In Kimi Code:** start `c3 consult --detach` in Bash and let it return. For a completion signal, run `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` with Bash `run_in_background=true`, keeping the bounded wait below the task timeout; Kimi automatically notifies when the background task completes. Use `--status` only for one-off checks, never a polling loop or cache-warming timer.
   - **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits — that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check) for the run that never reports; at the wake do one small read (`c3 consult --task <task> --status`), answer in a line or two, and re-arm only while work is still running. Do not poll in a tight loop. A `--detach` child survives the shell command's exit (Windows Job breakaway, verified live; its own process group on Unix) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress` (it takes keep-instructions): the bridge's R30 wave-boundary hint names it, and the SessionStart hook fires on the `compact` source afterwards with the coordinator record re-hydrated.
   - **In Muse:** run `c3 consult` / `c3 work` without `--detach` as a background shell command — Muse delivers its completion to the session automatically, then end the turn. A `--detach` run survives the shell command that starts it (its Job forbids breakaway, so it ends when the Muse session's Job closes: the bridge prints a note when that happens), but nothing delivers it — track it with `c3 consult --task <task> --wait --id <id>` in a background shell command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
@@ -203,6 +206,8 @@ as leftovers, the SessionStart line names them, and `c3 finish` notes them after
 - A parked WIP that touches privacy or security is also listed in the tech-debt file.
 
 ## Worker-tier contract
+
+In Codex CLI, use `c3 work` or the host's available subagents. For a detached `c3 work` run, follow the [Codex CLI waiting instructions](#in-codex-cli).
 
 In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 

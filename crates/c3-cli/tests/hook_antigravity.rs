@@ -246,10 +246,9 @@ fn codex_session_start_injects_context_and_honors_the_event_source() {
         assert_eq!(context["hookEventName"], "SessionStart");
         let message = context["additionalContext"].as_str().unwrap();
         assert!(message.contains("skill c3:coordinate"), "{message}");
-        assert!(
-            message.contains(c3::hook::waiting_notice("codex")),
-            "{message}"
-        );
+        for instruction in ["--detach", "--wait-timeout-sec", "--status --id"] {
+            assert!(message.contains(instruction), "{message}");
+        }
         assert_eq!(
             message.contains("after compaction"),
             source == "compact",
