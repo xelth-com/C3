@@ -709,7 +709,7 @@ pub fn start_detached_run(
         println!("WARNING: {test_mode_line}");
     }
     let host = c3_core::host::coordinator_host();
-    if host != "antigravity" {
+    if !matches!(host, "antigravity" | "codex") {
         // (R30 wave-boundary compaction) one stderr hint so a Claude Code coordinator compacts its
         // context right here, at the wave boundary, instead of mid-review. The background is already
         // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`

@@ -22,8 +22,8 @@ pub struct HookArgs {
     /// re-hydration line); any other value, or none, prints the startup/resume output unchanged.
     #[arg(long, default_value = "", hide = true)]
     pub source: String,
-    /// Host output mode (`auto` and `claude-code` print plain lines; `antigravity` emits
-    /// `injectSteps`; `kimi-code` emits SessionStart `additionalContext`).
+    /// Hook protocol. Auto and Claude Code print plain lines. Antigravity emits `injectSteps`.
+    /// Kimi Code and Codex CLI emit SessionStart `additionalContext`.
     #[arg(long, value_enum, default_value_t = crate::hook::HookHost::Auto)]
     pub host: crate::hook::HookHost,
 }

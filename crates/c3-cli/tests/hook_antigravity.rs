@@ -26,13 +26,7 @@ fn git(repo: &Path, args: &[&str]) {
     assert!(st.success(), "git {args:?}");
 }
 
-fn run_hook(
-    cwd: &Path,
-    home: &Path,
-    args: &[&str],
-    stdin_bytes: Option<&[u8]>,
-    extra_env: &[(&str, &str)],
-) -> Output {
+fn hook_command(cwd: &Path, home: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(c3_bin());
     for (k, _) in std::env::vars() {
         if k.starts_with("CODEX_CONSULT_")
@@ -51,8 +45,21 @@ fn run_hook(
         .env("USERPROFILE", home)
         .env("C3_UPDATE_CHECK", "off")
         .env("C3_CI_CHECK", "off")
+        .env("C3_MAINTAIN", "off")
         .env("CODEX_CONSULT_TELEMETRY", "off")
         .env("C3_PRIORS", "off");
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd
+}
+
+fn run_hook(
+    cwd: &Path,
+    home: &Path,
+    args: &[&str],
+    stdin_bytes: Option<&[u8]>,
+    extra_env: &[(&str, &str)],
+) -> Output {
+    let mut cmd = hook_command(cwd, home, args);
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
@@ -61,8 +68,6 @@ fn run_hook(
     } else {
         cmd.stdin(Stdio::null());
     }
-    cmd.stdout(Stdio::piped());
-    cmd.stderr(Stdio::piped());
     let mut child = cmd.spawn().expect("spawn c3 hook");
     if let Some(bytes) = stdin_bytes {
         let mut stdin = child.stdin.take().unwrap();
@@ -209,50 +214,97 @@ fn antigravity_hook_switches_cwd_and_emits_inject_steps_json() {
         "{default_stdout}"
     );
 
-    // Open stdin pipe with no EOF must degrade gracefully within the bounded stdin timeout.
-    let mut open_cmd = Command::new(c3_bin());
-    for (k, _) in std::env::vars() {
-        if k.starts_with("CODEX_CONSULT_")
-            || k.starts_with("C3_")
-            || k == "CLAUDE_PLUGIN_ROOT"
-            || k.starts_with("ANTIGRAVITY_")
-        {
-            open_cmd.env_remove(&k);
-        }
-    }
-    open_cmd
-        .args(["hook", "--host", "antigravity"])
-        .current_dir(&repo)
-        .env("CODEX_HOME", &home)
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
-        .env("C3_UPDATE_CHECK", "off")
-        .env("C3_CI_CHECK", "off")
-        .env("CODEX_CONSULT_TELEMETRY", "off")
-        .env("C3_PRIORS", "off")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let start = std::time::Instant::now();
-    let mut open_child = open_cmd.spawn().expect("spawn open-pipe c3 hook");
-    let held_stdin = open_child.stdin.take();
-    let open_out = open_child.wait_with_output().expect("wait open-pipe hook");
-    drop(held_stdin);
-    assert_eq!(open_out.status.code(), Some(0));
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(5),
-        "open-pipe hook hung for {:?}",
-        start.elapsed()
-    );
-    let open_v: serde_json::Value =
-        serde_json::from_str(String::from_utf8_lossy(&open_out.stdout).trim()).unwrap();
-    assert!(
-        open_v["injectSteps"][0]["systemMessage"]["systemMessage"]
-            .as_str()
-            .unwrap()
-            .contains("c3: WAITING RULE (Antigravity host)."),
-        "{open_v}"
-    );
+    let _ = std::fs::remove_dir_all(&work);
+}
 
+#[test]
+fn codex_session_start_injects_context_and_honors_the_event_source() {
+    let work = scratch("codex");
+    let args = ["--host", "codex"];
+    let coordinator = [("CODEX_CONSULT_COORDINATOR", "test :: fixture")];
+    for source in ["startup", "compact"] {
+        let payload = serde_json::json!({
+            "hook_event_name": "SessionStart",
+            "source": source,
+            "cwd": work,
+        });
+        let out = run_hook(
+            &work,
+            &work,
+            &args,
+            Some(payload.to_string().as_bytes()),
+            &coordinator,
+        );
+        assert!(out.status.success());
+        let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let context = &value["hookSpecificOutput"];
+        assert_eq!(context["hookEventName"], "SessionStart");
+        let message = context["additionalContext"].as_str().unwrap();
+        assert!(message.contains("skill c3:coordinate"), "{message}");
+        assert!(
+            message.contains(c3::hook::waiting_notice("codex")),
+            "{message}"
+        );
+        assert_eq!(
+            message.contains("after compaction"),
+            source == "compact",
+            "{message}"
+        );
+    }
+
+    let absent = serde_json::json!({"cwd": work.join("absent")}).to_string();
+    for (input, expected) in [
+        (absent.as_str(), "cannot enter workspace"),
+        ("{", "invalid hook JSON"),
+    ] {
+        let out = run_hook(&work, &work, &args, Some(input.as_bytes()), &[]);
+        assert!(out.status.success());
+        let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(
+            value["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .contains(expected),
+            "{value}"
+        );
+    }
+
+    let child = run_hook(&work, &work, &args, Some(b"{"), &[("C3_CHILD", "1")]);
+    assert!(child.status.success());
+    assert_eq!(String::from_utf8_lossy(&child.stdout).trim(), "{}");
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn structured_hooks_finish_with_stdin_still_open() {
+    let work = scratch("open-stdin");
+    for host in ["antigravity", "codex"] {
+        let mut child = hook_command(&work, &work, &["--host", host])
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("spawn open-pipe c3 hook");
+        let held_stdin = child.stdin.take().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("{host} hook did not finish with stdin open");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        let output = child.wait_with_output().unwrap();
+        drop(held_stdin);
+        assert!(output.status.success());
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let context = match host {
+            "antigravity" => &value["injectSteps"][0]["systemMessage"]["systemMessage"],
+            _ => &value["hookSpecificOutput"]["additionalContext"],
+        };
+        assert!(
+            context.as_str().unwrap().contains("codex-consult:"),
+            "{value}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&work);
 }

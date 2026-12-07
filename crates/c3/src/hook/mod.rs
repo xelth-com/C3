@@ -3,8 +3,8 @@
 //!
 //! C3 calls [`crate::providers::short_line`] in-process instead of shelling out to the
 //! PowerShell plugin's provider script. The default/Claude mode prints the availability and
-//! coordinator-pointer lines, plus any enabled maintenance or repository notices. Antigravity and
-//! Kimi Code join those lines with their waiting rule inside one host-specific JSON line.
+//! coordinator-pointer lines, plus any enabled maintenance or repository notices. Antigravity, Kimi Code
+//! and Codex CLI join those lines with their waiting rule inside one host-specific JSON line.
 
 use c3_core::one_line;
 
@@ -29,12 +29,15 @@ pub const KIMI_WAITING_RULE: &str = "c3: WAITING RULE (Kimi Code host). Start re
 /// The Kimi Code detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`.
 pub const KIMI_WAITING_NOTICE: &str = "waiting rule (Kimi Code): c3 consult --detach returns immediately; use non-blocking --status for one-off checks or bounded --wait as a background Bash task and rely on Kimi's automatic completion notification; Kimi has no compact-source SessionStart, so after /compact resume from the recorded detach id/status command instead of relying on compact-specific hook rehydration; do not poll or set cache-warming timers";
 
+const CODEX_WAITING_NOTICE: &str = "waiting rule (Codex CLI): keep the task and run id, then use the printed --wait command in a shell session and collect its result. Use --status to reconnect in a later shell call.";
+
 /// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
 /// `c3 work --detach`).
 pub fn waiting_notice(host: &str) -> &'static str {
     match host {
         "antigravity" => ANTIGRAVITY_WAITING_NOTICE,
         "kimi-code" => KIMI_WAITING_NOTICE,
+        "codex" => CODEX_WAITING_NOTICE,
         _ => WAITING_NOTICE,
     }
 }
@@ -49,6 +52,7 @@ pub enum HookHost {
     Antigravity,
     #[value(name = "kimi-code")]
     KimiCode,
+    Codex,
 }
 
 /// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
@@ -70,7 +74,7 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
 }
 
 /// [`run`] with an explicit `--host` selection (`auto`/`claude-code` keep the plain-line stdout;
-/// `antigravity` and `kimi-code` read bounded stdin JSON, switch to the payload workspace, append
+/// `antigravity`, `kimi-code` and `codex` read bounded stdin JSON, switch to the payload workspace, append
 /// their waiting rule, and print one host-specific JSON line).
 pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
     match host {
@@ -80,8 +84,36 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
             }
             0
         }
-        HookHost::Antigravity => run_antigravity(collab_dir, explain_command),
-        HookHost::KimiCode => run_kimi(collab_dir, explain_command),
+        HookHost::Antigravity => run_json_hook(antigravity_json_line, |event| {
+            json_hook_message(
+                collab_dir,
+                explain_command,
+                extract_antigravity_cwd(event)?.as_deref(),
+                "startup",
+                ANTIGRAVITY_WAITING_RULE,
+                "codex-consult:coordinate",
+            )
+        }),
+        HookHost::KimiCode => run_json_hook(context_json_line, |event| {
+            json_hook_message(
+                collab_dir,
+                explain_command,
+                hook_field(event, "cwd")?,
+                "startup",
+                KIMI_WAITING_RULE,
+                "c3:coordinate",
+            )
+        }),
+        HookHost::Codex => run_json_hook(context_json_line, |event| {
+            json_hook_message(
+                collab_dir,
+                explain_command,
+                hook_field(event, "cwd")?,
+                hook_field(event, "source")?.unwrap_or("startup"),
+                CODEX_WAITING_NOTICE,
+                "c3:coordinate",
+            )
+        }),
     }
 }
 
@@ -172,7 +204,7 @@ fn antigravity_json_line(message: &str) -> String {
     .to_string()
 }
 
-fn kimi_json_line(message: &str) -> String {
+fn context_json_line(message: &str) -> String {
     serde_json::json!({
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
@@ -226,25 +258,21 @@ fn read_hook_object() -> Result<serde_json::Map<String, serde_json::Value>, Stri
     }
 }
 
-fn extract_cwd(obj: &serde_json::Map<String, serde_json::Value>) -> Result<Option<String>, String> {
-    if let Some(v) = obj.get("cwd") {
-        if let Some(s) = v.as_str() {
-            let s = s.trim();
-            if !s.is_empty() {
-                return Ok(Some(s.to_string()));
-            }
-        } else if !v.is_null() {
-            return Err("hook input 'cwd' must be a string".to_string());
-        }
+type HookEvent = serde_json::Map<String, serde_json::Value>;
+
+fn hook_field<'a>(event: &'a HookEvent, key: &str) -> Result<Option<&'a str>, String> {
+    match event.get(key) {
+        Some(serde_json::Value::String(text)) => Ok(Some(text.trim()).filter(|s| !s.is_empty())),
+        None | Some(serde_json::Value::Null) => Ok(None),
+        _ => Err(format!("hook input '{key}' must be a string")),
     }
-    Ok(None)
 }
 
 fn extract_antigravity_cwd(
     obj: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<Option<String>, String> {
-    if let Some(dir) = extract_cwd(obj)? {
-        return Ok(Some(dir));
+    if let Some(dir) = hook_field(obj, "cwd")? {
+        return Ok(Some(dir.to_owned()));
     }
     if let Some(v) = obj.get("workspacePaths") {
         if let Some(arr) = v.as_array() {
@@ -270,64 +298,33 @@ fn extract_antigravity_cwd(
 fn json_hook_message(
     collab_dir: &str,
     explain_command: &str,
-    cwd: Option<String>,
+    cwd: Option<&str>,
+    source: &str,
     waiting_rule: &str,
     skill_name: &str,
 ) -> Result<String, String> {
     if let Some(dir) = cwd {
-        std::env::set_current_dir(&dir)
+        std::env::set_current_dir(dir)
             .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
     }
-    let mut lines = collect_lines_for_skill(collab_dir, explain_command, "startup", skill_name);
+    let mut lines = collect_lines_for_skill(collab_dir, explain_command, source, skill_name);
     lines.push(waiting_rule.to_string());
     Ok(lines.join("\n"))
 }
 
-fn print_json_hook_result(res: Result<String, String>, format: fn(&str) -> String) -> i32 {
-    match res {
-        Ok(msg) => println!("{}", format(&msg)),
-        Err(reason) => {
-            let msg = format!("c3: hook check failed - {}", one_line(&reason));
-            println!("{}", format(&msg));
-        }
+fn run_json_hook(
+    format: fn(&str) -> String,
+    collect: impl FnOnce(&HookEvent) -> Result<String, String>,
+) -> i32 {
+    if crate::engines::in_c3_child() {
+        println!("{{}}");
+        return 0;
     }
+    let message = read_hook_object()
+        .and_then(|event| collect(&event))
+        .unwrap_or_else(|reason| format!("c3: hook check failed - {}", one_line(&reason)));
+    println!("{}", format(&message));
     0
-}
-
-fn run_antigravity(collab_dir: &str, explain_command: &str) -> i32 {
-    if crate::engines::in_c3_child() {
-        println!("{{}}");
-        return 0;
-    }
-    let res = read_hook_object().and_then(|obj| {
-        let cwd = extract_antigravity_cwd(&obj)?;
-        json_hook_message(
-            collab_dir,
-            explain_command,
-            cwd,
-            ANTIGRAVITY_WAITING_RULE,
-            "codex-consult:coordinate",
-        )
-    });
-    print_json_hook_result(res, antigravity_json_line)
-}
-
-fn run_kimi(collab_dir: &str, explain_command: &str) -> i32 {
-    if crate::engines::in_c3_child() {
-        println!("{{}}");
-        return 0;
-    }
-    let res = read_hook_object().and_then(|obj| {
-        let cwd = extract_cwd(&obj)?;
-        json_hook_message(
-            collab_dir,
-            explain_command,
-            cwd,
-            KIMI_WAITING_RULE,
-            "c3:coordinate",
-        )
-    });
-    print_json_hook_result(res, kimi_json_line)
 }
 
 /// (0.2.5) The longest line `c3 hook` prints, in characters (Unicode scalar values). The cap is
@@ -734,7 +731,8 @@ mod tests {
 
     #[test]
     fn waiting_notice_varies_by_host() {
-        for h in ["claude-code", "unknown", "codex"] {
+        assert_eq!(waiting_notice("codex"), CODEX_WAITING_NOTICE);
+        for h in ["claude-code", "unknown"] {
             assert_eq!(waiting_notice(h), WAITING_NOTICE, "{h}");
         }
         assert_eq!(waiting_notice("antigravity"), ANTIGRAVITY_WAITING_NOTICE);
@@ -745,6 +743,18 @@ mod tests {
             assert!(!text.contains("ScheduleWakeup"), "{text}");
             assert!(!text.contains("NotificationTimeoutSeconds"), "{text}");
         }
+    }
+
+    #[test]
+    fn codex_context_preserves_newlines_and_quotes() {
+        let message = "c3: first\nc3: \"second\"";
+        let value: serde_json::Value = serde_json::from_str(&context_json_line(message)).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": message}
+            })
+        );
     }
 
     #[test]

@@ -7,6 +7,13 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- Codex CLI coordinator support, including native SessionStart hooks, shared skill discovery and a stdio MCP registration that forwards the C3 child marker. See [the host guide](docs/hosts.md).
+- Child environment filtering for Codex session and IPC markers, with Codex-specific waiting instructions for detached consultations and workers.
+
 ## [0.2.7] - 2026-12-07
 
 ### Added

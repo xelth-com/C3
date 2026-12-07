@@ -1,0 +1,9 @@
+# Merge this entry into ~/.codex/config.toml. Include C3_CHILD in env_vars even
+# when the coordinator starts without it. Codex filters stdio MCP environments.
+[mcp_servers.c3]
+command = "c3"
+args = ["mcp"]
+env_vars = ["C3_CHILD"]
+
+[mcp_servers.c3.env]
+C3_HOST = "codex"

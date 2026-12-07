@@ -107,11 +107,7 @@ impl Env {
                 || k.starts_with("FAKE_")
                 || k.starts_with("C3_")
                 || k.starts_with("CLAUDE")
-                || k.starts_with("ANTIGRAVITY_")
-                || k == "KIMI_CODE_SESSION_ID"
-                || k == "KIMI_CODE_WORKSPACE_ID"
-                || k == "CODEX_SESSION_ID"
-                || k == "AI_AGENT"
+                || c3_core::host::is_host_marker(&k)
             {
                 cmd.env_remove(&k);
             }
@@ -413,6 +409,40 @@ fn the_coordinator_line_is_the_plugins() {
 }
 
 #[test]
+fn codex_tool_call_identifies_the_host_and_ipc_is_recorded_by_name() {
+    let e = setup("codexhost");
+    let out = e.consult(
+        &["--reply-name", "codex-host"],
+        &[
+            ("CODEX_TOOL_CALL_ID", "call-fixture"),
+            ("CODEX_APP_TOOLS_PIPE_PATH", "pipe-fixture"),
+            ("BROWSER_USE_ACCESS_EXECUTOR_ID", "executor-fixture"),
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let json = std::fs::read_to_string(e.collab().join("t/sessions.json")).unwrap();
+    let ledger: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let entry = ledger["codex"]["consults"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(entry["coordinator"]["host"], "codex");
+    assert_eq!(entry["coordinator"]["host_by"], "markers");
+    assert_eq!(
+        entry["child_env_scrubbed"],
+        serde_json::json!([
+            "BROWSER_USE_ACCESS_EXECUTOR_ID",
+            "CODEX_APP_TOOLS_PIPE_PATH",
+            "CODEX_TOOL_CALL_ID"
+        ])
+    );
+    for seed in ["call-fixture", "pipe-fixture", "executor-fixture"] {
+        assert!(!json.contains(seed));
+    }
+}
+
+#[test]
 fn antigravity_markers_record_host_and_scrub_names_without_agy_account() {
     let e = setup("agyhost");
     let o = e.consult(
@@ -538,5 +568,20 @@ fn kimi_detach_uses_kimi_notice_and_keeps_compact_hint() {
     assert!(
         stderr.contains("compact now (wave boundary):"),
         "Kimi supports /compact and must keep the wave-boundary hint: {stderr}"
+    );
+}
+
+#[test]
+fn codex_detach_prints_a_reconnect_command_and_skips_claude_hints() {
+    let e = setup("codex-detach");
+    let o = e.consult(&["--detach"], &[("C3_HOST", "codex")]);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(text(&o).contains("c3 consult --task t --status --id "));
+    assert!(stderr.contains("waiting rule (Codex CLI):"), "{stderr}");
+    assert!(stderr.contains("--wait"), "{stderr}");
+    assert!(
+        !stderr.contains("ScheduleWakeup") && !stderr.contains("/compact"),
+        "{stderr}"
     );
 }

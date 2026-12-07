@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "c3 hook --host codex",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

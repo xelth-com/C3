@@ -8,11 +8,15 @@ disable-model-invocation: false
 
 # Coordinate (c3)
 
-This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
+This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
 
 In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
 In Kimi Code: the plugin rule (`.kimi-plugin/KIMI.md`) and SessionStart context give the waiting means. Start reviews with `c3 consult --detach`; use `--status` for one-off checks or a bounded `--wait` as a background Bash task, whose completion Kimi reports automatically. Do not poll in a loop or schedule cache-warming timers. `/compact` is available, but Kimi has no compact-source SessionStart event: resume from the recorded detach id and status command instead of relying on compact-specific hook rehydration.
+
+### In Codex CLI
+
+Keep the task and detach id. Run the printed `--wait` command, collecting its shell result in the current turn. A later shell call can reconnect with `--status --id <id>`. The operator can use `/compact` interactively.
 
 ### In Claude Code
 

@@ -34,13 +34,21 @@ pub fn machine_name() -> String {
     from_env
 }
 
-/// The exact host-marker names, in `$script:HostMarkerNames` source order (wave 27 + 27b), plus
-/// Kimi Code's session and workspace ids. These are removed by exact name — never the whole
-/// `CLAUDE_CODE_` or `KIMI_` prefix, so operator settings and provider credentials survive.
+/// Coordinator session and runtime state. Exact names keep operator settings such as
+/// `CODEX_HOME`, `KIMI_API_KEY` and `CLAUDE_CODE_USE_BEDROCK` available to children.
 pub const HOST_MARKER_NAMES: &[&str] = &[
     "CODEX_SESSION_ID",
     "CODEX_THREAD_ID",
     "CODEX_CI",
+    "CODEX_TOOL_CALL_ID",
+    "CODEX_SHELL",
+    "CODEX_VERSION",
+    "CODEX_PERMISSION_PROFILE",
+    "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+    "CODEX_MANAGED_PACKAGE_ROOT",
+    "CODEX_APP_TOOLS_PIPE_PATH",
+    "CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY",
+    "NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S",
     "CLAUDECODE",
     "CLAUDE_CODE_ENTRYPOINT",
     "AI_AGENT",
@@ -57,11 +65,17 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "KIMI_CODE_WORKSPACE_ID",
 ];
 
-/// The wildcard marker prefixes (`$script:HostMarkerPrefixes`): every `CODEX_SANDBOX*`, the
-/// WHOLE `ZCODE_` prefix (wave 27c, D21), and the WHOLE `ANTIGRAVITY_` prefix so no reviewer or
-/// worker child inherits the coordinator's language-server address, CSRF token, or session ids.
+/// The wildcard marker prefixes include Codex's sandbox and browser access context (executor,
+/// pipe and identity) and the other hosts' session, language-server and credential namespaces.
 /// Other `AGY_*` names (such as `AGY_ACCOUNT`) and `CLAUDE_CODE_*` non-marker settings survive.
-pub const HOST_MARKER_PREFIXES: &[&str] = &["CODEX_SANDBOX", "ZCODE_", "ANTIGRAVITY_"];
+pub const HOST_MARKER_PREFIXES: &[&str] = &[
+    "CODEX_SANDBOX",
+    // The CLI launcher sets one package-manager flag for its own installation.
+    "CODEX_MANAGED_BY_",
+    "BROWSER_USE_ACCESS_",
+    "ZCODE_",
+    "ANTIGRAVITY_",
+];
 
 /// The variable C3 sets (to `1`) in the environment of every process it starts: reviewer and worker
 /// CLIs (the claude engine's allow-listed environment included), launcher probes and its own
@@ -109,7 +123,7 @@ pub fn host_marker_names() -> Vec<String> {
 /// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
 /// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
 /// 4. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
-/// 5. `CODEX_SESSION_ID` non-empty -> `codex`.
+/// 5. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
 /// 6. Otherwise `unknown`.
 ///
 /// A set-but-empty variable is not a hint (PowerShell truthiness).
@@ -138,7 +152,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     if nonempty("KIMI_CODE_SESSION_ID") || nonempty("KIMI_CODE_WORKSPACE_ID") {
         return "kimi-code";
     }
-    if nonempty("CODEX_SESSION_ID") {
+    if nonempty("CODEX_SESSION_ID") || nonempty("CODEX_TOOL_CALL_ID") {
         return "codex";
     }
     "unknown"
@@ -693,9 +707,13 @@ mod tests {
         };
         assert_eq!(coordinator_host_from(&empty_kimi), "unknown");
 
-        // 5. CODEX_SESSION_ID non-empty -> codex; CODEX_THREAD_ID alone stays unknown.
+        // 5. A Codex session or tool call identifies the host. A thread id alone stays unknown.
         let codex = |k: &str| (k == "CODEX_SESSION_ID").then(|| "s1".to_string());
         assert_eq!(coordinator_host_from(&codex), "codex");
+        let call = |k: &str| (k == "CODEX_TOOL_CALL_ID").then(|| "call-1".to_string());
+        assert_eq!(coordinator_host_from(&call), "codex");
+        let empty_call = |k: &str| (k == "CODEX_TOOL_CALL_ID").then(String::new);
+        assert_eq!(coordinator_host_from(&empty_call), "unknown");
         let codex_thread = |k: &str| (k == "CODEX_THREAD_ID").then(|| "t".to_string());
         assert_eq!(coordinator_host_from(&codex_thread), "unknown");
         let zcode = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
@@ -709,6 +727,19 @@ mod tests {
         assert!(is_host_marker("CODEX_SESSION_ID"));
         assert!(is_host_marker("CLAUDE_CODE_MESSAGING_TOKEN"));
         assert!(is_host_marker("CODEX_SANDBOX_NETWORK"));
+        for marker in [
+            "CODEX_TOOL_CALL_ID",
+            "CODEX_MANAGED_BY_NPM",
+            "CODEX_MANAGED_PACKAGE_ROOT",
+            "CODEX_APP_TOOLS_PIPE_PATH",
+            "CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY",
+            "NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S",
+            "BROWSER_USE_ACCESS_EXECUTOR_ID",
+            "BROWSER_USE_ACCESS_PIPE_PATH",
+            "BROWSER_USE_ACCESS_VERIFYING_IDENTITY",
+        ] {
+            assert!(is_host_marker(marker), "{marker}");
+        }
         assert!(is_host_marker("ZCODE_PLUGIN_DATA"));
         // (wave 27c, D21) the whole ZCODE_ prefix is a marker: the former exact names, the plugin
         // roots, and the provider-config / build / process names read live in a Z Code session.
@@ -741,6 +772,9 @@ mod tests {
         assert!(!is_host_marker("CLAUDE_CODE_USE_BEDROCK"));
         assert!(!is_host_marker("CLAUDE_PLUGIN_ROOT"));
         assert!(!is_host_marker("CODEX_HOME"));
+        assert!(!is_host_marker("CODEX_API_KEY"));
+        assert!(!is_host_marker("OPENAI_API_KEY"));
+        assert!(!is_host_marker("CODEX_MCP_NODE_PATH"));
         // A different prefix is never swept by ZCODE_.
         assert!(!is_host_marker("ZCODEX_SOMETHING"));
     }
