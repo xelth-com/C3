@@ -69,8 +69,9 @@ plugin/
 ├── hooks.json                       # Antigravity SessionStart (`c3 hook --host antigravity`)
 ├── mcp_config.json                  # Antigravity MCP server (`c3 mcp`)
 ├── rules/AGENTS.md                  # Antigravity host waiting & workflow rule
-├── .kimi-plugin/plugin.json         # Kimi skills, MCP, SessionStart hook, system prompt
-├── rules/KIMI.md                    # Kimi coordinator and waiting rules
+├── .kimi-plugin/
+│   ├── plugin.json                  # Kimi skills, MCP, SessionStart hook, system prompt
+│   └── KIMI.md                      # Kimi coordinator and waiting rules
 ├── skills/                          # Shared host-neutral skills
 └── templates/                       # Shared brief and role templates
 ```
@@ -114,4 +115,4 @@ At the Kimi Code prompt, install the `plugin/` directory and then reload or star
 /reload
 ```
 
-Kimi copies local installations to `$KIMI_CODE_HOME/plugins/managed/c3/` and runs that managed copy. Reinstall after changing the source plugin. Installation is per-user and applies to all projects. The manifest loads the shared skills and `rules/KIMI.md`, starts `c3 mcp`, and registers `c3 hook --host kimi-code` for SessionStart.
+Kimi copies local installations to `$KIMI_CODE_HOME/plugins/managed/c3/` and runs that managed copy. Reinstall after changing the source plugin. Installation is per-user and applies to all projects. The manifest loads the shared skills and `.kimi-plugin/KIMI.md`, starts `c3 mcp`, and registers `c3 hook --host kimi-code` for SessionStart.

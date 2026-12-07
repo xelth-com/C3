@@ -12,7 +12,7 @@ This skill is the coordination layer over the `c3` binary for a coordinator sess
 
 In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
-In Kimi Code: the plugin rule (`rules/KIMI.md`) and SessionStart context give the waiting means. Start reviews with `c3 consult --detach`; use `--status` for one-off checks or a bounded `--wait` as a background Bash task, whose completion Kimi reports automatically. Do not poll in a loop or schedule cache-warming timers. `/compact` is available, but Kimi has no compact-source SessionStart event: resume from the recorded detach id and status command instead of relying on compact-specific hook rehydration.
+In Kimi Code: the plugin rule (`.kimi-plugin/KIMI.md`) and SessionStart context give the waiting means. Start reviews with `c3 consult --detach`; use `--status` for one-off checks or a bounded `--wait` as a background Bash task, whose completion Kimi reports automatically. Do not poll in a loop or schedule cache-warming timers. `/compact` is available, but Kimi has no compact-source SessionStart event: resume from the recorded detach id and status command instead of relying on compact-specific hook rehydration.
 
 ### In Claude Code
 
@@ -192,7 +192,7 @@ as leftovers, the SessionStart line names them, and `c3 finish` notes them after
 
 In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
-In Kimi Code: `rules/KIMI.md` and the SessionStart line give the waiting means; workers are `c3 work` or Kimi's subagents.
+In Kimi Code: `.kimi-plugin/KIMI.md` and the SessionStart line give the waiting means; workers are `c3 work` or Kimi's subagents.
 
 ### In Claude Code
 

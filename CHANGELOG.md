@@ -12,7 +12,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 ### Added
 
 - **Kimi Code (`kimi-code`) is a third first-class coordinator host.** Detection accepts `C3_HOST=kimi-code` and the documented `KIMI_CODE_SESSION_ID` / `KIMI_CODE_WORKSPACE_ID` Bash markers, recorded as `kimi-code` in consultation ledgers. The child scrub removes exactly those two markers while preserving Kimi provider credentials and operator settings.
-- **Native Kimi Code plugin bundle.** `plugin/.kimi-plugin/plugin.json` loads the shared skills, registers `c3 mcp`, contributes `plugin/rules/KIMI.md`, and runs `c3 hook --host kimi-code` on SessionStart. The hook reads bounded stdin JSON, switches to the payload workspace, emits Kimi's `hookSpecificOutput.additionalContext` envelope, and returns `{}` inside C3 children.
+- **Native Kimi Code plugin bundle.** `plugin/.kimi-plugin/plugin.json` loads the shared skills, registers `c3 mcp`, contributes `plugin/.kimi-plugin/KIMI.md`, and runs `c3 hook --host kimi-code` on SessionStart. The hook reads bounded stdin JSON, switches to the payload workspace, emits Kimi's `hookSpecificOutput.additionalContext` envelope, and returns `{}` inside C3 children.
 - **Kimi-specific background and compaction guidance.** Detached runs use non-blocking `--status` or bounded `--wait` in background Bash tasks with automatic completion notifications, without polling loops or cache-warming timers. The `/compact` wave-boundary hint remains, with explicit recovery from the recorded detach id because Kimi has no compact-source SessionStart event.
 
 ## [0.2.6] - 2026-12-06
