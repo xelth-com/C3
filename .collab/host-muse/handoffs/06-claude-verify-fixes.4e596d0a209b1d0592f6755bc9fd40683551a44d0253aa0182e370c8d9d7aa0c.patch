@@ -1,0 +1,1799 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 672b050..5ac1572 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "source": "./plugin",
+       "displayName": "C3",
+       "description": "Runs the `c3` binary as a read-only reviewer bridge from Claude Code and Antigravity and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id): a reviewer roster, a routed review panel, detached runs, member control, ratings and a scoreboard, sanitised packs, a local code index.",
+-      "version": "0.2.7",
++      "version": "0.2.6",
+       "author": {
+         "name": "xelth-com",
+         "url": "https://xelth.com"
+diff --git a/AGENTS.md b/AGENTS.md
+index a695118..6e4c344 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,7 +5,7 @@ This repository is C3 (Rust): the reviewer bridge and coordinator toolkit. Proje
+ ## Which role you have
+ - **Reviewer** (C3 started you for a consultation; your prompt says so, `C3_CHILD` is set): read-only. Answer the consultation; ignore everything below about workers, finishing and committing.
+ - **Worker** (a brief handed you one task: `c3 work`, a subagent, a delegated chunk): do that task end to end inside the allowed paths; never commit, branch or push; never call `c3 finish` / `c3 fail` or the `c3_finish_task` / `c3_fail_task` tools; do not edit `.c3/` unless the brief says so. End with a report: files changed, verification (commands and results), open questions.
+-- **Coordinator** (the operator's own session - Claude Code, Antigravity, Kimi Code, Codex): plan, delegate, verify, and finish through `c3 finish` (never a raw `git commit`); manifests are edited with `c3 manifest`.
++- **Coordinator** (the operator's own session - Claude Code, Antigravity, Codex): plan, delegate, verify, and finish through `c3 finish` (never a raw `git commit`); manifests are edited with `c3 manifest`.
+ 
+ ## Always
+ - Build and test as in `.c3/DEPLOY_CHECKLIST.md` (fmt, clippy -D warnings, tests; never a full test run beside a release/LTO build).
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 6030261..34df316 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,14 @@
+ # Changelog
+ 
++## [Unreleased]
++
++### Added
++
++- **Muse (Meta) as a first-class coordinator host (`muse`, `docs/hosts.md`).**
++  - `c3_core::host::coordinator_host_from` now accepts `C3_HOST=muse` and detects a live Muse session via `MUSE_SESSION_ID` (audited live on Windows: `MUSE_SESSION_ID` / `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID` are the session markers; `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY` and `~/.config/muse/auth.json` stay operator settings).
++  - `HOST_MARKER_NAMES` scrubs the three Muse session names from every reviewer/worker child (exact names only, no whole `MUSE_` prefix), so a `muse` reviewer launched by C3 never inherits the coordinator's session identity; with `C3_CHILD=1` its global `c3 mcp` server stays read-only.
++  - `c3::hook::waiting_notice("muse")` prints the Muse detach notice (prefer a non-detached background shell command, which Muse delivers automatically; a `--detach` run survives its starting shell command — verified live, with `job breakaway = denied` — but is tracked via `--wait`/`--status`; no polling, no cache-warming timers), `c3 consult --detach` omits the R30 `/compact` hint on `muse`, and a denied Job breakaway now prints a visible note at detach time. Muse has no SessionStart hook, so there is no `c3 hook --host muse` mode; skills install via `muse skills install` and the MCP server via `muse mcp add c3 --user -- c3 mcp`.
++
+ All notable changes to C3 are recorded here. The format follows
+ [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the versions follow
+ [Semantic Versioning](https://semver.org/). The specification of every compatibility wave is the
+@@ -7,14 +16,6 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
+ tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
+ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ 
+-## [0.2.7] - 2026-12-07
+-
+-### Added
+-
+-- **Kimi Code (`kimi-code`) is a third first-class coordinator host.** Detection accepts `C3_HOST=kimi-code` and the documented `KIMI_CODE_SESSION_ID` / `KIMI_CODE_WORKSPACE_ID` Bash markers, recorded as `kimi-code` in consultation ledgers. The child scrub removes exactly those two markers while preserving Kimi provider credentials and operator settings.
+-- **Native Kimi Code plugin bundle.** `plugin/.kimi-plugin/plugin.json` loads the shared skills, registers `c3 mcp`, contributes `plugin/.kimi-plugin/KIMI.md`, and runs `c3 hook --host kimi-code` on SessionStart. The hook reads bounded stdin JSON, switches to the payload workspace, emits Kimi's `hookSpecificOutput.additionalContext` envelope, and returns `{}` inside C3 children.
+-- **Kimi-specific background and compaction guidance.** Detached runs use non-blocking `--status` or bounded `--wait` in background Bash tasks with automatic completion notifications, without polling loops or cache-warming timers. The `/compact` wave-boundary hint remains, with explicit recovery from the recorded detach id because Kimi has no compact-source SessionStart event.
+-
+ ## [0.2.6] - 2026-12-06
+ 
+ ### Added
+diff --git a/Cargo.lock b/Cargo.lock
+index 485a1c5..457ad30 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -470,7 +470,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "c3"
+-version = "0.2.7"
++version = "0.2.6"
+ dependencies = [
+  "base64 0.22.1",
+  "c3-core",
+@@ -499,7 +499,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "c3-cli"
+-version = "0.2.7"
++version = "0.2.6"
+ dependencies = [
+  "c3",
+  "c3-core",
+@@ -511,7 +511,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "c3-core"
+-version = "0.2.7"
++version = "0.2.6"
+ dependencies = [
+  "chrono",
+  "chrono-tz",
+diff --git a/Cargo.toml b/Cargo.toml
+index e7ed8de..b57a890 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -3,7 +3,7 @@ resolver = "2"
+ members = ["crates/c3-core", "crates/c3", "crates/c3-cli"]
+ 
+ [workspace.package]
+-version = "0.2.7"
++version = "0.2.6"
+ edition = "2021"
+ authors = ["xelth-com"]
+ license = "MIT"
+diff --git a/README.md b/README.md
+index 04ac32f..c857354 100644
+--- a/README.md
++++ b/README.md
+@@ -16,8 +16,8 @@ SurrealDB behind the opt-in `index-surreal` feature), the **router** (milestone
+ `m*-acceptance.md` / `m7-status.md` notes, plus `cargo test` (the c3 lib, `c3-core`, and the
+ `http_engine` integration suite incl. a seeded-secret grep of every written file) and
+ `cargo clippy -D warnings`. **Multi-host coordination:** C3 supports **Claude Code**,
+-**Antigravity**, and **Kimi Code** as coordinator hosts (plus Codex CLI / plain shells via
+-`C3_HOST` — see [docs/hosts.md](docs/hosts.md)).
++**Antigravity** and **Muse** as coordinator hosts (plus Codex CLI / plain shells via `C3_HOST` — see
++[docs/hosts.md](docs/hosts.md)).
+ The PowerShell plugin [`codex-consult`](https://github.com/xelth-com/claude-codex-consult)
+ remains installable (`/plugin marketplace add xelth-com/claude-codex-consult`, then
+ `/plugin install codex-consult@claude-codex-consult`) and its `.collab` files are byte-compatible
+diff --git a/crates/c3-cli/tests/compat_wave5.rs b/crates/c3-cli/tests/compat_wave5.rs
+index 4657268..7b89788 100644
+--- a/crates/c3-cli/tests/compat_wave5.rs
++++ b/crates/c3-cli/tests/compat_wave5.rs
+@@ -108,8 +108,7 @@ impl Env {
+                 || k.starts_with("C3_")
+                 || k.starts_with("CLAUDE")
+                 || k.starts_with("ANTIGRAVITY_")
+-                || k == "KIMI_CODE_SESSION_ID"
+-                || k == "KIMI_CODE_WORKSPACE_ID"
++                || k.starts_with("MUSE_")
+                 || k == "CODEX_SESSION_ID"
+                 || k == "AI_AGENT"
+             {
+@@ -457,34 +456,15 @@ fn antigravity_markers_record_host_and_scrub_names_without_agy_account() {
+ }
+ 
+ #[test]
+-fn antigravity_detach_uses_antigravity_notice_and_skips_compact_hint() {
+-    let e = setup("agydetach");
++fn muse_markers_record_host_and_scrub_names_without_release_info() {
++    let e = setup("musehost");
+     let o = e.consult(
+-        &["--detach", "--reply-name", "d1"],
+-        &[("C3_HOST", "antigravity")],
+-    );
+-    let stderr = String::from_utf8_lossy(&o.stderr);
+-    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+-    assert!(
+-        stderr.contains("waiting rule (Antigravity):"),
+-        "expected antigravity waiting notice on stderr: {stderr}"
+-    );
+-    assert!(
+-        !stderr.contains("compact now (wave boundary):"),
+-        "antigravity must not print R30 /compact hint: {stderr}"
+-    );
+-}
+-
+-#[test]
+-fn kimi_markers_record_host_and_scrub_only_session_identity() {
+-    let e = setup("kimihost");
+-    let o = e.consult(
+-        &["--reply-name", "kimi-host"],
++        &["--reply-name", "muse1"],
+         &[
+-            ("KIMI_CODE_SESSION_ID", "session-marker"),
+-            ("KIMI_CODE_WORKSPACE_ID", "workspace-marker"),
+-            ("KIMI_API_KEY", "kept-provider-setting"),
+-            ("KIMI_CODE_HOME", "kept-home-setting"),
++            ("MUSE_SESSION_ID", "sess-1"),
++            ("MUSE_THREAD_ID", "thread-1"),
++            ("MUSE_TOOL_USE_ID", "tool-1"),
++            ("MUSE_RELEASE_INFO", "release-info"),
+         ],
+     );
+     let t = text(&o);
+@@ -492,7 +472,7 @@ fn kimi_markers_record_host_and_scrub_only_session_identity() {
+     let p = e.repo.join(".collab").join("t").join("sessions.json");
+     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+     let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
+-    assert_eq!(entry["coordinator"]["host"], "kimi-code");
++    assert_eq!(entry["coordinator"]["host"], "muse");
+     assert_eq!(entry["coordinator"]["host_by"], "markers");
+     assert_eq!(entry["coordinator"]["source"], "inferred");
+     let scrubbed: Vec<String> = entry["child_env_scrubbed"]
+@@ -501,42 +481,59 @@ fn kimi_markers_record_host_and_scrub_only_session_identity() {
+         .iter()
+         .filter_map(|x| x.as_str().map(str::to_string))
+         .collect();
+-    for marker in ["KIMI_CODE_SESSION_ID", "KIMI_CODE_WORKSPACE_ID"] {
+-        assert!(scrubbed.contains(&marker.to_string()), "{scrubbed:?}");
+-    }
+-    for kept in ["KIMI_API_KEY", "KIMI_CODE_HOME"] {
+-        assert!(
+-            !scrubbed.contains(&kept.to_string()),
+-            "{kept} must not be scrubbed: {scrubbed:?}"
+-        );
+-    }
++    assert!(
++        scrubbed.contains(&"MUSE_SESSION_ID".to_string()),
++        "{scrubbed:?}"
++    );
++    assert!(
++        scrubbed.contains(&"MUSE_THREAD_ID".to_string()),
++        "{scrubbed:?}"
++    );
++    assert!(
++        scrubbed.contains(&"MUSE_TOOL_USE_ID".to_string()),
++        "{scrubbed:?}"
++    );
++    assert!(
++        !scrubbed.contains(&"MUSE_RELEASE_INFO".to_string()),
++        "MUSE_RELEASE_INFO must not be scrubbed: {scrubbed:?}"
++    );
+ }
+ 
+ #[test]
+-fn kimi_detach_uses_kimi_notice_and_keeps_compact_hint() {
+-    let e = setup("kimidetach");
+-    let o = e.consult(
+-        &["--detach", "--reply-name", "kimi-detach"],
+-        &[("C3_HOST", "kimi-code")],
+-    );
++fn muse_detach_uses_muse_notice_and_skips_compact_hint() {
++    let e = setup("musedetach");
++    let o = e.consult(&["--detach", "--reply-name", "d1"], &[("C3_HOST", "muse")]);
+     let stderr = String::from_utf8_lossy(&o.stderr);
+     assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+     assert!(
+-        stderr.contains("waiting rule (Kimi Code):"),
+-        "expected Kimi waiting notice on stderr: {stderr}"
++        stderr.contains("waiting rule (Muse):"),
++        "expected muse waiting notice on stderr: {stderr}"
+     );
+     assert!(
+-        stderr.contains("automatic completion notification"),
+-        "expected Kimi background notification guidance: {stderr}"
++        !stderr.contains("compact now (wave boundary):"),
++        "muse must not print R30 /compact hint: {stderr}"
+     );
+     assert!(
+-        !stderr.contains("waiting rule (Antigravity):")
+-            && !stderr.contains("NotificationTimeoutSeconds")
+-            && !stderr.contains("ScheduleWakeup"),
+-        "Kimi notice must not borrow another host's waiting mechanism: {stderr}"
++        !stderr.contains("ScheduleWakeup"),
++        "muse must not print ScheduleWakeup notice: {stderr}"
+     );
++}
++
++#[test]
++fn antigravity_detach_uses_antigravity_notice_and_skips_compact_hint() {
++    let e = setup("agydetach");
++    let o = e.consult(
++        &["--detach", "--reply-name", "d1"],
++        &[("C3_HOST", "antigravity")],
++    );
++    let stderr = String::from_utf8_lossy(&o.stderr);
++    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+     assert!(
+-        stderr.contains("compact now (wave boundary):"),
+-        "Kimi supports /compact and must keep the wave-boundary hint: {stderr}"
++        stderr.contains("waiting rule (Antigravity):"),
++        "expected antigravity waiting notice on stderr: {stderr}"
++    );
++    assert!(
++        !stderr.contains("compact now (wave boundary):"),
++        "antigravity must not print R30 /compact hint: {stderr}"
+     );
+ }
+diff --git a/crates/c3-cli/tests/hook_kimi.rs b/crates/c3-cli/tests/hook_kimi.rs
+deleted file mode 100644
+index bda8f5a..0000000
+--- a/crates/c3-cli/tests/hook_kimi.rs
++++ /dev/null
+@@ -1,293 +0,0 @@
+-use std::io::Write;
+-use std::path::{Path, PathBuf};
+-use std::process::{Command, Output, Stdio};
+-
+-fn c3_bin() -> PathBuf {
+-    PathBuf::from(env!("CARGO_BIN_EXE_c3"))
+-}
+-
+-fn scratch(tag: &str) -> PathBuf {
+-    let nanos = std::time::SystemTime::now()
+-        .duration_since(std::time::UNIX_EPOCH)
+-        .map(|d| d.as_nanos())
+-        .unwrap_or(0);
+-    let p = std::env::temp_dir().join(format!("c3-hook-kimi-{tag}-{}-{nanos}", std::process::id()));
+-    std::fs::create_dir_all(&p).unwrap();
+-    p
+-}
+-
+-fn git(repo: &Path, args: &[&str]) {
+-    let st = Command::new("git")
+-        .arg("-C")
+-        .arg(repo)
+-        .args(args)
+-        .status()
+-        .expect("git on PATH");
+-    assert!(st.success(), "git {args:?}");
+-}
+-
+-fn clean_host_env(cmd: &mut Command) {
+-    for (k, _) in std::env::vars() {
+-        if k.starts_with("CODEX_CONSULT_")
+-            || k.starts_with("C3_")
+-            || k == "CLAUDE_PLUGIN_ROOT"
+-            || k.starts_with("ANTIGRAVITY_")
+-            || k == "KIMI_CODE_SESSION_ID"
+-            || k == "KIMI_CODE_WORKSPACE_ID"
+-        {
+-            cmd.env_remove(&k);
+-        }
+-    }
+-}
+-
+-fn isolated_hook(cwd: &Path, home: &Path, args: &[&str]) -> Command {
+-    let mut cmd = Command::new(c3_bin());
+-    clean_host_env(&mut cmd);
+-    cmd.arg("hook")
+-        .args(args)
+-        .current_dir(cwd)
+-        .env("CODEX_HOME", home)
+-        .env("HOME", home)
+-        .env("USERPROFILE", home)
+-        .env("C3_UPDATE_CHECK", "off")
+-        .env("C3_CI_CHECK", "off")
+-        .env("CODEX_CONSULT_TELEMETRY", "off")
+-        .env("C3_PRIORS", "off");
+-    cmd
+-}
+-
+-fn run_hook(
+-    cwd: &Path,
+-    home: &Path,
+-    args: &[&str],
+-    stdin_bytes: Option<&[u8]>,
+-    extra_env: &[(&str, &str)],
+-) -> Output {
+-    let mut cmd = isolated_hook(cwd, home, args);
+-    for (k, v) in extra_env {
+-        cmd.env(k, v);
+-    }
+-    if stdin_bytes.is_some() {
+-        cmd.stdin(Stdio::piped());
+-    } else {
+-        cmd.stdin(Stdio::null());
+-    }
+-    cmd.stdout(Stdio::piped());
+-    cmd.stderr(Stdio::piped());
+-    let mut child = cmd.spawn().expect("spawn c3 hook");
+-    if let Some(bytes) = stdin_bytes {
+-        let mut stdin = child.stdin.take().unwrap();
+-        stdin.write_all(bytes).unwrap();
+-        drop(stdin);
+-    }
+-    child.wait_with_output().expect("wait c3 hook")
+-}
+-
+-fn context(output: &Output) -> String {
+-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+-    value["hookSpecificOutput"]["additionalContext"]
+-        .as_str()
+-        .expect("Kimi additionalContext string")
+-        .to_string()
+-}
+-
+-#[test]
+-fn kimi_hook_switches_cwd_and_emits_session_start_context() {
+-    let work = scratch("cwd");
+-    let plugin_dir = work.join("plugin-cwd");
+-    let repo = work.join("proj-repo");
+-    let home = work.join("home");
+-    std::fs::create_dir_all(&plugin_dir).unwrap();
+-    std::fs::create_dir_all(&repo).unwrap();
+-    std::fs::create_dir_all(&home).unwrap();
+-
+-    git(&repo, &["init", "-q"]);
+-    git(&repo, &["config", "user.email", "t@e.com"]);
+-    git(&repo, &["config", "user.name", "T"]);
+-    std::fs::write(repo.join("README.md"), "hi\n").unwrap();
+-    git(&repo, &["add", "-A"]);
+-    git(&repo, &["commit", "-q", "-m", "init"]);
+-    git(&repo, &["branch", "-M", "main"]);
+-    git(&repo, &["checkout", "-q", "-b", "feature"]);
+-    std::fs::write(repo.join("feature.txt"), "feature\n").unwrap();
+-    git(&repo, &["add", "-A"]);
+-    git(&repo, &["commit", "-q", "-m", "feature"]);
+-
+-    let payload = serde_json::json!({
+-        "cwd": repo.to_string_lossy(),
+-        "session_id": "session-marker",
+-        "client_type": "cli",
+-        "hook_event_name": "SessionStart",
+-        "source": "startup"
+-    })
+-    .to_string();
+-
+-    let out = run_hook(
+-        &plugin_dir,
+-        &home,
+-        &["--host", "kimi-code"],
+-        Some(payload.as_bytes()),
+-        &[
+-            ("CODEX_CONSULT_TEST_MODE", "1"),
+-            ("CODEX_CONSULT_TEST_BRANCH_DEADLINE_MS", "60000"),
+-        ],
+-    );
+-    assert_eq!(out.status.code(), Some(0));
+-    let stdout = String::from_utf8_lossy(&out.stdout);
+-    let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
+-    assert_eq!(lines.len(), 1, "expected one JSON line, got: {stdout}");
+-
+-    let v: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+-    assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SessionStart");
+-    let msg = v["hookSpecificOutput"]["additionalContext"]
+-        .as_str()
+-        .expect("additionalContext string");
+-    assert!(
+-        msg.contains("codex-consult:"),
+-        "missing codex-consult line in: {msg}"
+-    );
+-    assert!(
+-        msg.contains("skill c3:coordinate") && !msg.contains("skill codex-consult:coordinate"),
+-        "Kimi must point to its qualified skill name: {msg}"
+-    );
+-    assert!(
+-        msg.contains("1 branch(es) without a recorded state - c3 branches"),
+-        "the payload cwd must select the scratch repository: {msg}"
+-    );
+-    assert!(
+-        msg.contains("c3: WAITING RULE (Kimi Code host)."),
+-        "missing waiting rule in: {msg}"
+-    );
+-    assert!(
+-        msg.contains("Do not poll in a loop and do not schedule cache-warming timers."),
+-        "waiting rule must not be truncated: {msg}"
+-    );
+-    assert!(
+-        msg.contains("c3 consult --detach")
+-            && msg.contains("automatic completion notification")
+-            && msg.contains("--status")
+-            && msg.contains("bounded --wait"),
+-        "waiting rule must explain Kimi's background means: {msg}"
+-    );
+-    assert!(
+-        msg.contains("Kimi has no compact-source SessionStart"),
+-        "waiting rule must explain compaction recovery: {msg}"
+-    );
+-
+-    let child_out = run_hook(
+-        &plugin_dir,
+-        &home,
+-        &["--host", "kimi-code"],
+-        Some(b"{not-json"),
+-        &[("C3_CHILD", "1")],
+-    );
+-    assert_eq!(child_out.status.code(), Some(0));
+-    assert_eq!(
+-        String::from_utf8_lossy(&child_out.stdout).trim(),
+-        "{}",
+-        "expected {{}} inside C3_CHILD"
+-    );
+-
+-    let empty_out = run_hook(&repo, &home, &["--host", "kimi-code"], None, &[]);
+-    assert_eq!(empty_out.status.code(), Some(0));
+-    assert!(
+-        context(&empty_out).contains("c3: WAITING RULE (Kimi Code host)."),
+-        "{}",
+-        String::from_utf8_lossy(&empty_out.stdout)
+-    );
+-
+-    let err_out = run_hook(
+-        &plugin_dir,
+-        &home,
+-        &["--host", "kimi-code"],
+-        Some(b"{not-json"),
+-        &[],
+-    );
+-    assert_eq!(err_out.status.code(), Some(0));
+-    let err_v: serde_json::Value = serde_json::from_slice(&err_out.stdout).unwrap();
+-    assert_eq!(err_v["hookSpecificOutput"]["hookEventName"], "SessionStart");
+-    let err_msg = err_v["hookSpecificOutput"]["additionalContext"]
+-        .as_str()
+-        .unwrap();
+-    assert!(
+-        err_msg.starts_with("c3: hook check failed - invalid hook JSON:"),
+-        "unexpected error shape: {err_msg}"
+-    );
+-
+-    let default_out = run_hook(
+-        &repo,
+-        &home,
+-        &[],
+-        None,
+-        &[
+-            ("KIMI_CODE_SESSION_ID", "session-marker"),
+-            ("KIMI_CODE_WORKSPACE_ID", "workspace-marker"),
+-        ],
+-    );
+-    assert_eq!(default_out.status.code(), Some(0));
+-    let default_stdout = String::from_utf8_lossy(&default_out.stdout);
+-    assert!(
+-        !default_stdout.trim_start().starts_with('{'),
+-        "default hook must stay plain text: {default_stdout}"
+-    );
+-    assert!(
+-        default_stdout.contains("codex-consult:"),
+-        "{default_stdout}"
+-    );
+-
+-    let mut open_cmd = isolated_hook(&repo, &home, &["--host", "kimi-code"]);
+-    open_cmd
+-        .stdin(Stdio::piped())
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped());
+-    let start = std::time::Instant::now();
+-    let mut open_child = open_cmd.spawn().expect("spawn open-pipe c3 hook");
+-    let held_stdin = open_child.stdin.take();
+-    let open_out = open_child.wait_with_output().expect("wait open-pipe hook");
+-    drop(held_stdin);
+-    assert_eq!(open_out.status.code(), Some(0));
+-    assert!(
+-        start.elapsed() < std::time::Duration::from_secs(5),
+-        "open-pipe hook hung for {:?}",
+-        start.elapsed()
+-    );
+-    assert!(
+-        context(&open_out).contains("c3: WAITING RULE (Kimi Code host)."),
+-        "{}",
+-        String::from_utf8_lossy(&open_out.stdout)
+-    );
+-
+-    let _ = std::fs::remove_dir_all(&work);
+-}
+-
+-#[test]
+-fn kimi_plugin_manifest_declares_existing_shared_capabilities() {
+-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+-        .join("../..")
+-        .join("plugin");
+-    let manifest: serde_json::Value = serde_json::from_str(
+-        &std::fs::read_to_string(root.join(".kimi-plugin/plugin.json")).unwrap(),
+-    )
+-    .unwrap();
+-    assert_eq!(manifest["name"], "c3");
+-    assert!(manifest["description"]
+-        .as_str()
+-        .is_some_and(|s| !s.is_empty()));
+-    assert!(manifest.get("version").is_none());
+-    for field in ["skills", "systemPromptPath"] {
+-        let relative = manifest[field].as_str().unwrap();
+-        assert!(relative.starts_with("./"), "{field}: {relative}");
+-        assert!(root.join(relative).exists(), "missing {field}: {relative}");
+-    }
+-    assert!(manifest.get("sessionStart").is_none());
+-    assert_eq!(manifest["mcpServers"]["c3"]["command"], "c3");
+-    assert_eq!(
+-        manifest["mcpServers"]["c3"]["args"],
+-        serde_json::json!(["mcp"])
+-    );
+-    let hooks = manifest["hooks"].as_array().unwrap();
+-    assert_eq!(hooks.len(), 1);
+-    assert_eq!(hooks[0]["event"], "SessionStart");
+-    assert_eq!(hooks[0]["command"], "c3 hook --host kimi-code");
+-    assert_eq!(hooks[0]["timeout"], 20);
+-}
+diff --git a/crates/c3-core/src/host.rs b/crates/c3-core/src/host.rs
+index 8fcb3c7..477d730 100644
+--- a/crates/c3-core/src/host.rs
++++ b/crates/c3-core/src/host.rs
+@@ -34,9 +34,9 @@ pub fn machine_name() -> String {
+     from_env
+ }
+ 
+-/// The exact host-marker names, in `$script:HostMarkerNames` source order (wave 27 + 27b), plus
+-/// Kimi Code's session and workspace ids. These are removed by exact name — never the whole
+-/// `CLAUDE_CODE_` or `KIMI_` prefix, so operator settings and provider credentials survive.
++/// The exact host-marker names, in `$script:HostMarkerNames` source order (wave 27 + 27b). These
++/// are removed by exact name — never the whole `CLAUDE_CODE_` prefix, so `CLAUDE_CODE_USE_BEDROCK`
++/// (and a future claude engine's settings) survive.
+ pub const HOST_MARKER_NAMES: &[&str] = &[
+     "CODEX_SESSION_ID",
+     "CODEX_THREAD_ID",
+@@ -53,14 +53,18 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
+     "CLAUDE_CODE_EXECPATH",
+     "CLAUDE_PID",
+     "CLAUDE_EFFORT",
+-    "KIMI_CODE_SESSION_ID",
+-    "KIMI_CODE_WORKSPACE_ID",
++    "MUSE_SESSION_ID",
++    "MUSE_THREAD_ID",
++    "MUSE_TOOL_USE_ID",
+ ];
+ 
+ /// The wildcard marker prefixes (`$script:HostMarkerPrefixes`): every `CODEX_SANDBOX*`, the
+ /// WHOLE `ZCODE_` prefix (wave 27c, D21), and the WHOLE `ANTIGRAVITY_` prefix so no reviewer or
+ /// worker child inherits the coordinator's language-server address, CSRF token, or session ids.
+ /// Other `AGY_*` names (such as `AGY_ACCOUNT`) and `CLAUDE_CODE_*` non-marker settings survive.
++/// Muse session identity is scrubbed by the exact `MUSE_SESSION_ID` / `MUSE_THREAD_ID` /
++/// `MUSE_TOOL_USE_ID` names above, never the whole `MUSE_` prefix, so `MUSE_RELEASE_INFO` and
++/// other operator settings survive.
+ pub const HOST_MARKER_PREFIXES: &[&str] = &["CODEX_SANDBOX", "ZCODE_", "ANTIGRAVITY_"];
+ 
+ /// The variable C3 sets (to `1`) in the environment of every process it starts: reviewer and worker
+@@ -105,11 +109,13 @@ pub fn host_marker_names() -> Vec<String> {
+ }
+ 
+ /// The coordinator host, from an env accessor:
+-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|unknown`.
++/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|codex|muse|unknown`.
+ /// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
+ /// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
+-/// 4. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
+-/// 5. `CODEX_SESSION_ID` non-empty -> `codex`.
++/// 4. `CODEX_SESSION_ID` non-empty -> `codex`.
++/// 5. `MUSE_SESSION_ID` non-empty -> `muse` (live Muse session markers are
++///    `MUSE_SESSION_ID` / `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID`; `MUSE_RELEASE_INFO` and the
++///    provider keys `META_API_KEY` / `MODEL_API_KEY` are operator settings, never markers).
+ /// 6. Otherwise `unknown`.
+ ///
+ /// A set-but-empty variable is not a hint (PowerShell truthiness).
+@@ -118,8 +124,8 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
+         match explicit.as_str() {
+             "claude-code" => return "claude-code",
+             "antigravity" => return "antigravity",
+-            "kimi-code" => return "kimi-code",
+             "codex" => return "codex",
++            "muse" => return "muse",
+             "unknown" => return "unknown",
+             _ => {}
+         }
+@@ -135,12 +141,12 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
+     if nonempty("ANTIGRAVITY_AGENT") || nonempty("ANTIGRAVITY_CONVERSATION_ID") {
+         return "antigravity";
+     }
+-    if nonempty("KIMI_CODE_SESSION_ID") || nonempty("KIMI_CODE_WORKSPACE_ID") {
+-        return "kimi-code";
+-    }
+     if nonempty("CODEX_SESSION_ID") {
+         return "codex";
+     }
++    if nonempty("MUSE_SESSION_ID") {
++        return "muse";
++    }
+     "unknown"
+ }
+ 
+@@ -623,14 +629,8 @@ mod tests {
+ 
+     #[test]
+     fn host_detection_order() {
+-        // 1. Explicit C3_HOST override, even if markers disagree.
+-        for h in [
+-            "claude-code",
+-            "antigravity",
+-            "kimi-code",
+-            "codex",
+-            "unknown",
+-        ] {
++        // 1. Explicit C3_HOST override (claude-code|antigravity|codex|muse|unknown), even if markers disagree.
++        for h in ["claude-code", "antigravity", "codex", "muse", "unknown"] {
+             let env = |k: &str| match k {
+                 "C3_HOST" => Some(h.to_string()),
+                 "CLAUDECODE" => Some("1".to_string()),
+@@ -641,22 +641,14 @@ mod tests {
+         // Invalid or empty C3_HOST falls through to markers.
+         let invalid_override = |k: &str| match k {
+             "C3_HOST" => Some("bogus".to_string()),
+-            "KIMI_CODE_SESSION_ID" => Some("session-1".to_string()),
+-            _ => None,
+-        };
+-        assert_eq!(coordinator_host_from(&invalid_override), "kimi-code");
+-        let empty_override = |k: &str| match k {
+-            "C3_HOST" => Some(String::new()),
+-            "KIMI_CODE_WORKSPACE_ID" => Some("workspace-1".to_string()),
++            "ANTIGRAVITY_AGENT" => Some("1".to_string()),
+             _ => None,
+         };
+-        assert_eq!(coordinator_host_from(&empty_override), "kimi-code");
++        assert_eq!(coordinator_host_from(&invalid_override), "antigravity");
+ 
+-        // 2. Claude Code markers (win over every later host's markers).
++        // 2. Claude Code markers (win over Antigravity and Codex markers).
+         let cc1 = |k: &str| match k {
+-            "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => {
+-                Some("1".to_string())
+-            }
++            "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "CODEX_SESSION_ID" => Some("1".to_string()),
+             _ => None,
+         };
+         assert_eq!(coordinator_host_from(&cc1), "claude-code");
+@@ -665,11 +657,9 @@ mod tests {
+         let cc3 = |k: &str| (k == "CLAUDE_CODE_ENTRYPOINT").then(|| "cli".to_string());
+         assert_eq!(coordinator_host_from(&cc3), "claude-code");
+ 
+-        // 3. Antigravity markers (win over Kimi Code and Codex markers).
++        // 3. Antigravity markers (win over Codex marker).
+         let agy1 = |k: &str| match k {
+-            "ANTIGRAVITY_AGENT" | "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => {
+-                Some("1".to_string())
+-            }
++            "ANTIGRAVITY_AGENT" | "CODEX_SESSION_ID" => Some("1".to_string()),
+             _ => None,
+         };
+         assert_eq!(coordinator_host_from(&agy1), "antigravity");
+@@ -679,27 +669,20 @@ mod tests {
+         let empty_agy = |k: &str| (k == "ANTIGRAVITY_AGENT").then(String::new);
+         assert_eq!(coordinator_host_from(&empty_agy), "unknown");
+ 
+-        // 4. Either Kimi Code marker is sufficient; Kimi Code wins over Codex.
+-        let kimi_session = |k: &str| match k {
+-            "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => Some("session-1".to_string()),
+-            _ => None,
+-        };
+-        assert_eq!(coordinator_host_from(&kimi_session), "kimi-code");
+-        let kimi_workspace =
+-            |k: &str| (k == "KIMI_CODE_WORKSPACE_ID").then(|| "workspace-1".to_string());
+-        assert_eq!(coordinator_host_from(&kimi_workspace), "kimi-code");
+-        let empty_kimi = |k: &str| {
+-            matches!(k, "KIMI_CODE_SESSION_ID" | "KIMI_CODE_WORKSPACE_ID").then(String::new)
+-        };
+-        assert_eq!(coordinator_host_from(&empty_kimi), "unknown");
+-
+-        // 5. CODEX_SESSION_ID non-empty -> codex; CODEX_THREAD_ID alone stays unknown.
++        // 4. CODEX_SESSION_ID non-empty -> codex; CODEX_THREAD_ID alone stays unknown.
+         let codex = |k: &str| (k == "CODEX_SESSION_ID").then(|| "s1".to_string());
+         assert_eq!(coordinator_host_from(&codex), "codex");
+         let codex_thread = |k: &str| (k == "CODEX_THREAD_ID").then(|| "t".to_string());
+         assert_eq!(coordinator_host_from(&codex_thread), "unknown");
+         let zcode = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
+         assert_eq!(coordinator_host_from(&zcode), "unknown");
++        // 5. MUSE_SESSION_ID non-empty -> muse; thread/tool ids alone and empty values stay unknown.
++        let muse = |k: &str| (k == "MUSE_SESSION_ID").then(|| "m1".to_string());
++        assert_eq!(coordinator_host_from(&muse), "muse");
++        let muse_thread = |k: &str| (k == "MUSE_THREAD_ID").then(|| "t".to_string());
++        assert_eq!(coordinator_host_from(&muse_thread), "unknown");
++        let empty_muse = |k: &str| (k == "MUSE_SESSION_ID").then(String::new);
++        assert_eq!(coordinator_host_from(&empty_muse), "unknown");
+         let none = |_: &str| None;
+         assert_eq!(coordinator_host_from(&none), "unknown");
+     }
+@@ -725,18 +708,13 @@ mod tests {
+         assert!(is_host_marker("ANTIGRAVITY_CONVERSATION_ID"));
+         assert!(!is_host_marker("AGY_ACCOUNT"));
+         assert!(!is_host_marker("CODEX_CONSULT_AGY_EXE"));
+-        // Kimi Code's two session markers are exact; credentials and operator settings survive.
+-        assert!(is_host_marker("KIMI_CODE_SESSION_ID"));
+-        assert!(is_host_marker("KIMI_CODE_WORKSPACE_ID"));
+-        for kept in [
+-            "KIMI_API_KEY",
+-            "KIMI_CODE_HOME",
+-            "KIMI_PLUGIN_ROOT",
+-            "KIMI_CODE_TRUST_WORKSPACE",
+-            "KIMI_VERSION",
+-        ] {
+-            assert!(!is_host_marker(kept), "{kept} must survive the scrub");
+-        }
++        // Muse session identity is exact-name only: operator settings survive.
++        assert!(is_host_marker("MUSE_SESSION_ID"));
++        assert!(is_host_marker("MUSE_THREAD_ID"));
++        assert!(is_host_marker("MUSE_TOOL_USE_ID"));
++        assert!(!is_host_marker("MUSE_RELEASE_INFO"));
++        assert!(!is_host_marker("META_API_KEY"));
++        assert!(!is_host_marker("MODEL_API_KEY"));
+         // The CLAUDE_CODE_ names stay EXACT — a future claude engine's settings survive.
+         assert!(!is_host_marker("CLAUDE_CODE_USE_BEDROCK"));
+         assert!(!is_host_marker("CLAUDE_PLUGIN_ROOT"));
+diff --git a/crates/c3/src/cli/hook.rs b/crates/c3/src/cli/hook.rs
+index 39c0b3b..5b8b11b 100644
+--- a/crates/c3/src/cli/hook.rs
++++ b/crates/c3/src/cli/hook.rs
+@@ -22,8 +22,8 @@ pub struct HookArgs {
+     /// re-hydration line); any other value, or none, prints the startup/resume output unchanged.
+     #[arg(long, default_value = "", hide = true)]
+     pub source: String,
+-    /// Host output mode (`auto` and `claude-code` print plain lines; `antigravity` emits
+-    /// `injectSteps`; `kimi-code` emits SessionStart `additionalContext`).
++    /// Host output mode (`auto` and `claude-code` print plain lines; `antigravity` reads stdin JSON
++    /// and emits one `injectSteps` JSON line).
+     #[arg(long, value_enum, default_value_t = crate::hook::HookHost::Auto)]
+     pub host: crate::hook::HookHost,
+ }
+diff --git a/crates/c3/src/consult/detach.rs b/crates/c3/src/consult/detach.rs
+index 3f68910..30c2c11 100644
+--- a/crates/c3/src/consult/detach.rs
++++ b/crates/c3/src/consult/detach.rs
+@@ -674,13 +674,17 @@ pub fn start_detached_run(
+             ));
+         }
+     };
+-    if let Err(e) = spawn_background(&exe, &o.task, &collab_abs, &new_id, &paths.log, &cwd) {
+-        let _ = std::fs::remove_file(&paths.status);
+-        if !prompt_file.is_empty() {
+-            let _ = std::fs::remove_file(&paths.prompt);
+-        }
+-        return refuse(&format!("{e}; nothing was started."));
+-    }
++    let breakaway_denied =
++        match spawn_background(&exe, &o.task, &collab_abs, &new_id, &paths.log, &cwd) {
++            Ok(denied) => denied,
++            Err(e) => {
++                let _ = std::fs::remove_file(&paths.status);
++                if !prompt_file.is_empty() {
++                    let _ = std::fs::remove_file(&paths.prompt);
++                }
++                return refuse(&format!("{e}; nothing was started."));
++            }
++        };
+ 
+     let test_mode_line = c3_core::test_hooks::TEST_MODE_WARNING;
+     for w in warnings {
+@@ -709,7 +713,7 @@ pub fn start_detached_run(
+         println!("WARNING: {test_mode_line}");
+     }
+     let host = c3_core::host::coordinator_host();
+-    if host != "antigravity" {
++    if host != "antigravity" && host != "muse" {
+         // (R30 wave-boundary compaction) one stderr hint so a Claude Code coordinator compacts its
+         // context right here, at the wave boundary, instead of mid-review. The background is already
+         // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`
+@@ -721,6 +725,12 @@ pub fn start_detached_run(
+             c3_core::spelling::status_cmd(&o.task, collab_for_cmd.as_deref(), &paths.id8),
+         );
+     }
++    if breakaway_denied {
++        // The child stayed in the caller's Job object: it survives this command (verified live
++        // from a Muse shell, whose Job forbids breakaway) but dies with that Job, so say so
++        // where the waiting begins instead of only in the C3_DEBUG log.
++        eprintln!("note: this shell's Job object forbids breakaway - the detached run stays in that Job and ends when the Job closes (for example when the host session ends); for long runs prefer a non-detached background command or chain --wait in the same command");
++    }
+     // (0.2.5) the operator's waiting rule, once more where the waiting begins (stderr, like the
+     // compaction hint above: stdout keeps the lines the plugin harness pins).
+     eprintln!("{}", crate::hook::waiting_notice(host));
+@@ -741,7 +751,7 @@ fn spawn_background(
+     id: &str,
+     log: &Path,
+     cwd: &Path,
+-) -> Result<(), String> {
++) -> Result<bool, String> {
+     let exe_s = exe.to_string_lossy().to_string();
+     let log_s = log.to_string_lossy().to_string();
+     // cmd.exe would expand a %NAME% in these paths: refuse rather than corrupt (matches the plugin).
+@@ -774,7 +784,7 @@ fn spawn_background(
+         out.breakaway.as_str(),
+         out.pid
+     ));
+-    Ok(())
++    Ok(out.breakaway == JobBreakaway::Denied)
+ }
+ 
+ /// Which Job-object breakaway path [`create_process_no_inherit`] took, for diagnostics.
+@@ -982,7 +992,7 @@ fn spawn_background(
+     id: &str,
+     log: &Path,
+     cwd: &Path,
+-) -> Result<(), String> {
++) -> Result<bool, String> {
+     let log_file = std::fs::File::create(log)
+         .map_err(|e| format!("could not open the log file '{}' ({e})", log.display()))?;
+     let log_err = log_file
+@@ -1008,7 +1018,7 @@ fn spawn_background(
+         cmd.process_group(0);
+     }
+     cmd.spawn()
+-        .map(|_| ())
++        .map(|_| false)
+         .map_err(|e| format!("could not start the background process ({e})"))
+ }
+ 
+diff --git a/crates/c3/src/hook/mod.rs b/crates/c3/src/hook/mod.rs
+index b1407ba..82cffde 100644
+--- a/crates/c3/src/hook/mod.rs
++++ b/crates/c3/src/hook/mod.rs
+@@ -1,10 +1,23 @@
+-//! The SessionStart hook behind `c3 hook`: the availability summary of `providers --short`
+-//! without any network call, always exit 0.
++//! The SessionStart hook line behind `c3 hook` (milestone 3): the availability
++//! summary of `providers --short` without any network call, always exit 0.
+ //!
+-//! C3 calls [`crate::providers::short_line`] in-process instead of shelling out to the
+-//! PowerShell plugin's provider script. The default/Claude mode prints the availability and
+-//! coordinator-pointer lines, plus any enabled maintenance or repository notices. Antigravity and
+-//! Kimi Code join those lines with their waiting rule inside one host-specific JSON line.
++//! Mirrors `codex-consult-hook.ps1`. The plugin hook shells out to
++//! `codex-providers.ps1 -Short -Json -NoNetwork -CollabDir <dir>` and prints the `line`
++//! field of the JSON it emits; C3 calls [`crate::providers::short_line`] in-process
++//! instead (the cli-surface doc's sanctioned alternative), so the same one line reaches
++//! stdout with no subprocess. The contract, line for line:
++//!
++//! * Codex CLI not on PATH -> the fixed `codex CLI not found on PATH` line.
++//! * Otherwise the availability line, but only if it is well-formed (`^codex-consult: `
++//!   and single-line, exactly the plugin's guard); anything else, or any failure inside
++//!   the check, becomes `codex-consult: reviewer check failed - <reason>`.
++//! * Then (wave 27, R13 D5) ONE pointer line, always, whatever the first line says - (wave 27c,
++//!   D13) with a command runnable as written on a host that substitutes nothing (wave 2e, F11-4:
++//!   by default `& "<this c3>" consult --explain coordinate` on Windows - PowerShell -, `'<this
++//!   c3>' consult --explain coordinate` elsewhere) - and (wave 28, R17) ending with the telemetry
++//!   switch: `codex-consult: coordinator rules - skill codex-consult:coordinate (or <command>);
++//!   telemetry: on|off`.
++//! * Always exactly two lines to stdout, always exit 0.
+ 
+ use c3_core::one_line;
+ 
+@@ -23,18 +36,21 @@ pub const ANTIGRAVITY_WAITING_RULE: &str = "c3: WAITING RULE (Antigravity host).
+ /// when the coordinator host is `antigravity`.
+ pub const ANTIGRAVITY_WAITING_NOTICE: &str = "waiting rule (Antigravity): on Windows run_command kills --detach children when the command exits - prefer running c3 consult / c3 work without --detach as a background run_command (set NotificationTimeoutSeconds), or chain --wait in the same command; do not poll or set cache-warming timers";
+ 
+-/// The Kimi Code SessionStart waiting rule appended after the computed hook lines.
+-pub const KIMI_WAITING_RULE: &str = "c3: WAITING RULE (Kimi Code host). Start reviews with c3 consult --detach, then end your turn. Use --status for a one-off non-blocking check, or run bounded --wait as a background Bash task and rely on Kimi's automatic completion notification. Kimi has no compact-source SessionStart, so do not rely on compact-specific hook rehydration: resume from the recorded detach id and status command. Do not poll in a loop and do not schedule cache-warming timers.";
+-
+-/// The Kimi Code detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`.
+-pub const KIMI_WAITING_NOTICE: &str = "waiting rule (Kimi Code): c3 consult --detach returns immediately; use non-blocking --status for one-off checks or bounded --wait as a background Bash task and rely on Kimi's automatic completion notification; Kimi has no compact-source SessionStart, so after /compact resume from the recorded detach id/status command instead of relying on compact-specific hook rehydration; do not poll or set cache-warming timers";
++/// The Muse detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`
++/// when the coordinator host is `muse`. Muse delivers a finished BACKGROUND SHELL COMMAND to
++/// the session automatically, but a `--detach` child is started by a foreground command that
++/// has already exited, so nothing delivers it: the coordinator either runs the consultation
++/// without `--detach` as a background shell command, or tracks the detached run with `--wait`
++/// in a background shell command. Muse has no Claude Code `ScheduleWakeup` timer and no
++/// `/compact` command.
++pub const MUSE_WAITING_NOTICE: &str = "waiting rule (Muse): prefer running c3 consult / c3 work without --detach as a background shell command - Muse delivers its completion to this session automatically. A --detach run survives the shell command that starts it (verified live on Windows) but is not delivered automatically: track it with c3 consult --task <task> --wait --id <id> (or c3 work --wait) in a background shell command, or check --status; do not poll in a loop and do not schedule cache-warming timers";
+ 
+ /// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
+ /// `c3 work --detach`).
+ pub fn waiting_notice(host: &str) -> &'static str {
+     match host {
+         "antigravity" => ANTIGRAVITY_WAITING_NOTICE,
+-        "kimi-code" => KIMI_WAITING_NOTICE,
++        "muse" => MUSE_WAITING_NOTICE,
+         _ => WAITING_NOTICE,
+     }
+ }
+@@ -47,13 +63,11 @@ pub enum HookHost {
+     #[value(name = "claude-code")]
+     ClaudeCode,
+     Antigravity,
+-    #[value(name = "kimi-code")]
+-    KimiCode,
+ }
+ 
+-/// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
++/// Maximum stdin payload read by `c3 hook --host antigravity` (1 MiB).
+ pub const MAX_HOOK_STDIN_BYTES: usize = 1024 * 1024;
+-/// Maximum time a JSON hook waits for a non-TTY stdin pipe to close before falling back to `{}`.
++/// Maximum time `run_antigravity` waits for a non-TTY stdin pipe to close before falling back to `{}`.
+ const HOOK_STDIN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1000);
+ 
+ /// The exact message the plugin prints when `codex` is not on PATH.
+@@ -70,8 +84,8 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
+ }
+ 
+ /// [`run`] with an explicit `--host` selection (`auto`/`claude-code` keep the plain-line stdout;
+-/// `antigravity` and `kimi-code` read bounded stdin JSON, switch to the payload workspace, append
+-/// their waiting rule, and print one host-specific JSON line).
++/// `antigravity` reads stdin JSON, switches cwd to `cwd`/`workspacePaths[0]`, appends the
++/// Antigravity waiting rule, and prints one `injectSteps` JSON line).
+ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
+     match host {
+         HookHost::Auto | HookHost::ClaudeCode => {
+@@ -81,25 +95,10 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
+             0
+         }
+         HookHost::Antigravity => run_antigravity(collab_dir, explain_command),
+-        HookHost::KimiCode => run_kimi(collab_dir, explain_command),
+     }
+ }
+ 
+ fn collect_lines(collab_dir: &str, explain_command: &str, source: &str) -> Vec<String> {
+-    collect_lines_for_skill(
+-        collab_dir,
+-        explain_command,
+-        source,
+-        "codex-consult:coordinate",
+-    )
+-}
+-
+-fn collect_lines_for_skill(
+-    collab_dir: &str,
+-    explain_command: &str,
+-    source: &str,
+-    skill_name: &str,
+-) -> Vec<String> {
+     // (0.2.5, S1) the hook never moves C3's project folder, whatever collab path it looks at
+     crate::state_dir::forbid_moves();
+     // (0.2.5) every line goes out through `Printed`: at most MAX_LINE_CHARS characters, cut at a
+@@ -108,7 +107,7 @@ fn collect_lines_for_skill(
+     let mut out = Printed::default();
+     let mut lines = Vec::new();
+     lines.extend(out.lines(&line(collab_dir)));
+-    lines.extend(out.lines(&pointer_line_for_skill(explain_command, skill_name)));
++    lines.extend(out.lines(&pointer_line(explain_command)));
+     // (R30 wave-boundary compaction) after a compaction the coordinator has lost the in-context
+     // memory of who it is coordinating; restore it from the record it would itself write
+     // (CODEX_CONSULT_COORDINATOR, resolved against the roster) so it can pick its detached runs
+@@ -172,16 +171,6 @@ fn antigravity_json_line(message: &str) -> String {
+     .to_string()
+ }
+ 
+-fn kimi_json_line(message: &str) -> String {
+-    serde_json::json!({
+-        "hookSpecificOutput": {
+-            "hookEventName": "SessionStart",
+-            "additionalContext": message
+-        }
+-    })
+-    .to_string()
+-}
+-
+ fn read_stdin_capped<R: std::io::Read>(reader: R, max_bytes: usize) -> Result<String, String> {
+     use std::io::Read;
+     let mut buf = Vec::new();
+@@ -209,24 +198,9 @@ fn read_stdin_bounded(max_bytes: usize, timeout: std::time::Duration) -> Result<
+     }
+ }
+ 
+-fn read_hook_object() -> Result<serde_json::Map<String, serde_json::Value>, String> {
+-    use std::io::IsTerminal;
+-    let raw = if std::io::stdin().is_terminal() {
+-        String::new()
+-    } else {
+-        read_stdin_bounded(MAX_HOOK_STDIN_BYTES, HOOK_STDIN_TIMEOUT)?
+-    };
+-    let trimmed = raw.trim();
+-    let json_src = if trimmed.is_empty() { "{}" } else { trimmed };
+-    let val: serde_json::Value =
+-        serde_json::from_str(json_src).map_err(|e| format!("invalid hook JSON: {e}"))?;
+-    match val {
+-        serde_json::Value::Object(obj) => Ok(obj),
+-        _ => Err("hook input must be a JSON object".to_string()),
+-    }
+-}
+-
+-fn extract_cwd(obj: &serde_json::Map<String, serde_json::Value>) -> Result<Option<String>, String> {
++fn extract_antigravity_cwd(
++    obj: &serde_json::Map<String, serde_json::Value>,
++) -> Result<Option<String>, String> {
+     if let Some(v) = obj.get("cwd") {
+         if let Some(s) = v.as_str() {
+             let s = s.trim();
+@@ -237,15 +211,6 @@ fn extract_cwd(obj: &serde_json::Map<String, serde_json::Value>) -> Result<Optio
+             return Err("hook input 'cwd' must be a string".to_string());
+         }
+     }
+-    Ok(None)
+-}
+-
+-fn extract_antigravity_cwd(
+-    obj: &serde_json::Map<String, serde_json::Value>,
+-) -> Result<Option<String>, String> {
+-    if let Some(dir) = extract_cwd(obj)? {
+-        return Ok(Some(dir));
+-    }
+     if let Some(v) = obj.get("workspacePaths") {
+         if let Some(arr) = v.as_array() {
+             for (idx, item) in arr.iter().enumerate() {
+@@ -267,67 +232,41 @@ fn extract_antigravity_cwd(
+     Ok(None)
+ }
+ 
+-fn json_hook_message(
+-    collab_dir: &str,
+-    explain_command: &str,
+-    cwd: Option<String>,
+-    waiting_rule: &str,
+-    skill_name: &str,
+-) -> Result<String, String> {
+-    if let Some(dir) = cwd {
+-        std::env::set_current_dir(&dir)
+-            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+-    }
+-    let mut lines = collect_lines_for_skill(collab_dir, explain_command, "startup", skill_name);
+-    lines.push(waiting_rule.to_string());
+-    Ok(lines.join("\n"))
+-}
+-
+-fn print_json_hook_result(res: Result<String, String>, format: fn(&str) -> String) -> i32 {
+-    match res {
+-        Ok(msg) => println!("{}", format(&msg)),
+-        Err(reason) => {
+-            let msg = format!("c3: hook check failed - {}", one_line(&reason));
+-            println!("{}", format(&msg));
+-        }
+-    }
+-    0
+-}
+-
+ fn run_antigravity(collab_dir: &str, explain_command: &str) -> i32 {
+     if crate::engines::in_c3_child() {
+         println!("{{}}");
+         return 0;
+     }
+-    let res = read_hook_object().and_then(|obj| {
+-        let cwd = extract_antigravity_cwd(&obj)?;
+-        json_hook_message(
+-            collab_dir,
+-            explain_command,
+-            cwd,
+-            ANTIGRAVITY_WAITING_RULE,
+-            "codex-consult:coordinate",
+-        )
+-    });
+-    print_json_hook_result(res, antigravity_json_line)
+-}
+-
+-fn run_kimi(collab_dir: &str, explain_command: &str) -> i32 {
+-    if crate::engines::in_c3_child() {
+-        println!("{{}}");
+-        return 0;
++    let res = (|| -> Result<String, String> {
++        use std::io::IsTerminal;
++        let raw = if std::io::stdin().is_terminal() {
++            String::new()
++        } else {
++            read_stdin_bounded(MAX_HOOK_STDIN_BYTES, HOOK_STDIN_TIMEOUT)?
++        };
++        let trimmed = raw.trim();
++        let json_src = if trimmed.is_empty() { "{}" } else { trimmed };
++        let val: serde_json::Value =
++            serde_json::from_str(json_src).map_err(|e| format!("invalid hook JSON: {e}"))?;
++        let obj = val
++            .as_object()
++            .ok_or_else(|| "hook input must be a JSON object".to_string())?;
++        if let Some(dir) = extract_antigravity_cwd(obj)? {
++            std::env::set_current_dir(&dir)
++                .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
++        }
++        let mut lines = collect_lines(collab_dir, explain_command, "startup");
++        lines.push(ANTIGRAVITY_WAITING_RULE.to_string());
++        Ok(lines.join("\n"))
++    })();
++    match res {
++        Ok(msg) => println!("{}", antigravity_json_line(&msg)),
++        Err(reason) => {
++            let msg = format!("c3: hook check failed - {}", one_line(&reason));
++            println!("{}", antigravity_json_line(&msg));
++        }
+     }
+-    let res = read_hook_object().and_then(|obj| {
+-        let cwd = extract_cwd(&obj)?;
+-        json_hook_message(
+-            collab_dir,
+-            explain_command,
+-            cwd,
+-            KIMI_WAITING_RULE,
+-            "c3:coordinate",
+-        )
+-    });
+-    print_json_hook_result(res, kimi_json_line)
++    0
+ }
+ 
+ /// (0.2.5) The longest line `c3 hook` prints, in characters (Unicode scalar values). The cap is
+@@ -425,10 +364,6 @@ fn compaction_line() -> Option<String> {
+ /// command that prints it, then the telemetry switch (`CODEX_CONSULT_TELEMETRY`, the environment
+ /// only).
+ pub fn pointer_line(explain_command: &str) -> String {
+-    pointer_line_for_skill(explain_command, "codex-consult:coordinate")
+-}
+-
+-fn pointer_line_for_skill(explain_command: &str, skill_name: &str) -> String {
+     let cmd = if explain_command.trim().is_empty() {
+         let exe = std::env::current_exe()
+             .map(|p| p.to_string_lossy().to_string())
+@@ -438,7 +373,7 @@ fn pointer_line_for_skill(explain_command: &str, skill_name: &str) -> String {
+         explain_command.trim().to_string()
+     };
+     format!(
+-        "codex-consult: coordinator rules - skill {skill_name} (or {cmd}); telemetry: {}",
++        "codex-consult: coordinator rules - skill codex-consult:coordinate (or {cmd}); telemetry: {}",
+         crate::telemetry::switch(None).text()
+     )
+ }
+@@ -740,11 +675,11 @@ mod tests {
+         assert_eq!(waiting_notice("antigravity"), ANTIGRAVITY_WAITING_NOTICE);
+         assert!(waiting_notice("antigravity").contains("NotificationTimeoutSeconds"));
+         assert!(!waiting_notice("antigravity").contains("ScheduleWakeup"));
+-        assert_eq!(waiting_notice("kimi-code"), KIMI_WAITING_NOTICE);
+-        for text in [KIMI_WAITING_RULE, KIMI_WAITING_NOTICE] {
+-            assert!(!text.contains("ScheduleWakeup"), "{text}");
+-            assert!(!text.contains("NotificationTimeoutSeconds"), "{text}");
+-        }
++        assert_eq!(waiting_notice("muse"), MUSE_WAITING_NOTICE);
++        assert!(waiting_notice("muse").contains("without --detach as a background shell command"));
++        assert!(waiting_notice("muse").contains("is not delivered automatically"));
++        assert!(!waiting_notice("muse").contains("ScheduleWakeup"));
++        assert!(!waiting_notice("muse").contains("/compact"));
+     }
+ 
+     #[test]
+diff --git a/crates/c3/src/work/detach.rs b/crates/c3/src/work/detach.rs
+index ea2fa89..7fbe6e0 100644
+--- a/crates/c3/src/work/detach.rs
++++ b/crates/c3/src/work/detach.rs
+@@ -155,10 +155,14 @@ pub fn start_detached(o: &Options, pre: &Prepared, id: &str, rec_dir: &Path) ->
+         }
+     };
+     let collab_abs = pre.collab_root.to_string_lossy().to_string();
+-    if let Err(e) = spawn_background(&exe, &o.task, &collab_abs, id, &log, &pre.repo_root) {
+-        let _ = std::fs::remove_file(rec_dir.join("run.json"));
+-        return refuse(&format!("{e}; nothing was started."));
+-    }
++    let breakaway_denied =
++        match spawn_background(&exe, &o.task, &collab_abs, id, &log, &pre.repo_root) {
++            Ok(denied) => denied,
++            Err(e) => {
++                let _ = std::fs::remove_file(rec_dir.join("run.json"));
++                return refuse(&format!("{e}; nothing was started."));
++            }
++        };
+     let collab_for_cmd = (o.collab_dir != ".collab").then(|| collab_abs.clone());
+     println!(
+         "Detached work run {id}: it runs in the background ({} :: {} [{}]).",
+@@ -175,6 +179,9 @@ pub fn start_detached(o: &Options, pre: &Prepared, id: &str, rec_dir: &Path) ->
+         o.task,
+         collab_for_cmd.as_deref().map(|c| format!(" --collab-dir \"{c}\"")).unwrap_or_default(),
+     );
++    if breakaway_denied {
++        eprintln!("note: this shell's Job object forbids breakaway - the detached run stays in that Job and ends when the Job closes (for example when the host session ends); for long runs prefer a non-detached background command or chain --wait in the same command");
++    }
+     // (0.2.5) the operator's waiting rule, where the waiting begins (stderr: stdout keeps the
+     // lines callers parse).
+     eprintln!(
+@@ -195,7 +202,7 @@ fn spawn_background(
+     id: &str,
+     log: &Path,
+     cwd: &Path,
+-) -> Result<(), String> {
++) -> Result<bool, String> {
+     let exe_s = exe.to_string_lossy().to_string();
+     let log_s = log.to_string_lossy().to_string();
+     // cmd.exe would expand a %NAME% in these paths: refuse rather than corrupt.
+@@ -222,7 +229,7 @@ fn spawn_background(
+         out.breakaway.as_str(),
+         out.pid
+     ));
+-    Ok(())
++    Ok(out.breakaway == crate::consult::detach::JobBreakaway::Denied)
+ }
+ 
+ #[cfg(not(windows))]
+@@ -233,7 +240,7 @@ fn spawn_background(
+     id: &str,
+     log: &Path,
+     cwd: &Path,
+-) -> Result<(), String> {
++) -> Result<bool, String> {
+     let log_file = std::fs::File::create(log)
+         .map_err(|e| format!("could not open the log file '{}' ({e})", log.display()))?;
+     let log_err = log_file
+@@ -257,7 +264,7 @@ fn spawn_background(
+         cmd.process_group(0);
+     }
+     cmd.spawn()
+-        .map(|_| ())
++        .map(|_| false)
+         .map_err(|e| format!("could not start the background process ({e})"))
+ }
+ 
+diff --git a/crates/c3/src/work/mod.rs b/crates/c3/src/work/mod.rs
+index 18335d9..2bddce9 100644
+--- a/crates/c3/src/work/mod.rs
++++ b/crates/c3/src/work/mod.rs
+@@ -654,7 +654,9 @@ fn worker_child_env(
+         }
+         WorkerEngine::Codex | WorkerEngine::Muse => {
+             engine_launch_guard(engine, entry)?;
+-            Ok((None, Vec::new()))
++            // The child inherits the parent env and `run_turn` scrubs the host markers from
++            // it, so the record names them exactly as the claude route does.
++            Ok((None, c3_core::host::host_marker_names()))
+         }
+     }
+ }
+diff --git a/crates/c3/tests/scrub_markers.rs b/crates/c3/tests/scrub_markers.rs
+index d052e70..d1a605a 100644
+--- a/crates/c3/tests/scrub_markers.rs
++++ b/crates/c3/tests/scrub_markers.rs
+@@ -51,22 +51,12 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+     for name in seeded_names() {
+         std::env::set_var(&name, seed(&name));
+     }
+-    // KEPT: operator settings, plugin roots and provider credentials are NOT markers (never the
+-    // whole CLAUDE_CODE_, AGY_ or KIMI_ prefix).
+-    let kept = [
+-        ("CLAUDE_CODE_USE_BEDROCK", "KEEP-BEDROCK-27b"),
+-        ("CLAUDE_PLUGIN_ROOT", "KEEP-ROOT-27b"),
+-        ("CLAUDE_PLUGIN_DATA", "KEEP-DATA-27b"),
+-        ("AGY_ACCOUNT", "KEEP-AGY-ACCOUNT-1"),
+-        ("KIMI_API_KEY", "KEEP-KIMI-API-KEY"),
+-        ("KIMI_CODE_HOME", "KEEP-KIMI-HOME"),
+-        ("KIMI_PLUGIN_ROOT", "KEEP-KIMI-PLUGIN-ROOT"),
+-        ("KIMI_CODE_TRUST_WORKSPACE", "KEEP-KIMI-TRUST"),
+-        ("KIMI_VERSION", "KEEP-KIMI-VERSION"),
+-    ];
+-    for (name, value) in kept {
+-        std::env::set_var(name, value);
+-    }
++    // KEPT: the operator's own settings, plugin roots and AGY_ACCOUNT are NOT markers (never
++    // the whole CLAUDE_CODE_ or AGY_ prefix).
++    std::env::set_var("CLAUDE_CODE_USE_BEDROCK", "KEEP-BEDROCK-27b");
++    std::env::set_var("CLAUDE_PLUGIN_ROOT", "KEEP-ROOT-27b");
++    std::env::set_var("CLAUDE_PLUGIN_DATA", "KEEP-DATA-27b");
++    std::env::set_var("AGY_ACCOUNT", "KEEP-AGY-ACCOUNT-1");
+ 
+     // Launch a plain env-dump helper (NOT a reviewer) through the reviewer scrub.
+     let mut cmd = if cfg!(windows) {
+@@ -90,9 +80,22 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+     }
+ 
+     // The operator's own variables survive (exact-name scrub, not a prefix sweep).
+-    for (name, value) in kept {
+-        assert!(dump.contains(value), "{name} must survive the scrub");
+-    }
++    assert!(
++        dump.contains("KEEP-BEDROCK-27b"),
++        "CLAUDE_CODE_USE_BEDROCK must survive the scrub"
++    );
++    assert!(
++        dump.contains("KEEP-ROOT-27b"),
++        "CLAUDE_PLUGIN_ROOT must survive the scrub"
++    );
++    assert!(
++        dump.contains("KEEP-DATA-27b"),
++        "CLAUDE_PLUGIN_DATA must survive the scrub"
++    );
++    assert!(
++        dump.contains("KEEP-AGY-ACCOUNT-1"),
++        "AGY_ACCOUNT must survive the scrub"
++    );
+ 
+     // `host_marker_names` reports the NAMES only (sorted), never a value — the ledger value.
+     let names = c3_core::host::host_marker_names();
+@@ -103,15 +106,16 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+         );
+     }
+     assert!(names.iter().any(|n| n == "ANTIGRAVITY_CSRF_TOKEN"));
+-    for (name, _) in kept {
+-        assert!(!names.iter().any(|n| n == name), "{name} is not a marker");
+-    }
++    assert!(!names.iter().any(|n| n == "CLAUDE_CODE_USE_BEDROCK"));
++    assert!(!names.iter().any(|n| n == "CLAUDE_PLUGIN_ROOT"));
++    assert!(!names.iter().any(|n| n == "AGY_ACCOUNT"));
+ 
+     // Cleanup so no other test in this binary inherits the seeds.
+     for name in seeded_names() {
+         std::env::remove_var(&name);
+     }
+-    for (name, _) in kept {
+-        std::env::remove_var(name);
+-    }
++    std::env::remove_var("CLAUDE_CODE_USE_BEDROCK");
++    std::env::remove_var("CLAUDE_PLUGIN_ROOT");
++    std::env::remove_var("CLAUDE_PLUGIN_DATA");
++    std::env::remove_var("AGY_ACCOUNT");
+ }
+diff --git a/docs/hosts.md b/docs/hosts.md
+index 4f0e5ff..4ee674d 100644
+--- a/docs/hosts.md
++++ b/docs/hosts.md
+@@ -1,64 +1,69 @@
+-# Coordinator Hosts (`claude-code`, `antigravity`, and `kimi-code`)
++# Coordinator Hosts (`claude-code`, `antigravity` and `muse`)
+ 
+-C3 supports coordinating consultations, panels, and `c3 work` runs from **Claude Code** (`claude-code`), **Antigravity** (`antigravity`), and **Kimi Code** (`kimi-code`), as well as Codex CLI (`codex`) or a plain shell (`unknown`).
++C3 supports coordinating consultations, panels, and `c3 work` runs from multiple host applications — **Claude Code** (`claude-code`), **Antigravity** (`antigravity`) and **Muse Code** (`muse`), as well as Codex CLI (`codex`) or a plain shell (`unknown`).
+ 
+ ## Host detection
+ 
+ `c3_core::host::coordinator_host_from` resolves the coordinator host in this order:
+ 
+-1. `C3_HOST`, when set to one of `claude-code`, `antigravity`, `kimi-code`, `codex`, or `unknown`.
++1. `C3_HOST` environment variable, when set to one of `claude-code`, `antigravity`, `codex`, `muse`, or `unknown`.
+ 2. Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` non-empty, or `AI_AGENT` starting with `claude-code`) → `claude-code`.
+ 3. Antigravity markers (`ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty) → `antigravity`.
+-4. Kimi Code markers (`KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty) → `kimi-code`.
+-5. `CODEX_SESSION_ID` non-empty → `codex`.
++4. `CODEX_SESSION_ID` non-empty → `codex`.
++5. `MUSE_SESSION_ID` non-empty → `muse`.
+ 6. Otherwise → `unknown`.
+ 
+-Kimi documents the two `KIMI_CODE_*` markers on every Bash execution. They are session/workspace identity, unlike operator settings such as `KIMI_CODE_HOME`. If a host wrapper does not expose the documented markers, set `C3_HOST=kimi-code` explicitly; an empty marker never counts as a hint.
+-
+ Every consultation ledger entry records `coordinator.host`, `host_by` (`markers` or `none`), and `source`.
+ 
+ ## Environment scrubbing and child safety
+ 
+ Reviewer and worker children (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `c3 work`, and launcher probes) must never inherit the coordinator's session identity, messaging sockets, or language-server credentials:
+ 
+-- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` markers plus `KIMI_CODE_SESSION_ID` and `KIMI_CODE_WORKSPACE_ID`.
++- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` marker variables, plus the Muse session identity names `MUSE_SESSION_ID`, `MUSE_THREAD_ID` and `MUSE_TOOL_USE_ID` (audited live in a Muse session on Windows; names only, never values).
+ - `HOST_MARKER_PREFIXES` removes `CODEX_SANDBOX`, `ZCODE_`, and `ANTIGRAVITY_` (so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, etc. never leak into children).
+-- There is deliberately no `KIMI_` prefix scrub. `KIMI_API_KEY`, `KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`, and `KIMI_VERSION` are **kept**, as are `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_USE_BEDROCK`.
++- Operator settings and account selectors such as `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_CODE_USE_BEDROCK`, `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY` and `~/.config/muse/auth.json` are **kept** (no whole `MUSE_` prefix is scrubbed).
+ - Scrubbed variable **names** (never values) are recorded in the ledger's `child_env_scrubbed` field.
+ - Every child process launched by C3 gets `C3_CHILD=1`.
+ 
+-### Kimi reviewer isolation
+-
+-C3 also uses `kimi -p` as a reviewer engine. A Kimi reviewer receives `C3_CHILD=1`, has the two coordinator markers removed, and runs only in a throwaway linked worktree. Its prompt requires read-only work, and C3 fails the run if that worktree changes. The reviewer prompt, rather than the coordinator plugin rule, governs the child session.
+-
+ ### `c3 mcp` inside a C3 child
+ 
+-A reviewer CLI can load the user's global plugins, including C3's own MCP server (`c3 mcp`). When `C3_CHILD` is active (`in_c3_child()`):
++An `agy` CLI reviewer loads the user's global Antigravity plugins, including C3's own MCP server (`c3 mcp`). When `C3_CHILD` is active (`in_c3_child()`):
+ 
+ - `tools/list` exposes only the read-only inspection tools (`c3_providers`, `c3_status`, `c3_router_explain`, `c3_router_replay`, `c3_findings_list`, `c3_findings_stats`, `c3_scoreboard`, `c3_telemetry_status`, `c3_index_stats`, `c3_index_query`).
+ - `tools/call` on any other tool returns an MCP error: `refused inside a C3 child (C3_CHILD is set)`.
+ 
+ ## Hook format (`c3 hook`)
+ 
+-- **Claude Code / default (`c3 hook`, `--host auto`, `--host claude-code`)**: invoked via `plugin/hooks/hooks.json` → `c3-hook.ps1` / `c3-hook.sh`. Prints plain-text lines to stdout (`codex-consult: ...`, `c3: ...`, `CI: ...`, plus R30 compaction rehydration when `--source compact`), capped at 400 characters per line. Kimi markers never change this default output mode.
+-- **Antigravity (`c3 hook --host antigravity`)**: invoked via `plugin/hooks.json`. It reads bounded stdin JSON, switches to `cwd` or `workspacePaths[0]`, computes the startup lines, appends the Antigravity waiting rule, and prints one `{"injectSteps":[{"systemMessage":{"systemMessage":"<lines joined by \\n>"}}]}` line.
+-- **Kimi Code (`c3 hook --host kimi-code`)**: declared inline in `plugin/.kimi-plugin/plugin.json`. It reads bounded stdin JSON, switches to the payload's `cwd`, computes the startup lines, appends the Kimi waiting rule, and prints one `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<lines joined by \\n>"}}` line. Kimi hook input uses snake_case fields and supplies `cwd`, `session_id`, and `client_type`.
+-
+-The manifest fields, root-relative `./` paths, inline MCP/hooks, hook event/command fields, and 20-second timeout follow Kimi's official [plugin](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html) and [hook](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html) documentation. The integration test checks the emitted payload against that documented contract; installing the managed plugin remains a separate host-level check.
+-
+-Both JSON hosts read at most 1 MiB, skip stdin when it is a TTY, treat empty input as `{}`, and return from an open pipe after a bounded timeout. They print `{}` immediately when `C3_CHILD` is set. Invalid input produces `c3: hook check failed - <reason>` in the same host-specific JSON shape. Hook failures still exit `0`.
++- **Claude Code / default (`c3 hook`, `--host auto`, `--host claude-code`)**:
++  Invoked via `plugin/hooks/hooks.json` → `c3-hook.ps1` / `c3-hook.sh`. Prints plain-text lines to stdout (`codex-consult: ...`, `c3: ...`, `CI: ...`, plus R30 compaction re-hydration when `--source compact`), capped at 400 characters per line.
++- **Antigravity (`c3 hook --host antigravity`)**:
++  Invoked via `plugin/hooks.json`. Because Antigravity starts the hook with `cwd` set to the plugin directory, `c3 hook --host antigravity`:
++  1. Prints `{}` and exits `0` immediately when `in_c3_child()` is true.
++  2. Reads stdin JSON (up to 1 MiB, skipping if stdin is a TTY, treating empty stdin as `{}`).
++  3. Extracts `cwd`, else `workspacePaths[0]`, else keeps the current directory, and `set_current_dir`s there before resolving the repo root and `.collab`.
++  4. Computes the startup hook lines and appends the Antigravity waiting rule.
++  5. Prints a single JSON line: `{"injectSteps":[{"systemMessage":{"systemMessage":"<lines joined by \\n>"}}]}` (or `c3: hook check failed - <reason>` in the same shape on error), always exiting `0`.
+ 
+ ## Waiting means and detach notices
+ 
+-- **Claude Code (`claude-code`, `codex`, `unknown`)** uses `ScheduleWakeup` (`delaySeconds: 1800`) to keep the prompt cache warm, plus `Monitor` / `--wait` or `--status`. A detached launch prints the R30 `/compact` hint and the standard waiting notice.
+-- **Antigravity (`antigravity`)** runs `c3 consult` / `c3 work` directly (**without `--detach`**) as a background `run_command` with `NotificationTimeoutSeconds`. On Windows its kill-on-close Job object forbids breakaway and kills `--detach` children when the command returns; use `--detach` only with a chained `--wait`, on Unix, or through `c3_panel` MCP. The R30 `/compact` hint is omitted because Antigravity cannot run it.
+-- **Kimi Code (`kimi-code`)** starts reviews with `c3 consult --detach`, which returns the detach id and status command. Use `--status` for a one-off non-blocking check. For a completion signal, run bounded `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` as a background Bash task and rely on Kimi's automatic completion notification. Do not poll in a loop or schedule cache-warming timers. Kimi supports `/compact`, so the wave-boundary hint remains, but SessionStart has only `startup` and `resume` sources: after compaction, re-read the coordinator skill and resume from the recorded detach id/status command rather than expecting hook rehydration.
++- **Claude Code (`claude-code`, `codex`, `unknown`)**:
++  - Uses `ScheduleWakeup` (`delaySeconds: 1800`) to keep prompt cache warm while background work runs, plus `Monitor` / `--wait` or `--status`.
++  - `c3 consult --detach` prints the R30 `compact now (wave boundary): /compact ...` hint and `WAITING_NOTICE` to stderr; `c3 work --detach` prints `WAITING_NOTICE` to stderr.
++- **Antigravity (`antigravity`)**:
++  - Uses Antigravity's native background command notification: run `c3 consult` / `c3 work` directly (**without `--detach`**) as a background `run_command` with `NotificationTimeoutSeconds`, then end the turn and wait for wake-up; do not poll in a loop or set cache-warming timers.
++  - On Windows, Antigravity's `run_command` executes inside a kill-on-close Job object that forbids breakaway (`JobBreakaway::Denied`), so a `--detach` background child started in one `run_command` is terminated as soon as that `run_command` exits. Only use `--detach` when chained with `--wait` in the same `run_command`, on Unix, or via `c3_panel` MCP.
++  - `c3 consult --detach` omits the R30 `/compact` line (the agent cannot run `/compact`) and prints the Antigravity `waiting_notice` to stderr.
++- **Muse (`muse`)**:
++  - Muse has no SessionStart/lifecycle hook command, so there is no `c3 hook --host muse` mode; the coordinator rules reach Muse through `AGENTS.md` and the installed C3 skills (below).
++  - Prefer running `c3 consult` / `c3 work` **without `--detach`** as a background shell command: Muse delivers its completion to the session automatically, then end the turn. A `--detach` run is not delivered automatically — track it with `c3 consult --task <task> --wait --id <id>` in a background shell command or check `--status`.
++  - On Windows, a Muse shell runs inside a Job object that forbids breakaway (`job breakaway = denied`, verified live): a `--detach` background survives the shell command that starts it (also verified live), but stays in that Job and ends when the Job closes (for example when the Muse session ends); the bridge prints a visible note whenever breakaway is denied.
++  - `c3 consult --detach` omits the R30 `/compact` line (Muse has no `/compact` command) and prints the Muse `waiting_notice` to stderr; do not poll or set cache-warming timers.
+ 
+-## Three-host `plugin/` layout
++## Dual-host `plugin/` layout
+ 
+-The `plugin/` directory packages all three hosts from one tree with shared skills and templates:
++The `plugin/` directory packages both hosts from one tree with shared skills and templates:
+ 
+-```text
++```
+ plugin/
+ ├── .claude-plugin/plugin.json       # Claude Code plugin manifest
+ ├── hooks/
+@@ -69,15 +74,10 @@ plugin/
+ ├── hooks.json                       # Antigravity SessionStart (`c3 hook --host antigravity`)
+ ├── mcp_config.json                  # Antigravity MCP server (`c3 mcp`)
+ ├── rules/AGENTS.md                  # Antigravity host waiting & workflow rule
+-├── .kimi-plugin/
+-│   ├── plugin.json                  # Kimi skills, MCP, SessionStart hook, system prompt
+-│   └── KIMI.md                      # Kimi coordinator and waiting rules
+-├── skills/                          # Shared host-neutral skills
++├── skills/                          # Shared host-neutral skills (consult, coordinate, setup-providers, c3-scout, c3-fetch)
+ └── templates/                       # Shared brief and role templates
+ ```
+ 
+-Kimi's manifest declares `mcpServers` and `hooks` inline; it does not consume Antigravity's `mcp_config.json` or `hooks.json`.
+-
+ ## Installing for each host
+ 
+ Ensure the `c3` binary is built and on `PATH` (e.g. `cargo install --path crates/c3-cli --force`).
+@@ -91,6 +91,14 @@ claude plugin marketplace add <path to C3 checkout>
+ claude plugin install c3@c3
+ ```
+ 
++### Muse
++
++Muse discovers coordinator instructions from `AGENTS.md` in the workspace (this repository's root `AGENTS.md` already carries the C3 coordinator rules) and loads skills and MCP servers from its own user configuration under `~/.config/muse/`. Wire C3 natively without duplicating `plugin/skills/` or `plugin/templates/`:
++
++1. Install each shared C3 skill once (user scope): `muse skills install <C3 checkout>\plugin\skills\coordinate --scope user` — and likewise for `consult`, `setup-providers`, `c3-scout` and `c3-fetch`.
++2. Register the MCP server (stdio): `muse mcp add c3 --user -- c3 mcp` (equivalently an `mcpServers.c3` entry in Muse settings). No hook configuration exists or is needed: Muse has no SessionStart hook.
++3. Reviewer isolation: C3 also drives `muse` as a reviewer/worker engine (`crates/c3/src/engines/muse.rs`). Every such child is launched through the shared subprocess launcher with the Muse session markers scrubbed and `C3_CHILD=1` set, so a reviewer that loads the global `c3 mcp` server sees only the read-only tools and cannot act as a coordinator.
++
+ ### Antigravity
+ 
+ Register the `plugin/` subdirectory of your C3 checkout in `~/.gemini/config/plugins.json` (on macOS/Linux use `~/C3`; on Windows use a forward-slash absolute path such as `C:/Users/<user>/C3`, since `~/` is not expanded on Windows):
+@@ -105,14 +113,3 @@ Register the `plugin/` subdirectory of your C3 checkout in `~/.gemini/config/plu
+   ]
+ }
+ ```
+-
+-### Kimi Code
+-
+-At the Kimi Code prompt, install the `plugin/` directory and then reload or start a new session:
+-
+-```text
+-/plugins install <path to C3 checkout>/plugin
+-/reload
+-```
+-
+-Kimi copies local installations to `$KIMI_CODE_HOME/plugins/managed/c3/` and runs that managed copy. Reinstall after changing the source plugin. Installation is per-user and applies to all projects. The manifest loads the shared skills and `.kimi-plugin/KIMI.md`, starts `c3 mcp`, and registers `c3 hook --host kimi-code` for SessionStart.
+diff --git a/plugin/.antigravity-plugin/plugin.json b/plugin/.antigravity-plugin/plugin.json
+index cae66b0..4161f09 100644
+--- a/plugin/.antigravity-plugin/plugin.json
++++ b/plugin/.antigravity-plugin/plugin.json
+@@ -2,7 +2,7 @@
+   "name": "c3",
+   "displayName": "C3",
+   "description": "C3 reviewer bridge and coordinator toolkit for Antigravity: consult a roster of read-only reviewers from other labs (single or routed panels), run roster models as workers, track findings, and finish tasks through c3 finish. Needs the c3 binary on PATH.",
+-  "version": "0.2.7",
++  "version": "0.2.6",
+   "author": {
+     "name": "xelth-com",
+     "url": "https://xelth.com"
+diff --git a/plugin/.claude-plugin/plugin.json b/plugin/.claude-plugin/plugin.json
+index fd3b9ed..89cdefa 100644
+--- a/plugin/.claude-plugin/plugin.json
++++ b/plugin/.claude-plugin/plugin.json
+@@ -2,7 +2,7 @@
+   "name": "c3",
+   "displayName": "C3",
+   "description": "Runs the `c3` binary as a read-only reviewer bridge from Claude Code and Antigravity and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id), with per-reviewer thread lineages, a fail-closed provider preflight, a reviewer roster, a routed review panel (detach/status/wait/kick), four engines (Codex, Gemini through agy, Meta Muse through muse, and an OpenRouter/API path through a native http engine), usefulness ratings and a scoreboard, sanitizing packs and explainers, a local code index and telemetry-driven panel routing; a SessionStart hook and five skills (consult, coordinate, setup-providers, c3-scout, c3-fetch). Needs the `c3` binary on PATH or plugin-root-relative, git, and the Codex CLI signed in to ChatGPT or given a [model_providers] table whose env key the user sets.",
+-  "version": "0.2.7",
++  "version": "0.2.6",
+   "author": {
+     "name": "xelth-com",
+     "url": "https://xelth.com"
+diff --git a/plugin/.kimi-plugin/KIMI.md b/plugin/.kimi-plugin/KIMI.md
+deleted file mode 100644
+index 64908a1..0000000
+--- a/plugin/.kimi-plugin/KIMI.md
++++ /dev/null
+@@ -1,11 +0,0 @@
+-# C3 in Kimi Code
+-
+-C3 (`c3` on PATH, MCP server `c3`) is the reviewer bridge and task toolkit. If C3 started you as a reviewer or worker (your prompt says so), this coordinator rule does not apply: follow that prompt.
+-
+-- Consultations and panels: follow the `c3:consult` skill; coordinator-wide rules are the `c3:coordinate` skill. Run `c3 providers --short` before planning reviewers.
+-- Waiting: start reviews with `c3 consult --detach`, record the task, detach id and status command, then end your turn. Use `--status` for a one-off non-blocking check. For an automatic completion signal, run a bounded `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` as a background Bash task; Kimi Code notifies you when that task completes. Do not poll in a loop and do not schedule cache-warming timers.
+-- Compaction: `/compact` only at a wave boundary, after the detach record is on disk. Kimi Code has no compact-source SessionStart event, so do not rely on compact-specific hook rehydration. Resume from the recorded detach id and status command.
+-- Live-member rule: while an `agy` or `muse` reviewer runs, write nothing in the working tree or collab directory and run no git command.
+-- Workers: use `c3 work` or the host's subagents. Brief once, precisely; verify the report yourself.
+-- Finishing: a coordinator commits only through `c3 finish` (or the `c3_finish_task` tool); a blocked task is `c3 fail`. Never push unless the operator asks. A worker never commits or calls finish/fail.
+-- Reviewer isolation: C3 launches `kimi -p` reviewers only in throwaway worktrees with `C3_CHILD=1` and session markers scrubbed. The reviewer prompt requires read-only work, and C3 fails a run whose worktree changes. Inside such a child, C3's MCP server exposes only read-only tools and refuses mutations.
+diff --git a/plugin/.kimi-plugin/plugin.json b/plugin/.kimi-plugin/plugin.json
+deleted file mode 100644
+index edae25b..0000000
+--- a/plugin/.kimi-plugin/plugin.json
++++ /dev/null
+@@ -1,19 +0,0 @@
+-{
+-  "name": "c3",
+-  "description": "C3 reviewer bridge and coordinator toolkit for Kimi Code: consult read-only reviewers from other labs, run routed panels and workers, and track findings. Needs the c3 binary on PATH.",
+-  "skills": "./skills/",
+-  "systemPromptPath": "./.kimi-plugin/KIMI.md",
+-  "mcpServers": {
+-    "c3": {
+-      "command": "c3",
+-      "args": ["mcp"]
+-    }
+-  },
+-  "hooks": [
+-    {
+-      "event": "SessionStart",
+-      "command": "c3 hook --host kimi-code",
+-      "timeout": 20
+-    }
+-  ]
+-}
+diff --git a/plugin/README.md b/plugin/README.md
+index ca621ce..1b7f5c2 100644
+--- a/plugin/README.md
++++ b/plugin/README.md
+@@ -1,11 +1,10 @@
+-# c3 coordinator plugins
+-
+-This directory packages the `c3` binary as a thin coordinator layer for Claude Code,
+-Antigravity, and Kimi Code. The hosts share the same skills (`consult`, `coordinate`,
+-`setup-providers`, `c3-scout`, and `c3-fetch`) and brief/role templates; each host has its own
+-manifest, SessionStart wiring, and coordinator rules. The layout mirrors the
+-[`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin.
+-This README is written for the AI coding agent that installs, wires and uses a plugin;
++# c3 (Claude Code plugin)
++
++A Claude Code plugin (`c3`, version 0.2.0) — the packaging of the `c3` binary as a thin
++layer for Claude Code: a `SessionStart` hook and three skills (`consult`, `coordinate`,
++`setup-providers`) with brief and role templates, mirroring the
++[`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin's own layout.
++This README is written for the AI coding agent that installs, wires and uses the plugin;
+ humans can follow the same steps.
+ 
+ The plugin itself carries no reviewer logic: every command it documents shells out to the
+@@ -19,8 +18,8 @@ from the PowerShell plugin to `c3`'s subcommands.
+   review (or a routed panel, or a Gemini/Muse/OpenRouter reviewer through the `agy`/`muse`/
+   `http` engines), records the consultation as files (brief, verbatim reply, JSON ledger),
+   and manages reviewer identity, availability, structured findings, usefulness ratings,
+-  packs, a code index and panel routing — plus the thin host layers (SessionStart hooks,
+-  coordinator rules, shared skills, and MCP where the host uses it).
++  packs, a code index and panel routing — plus this thin Claude Code layer (a `SessionStart`
++  hook and the `consult`, `coordinate` and `setup-providers` skills).
+ - **Prerequisites.** Check each with the command; do not assume:
+   - [ ] the `c3` binary on PATH, or `C3_EXE` set to its path: `c3 --version`
+   - [ ] git: `git --version` → `git version …`
+@@ -28,17 +27,17 @@ from the PowerShell plugin to `c3`'s subcommands.
+   - [ ] a reviewer: `codex login status` → `Logged in using ChatGPT`, **or** a
+         `[model_providers.<name>]` table whose `env_key` variable the USER has set.
+         Never create, print or paste an API key.
+-- **Install for Claude Code:** at the Claude Code prompt,
++- **Install the plugin directory:** at the Claude Code prompt,
++  `/plugin marketplace add xelth-com/C3`, then `/plugin install c3@C3` (once the C3
++  repository publishes a `.claude-plugin/marketplace.json` at its root pointing at this
++  `plugin/` directory, the same way `claude-codex-consult`'s root manifest points at
++  `plugins/codex-consult`). Until then, point Claude Code at a local checkout:
+   `/plugin marketplace add <path to this repository>`, then `/plugin install c3@<name>`.
+-  From another session or terminal, run `claude plugin marketplace add <path to the C3 checkout>`,
+-  then `claude plugin install c3@c3` (the marketplace is named `c3` in
+-  `.claude-plugin/marketplace.json`; user scope). After a published update:
+-  `claude plugin update c3@c3`.
+-- **Install for Antigravity:** register this `plugin/` directory in
+-  `~/.gemini/config/plugins.json`; the exact entry is in `docs/hosts.md`.
+-- **Install for Kimi Code:** at the Kimi Code prompt, run
+-  `/plugins install <path to this repository>/plugin`, then `/reload` or `/new`. Kimi copies the
+-  directory to `$KIMI_CODE_HOME/plugins/managed/c3/`; reinstall after editing this source tree.
++- **Another Claude Code session on this machine, from a local checkout:**
++  `claude plugin marketplace add <path to the C3 checkout>`, then
++  `claude plugin install c3@c3` (the marketplace is named `c3` in `.claude-plugin/marketplace.json`;
++  user scope; other sessions pick it up at their next restart). Later, once a newer plugin
++  version is published (the version is bumped at each release): `claude plugin update c3@c3`.
+ - **Install the binary:**
+   - from source: `cargo install --path crates/c3-cli --force` (from a checkout of the C3
+     repository; the default is the light bundle; add `--features index-surreal` for the embedded
+@@ -64,15 +63,13 @@ to be wired to the same provider or roster at once, but if both are enabled, onl
+ `SessionStart` hook line matters at a time in the agent's context (whichever plugin's hook
+ Claude Code runs); the underlying files stay shared regardless.
+ 
+-For Claude Code, `hooks/hooks.json` registers a SessionStart hook that runs
+-`hooks/c3-hook.ps1` (Windows PowerShell 5.1/7) or `hooks/c3-hook.sh` (macOS/Linux). Each wrapper
+-locates the `c3` binary (the `C3_EXE` override, then `<plugin root>/bin/`, then PATH), runs
+-`c3 hook`, and prints its lines. A missing binary prints a warning and still exits 0.
+-Antigravity's `hooks.json` runs `c3 hook --host antigravity`. Kimi's manifest declares
+-`c3 hook --host kimi-code` inline, and its hook returns SessionStart `additionalContext`. The
+-shared skills remain available as `c3:<skill>`. In reviewer children, C3's reviewer prompt and
+-read-only isolation govern; the coordinator system prompt explicitly defers to that reviewer
+-prompt. See `docs/hosts.md` for the JSON contracts.
++The `hooks/hooks.json` in this directory registers a `SessionStart` hook that runs
++`hooks/c3-hook.ps1` (Windows PowerShell 5.1/7) or `hooks/c3-hook.sh` (macOS/Linux),
++picking whichever interpreter is available the same way the PowerShell plugin's own hook
++line does. Each wrapper locates the `c3` binary (the `C3_EXE` env override first,
++then a binary bundled at `<plugin root>/bin/`, then PATH), runs `c3 hook`, and prints its
++one-line output. If `c3` cannot be found, the wrapper prints one line saying so and still
++exits 0 — a missing binary never blocks a Claude Code session from starting.
+ 
+ Platforms: the `c3` binary builds and passes its test suites on Windows 11 and on Ubuntu
+ x86_64 (the Linux port, `docs/port/linux-port.md`); the plugin's own files are the same on
+@@ -87,8 +84,9 @@ full working surface — the routed panel, detach/status/wait/kick, the `agy`/`m
+ engines, ratings, the scoreboard, packs, the index and the router — so the skills document
+ those directly; `c3 <subcommand> --help` is the authoritative current flag list, and
+ `skills/consult/reference.md` holds the detailed flag/engine/panel reference the short
+-skill points at. Native coordinator bundles are provided for Claude Code, Antigravity, and Kimi
+-Code. Codex CLI and a plain shell retain ledger host detection and the bridge's CLI surface.
++skill points at. Multi-host coordination is supported: C3's coordinator hosts are
++Claude Code, Antigravity and Muse (plus Codex CLI / plain shells via `C3_HOST`) — see
++the repository's `docs/hosts.md`.
+ 
+ ## Telemetry
+ 
+@@ -112,17 +110,17 @@ source checkout, then `claude plugin update c3@c3`. Silence the automatic check
+ repository's root [README.md](../README.md), section "Updating C3", for the full behaviour and the
+ unsigned-tag limitation.
+ 
+-## The MCP server
++## The MCP server (an alternative surface, not shipped enabled)
+ 
+ `c3 mcp` runs a stdio MCP server that exposes C3's read-and-record tools (providers,
+-consult, findings, scoreboard, pack, explain, snapshot, index query) to any MCP client.
+-Antigravity declares it through `mcp_config.json`; Kimi declares the same server inline in
+-`.kimi-plugin/plugin.json`. The Claude Code bundle deliberately does not enable it: Claude already
+-loads the skills, and enabling the plugin should not start a second, unguided surface. To opt in
+-there anyway, add a repository-root `.mcp.json`
+-(`{"mcpServers":{"c3":{"command":"c3","args":["mcp"]}}}`) — see `docs/port/mcp.md`.
+-Every C3-launched reviewer gets `C3_CHILD=1`; in that child the MCP server exposes only its ten
+-read-only inspection tools and refuses mutating calls.
++consult, findings, scoreboard, pack, explain, snapshot, index query) to any MCP client — the
++surface for a host that does **not** load skills. This plugin does **not** declare or ship
++that server: a Claude Code user already has the skills above, an always-on `c3 mcp` process
++would give the model a second, unguided way to do what the skills already do (the same
++double-surface problem as running two SessionStart hooks), and enabling the plugin should
++start no background process. To use the MCP server anyway, add it opt-in with a repository-root
++`.mcp.json` (`{"mcpServers":{"c3":{"command":"c3","args":["mcp"]}}}`) — see
++`docs/port/mcp.md` in the C3 repository.
+ 
+ ## License
+ 
+diff --git a/plugin/skills/coordinate/SKILL.md b/plugin/skills/coordinate/SKILL.md
+index 689d782..5fabfef 100644
+--- a/plugin/skills/coordinate/SKILL.md
++++ b/plugin/skills/coordinate/SKILL.md
+@@ -8,11 +8,11 @@ disable-model-invocation: false
+ 
+ # Coordinate (c3)
+ 
+-This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
++This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Muse, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
+ 
+ In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+ 
+-In Kimi Code: the plugin rule (`.kimi-plugin/KIMI.md`) and SessionStart context give the waiting means. Start reviews with `c3 consult --detach`; use `--status` for one-off checks or a bounded `--wait` as a background Bash task, whose completion Kimi reports automatically. Do not poll in a loop or schedule cache-warming timers. `/compact` is available, but Kimi has no compact-source SessionStart event: resume from the recorded detach id and status command instead of relying on compact-specific hook rehydration.
++In Muse: there is no SessionStart hook; `AGENTS.md` and this skill give the waiting means (see *In Muse* under *Wait without blocking* below); workers are `c3 work` or the host's subagents.
+ 
+ ### In Claude Code
+ 
+@@ -40,16 +40,16 @@ cycle are under *Wait without blocking* below.)
+ - **A reviewer sees the repository, not your knowledge base.** It never reads the project's
+   knowledge base behind MCP or your memory (C3 hands it no credential and fetches nothing for it):
+   quote in the brief what it needs, and leave out a topic the project keeps from panels.
+-- **Wait without blocking.** Read a state file or `c3 consult --task <task> --status` for a one-off check, or use the host's background-wait notification (`c3 consult --task <task> --wait`); never sit in a blocking foreground wait longer than the shell tool's limit.
++- **Wait without blocking.** Poll a state file or `c3 consult --task <task> --status`, or use the host's background-wait notification (`c3 consult --task <task> --wait`); never sit in a blocking foreground wait longer than the shell tool's limit.
+   - *Running work:* a worker or subagent that has not reported; a detached consultation or panel (start `c3 consult --task <task> --wait` in the background - its exit is the signal - or read `--status`); a long shell job (a suite, a build); a window you gave another session, until it says it is done; an operator step with a named end ("I install it and come back"); a cooldown with a named end (a provider's `retry_after`, a quota window). Idle is only: none of these, and nothing can be done without the operator.
+   - **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+-  - **In Kimi Code:** start `c3 consult --detach` in Bash and let it return. For a completion signal, run `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` with Bash `run_in_background=true`, keeping the bounded wait below the task timeout; Kimi automatically notifies when the background task completes. Use `--status` only for one-off checks, never a polling loop or cache-warming timer.
++  - **In Muse:** run `c3 consult` / `c3 work` without `--detach` as a background shell command — Muse delivers its completion to the session automatically, then end the turn. A `--detach` run survives the shell command that starts it (its Job forbids breakaway, so it ends when the Muse session's Job closes: the bridge prints a note when that happens), but nothing delivers it — track it with `c3 consult --task <task> --wait --id <id>` in a background shell command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
+   - **In Claude Code:**
+     - *Long suites and the host's memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` before relying on a background run's verdict.
+     - *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; the `ScheduleWakeup` tool is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while running work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
+     - *Idle:* idle wake 1 - one line in the state file ("idle since <time>"); idle wake 2 - write the handover on disk, stop the wakeups, and tell the operator in one line the cheap ways back: a fresh session from the state file; `/compact` is the operator's to run.
+     - *Compaction* only at a wave boundary (the report is read, the state is on disk) and only while the cache is warm. In Claude Code the agent has no means to compact itself: while work runs, keep the context warm however long the wait; when idle, hand over as above.
+-    - *(R30) The bridge marks the boundary and re-hydrates where the host supports it.* Right after a detached launch (`c3 consult --detach`, `--panel --detach`, the MCP `c3_panel` tool) the bridge prints one `compact now (wave boundary): /compact keep the task ..., the detach id ... and the coordinator record; then \`c3 consult --task ... --status --id ...\` on wake` line to stderr — the one safe point to compact, with the background already spawned. Run that `/compact` keeping exactly the task, the detach id and the coordinator record. In Claude Code the next SessionStart hook fires on the `compact` source and prints the recovered coordinator identity and detached runs. Kimi Code also prints the boundary hint, but its SessionStart source has no `compact` event: after compaction, re-read this skill and resume with the recorded status command instead of expecting automatic rehydration.
++    - *(R30) The bridge marks the boundary and re-hydrates.* Right after a detached launch (`c3 consult --detach`, `--panel --detach`, the MCP `c3_panel` tool) the bridge prints one `compact now (wave boundary): /compact keep the task ..., the detach id ... and the coordinator record; then \`c3 consult --task ... --status --id ...\` on wake` line to stderr — the one safe point to compact, with the background already spawned. Run that `/compact` keeping exactly the task, the detach id and the coordinator record. On the next turn the SessionStart hook fires on the `compact` source and prints the coordinator identity it recovers from `CODEX_CONSULT_COORDINATOR` plus the detached runs still in flight, so a compacted session can resume the wave with `c3 consult --status`.
+ - **Rate every consultation** once its reply is read (`c3 findings --task <task> --rate <n>
+   --useful yes|partly|no`). A routed panel draws its seats from these marks.
+ - **Ask the operator before going on without a required reviewer** — when one the topic needs is
+@@ -68,16 +68,14 @@ done, then write what you queued. (The `http` engine never touches the machine 
+ 
+ - The coordinator's session identity never reaches a reviewer child. `c3` scrubs the host
+   markers (`CODEX_SESSION_ID`, the `CLAUDE_CODE_*` session ids, the messaging socket and token,
+-  `CLAUDE_PID`, `CLAUDE_EFFORT`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`, every
+-  `CODEX_SANDBOX*`, every `ZCODE_*`, and every `ANTIGRAVITY_*`) from every reviewer CLI, worker CLI
+-  and launcher probe. The ledger records the removed NAMES in `child_env_scrubbed`, never a value.
+-  The operator's own settings, `AGY_ACCOUNT`, the plugin roots and provider keys are kept. In
+-  particular, Kimi's scrub is exact-name only: `KIMI_API_KEY`, `KIMI_CODE_HOME`,
+-  `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`, and `KIMI_VERSION` survive.
++  `CLAUDE_PID`, `CLAUDE_EFFORT`, every `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`,
++  and the Muse session ids `MUSE_SESSION_ID` / `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID`)
++  from every reviewer CLI, worker CLI and launcher probe. The ledger records the removed NAMES in
++  `child_env_scrubbed`, never a value. The operator's own settings, `AGY_ACCOUNT`, the plugin roots
++  and the provider keys are kept.
+ - The coordinator's identity is recorded once per run in the ledger `coordinator`
+-  `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `kimi-code`,
+-  `codex`, or `unknown` (override with
+-  `C3_HOST=claude-code|antigravity|kimi-code|codex|unknown`). Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
++  `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `codex`, `muse`, or
++  `unknown` (override with `C3_HOST=claude-code|antigravity|codex|muse|unknown`). Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
+   (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
+   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
+   refusal), and an unparseable value is refused before anything starts. Keep the operator's value
+@@ -124,12 +122,10 @@ each source file whose `#[cfg(test)]` module it may extend. Read `patch.diff` an
+ limit is parked, not failed: `--status` shows `quota` (or `waiting_quota` while a detached run
+ sleeps, which reads as running). A foreground run prints the `resume_at` time and the exact
+ `c3 work --task <t> --resume <id>` line and exits 3 — in Claude Code schedule a `ScheduleWakeup`
+-for that time instead of blocking, then resume it. In Kimi Code use a one-shot reminder at
+-`resume_at`, never a recurring cache-warming timer, and run the printed `c3 work --resume ...`
+-command when it fires; prefer a detached run for new work because it resumes itself when the
+-window reopens (it sleeps until `resume_at`). `c3 work --kick [--id <id>]` forces it now (or
+-resumes a foreground quota run directly). Resumes are capped by `--max-resumes` (default 3);
+-past the cap the run is `quota` with `exhausted: true` and needs a human.
++for that time instead of blocking, then resume it. A detached run resumes itself when the window reopens (it
++sleeps until `resume_at`); `c3 work --kick [--id <id>]` forces it now (or resumes a foreground
++quota run directly). Resumes are capped by `--max-resumes` (default 3); past the cap the run is
++`quota` with `exhausted: true` and needs a human.
+ 
+ **Quota windows (wave 8).** Before a wave of reviews on a subscription plan, read the QUOTA column of
+ `c3 providers` (`5h 96% until 18:32; wk 15% until Oct 20`): a quota window at 98 % or more makes
+@@ -192,7 +188,7 @@ as leftovers, the SessionStart line names them, and `c3 finish` notes them after
+ 
+ In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+ 
+-In Kimi Code: `.kimi-plugin/KIMI.md` and the SessionStart line give the waiting means; workers are `c3 work` or Kimi's subagents.
++In Muse: workers are `c3 work` or the host's own subagents; the named Claude Code tiers below do not exist there.
+ 
+ ### In Claude Code
+ 
+diff --git a/plugin/skills/setup-providers/SKILL.md b/plugin/skills/setup-providers/SKILL.md
+index 8ec4655..7b2f6a5 100644
+--- a/plugin/skills/setup-providers/SKILL.md
++++ b/plugin/skills/setup-providers/SKILL.md
+@@ -103,8 +103,8 @@ Conventions:
+ - Only in the user-level `<codex home>/config.toml`: the bridge reads no other Codex
+   config, so a table anywhere else is invisible to its identity and preflight.
+ 
+-Then tell the user to set the key themselves and restart your host session (Claude Code,
+-Antigravity, or Kimi Code; a running session does not see a variable set after it started):
++Then tell the user to set the key themselves and restart your host session (Claude Code, Antigravity or Muse; a running session
++does not see a variable set after it started):
+ 
+ - Windows: `setx ZAI_API_KEY "<key>"` in their own terminal
+ - macOS/Linux: `export ZAI_API_KEY="<key>"` in `~/.bashrc`, `~/.zshrc` or `~/.profile`

@@ -487,6 +487,70 @@ fn antigravity_markers_record_host_and_scrub_names_without_agy_account() {
 }
 
 #[test]
+fn muse_markers_record_host_and_scrub_names_without_release_info() {
+    let e = setup("musehost");
+    let o = e.consult(
+        &["--reply-name", "muse1"],
+        &[
+            ("MUSE_SESSION_ID", "sess-1"),
+            ("MUSE_THREAD_ID", "thread-1"),
+            ("MUSE_TOOL_USE_ID", "tool-1"),
+            ("MUSE_RELEASE_INFO", "release-info"),
+        ],
+    );
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    let p = e.repo.join(".collab").join("t").join("sessions.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
+    assert_eq!(entry["coordinator"]["host"], "muse");
+    assert_eq!(entry["coordinator"]["host_by"], "markers");
+    assert_eq!(entry["coordinator"]["source"], "inferred");
+    let scrubbed: Vec<String> = entry["child_env_scrubbed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect();
+    assert!(
+        scrubbed.contains(&"MUSE_SESSION_ID".to_string()),
+        "{scrubbed:?}"
+    );
+    assert!(
+        scrubbed.contains(&"MUSE_THREAD_ID".to_string()),
+        "{scrubbed:?}"
+    );
+    assert!(
+        scrubbed.contains(&"MUSE_TOOL_USE_ID".to_string()),
+        "{scrubbed:?}"
+    );
+    assert!(
+        !scrubbed.contains(&"MUSE_RELEASE_INFO".to_string()),
+        "MUSE_RELEASE_INFO must not be scrubbed: {scrubbed:?}"
+    );
+}
+
+#[test]
+fn muse_detach_uses_muse_notice_and_skips_compact_hint() {
+    let e = setup("musedetach");
+    let o = e.consult(&["--detach", "--reply-name", "d1"], &[("C3_HOST", "muse")]);
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(
+        stderr.contains("waiting rule (Muse):"),
+        "expected muse waiting notice on stderr: {stderr}"
+    );
+    assert!(
+        !stderr.contains("compact now (wave boundary):"),
+        "muse must not print R30 /compact hint: {stderr}"
+    );
+    assert!(
+        !stderr.contains("ScheduleWakeup"),
+        "muse must not print ScheduleWakeup notice: {stderr}"
+    );
+}
+
+#[test]
 fn antigravity_detach_uses_antigravity_notice_and_skips_compact_hint() {
     let e = setup("agydetach");
     let o = e.consult(

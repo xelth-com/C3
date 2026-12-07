@@ -155,10 +155,14 @@ pub fn start_detached(o: &Options, pre: &Prepared, id: &str, rec_dir: &Path) -> 
         }
     };
     let collab_abs = pre.collab_root.to_string_lossy().to_string();
-    if let Err(e) = spawn_background(&exe, &o.task, &collab_abs, id, &log, &pre.repo_root) {
-        let _ = std::fs::remove_file(rec_dir.join("run.json"));
-        return refuse(&format!("{e}; nothing was started."));
-    }
+    let breakaway_denied =
+        match spawn_background(&exe, &o.task, &collab_abs, id, &log, &pre.repo_root) {
+            Ok(denied) => denied,
+            Err(e) => {
+                let _ = std::fs::remove_file(rec_dir.join("run.json"));
+                return refuse(&format!("{e}; nothing was started."));
+            }
+        };
     let collab_for_cmd = (o.collab_dir != ".collab").then(|| collab_abs.clone());
     println!(
         "Detached work run {id}: it runs in the background ({} :: {} [{}]).",
@@ -175,6 +179,9 @@ pub fn start_detached(o: &Options, pre: &Prepared, id: &str, rec_dir: &Path) -> 
         o.task,
         collab_for_cmd.as_deref().map(|c| format!(" --collab-dir \"{c}\"")).unwrap_or_default(),
     );
+    if let Some(note) = crate::hook::breakaway_denied_note(breakaway_denied) {
+        eprintln!("{note}");
+    }
     // (0.2.5) the operator's waiting rule, where the waiting begins (stderr: stdout keeps the
     // lines callers parse).
     eprintln!(
@@ -195,7 +202,7 @@ fn spawn_background(
     id: &str,
     log: &Path,
     cwd: &Path,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let exe_s = exe.to_string_lossy().to_string();
     let log_s = log.to_string_lossy().to_string();
     // cmd.exe would expand a %NAME% in these paths: refuse rather than corrupt.
@@ -222,7 +229,7 @@ fn spawn_background(
         out.breakaway.as_str(),
         out.pid
     ));
-    Ok(())
+    Ok(out.breakaway == crate::consult::detach::JobBreakaway::Denied)
 }
 
 #[cfg(not(windows))]
@@ -233,7 +240,7 @@ fn spawn_background(
     id: &str,
     log: &Path,
     cwd: &Path,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let log_file = std::fs::File::create(log)
         .map_err(|e| format!("could not open the log file '{}' ({e})", log.display()))?;
     let log_err = log_file
@@ -257,7 +264,7 @@ fn spawn_background(
         cmd.process_group(0);
     }
     cmd.spawn()
-        .map(|_| ())
+        .map(|_| false)
         .map_err(|e| format!("could not start the background process ({e})"))
 }
 

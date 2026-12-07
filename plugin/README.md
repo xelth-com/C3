@@ -1,7 +1,7 @@
 # c3 coordinator plugins
 
 This directory packages the `c3` binary as a thin coordinator layer for Claude Code,
-Antigravity, and Kimi Code. The hosts share the same skills (`consult`, `coordinate`,
+Antigravity, Kimi Code, and Muse. The hosts share the same skills (`consult`, `coordinate`,
 `setup-providers`, `c3-scout`, and `c3-fetch`) and brief/role templates; each host has its own
 manifest, SessionStart wiring, and coordinator rules. The layout mirrors the
 [`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin.
@@ -89,8 +89,9 @@ those directly; `c3 <subcommand> --help` is the authoritative current flag list,
 `skills/consult/reference.md` holds the detailed flag/engine/panel reference the short
 skill points at. Native coordinator bundles are provided for Claude Code, Antigravity, Kimi
 Code, Codex CLI, and Qwen Code (`qwen-extension.json` + `hooks/qwen.json` + `QWEN.md`; install
-with `qwen extensions link <checkout>/plugin`). A plain shell retains ledger host detection and
-the bridge's CLI surface — see `docs/hosts.md` in the C3 repository.
+with `qwen extensions link <checkout>/plugin`); Muse installs the same shared skills directly
+(`muse skills install`). A plain shell retains ledger host detection and the bridge's CLI
+surface — see `docs/hosts.md` in the C3 repository.
 
 ## Telemetry
 

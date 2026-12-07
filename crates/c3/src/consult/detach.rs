@@ -674,13 +674,17 @@ pub fn start_detached_run(
             ));
         }
     };
-    if let Err(e) = spawn_background(&exe, &o.task, &collab_abs, &new_id, &paths.log, &cwd) {
-        let _ = std::fs::remove_file(&paths.status);
-        if !prompt_file.is_empty() {
-            let _ = std::fs::remove_file(&paths.prompt);
-        }
-        return refuse(&format!("{e}; nothing was started."));
-    }
+    let breakaway_denied =
+        match spawn_background(&exe, &o.task, &collab_abs, &new_id, &paths.log, &cwd) {
+            Ok(denied) => denied,
+            Err(e) => {
+                let _ = std::fs::remove_file(&paths.status);
+                if !prompt_file.is_empty() {
+                    let _ = std::fs::remove_file(&paths.prompt);
+                }
+                return refuse(&format!("{e}; nothing was started."));
+            }
+        };
 
     let test_mode_line = c3_core::test_hooks::TEST_MODE_WARNING;
     for w in warnings {
@@ -709,7 +713,7 @@ pub fn start_detached_run(
         println!("WARNING: {test_mode_line}");
     }
     let host = c3_core::host::coordinator_host();
-    if !matches!(host, "antigravity" | "codex") {
+    if !matches!(host, "antigravity" | "codex" | "muse") {
         // (R30 wave-boundary compaction) one stderr hint so the coordinator compacts its context
         // right here, at the wave boundary, instead of mid-review. The background is already
         // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`
@@ -727,6 +731,12 @@ pub fn start_detached_run(
             paths.id8,
             c3_core::spelling::status_cmd(&o.task, collab_for_cmd.as_deref(), &paths.id8),
         );
+    }
+    // The child stayed in the caller's Job object: it survives this command (verified live
+    // from a Muse shell, whose Job forbids breakaway) but dies with that Job, so say so
+    // where the waiting begins instead of only in the C3_DEBUG log.
+    if let Some(note) = crate::hook::breakaway_denied_note(breakaway_denied) {
+        eprintln!("{note}");
     }
     // (0.2.5) the operator's waiting rule, once more where the waiting begins (stderr, like the
     // compaction hint above: stdout keeps the lines the plugin harness pins).
@@ -748,7 +758,7 @@ fn spawn_background(
     id: &str,
     log: &Path,
     cwd: &Path,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let exe_s = exe.to_string_lossy().to_string();
     let log_s = log.to_string_lossy().to_string();
     // cmd.exe would expand a %NAME% in these paths: refuse rather than corrupt (matches the plugin).
@@ -781,7 +791,7 @@ fn spawn_background(
         out.breakaway.as_str(),
         out.pid
     ));
-    Ok(())
+    Ok(out.breakaway == JobBreakaway::Denied)
 }
 
 /// Which Job-object breakaway path [`create_process_no_inherit`] took, for diagnostics.
@@ -989,7 +999,7 @@ fn spawn_background(
     id: &str,
     log: &Path,
     cwd: &Path,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let log_file = std::fs::File::create(log)
         .map_err(|e| format!("could not open the log file '{}' ({e})", log.display()))?;
     let log_err = log_file
@@ -1015,7 +1025,7 @@ fn spawn_background(
         cmd.process_group(0);
     }
     cmd.spawn()
-        .map(|_| ())
+        .map(|_| false)
         .map_err(|e| format!("could not start the background process ({e})"))
 }
 

@@ -1,18 +1,21 @@
 # Coordinator hosts
 
-Claude Code (`claude-code`), Antigravity (`antigravity`), Kimi Code (`kimi-code`), Codex CLI (`codex`), and Qwen Code (`qwen-code`) can coordinate consultations, panels, and `c3 work` runs. A plain shell defaults to `unknown`.
+Claude Code (`claude-code`), Antigravity (`antigravity`), Kimi Code (`kimi-code`), Codex CLI (`codex`), Qwen Code (`qwen-code`), and Muse Code (`muse`) can coordinate consultations, panels, and `c3 work` runs. A plain shell defaults to `unknown`.
 
 ## Host detection
 
 `c3_core::host::coordinator_host_from` resolves the coordinator host in this order:
 
-1. `C3_HOST`, when set to one of `claude-code`, `antigravity`, `kimi-code`, `codex`, `qwen-code`, or `unknown`.
+1. `C3_HOST`, when set to one of `claude-code`, `antigravity`, `kimi-code`, `codex`, `qwen-code`, `muse`, or `unknown`.
 2. Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` non-empty, or `AI_AGENT` starting with `claude-code`) → `claude-code`.
 3. Antigravity markers (`ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty) → `antigravity`.
 4. Kimi Code markers (`KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty) → `kimi-code`.
 5. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty → `codex`.
 6. Qwen Code markers (`QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty) → `qwen-code`.
-7. Otherwise → `unknown`.
+7. `MUSE_SESSION_ID` non-empty → `muse`.
+8. Otherwise → `unknown`.
+
+Kimi documents the two `KIMI_CODE_*` markers on every Bash execution. They are session/workspace identity, unlike operator settings such as `KIMI_CODE_HOME`. If a host wrapper does not expose the documented markers, set `C3_HOST=kimi-code` explicitly; an empty marker never counts as a hint.
 
 Kimi documents the two `KIMI_CODE_*` markers on every Bash execution. They are session/workspace identity, unlike operator settings such as `KIMI_CODE_HOME`. If a host wrapper does not expose the documented markers, set `C3_HOST=kimi-code` explicitly; an empty marker never counts as a hint.
 
@@ -22,9 +25,9 @@ Every consultation ledger entry records `coordinator.host`, `host_by` (`markers`
 
 Reviewer and worker children (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `c3 work`, and launcher probes) must never inherit the coordinator's session identity, messaging sockets, or language-server credentials:
 
-- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` markers plus `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`, and the bare `QWEN_CODE` flag.
+- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` markers plus `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`, the bare `QWEN_CODE` flag, and the Muse session identity names `MUSE_SESSION_ID`, `MUSE_THREAD_ID`, and `MUSE_TOOL_USE_ID` (audited live in a Muse session on Windows; names only, never values).
 - `HOST_MARKER_PREFIXES` removes `CODEX_SANDBOX`, `CODEX_MANAGED_BY_`, `BROWSER_USE_ACCESS_`, `ZCODE_`, `ANTIGRAVITY_`, and `QWEN_CODE_` (so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, `QWEN_CODE_SESSION_ID`, `QWEN_CODE_AGENT_ID`, `QWEN_CODE_PROMPT_ID`, `QWEN_CODE_LAUNCHER_PID`, `QWEN_CODE_PROJECT_DIR`, `QWEN_CODE_MODEL_IDENTITY`, managed-npm pins, etc. never leak into children).
-- There is deliberately no `KIMI_` prefix scrub. `KIMI_API_KEY`, `KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`, and `KIMI_VERSION` are **kept**, as are `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_CODE_USE_BEDROCK`, and API keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`, …).
+- There is deliberately no `KIMI_` or `MUSE_` prefix scrub. `KIMI_API_KEY`, `KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`, `KIMI_VERSION`, `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY`, and `~/.config/muse/auth.json` are **kept**, as are `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_CODE_USE_BEDROCK`, and API keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`, …).
 - Scrubbed variable **names** (never values) are recorded in the ledger's `child_env_scrubbed` field.
 - Every child process launched by C3 gets `C3_CHILD=1`.
 
@@ -63,10 +66,11 @@ The JSON-reading hooks (`antigravity`, `kimi-code`, `codex`, `qwen-code`) read a
   - Uses Qwen Code's background-task notification: run `c3 consult` / `c3 work` as a background task (`run_shell_command` with `is_background: true`, without `--detach`); a `<task-notification>` wakes the coordinator when it exits. Before ending the turn, arm a fallback `loop_wakeup` (the `/loop` skill; `delaySeconds` 1800, a prompt naming what to check) for the run that never reports; at the wake do one small read (`--status`) and re-arm only while work is still running. Do not poll in a tight loop.
   - A `--detach` background child **survives** the shell command's exit: on Windows the spawn's `CREATE_BREAKAWAY_FROM_JOB` succeeds (`job breakaway = yes`, verified live — the detached run kept running across later shell commands); on Unix the background runs in its own process group (`process_group(0)`, the counterpart of `CREATE_NEW_PROCESS_GROUP`). But a detached run is not a host background task, so no `<task-notification>` reports its exit: the wake means for `--detach` is the `loop_wakeup` reading `c3 consult --task <t> --status --id <id8>`. The detach notice names the platform's own survival evidence.
   - `c3 consult --detach` prints the R30 wave-boundary hint with `/compress` (Qwen Code's compaction command; it takes the same keep-instructions, and Qwen Code fires `SessionStart` with `source: "compact"` afterwards, so the hook's re-hydration line applies) and the Qwen `waiting_notice` to stderr.
+- **Muse (`muse`)** has no SessionStart/lifecycle hook command, so there is no `c3 hook --host muse` mode; the coordinator rules reach Muse through `AGENTS.md` and the installed C3 skills (below). Prefer running `c3 consult` / `c3 work` **without `--detach`** as a background shell command: Muse delivers its completion to the session automatically, then end the turn. A `--detach` run is not delivered automatically — track it with `c3 consult --task <task> --wait --id <id>` in a background shell command or check `--status`. On Windows, a Muse shell runs inside a Job object that forbids breakaway (`job breakaway = denied`, verified live): a `--detach` background survives the shell command that starts it (also verified live), but stays in that Job and ends when the Job closes (for example when the Muse session ends); the bridge prints a visible note whenever breakaway is denied. `c3 consult --detach` omits the R30 `/compact` line (Muse has no `/compact` command) and prints the Muse `waiting_notice` to stderr; do not poll or set cache-warming timers.
 
 ## Shared `plugin/` layout
 
-The `plugin/` directory packages all five hosts from one tree with shared skills and templates:
+The `plugin/` directory packages the bundled hosts from one tree with shared skills and templates (Muse installs the shared skills directly, without a manifest in this tree):
 
 ```text
 plugin/
@@ -105,6 +109,14 @@ From a Claude Code session or terminal:
 claude plugin marketplace add <path to C3 checkout>
 claude plugin install c3@c3
 ```
+
+### Muse
+
+Muse discovers coordinator instructions from `AGENTS.md` in the workspace (this repository's root `AGENTS.md` already carries the C3 coordinator rules) and loads skills and MCP servers from its own user configuration under `~/.config/muse/`. Wire C3 natively without duplicating `plugin/skills/` or `plugin/templates/`:
+
+1. Install each shared C3 skill once (user scope): `muse skills install <C3 checkout>\plugin\skills\coordinate --scope user` — and likewise for `consult`, `setup-providers`, `c3-scout` and `c3-fetch`.
+2. Register the MCP server (stdio): `muse mcp add c3 --user -- c3 mcp` (equivalently an `mcpServers.c3` entry in Muse settings). No hook configuration exists or is needed: Muse has no SessionStart hook.
+3. Reviewer isolation: C3 also drives `muse` as a reviewer/worker engine (`crates/c3/src/engines/muse.rs`). Every such child is launched through the shared subprocess launcher with the Muse session markers scrubbed and `C3_CHILD=1` set, so a reviewer that loads the global `c3 mcp` server sees only the read-only tools and cannot act as a coordinator.
 
 ### Antigravity
 

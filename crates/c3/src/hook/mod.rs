@@ -23,6 +23,15 @@ pub const ANTIGRAVITY_WAITING_RULE: &str = "c3: WAITING RULE (Antigravity host).
 /// when the coordinator host is `antigravity`.
 pub const ANTIGRAVITY_WAITING_NOTICE: &str = "waiting rule (Antigravity): on Windows run_command kills --detach children when the command exits - prefer running c3 consult / c3 work without --detach as a background run_command (set NotificationTimeoutSeconds), or chain --wait in the same command; do not poll or set cache-warming timers";
 
+/// The Muse detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`
+/// when the coordinator host is `muse`. Muse delivers a finished BACKGROUND SHELL COMMAND to
+/// the session automatically, but a `--detach` child is started by a foreground command that
+/// has already exited, so nothing delivers it: the coordinator either runs the consultation
+/// without `--detach` as a background shell command, or tracks the detached run with `--wait`
+/// in a background shell command. Muse has no Claude Code `ScheduleWakeup` timer and no
+/// `/compact` command.
+pub const MUSE_WAITING_NOTICE: &str = "waiting rule (Muse): prefer running c3 consult / c3 work without --detach as a background shell command - Muse delivers its completion to this session automatically. A --detach run survives the shell command that starts it (verified live on Windows) but is not delivered automatically: track it with c3 consult --task <task> --wait --id <id> (or c3 work --wait) in a background shell command, or check --status; do not poll in a loop and do not schedule cache-warming timers";
+
 /// The Kimi Code SessionStart waiting rule appended after the computed hook lines.
 pub const KIMI_WAITING_RULE: &str = "c3: WAITING RULE (Kimi Code host). Start reviews with c3 consult --detach, then end your turn. Use --status for a one-off non-blocking check, or run bounded --wait as a background Bash task and rely on Kimi's automatic completion notification. Kimi has no compact-source SessionStart, so do not rely on compact-specific hook rehydration: resume from the recorded detach id and status command. Do not poll in a loop and do not schedule cache-warming timers.";
 
@@ -47,11 +56,19 @@ pub const QWEN_WAITING_NOTICE: &str = "waiting rule (Qwen Code): the detached ch
 #[cfg(not(windows))]
 pub const QWEN_WAITING_NOTICE: &str = "waiting rule (Qwen Code): the detached child survives this command's exit (it runs in its own process group) but sends no task-notification - arm a loop_wakeup (delaySeconds 1800, a /loop prompt naming what to check) and read --status at each wake; or run c3 consult / c3 work without --detach as a background task (is_background), whose exit wakes you with a task-notification; do not poll in a tight loop";
 
+/// The visible note printed where a detached run begins when the caller's Windows Job object
+/// forbade `CREATE_BREAKAWAY_FROM_JOB`: the child stays in that Job and ends when it closes.
+/// `None` when breakaway succeeded (or there is no Job), so nothing is printed.
+pub fn breakaway_denied_note(denied: bool) -> Option<&'static str> {
+    denied.then_some("note: this shell's Job object forbids breakaway - the detached run stays in that Job and ends when the Job closes (for example when the host session ends); for long runs prefer a non-detached background command or chain --wait in the same command")
+}
+
 /// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
 /// `c3 work --detach`).
 pub fn waiting_notice(host: &str) -> &'static str {
     match host {
         "antigravity" => ANTIGRAVITY_WAITING_NOTICE,
+        "muse" => MUSE_WAITING_NOTICE,
         "kimi-code" => KIMI_WAITING_NOTICE,
         "codex" => CODEX_WAITING_NOTICE,
         "qwen-code" => QWEN_WAITING_NOTICE,
@@ -817,6 +834,16 @@ mod tests {
         assert_eq!(waiting_notice("antigravity"), ANTIGRAVITY_WAITING_NOTICE);
         assert!(waiting_notice("antigravity").contains("NotificationTimeoutSeconds"));
         assert!(!waiting_notice("antigravity").contains("ScheduleWakeup"));
+        assert_eq!(waiting_notice("muse"), MUSE_WAITING_NOTICE);
+        assert!(waiting_notice("muse").contains("without --detach as a background shell command"));
+        assert!(waiting_notice("muse").contains("is not delivered automatically"));
+        assert!(!waiting_notice("muse").contains("ScheduleWakeup"));
+        assert!(!waiting_notice("muse").contains("/compact"));
+        // The breakaway-denied note is printed only on denial, with its key phrase pinned.
+        assert_eq!(breakaway_denied_note(false), None);
+        let note = breakaway_denied_note(true).unwrap();
+        assert!(note.contains("Job object forbids breakaway"), "{note}");
+        assert!(note.contains("ends when the Job closes"), "{note}");
         assert_eq!(waiting_notice("kimi-code"), KIMI_WAITING_NOTICE);
         for text in [KIMI_WAITING_RULE, KIMI_WAITING_NOTICE] {
             assert!(!text.contains("ScheduleWakeup"), "{text}");

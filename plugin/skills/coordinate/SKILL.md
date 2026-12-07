@@ -8,13 +8,15 @@ disable-model-invocation: false
 
 # Coordinate (c3)
 
-This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
+This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
 
 In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
 In Kimi Code: the plugin rule (`.kimi-plugin/KIMI.md`) and SessionStart context give the waiting means. Start reviews with `c3 consult --detach`; use `--status` for one-off checks or a bounded `--wait` as a background Bash task, whose completion Kimi reports automatically. Do not poll in a loop or schedule cache-warming timers. `/compact` is available, but Kimi has no compact-source SessionStart event: resume from the recorded detach id and status command instead of relying on compact-specific hook rehydration.
 
 In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+
+In Muse: there is no SessionStart hook; `AGENTS.md` and this skill give the waiting means (see *In Muse* under *Wait without blocking* below); workers are `c3 work` or the host's subagents.
 
 ### In Codex CLI
 
@@ -51,6 +53,7 @@ cycle are under *Wait without blocking* below.)
   - **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
   - **In Kimi Code:** start `c3 consult --detach` in Bash and let it return. For a completion signal, run `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` with Bash `run_in_background=true`, keeping the bounded wait below the task timeout; Kimi automatically notifies when the background task completes. Use `--status` only for one-off checks, never a polling loop or cache-warming timer.
   - **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits — that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check) for the run that never reports; at the wake do one small read (`c3 consult --task <task> --status`), answer in a line or two, and re-arm only while work is still running. Do not poll in a tight loop. A `--detach` child survives the shell command's exit (Windows Job breakaway, verified live; its own process group on Unix) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress` (it takes keep-instructions): the bridge's R30 wave-boundary hint names it, and the SessionStart hook fires on the `compact` source afterwards with the coordinator record re-hydrated.
+  - **In Muse:** run `c3 consult` / `c3 work` without `--detach` as a background shell command — Muse delivers its completion to the session automatically, then end the turn. A `--detach` run survives the shell command that starts it (its Job forbids breakaway, so it ends when the Muse session's Job closes: the bridge prints a note when that happens), but nothing delivers it — track it with `c3 consult --task <task> --wait --id <id>` in a background shell command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
   - **In Claude Code:**
     - *Long suites and the host's memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` before relying on a background run's verdict.
     - *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; the `ScheduleWakeup` tool is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while running work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
@@ -76,16 +79,18 @@ done, then write what you queued. (The `http` engine never touches the machine �
 - The coordinator's session identity never reaches a reviewer child. `c3` scrubs the host
   markers (`CODEX_SESSION_ID`, the `CLAUDE_CODE_*` session ids, the messaging socket and token,
   `CLAUDE_PID`, `CLAUDE_EFFORT`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`, every
-  `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`, the bare `QWEN_CODE` flag and every
-  `QWEN_CODE_*`) from every reviewer CLI, worker CLI and launcher probe. The ledger records the
-  removed NAMES in `child_env_scrubbed`, never a value. The operator's own settings, `AGY_ACCOUNT`,
-  the plugin roots and provider keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`, `KIMI_API_KEY`, ...) are
-  kept; Kimi's scrub is exact-name only (`KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`,
-  `KIMI_CODE_TRUST_WORKSPACE`, and `KIMI_VERSION` survive).
+  `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`, the bare `QWEN_CODE` flag, every
+  `QWEN_CODE_*`, and the Muse session ids `MUSE_SESSION_ID` / `MUSE_THREAD_ID` /
+  `MUSE_TOOL_USE_ID`) from every reviewer CLI, worker CLI and launcher probe. The ledger records
+  the removed NAMES in `child_env_scrubbed`, never a value. The operator's own settings,
+  `AGY_ACCOUNT`, the plugin roots and provider keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`,
+  `KIMI_API_KEY`, `META_API_KEY`, `MODEL_API_KEY`, ...) are kept; Kimi's and Muse's scrubs are
+  exact-name only (`KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`,
+  `KIMI_VERSION`, and `MUSE_RELEASE_INFO` survive).
 - The coordinator's identity is recorded once per run in the ledger `coordinator`
   `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `kimi-code`,
-  `codex`, `qwen-code`, or `unknown` (override with
-  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|unknown`). Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
+  `codex`, `qwen-code`, `muse`, or `unknown` (override with
+  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|muse|unknown`). Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
   (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
   refusal), and an unparseable value is refused before anything starts. Keep the operator's value
@@ -198,6 +203,8 @@ In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line g
 In Kimi Code: `.kimi-plugin/KIMI.md` and the SessionStart line give the waiting means; workers are `c3 work` or Kimi's subagents.
 
 In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+
+In Muse: workers are `c3 work` or the host's own subagents; the named Claude Code tiers below do not exist there.
 
 ### In Claude Code
 

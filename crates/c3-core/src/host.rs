@@ -64,13 +64,19 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "KIMI_CODE_SESSION_ID",
     "KIMI_CODE_WORKSPACE_ID",
     "QWEN_CODE",
+    "MUSE_SESSION_ID",
+    "MUSE_THREAD_ID",
+    "MUSE_TOOL_USE_ID",
 ];
 
 /// The wildcard marker prefixes include Codex's sandbox and browser access context (executor,
 /// pipe and identity) and the other hosts' session, language-server, and credential namespaces
 /// (`ZCODE_`, `ANTIGRAVITY_`, and `QWEN_CODE_`). Other `AGY_*` names (such as `AGY_ACCOUNT`),
 /// `CLAUDE_CODE_*` non-marker settings, and operator API keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`,
-/// ...) survive.
+/// ...) survive. Muse session identity is scrubbed by the exact `MUSE_SESSION_ID` /
+/// `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID` names above, never the whole `MUSE_` prefix, so
+/// `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY`, and other operator settings survive;
+/// Kimi Code likewise by its two exact `KIMI_CODE_*` names.
 pub const HOST_MARKER_PREFIXES: &[&str] = &[
     "CODEX_SANDBOX",
     // The CLI launcher sets one package-manager flag for its own installation.
@@ -123,13 +129,16 @@ pub fn host_marker_names() -> Vec<String> {
 }
 
 /// The coordinator host, from an env accessor:
-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|unknown`.
+/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|unknown`.
 /// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
 /// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
 /// 4. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
 /// 5. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
 /// 6. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
-/// 7. Otherwise `unknown`.
+/// 7. `MUSE_SESSION_ID` non-empty -> `muse` (live Muse session markers are
+///    `MUSE_SESSION_ID` / `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID`; `MUSE_RELEASE_INFO` and the
+///    provider keys `META_API_KEY` / `MODEL_API_KEY` are operator settings, never markers).
+/// 8. Otherwise `unknown`.
 ///
 /// A set-but-empty variable is not a hint (PowerShell truthiness).
 pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
@@ -140,6 +149,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
             "kimi-code" => return "kimi-code",
             "codex" => return "codex",
             "qwen-code" => return "qwen-code",
+            "muse" => return "muse",
             "unknown" => return "unknown",
             _ => {}
         }
@@ -163,6 +173,9 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     }
     if nonempty("QWEN_CODE_SESSION_ID") || nonempty("QWEN_CODE") {
         return "qwen-code";
+    }
+    if nonempty("MUSE_SESSION_ID") {
+        return "muse";
     }
     "unknown"
 }
@@ -653,6 +666,7 @@ mod tests {
             "kimi-code",
             "codex",
             "qwen-code",
+            "muse",
             "unknown",
         ] {
             let env = |k: &str| match k {
@@ -728,8 +742,7 @@ mod tests {
         assert_eq!(coordinator_host_from(&codex_thread), "unknown");
         let zcode = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
         assert_eq!(coordinator_host_from(&zcode), "unknown");
-
-        // 5. Qwen Code markers (the live session sets both); the earlier hosts win over them.
+        // 6. Qwen Code markers (the live session sets both); the earlier hosts win over them.
         let qwen1 = |k: &str| (k == "QWEN_CODE_SESSION_ID").then(|| "s1".to_string());
         assert_eq!(coordinator_host_from(&qwen1), "qwen-code");
         let qwen2 = |k: &str| (k == "QWEN_CODE").then(|| "1".to_string());
@@ -747,6 +760,13 @@ mod tests {
         // Empty Qwen markers do not match.
         let empty_qwen = |k: &str| (k == "QWEN_CODE_SESSION_ID").then(String::new);
         assert_eq!(coordinator_host_from(&empty_qwen), "unknown");
+        // 7. MUSE_SESSION_ID non-empty -> muse; thread/tool ids alone and empty values stay unknown.
+        let muse = |k: &str| (k == "MUSE_SESSION_ID").then(|| "m1".to_string());
+        assert_eq!(coordinator_host_from(&muse), "muse");
+        let muse_thread = |k: &str| (k == "MUSE_THREAD_ID").then(|| "t".to_string());
+        assert_eq!(coordinator_host_from(&muse_thread), "unknown");
+        let empty_muse = |k: &str| (k == "MUSE_SESSION_ID").then(String::new);
+        assert_eq!(coordinator_host_from(&empty_muse), "unknown");
         let none = |_: &str| None;
         assert_eq!(coordinator_host_from(&none), "unknown");
     }
@@ -785,6 +805,13 @@ mod tests {
         assert!(is_host_marker("ANTIGRAVITY_CONVERSATION_ID"));
         assert!(!is_host_marker("AGY_ACCOUNT"));
         assert!(!is_host_marker("CODEX_CONSULT_AGY_EXE"));
+        // Muse session identity is exact-name only: operator settings survive.
+        assert!(is_host_marker("MUSE_SESSION_ID"));
+        assert!(is_host_marker("MUSE_THREAD_ID"));
+        assert!(is_host_marker("MUSE_TOOL_USE_ID"));
+        assert!(!is_host_marker("MUSE_RELEASE_INFO"));
+        assert!(!is_host_marker("META_API_KEY"));
+        assert!(!is_host_marker("MODEL_API_KEY"));
         // Kimi Code's two session markers are exact; credentials and operator settings survive.
         assert!(is_host_marker("KIMI_CODE_SESSION_ID"));
         assert!(is_host_marker("KIMI_CODE_WORKSPACE_ID"));

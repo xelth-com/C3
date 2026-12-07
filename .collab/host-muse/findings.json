@@ -1,0 +1,856 @@
+{
+    "task_id":  "host-muse",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  43
+                                           },
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  59
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  726
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  182
+                                           }
+                                       ],
+                         "claim":  "MUSE_WAITING_NOTICE and docs/hosts.md falsely state that a --detach run\u0027s result is delivered to a Muse session automatically if the coordinator ends its turn, which will leave the session idle with no wake-up.",
+                         "trigger":  "A Muse coordinator runs `c3 consult --detach`, `c3 work --detach`, or `c3_panel` (default `detach: true`), reads `MUSE_WAITING_NOTICE` on stderr, and ends its turn without arming any background `--wait` or timer.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:43",
+                                              "observation":  "MUSE_WAITING_NOTICE instructs the Muse coordinator to end its turn and wait for automatic delivery of a detached run, then run c3 consult --status (or c3 work --status)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:677-728",
+                                              "observation":  "start_detached_run spawns cmd.exe/detached child with bInheritHandles=FALSE, prints stdout/stderr (including waiting_notice), and returns 0 immediately with no callback or IPC back to the host session."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:158-185",
+                                              "observation":  "c3 work --detach similarly spawns a detached background process, prints waiting_notice(coordinator_host()) to stderr, and exits 0 immediately."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:519-524",
+                                              "observation":  "c3_panel MCP tool defaults detach=true and passes --detach to c3 consult, so an MCP-launched panel also exits immediately after spawning the background process."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 consult --detach --task t --prompt x` under `C3_HOST=muse` in a live Muse session and observe that the foreground exits 0 immediately and no notification arrives when the background finishes minutes later.",
+                         "remedy":  "Distinguish detached vs non-detached waiting in MUSE_WAITING_NOTICE and docs/hosts.md (mirroring ANTIGRAVITY_WAITING_NOTICE): instruct Muse to run c3 consult / c3 work without --detach (or chained with --wait) in a Muse background shell task if automatic completion delivery is desired, and for --detach alone / c3_panel instruct it to wait via c3 consult --task \u003ct\u003e --wait --id \u003cid\u003e rather than ending its turn expecting push delivery.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diff-review-gemini.md",
+                                        "thread":  "1725758a-d06e-46c8-b10a-8af83a9b6a32",
+                                        "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                        "tree_sha256":  "660644fd8cd91595e30a46c77dd09bedb361e5ef7786dba21e6e81e2cbc0f2ef"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T02:16:56+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "660644fd8cd91595e30a46c77dd09bedb361e5ef7786dba21e6e81e2cbc0f2ef"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:47:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "MUSE_WAITING_NOTICE rewritten (prefer non-detached background shell command; detach tracked via --wait); hook unit test + compat muse_detach test pass; live Muse detach probe: breakaway=denied yet run survived shell exit and completed via --wait",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "509e9ad889a5b908a04f9ddd363cd9612720a90c56629308dfcd0df7db55c275"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  58
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  43
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  772
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  220
+                                           }
+                                       ],
+                         "claim":  "docs/hosts.md claims detached runs are safe from a Muse shell on Windows via CREATE_BREAKAWAY_FROM_JOB, and MUSE_WAITING_NOTICE unconditionally claims the detached run keeps running in the background, even though JobBreakaway::Denied silently keeps the child inside the parent kill-on-close Job without warning or test verification in Muse.",
+                         "trigger":  "Running `c3 consult --detach` or `c3 work --detach` from a Windows Muse shell whose Job object sets `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` without `JOB_OBJECT_LIMIT_BREAKAWAY_OK`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:924-960",
+                                              "observation":  "create_process_no_inherit retries without CREATE_BREAKAWAY_FROM_JOB on ERROR_ACCESS_DENIED and returns JobBreakaway::Denied, which leaves the child in the parent Job (proven by job_object_breakaway_harness)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:768-776",
+                                              "observation":  "spawn_background in both consult and work only records out.breakaway to telemetry::debug_log (visible only under C3_DEBUG=1) and never warns the caller or suppresses MUSE_WAITING_NOTICE when breakaway is Denied."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:58",
+                                              "observation":  "docs/hosts.md asserts detached runs are safe from a Muse shell on Windows while also noting the retry keeps the run in the Job when breakaway is forbidden."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 consult --detach` inside a live Windows Muse shell with `C3_DEBUG=1` and check whether the debug log reports `job breakaway = yes` or `denied` and whether the detached PID survives shell command exit.",
+                         "remedy":  "Verify in a live Windows Muse shell whether create_process_no_inherit gets JobBreakaway::Yes or Denied; if Denied (or in general on JobBreakaway::Denied), emit a visible stderr warning and advise running without --detach (or chaining --wait) in a background shell command rather than claiming detached runs keep running.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diff-review-gemini.md",
+                                        "thread":  "1725758a-d06e-46c8-b10a-8af83a9b6a32",
+                                        "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                        "tree_sha256":  "660644fd8cd91595e30a46c77dd09bedb361e5ef7786dba21e6e81e2cbc0f2ef"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T02:16:56+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "660644fd8cd91595e30a46c77dd09bedb361e5ef7786dba21e6e81e2cbc0f2ef"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:47:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Live C3_DEBUG=1 detach from Muse shell: job breakaway = denied, detached pid survived command exit, --status/--wait collected it; bridge now prints visible breakaway-denied note in consult+work detach; docs/hosts.md corrected",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "509e9ad889a5b908a04f9ddd363cd9612720a90c56629308dfcd0df7db55c275"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  11
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  43
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  186
+                                           },
+                                           {
+                                               "path":  "plugin/skills/setup-providers/SKILL.md",
+                                               "line":  106
+                                           }
+                                       ],
+                         "claim":  "plugin/skills/coordinate/SKILL.md and plugin/skills/setup-providers/SKILL.md still omit Muse in their coordinator host lists and host-specific waiting/restart sections despite docs/hosts.md instructing Muse operators to install those skills.",
+                         "trigger":  "A Muse coordinator reads the installed `coordinate` or `setup-providers` skill (or runs `c3 consult --explain coordinate`) to learn how to wait on background runs or reload env vars.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:11-49",
+                                              "observation":  "coordinate/SKILL.md line 74 lists muse as a coordinator host, but line 11 still says \u0027(Claude Code, Antigravity, or a plain shell)\u0027, and lines 13-26, 43-49, and 186-197 only cover Antigravity and Claude Code."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:97",
+                                              "observation":  "docs/hosts.md instructs Muse users to install coordinate, consult, setup-providers, c3-scout, and c3-fetch via muse skills install."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/setup-providers/SKILL.md:106",
+                                              "observation":  "setup-providers/SKILL.md tells users to restart their host session \u0027(Claude Code or Antigravity; ...)\u0027."
+                                          }
+                                      ],
+                         "verification":  "Inspect `plugin/skills/coordinate/SKILL.md` and `plugin/skills/setup-providers/SKILL.md` after updating.",
+                         "remedy":  "Add Muse to the opening host list and add an `In Muse:` waiting and worker subsection in `plugin/skills/coordinate/SKILL.md`, and add Muse alongside Claude Code and Antigravity in `plugin/skills/setup-providers/SKILL.md`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diff-review-gemini.md",
+                                        "thread":  "1725758a-d06e-46c8-b10a-8af83a9b6a32",
+                                        "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                        "tree_sha256":  "660644fd8cd91595e30a46c77dd09bedb361e5ef7786dba21e6e81e2cbc0f2ef"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T02:16:56+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "660644fd8cd91595e30a46c77dd09bedb361e5ef7786dba21e6e81e2cbc0f2ef"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:47:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "coordinate SKILL opening + In Muse waiting/worker sections and setup-providers host list updated; cargo test suites pass",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "509e9ad889a5b908a04f9ddd363cd9612720a90c56629308dfcd0df7db55c275"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  655
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  744
+                                           }
+                                       ],
+                         "claim":  "c3 work leaves child_env_scrubbed empty in run.json for muse and codex workers even though subprocess::run_turn scrubs HOST_MARKER_NAMES (including MUSE_SESSION_ID, MUSE_THREAD_ID, MUSE_TOOL_USE_ID) from the child process.",
+                         "trigger":  "Running `c3 work` with a `muse` or `codex` worker inside a Muse session (`MUSE_SESSION_ID` set) and inspecting `run.json`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:655-658",
+                                              "observation":  "worker_child_env returns Ok((None, Vec::new())) for WorkerEngine::Codex | WorkerEngine::Muse, and run_prepared writes rec.child_env_scrubbed = scrubbed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:624",
+                                              "observation":  "run_turn unconditionally calls super::scrub_host_markers(\u0026mut cmd), so the Muse markers are actually removed from the child environment."
+                                          }
+                                      ],
+                         "verification":  "Inspect `run.json`\u0027s `child_env_scrubbed` field after running `c3 work` with `MUSE_SESSION_ID=1`.",
+                         "remedy":  "Populate `c3_core::host::host_marker_names()` in `worker_child_env` for `Codex` and `Muse` workers (matching `Claude` workers and `c3 consult`) so `run.json` accurately records scrubbed Muse marker names.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diff-review-gemini.md",
+                                        "thread":  "1725758a-d06e-46c8-b10a-8af83a9b6a32",
+                                        "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                        "tree_sha256":  "660644fd8cd91595e30a46c77dd09bedb361e5ef7786dba21e6e81e2cbc0f2ef"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T02:16:56+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "660644fd8cd91595e30a46c77dd09bedb361e5ef7786dba21e6e81e2cbc0f2ef"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:47:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "worker_child_env now returns host_marker_names() for Codex|Muse; c3-cli work tests 32 passed, c3 976 passed",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "509e9ad889a5b908a04f9ddd363cd9612720a90c56629308dfcd0df7db55c275"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+
+                                       ],
+                         "claim":  "The requested post-fix acceptance diff is not present in the supplied worktree, so the F02 remedies and spawn return-type changes cannot be verified or safely accepted from the available evidence.",
+                         "trigger":  "Reviewing the eight paths identified as having uncommitted live-checkout fixes: each contains its committed pre-fix version instead.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:39-43",
+                                              "observation":  "The old MUSE_WAITING_NOTICE still promises automatic delivery of a detached run."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:655-658",
+                                              "observation":  "Codex/Muse workers still return Vec::new() for child_env_scrubbed rather than host_marker_names()."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:11-49",
+                                              "observation":  "The opening host list and host-specific waiting sections still omit Muse."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 against the live checkout and review the complete working-tree diff, including all spawn callers and updated tests.",
+                         "remedy":  "Supply the uncommitted changes as a patch or a committed revision to the reviewer before acceptance.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-kimi-diff-review-kimi.md",
+                                        "thread":  "session_71486de3-f721-458d-8c92-cf1ae8a01681",
+                                        "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                        "tree_sha256":  "509e9ad889a5b908a04f9ddd363cd9612720a90c56629308dfcd0df7db55c275"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T03:58:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "509e9ad889a5b908a04f9ddd363cd9612720a90c56629308dfcd0df7db55c275"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T04:00:30+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "Fixes committed as fee2e11 so the reviewer reads them at HEAD; verification re-review follows",
+                                             "evidence":  "",
+                                             "base_commit":  "fee2e11eff21c3079776602ad9f78f4216b77a1f",
+                                             "tree_sha256":  "3847946494091686964fb0b8060506881d3313d44cc4b69432a44680d52d286d"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T09:53:32+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Alibaba verification review confirmed F02 remedies committed at fee2e11 and present in patch/HEAD; fixes now merged with main at 3865992 and suites green",
+                                             "base_commit":  "3865992497fcaf0cebc8bce287d11bdac838acb5",
+                                             "tree_sha256":  "87df074ded8c05f2fde5c1d72023528a9cec8eb172c6666e458f815eece0c7f0"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  8,
+                                                     "when":  "2026-12-07T04:18:10+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The F02 remedies and spawn return-type changes are now committed (fee2e11) and were verified in the supplied patch and at HEAD: waiting notice, denial note, worker_child_env scrub record and enumerations all present. The missing-diff problem is resolved; acceptance is instead blocked by the new stale-base revert of main\u0027s Kimi wave (finding #1).",
+                                                     "base_commit":  "fee2e11eff21c3079776602ad9f78f4216b77a1f",
+                                                     "tree_sha256":  "3847946494091686964fb0b8060506881d3313d44cc4b69432a44680d52d286d"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F05-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  18
+                                           },
+                                           {
+                                               "path":  "plugin/README.md",
+                                               "line":  87
+                                           }
+                                       ],
+                         "claim":  "Current user-facing README host enumerations still deny or omit Muse coordinator-host support.",
+                         "trigger":  "A user reads the root feature summary or plugin README instead of docs/hosts.md.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:18-20",
+                                              "observation":  "The multi-host summary names only Claude Code and Antigravity, plus Codex CLI/plain shells."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/README.md:87-89",
+                                              "observation":  "The plugin README says multi-host coordination was deliberately not ported and C3\u0027s coordinator host is Claude Code only."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:1-14",
+                                              "observation":  "The current host documentation includes Muse detection and coordinator support."
+                                          }
+                                      ],
+                         "verification":  "After editing, search current README files for coordinator-host claims and confirm they agree with docs/hosts.md.",
+                         "remedy":  "Add Muse to the root README summary and replace the plugin README\u0027s Claude-Code-only statement with the supported-host list and a link to docs/hosts.md.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-kimi-diff-review-kimi.md",
+                                        "thread":  "session_71486de3-f721-458d-8c92-cf1ae8a01681",
+                                        "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                        "tree_sha256":  "509e9ad889a5b908a04f9ddd363cd9612720a90c56629308dfcd0df7db55c275"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T03:58:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "91f80fd7fe508508bbb37ff413d96f22bcf02b19",
+                                             "tree_sha256":  "509e9ad889a5b908a04f9ddd363cd9612720a90c56629308dfcd0df7db55c275"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T04:00:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "README.md and plugin/README.md host lists now include Muse (committed fee2e11); docs agree with docs/hosts.md",
+                                             "base_commit":  "fee2e11eff21c3079776602ad9f78f4216b77a1f",
+                                             "tree_sha256":  "3847946494091686964fb0b8060506881d3313d44cc4b69432a44680d52d286d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "Cargo.toml",
+                                               "line":  7
+                                           },
+                                           {
+                                               "path":  "Cargo.lock",
+                                               "line":  473
+                                           },
+                                           {
+                                               "path":  ".claude-plugin/marketplace.json",
+                                               "line":  14
+                                           },
+                                           {
+                                               "path":  "plugin/.claude-plugin/plugin.json",
+                                               "line":  5
+                                           },
+                                           {
+                                               "path":  "plugin/.antigravity-plugin/plugin.json",
+                                               "line":  5
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  3
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  56
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  46
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/hook.rs",
+                                               "line":  25
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/hook_kimi.rs",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/compat_wave5.rs",
+                                               "line":  459
+                                           },
+                                           {
+                                               "path":  "crates/c3/tests/scrub_markers.rs",
+                                               "line":  54
+                                           },
+                                           {
+                                               "path":  "plugin/.kimi-plugin/plugin.json",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "plugin/.kimi-plugin/KIMI.md",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  18
+                                           },
+                                           {
+                                               "path":  "plugin/README.md",
+                                               "line":  1
+                                           },
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  1
+                                           },
+                                           {
+                                               "path":  "AGENTS.md",
+                                               "line":  8
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  11
+                                           },
+                                           {
+                                               "path":  "plugin/skills/setup-providers/SKILL.md",
+                                               "line":  106
+                                           }
+                                       ],
+                         "claim":  "The reviewed main..HEAD diff is a stale-branch delta: main carries the Kimi Code coordinator wave (v0.2.7) that HEAD\u0027s lineage lacks, so the diff reverts that wave — downgrades all versions to 0.2.6, deletes plugin/.kimi-plugin/ (whose manifest registers `c3 hook --host kimi-code`), tests/hook_kimi.rs and the [0.2.7] CHANGELOG entry, removes kimi-code from coordinator_host_from/HookHost/waiting notices, and drops KIMI_CODE_SESSION_ID/KIMI_CODE_WORKSPACE_ID from HOST_MARKER_NAMES; docs, READMEs, skills and AGENTS.md revert to pre-Kimi text.",
+                         "trigger":  "Merging HEAD into main or accepting this diff as the merge delta — especially resolving the inevitable conflicts in host.rs, hook/mod.rs, README/CHANGELOG/version files toward HEAD — silently removes a shipped coordinator host and leaks its two session markers into reviewer/worker children.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch lines 1-104 (marketplace.json, AGENTS.md, CHANGELOG.md, Cargo.lock, Cargo.toml hunks)",
+                                              "observation":  "Main side is version 0.2.7 with a \u0027## [0.2.7] - 2026-12-07\u0027 Kimi Code changelog entry; HEAD side is 0.2.6 with that entry deleted and an Unreleased Muse entry added."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch lines 270-275 and 1531-1572",
+                                              "observation":  "crates/c3-cli/tests/hook_kimi.rs, plugin/.kimi-plugin/KIMI.md and plugin/.kimi-plugin/plugin.json are deleted files; the deleted manifest declares the SessionStart hook `c3 hook --host kimi-code`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch lines 569-769 and HEAD crates/c3-core/src/host.rs:56-58,124-148",
+                                              "observation":  "HOST_MARKER_NAMES replaces KIMI_CODE_SESSION_ID/KIMI_CODE_WORKSPACE_ID with the three MUSE_* names; coordinator_host_from drops the kimi-code override and marker branch; hook/mod.rs at HEAD has no KIMI_WAITING constants or HookHost::KimiCode (grep)."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "git-status commit list (fee2e11 -\u003e 91f80fd -\u003e f5c7b68 \u0027bump version to 0.2.6\u0027) vs the patch\u0027s main-side 0.2.7 content",
+                                              "observation":  "HEAD\u0027s ancestry contains no Kimi-wave or 0.2.7 commit, yet main\u0027s side of the diff has them, so main contains commits absent from HEAD: the branch base predates the Kimi wave and the brief\u0027s \u0027Base commit: f5c7b68 (main)\u0027 is stale. Could not run git merge-base (no shell); RC1 settles it."
+                                          }
+                                      ],
+                         "verification":  "RC1: in the live checkout run `git merge-base main HEAD; git log --oneline HEAD..main` and confirm the Kimi/0.2.7 commits are on main but not in HEAD\u0027s ancestry.",
+                         "remedy":  "Rebase or merge current main into the Muse branch; resolve every conflict keeping BOTH kimi-code and muse (detection order, scrub list, HookHost, waiting notices, docs/README/skills/AGENTS.md enumerations, versions, CHANGELOG); restore hook_kimi.rs and .kimi-plugin; re-run fmt/clippy/all suites and regenerate the review diff against the new base.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/11-claudecode-verify-fixes-alibaba.md",
+                                        "thread":  "2fb4071a-2a7c-410d-8f4e-a5f21ce139ee",
+                                        "base_commit":  "fee2e11eff21c3079776602ad9f78f4216b77a1f",
+                                        "tree_sha256":  "3847946494091686964fb0b8060506881d3313d44cc4b69432a44680d52d286d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T04:18:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fee2e11eff21c3079776602ad9f78f4216b77a1f",
+                                             "tree_sha256":  "3847946494091686964fb0b8060506881d3313d44cc4b69432a44680d52d286d"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T09:53:18+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Live git: merge-base f5c7b68, main had 0.2.7 Kimi commits (6eff675). Merged main into feat/host-muse (3865992) resolving all conflicts keeping kimi-code+muse; cargo test -p c3-core -p c3 all suites ok (976 c3 + 257 c3-core etc), clippy clean",
+                                             "base_commit":  "3865992497fcaf0cebc8bce287d11bdac838acb5",
+                                             "tree_sha256":  "87df074ded8c05f2fde5c1d72023528a9cec8eb172c6666e458f815eece0c7f0"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "AGENTS.md",
+                                               "line":  8
+                                           },
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  94
+                                           }
+                                       ],
+                         "claim":  "AGENTS.md:8 enumerates coordinator hosts as \u0027Claude Code, Antigravity, Codex\u0027 — Muse is absent, although docs/hosts.md\u0027s Muse install section says Muse coordinators get their rules from exactly this AGENTS.md, and the brief claims Muse is listed everywhere hosts are enumerated.",
+                         "trigger":  "A Muse coordinator session reads the workspace AGENTS.md: the host enumeration does not name it (and after the rebase it must also keep Kimi Code).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "AGENTS.md (grep for Muse|muse|Kimi|kimi)",
+                                              "observation":  "No match anywhere in the file; line 8 lists only Claude Code, Antigravity, Codex."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch lines 14-26 (AGENTS.md hunk)",
+                                              "observation":  "The wave\u0027s only AGENTS.md change removes \u0027Kimi Code\u0027 from the coordinator list without adding Muse."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:94-99 (### Muse)",
+                                              "observation":  "\u0027Muse discovers coordinator instructions from AGENTS.md in the workspace (this repository\u0027s root AGENTS.md already carries the C3 coordinator rules)\u0027."
+                                          }
+                                      ],
+                         "verification":  "grep -n \u0027Coordinator\u0027 AGENTS.md and compare the host list with the supported set in docs/hosts.md.",
+                         "remedy":  "Add Muse (and Kimi Code once the branch is rebased) to the AGENTS.md:8 coordinator enumeration.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/11-claudecode-verify-fixes-alibaba.md",
+                                        "thread":  "2fb4071a-2a7c-410d-8f4e-a5f21ce139ee",
+                                        "base_commit":  "fee2e11eff21c3079776602ad9f78f4216b77a1f",
+                                        "tree_sha256":  "3847946494091686964fb0b8060506881d3313d44cc4b69432a44680d52d286d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T04:18:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fee2e11eff21c3079776602ad9f78f4216b77a1f",
+                                             "tree_sha256":  "3847946494091686964fb0b8060506881d3313d44cc4b69432a44680d52d286d"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T09:53:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "AGENTS.md coordinator enumeration now includes Muse (and Kimi Code from main); grep-verified in merged tree",
+                                             "base_commit":  "3865992497fcaf0cebc8bce287d11bdac838acb5",
+                                             "tree_sha256":  "87df074ded8c05f2fde5c1d72023528a9cec8eb172c6666e458f815eece0c7f0"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  728
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  182
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  2853
+                                           }
+                                       ],
+                         "claim":  "No test asserts the new breakaway-denied stderr note or the spawn_background Result\u003cbool,String\u003e mapping: the existing Windows Job harness exercises create_process_no_inherit directly, so a regression that drops the note or mis-maps the denied flag would pass the whole suite.",
+                         "trigger":  "A future edit removes the `if breakaway_denied` block or returns the wrong boolean; cargo test stays green because the claimed 976/9/32 passes never exercise the launcher-level denial path.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "grep \u0027forbids breakaway\u0027 across crates/",
+                                              "observation":  "Only the two eprintln! sites match (consult/detach.rs:732, work/detach.rs:183); no test references the note text."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:2853-3230 (job_object_breakaway_harness comments and calls)",
+                                              "observation":  "The harness calls super::create_process_no_inherit directly and asserts grandchild kill/retry behavior, not spawn_background\u0027s bool or the launcher\u0027s stderr."
+                                          }
+                                      ],
+                         "verification":  "Extend job_object_breakaway_harness (or add a unit test injecting SpawnOutcome{breakaway: Denied}) to drive the launcher path and assert the note appears on stderr for Denied and is absent for Yes.",
+                         "remedy":  "Add a denial-path test at the spawn_background/launcher level reusing the existing forbidding-Job harness; pin the note\u0027s key phrase for both consult and work detach.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/11-claudecode-verify-fixes-alibaba.md",
+                                        "thread":  "2fb4071a-2a7c-410d-8f4e-a5f21ce139ee",
+                                        "base_commit":  "fee2e11eff21c3079776602ad9f78f4216b77a1f",
+                                        "tree_sha256":  "3847946494091686964fb0b8060506881d3313d44cc4b69432a44680d52d286d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T04:18:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fee2e11eff21c3079776602ad9f78f4216b77a1f",
+                                             "tree_sha256":  "3847946494091686964fb0b8060506881d3313d44cc4b69432a44680d52d286d"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T09:53:20+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "breakaway_denied_note() factored into hook/mod.rs with unit test pinning key phrases and None on success; both consult and work detach print via it; hook unit tests pass in c3 suite (976)",
+                                             "base_commit":  "3865992497fcaf0cebc8bce287d11bdac838acb5",
+                                             "tree_sha256":  "87df074ded8c05f2fde5c1d72023528a9cec8eb172c6666e458f815eece0c7f0"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "67eaa73c-58de-4cde-b386-3212fea8f588",
+                        "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-hydrogen-high",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T02:07:57+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-07T03:47:57+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796611677
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "f2f4328f-dcde-43bc-8e75-d334c5b005c4",
+                        "lineage":  "kimi :: kimi-code/k3.1-pro [kimi]",
+                        "provider":  "kimi",
+                        "model":  "kimi-code/k3.1-pro",
+                        "engine":  "kimi",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T03:52:13+01:00",
+                        "useful":  "partly",
+                        "note":  "",
+                        "when":  "2026-12-07T04:00:31+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796612431
+                    },
+                    {
+                        "n":  8,
+                        "consult_id":  "c814e5ed-d727-4458-a711-2ec8ba3d323c",
+                        "lineage":  "alibaba-claude :: qwen4-max [claude]",
+                        "provider":  "alibaba-claude",
+                        "model":  "qwen4-max",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T04:12:09+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-07T09:46:19+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796633179
+                    },
+                    {
+                        "n":  9,
+                        "consult_id":  "3ba6a56c-6886-491f-9ad4-06a4d7bcc85b",
+                        "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-hydrogen-high",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T09:59:29+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-07T10:07:15+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796634435
+                    }
+                ]
+}

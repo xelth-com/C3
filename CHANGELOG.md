@@ -7,6 +7,16 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- **Muse (Meta) as a first-class coordinator host (`muse`, `docs/hosts.md`).**
+  - `c3_core::host::coordinator_host_from` now accepts `C3_HOST=muse` and detects a live Muse session via `MUSE_SESSION_ID` (audited live on Windows: `MUSE_SESSION_ID` / `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID` are the session markers; `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY` and `~/.config/muse/auth.json` stay operator settings).
+  - `HOST_MARKER_NAMES` scrubs the three Muse session names from every reviewer/worker child (exact names only, no whole `MUSE_` prefix), so a `muse` reviewer launched by C3 never inherits the coordinator's session identity; with `C3_CHILD=1` its global `c3 mcp` server stays read-only.
+  - `c3::hook::waiting_notice("muse")` prints the Muse detach notice (prefer a non-detached background shell command, which Muse delivers automatically; a `--detach` run survives its starting shell command — verified live, with `job breakaway = denied` — but is tracked via `--wait`/`--status`; no polling, no cache-warming timers), `c3 consult --detach` omits the R30 `/compact` hint on `muse`, and a denied Job breakaway now prints a visible note at detach time. Muse has no SessionStart hook, so there is no `c3 hook --host muse` mode; skills install via `muse skills install` and the MCP server via `muse mcp add c3 --user -- c3 mcp`.
+  - Fixed `c3 work` `run.json` `child_env_scrubbed` remaining empty for `muse` and `codex` workers even when `HOST_MARKER_NAMES` were removed.
+
 ## [0.2.9] - 2026-12-07
 
 ### Added

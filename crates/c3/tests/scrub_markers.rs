@@ -95,6 +95,9 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
         "CODEX_CONSULT_COORDINATOR",
         "OPENAI_API_KEY",
         "ALIBABA_API_KEY",
+        "MUSE_RELEASE_INFO",
+        "META_API_KEY",
+        "MODEL_API_KEY",
     ];
     for name in markers.iter().map(String::as_str).chain(kept) {
         std::env::set_var(name, "seeded");

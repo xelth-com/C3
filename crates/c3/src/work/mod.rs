@@ -654,7 +654,9 @@ fn worker_child_env(
         }
         WorkerEngine::Codex | WorkerEngine::Muse => {
             engine_launch_guard(engine, entry)?;
-            Ok((None, Vec::new()))
+            // The child inherits the parent env and `run_turn` scrubs the host markers from
+            // it, so the record names them exactly as the claude route does.
+            Ok((None, c3_core::host::host_marker_names()))
         }
     }
 }
