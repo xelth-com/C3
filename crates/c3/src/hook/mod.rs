@@ -1122,14 +1122,20 @@ mod tests {
             zcode_default_explain_command("/opt/my c3/c3", false),
             "'/opt/my c3/c3' consult --explain coordinate"
         );
+        let quote = if cfg!(windows) { "\"" } else { "'" };
         let z = zcode_pointer_line("");
         assert!(
-            z.starts_with("codex-consult: coordinator rules - skill c3:coordinate (or \""),
+            z.starts_with(&format!(
+                "codex-consult: coordinator rules - skill c3:coordinate (or {quote}"
+            )),
             "{z}"
         );
         assert!(
-            z.ends_with("\" consult --explain coordinate); telemetry: on")
-                || z.ends_with("\" consult --explain coordinate); telemetry: off"),
+            z.ends_with(&format!(
+                "{quote} consult --explain coordinate); telemetry: on"
+            )) || z.ends_with(&format!(
+                "{quote} consult --explain coordinate); telemetry: off"
+            )),
             "{z}"
         );
         let given = zcode_pointer_line("c3 consult --explain coordinate");
