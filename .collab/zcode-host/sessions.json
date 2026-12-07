@@ -1,0 +1,603 @@
+{
+    "task_id":  "zcode-host",
+    "cwd":  "C:\\Users\\Dmytro\\C3-hosts\\zcode",
+    "codex":  {
+                  "tool":  "codex-cli 0.169.0",
+                  "consults":  [
+                                   {
+                                       "n":  1,
+                                       "when":  "2026-12-07T05:56:41+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "6b1caf8a-0bed-429c-833f-37134e71acdf",
+                                       "consult_ref":  "211b0c79-7ea8-4105-9bfa-c91e4a0dabc7",
+                                       "reviewer":  {
+                                                        "provider":  "grok",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "grok-4.7",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "grok",
+                                                        "harness":  "grok-cli 1.0.100",
+                                                        "provider_fingerprint":  "8c4f8ce6de16cd9fec9b89efcf7813ca03b2d0f56e8ea351696d4778e10d692c",
+                                                        "provider_config":  {
+                                                                                "engine":  "grok",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\.grok\\bin\\grok.exe",
+                                                                                "credential_mechanism":  "oauth"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "grok :: grok-4.7",
+                                       "coordinator":  {
+                                                           "provider":  null,
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "zcode",
+                                                           "host_by":  "markers",
+                                                           "source":  "inferred",
+                                                           "in_roster":  null,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (~/.grok/auth.json) - subscription (grok.com oauth)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  18,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "",
+                                       "thread_source":  "unknown",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "grok --prompt-file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-13fbcb12c1bc433b8db9fe3dfe6f0ce1.txt --output-format streaming-json -m grok-4.7 --reasoning-effort high --disable-web-search --tools read_file,list_dir,grep --disallowed-tools use_tool,search_tool,write,run_terminal_command --permission-mode dontAsk --no-subagents",
+                                       "child_env_scrubbed":  [
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_PROJECT_DIR",
+                                                                  "CLAUDE_SESSION_ID",
+                                                                  "ZCODE_APP_VERSION",
+                                                                  "ZCODE_BASE_URL",
+                                                                  "ZCODE_BUILD_COMMIT_ID",
+                                                                  "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+                                                                  "ZCODE_CLIENT_LANGUAGE",
+                                                                  "ZCODE_CUA_WIN_HELPER_RECIPE",
+                                                                  "ZCODE_DESKTOP_CONTEXT_PROMPT_ENABLED",
+                                                                  "ZCODE_ENV",
+                                                                  "ZCODE_GEN_UI_OUTPUT_ROOT",
+                                                                  "ZCODE_OFFICIAL_ENDPOINT",
+                                                                  "ZCODE_OFFICIAL_ENDPOINT_TOKEN",
+                                                                  "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
+                                                                  "ZCODE_PREINSTALLED_TOOLS_AVAILABLE",
+                                                                  "ZCODE_PROCESS_LABEL",
+                                                                  "ZCODE_PROJECT_DIR",
+                                                                  "ZCODE_RG_BINARY",
+                                                                  "ZCODE_RUNTIME_ENV",
+                                                                  "ZCODE_SESSION_ID",
+                                                                  "ZCODE_UGREP_BINARY",
+                                                                  "ZCODE_WINDOWS_APP_INSTALL_DIR"
+                                                              ],
+                                       "brief":  ".collab/zcode-host/handoffs/01-zcode-diff-review.md",
+                                       "range":  null,
+                                       "prompt_chars":  7805,
+                                       "reply":  "handoffs/02-grok-01-grok-zcode-diff-review.md",
+                                       "reply_json":  "",
+                                       "events":  "handoffs/02-grok-01-grok-zcode-diff-review.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "grok-4.7",
+                                       "effort":  "high",
+                                       "effort_requested":  "high",
+                                       "effort_sent":  "high",
+                                       "effort_mapping":  "grok-v1",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-07T05:56:26+01:00",
+                                       "structured":  false,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                       "reviewed_revision":  "6eff675 + uncommitted",
+                                       "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000",
+                                       "tree_sha256_after":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  18,
+                                       "brief_sha256":  "84e3bfc748406d5f740edbd478d7f0de19e4a4df2c79ef8031bf3e871a8d9235",
+                                       "brief_sha256_after":  "84e3bfc748406d5f740edbd478d7f0de19e4a4df2c79ef8031bf3e871a8d9235",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (1 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "failed: grok error - Internal error: { \"message\": \"API error (status 402 Payment Required): Grok Build usage balance exhausted\", \"http_status\": 402 }",
+                                       "provider_failure":  {
+                                                                "class":  "quota",
+                                                                "kind":  "",
+                                                                "code":  "",
+                                                                "message":  "Internal error: { \"message\": \"API error (status 402 Payment Required): Grok Build usage balance exhausted\", \"http_status\": 402 }",
+                                                                "when":  "2026-12-07T05:57:00+01:00",
+                                                                "retry_after":  null,
+                                                                "hint":  ""
+                                                            },
+                                       "warnings":  [
+                                                        "the -Diff patch includes 3 untracked file(s) with their content (--diff-untracked; redacted only where a value looks like a secret): `crates/c3-cli/tests/hook_zcode.rs`, `plugin/.zcode-plugin/plugin.json`, `plugin/hooks/zcode.json`"
+                                                    ],
+                                       "verdict":  "",
+                                       "verdict_reason":  "",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  null,
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  0,
+                                       "finished_at":  "2026-12-07T05:57:00+01:00",
+                                       "commit_wait_ms":  0,
+                                       "diff":  {
+                                                    "range":  "HEAD",
+                                                    "patch":  ".collab/zcode-host/handoffs/01-zcode-diff-review.c4ba374ca524c05663b2d35bac36bb9a49ca4503d1fbd8472aa35c3fb900bfe5.patch",
+                                                    "sha256":  "c4ba374ca524c05663b2d35bac36bb9a49ca4503d1fbd8472aa35c3fb900bfe5",
+                                                    "files":  18,
+                                                    "bytes":  128357,
+                                                    "redactions":  0,
+                                                    "untracked":  [
+                                                                      "crates/c3-cli/tests/hook_zcode.rs",
+                                                                      "plugin/.zcode-plugin/plugin.json",
+                                                                      "plugin/hooks/zcode.json"
+                                                                  ],
+                                                    "untracked_count":  3
+                                                },
+                                       "reply_kept":  "none"
+                                   },
+                                   {
+                                       "n":  2,
+                                       "when":  "2026-12-07T10:03:15+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "ff207b84-f01d-428b-a5ad-dc040d51df6c",
+                                       "consult_ref":  "7c45bdd5-f0e5-4fe5-b6a4-0a99a60ab44d",
+                                       "reviewer":  {
+                                                        "provider":  "gemini",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gemini-4-hydrogen-high",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "agy",
+                                                        "harness":  "agy-cli (version unknown)",
+                                                        "provider_fingerprint":  "a612ba12e63ee09c058d51bdf7586dd99369594db20091637bc6dbe86c9d376c",
+                                                        "provider_config":  {
+                                                                                "engine":  "agy",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Google.AntigravityCLI_Microsoft.Winget.Source_8wekyb3d8bbwe\\agy.exe"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "gemini :: gemini-4-hydrogen-high",
+                                       "coordinator":  {
+                                                           "provider":  null,
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "zcode",
+                                                           "host_by":  "markers",
+                                                           "source":  "inferred",
+                                                           "in_roster":  null,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (usable reply 21 min ago)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  8,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "0886df57-d067-4e13-bae8-9e92feeb0aff",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "agy -p= --input-format stream-json --output-format stream-json --model gemini-4-hydrogen-high --json-schema C:\\Users\\Dmytro\\.codex\\c3\\schemas\\consult-reply.v1.json --print-timeout 0 --sandbox --disable-slash-commands",
+                                       "child_env_scrubbed":  [
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_PROJECT_DIR",
+                                                                  "CLAUDE_SESSION_ID",
+                                                                  "ZCODE_APP_VERSION",
+                                                                  "ZCODE_BASE_URL",
+                                                                  "ZCODE_BUILD_COMMIT_ID",
+                                                                  "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+                                                                  "ZCODE_CLIENT_LANGUAGE",
+                                                                  "ZCODE_CUA_WIN_HELPER_RECIPE",
+                                                                  "ZCODE_DESKTOP_CONTEXT_PROMPT_ENABLED",
+                                                                  "ZCODE_ENV",
+                                                                  "ZCODE_GEN_UI_OUTPUT_ROOT",
+                                                                  "ZCODE_OFFICIAL_ENDPOINT",
+                                                                  "ZCODE_OFFICIAL_ENDPOINT_TOKEN",
+                                                                  "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
+                                                                  "ZCODE_PREINSTALLED_TOOLS_AVAILABLE",
+                                                                  "ZCODE_PROCESS_LABEL",
+                                                                  "ZCODE_PROJECT_DIR",
+                                                                  "ZCODE_RG_BINARY",
+                                                                  "ZCODE_RUNTIME_ENV",
+                                                                  "ZCODE_SESSION_ID",
+                                                                  "ZCODE_UGREP_BINARY",
+                                                                  "ZCODE_WINDOWS_APP_INSTALL_DIR"
+                                                              ],
+                                       "brief":  ".collab/zcode-host/handoffs/01-zcode-diff-review.md",
+                                       "range":  null,
+                                       "prompt_chars":  6376,
+                                       "reply":  "handoffs/03-agy-gemini-zcode-diff-review.md",
+                                       "reply_json":  "handoffs/03-agy-gemini-zcode-diff-review.reply.json",
+                                       "events":  "handoffs/03-agy-gemini-zcode-diff-review.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "gemini-4-hydrogen-high",
+                                       "effort":  null,
+                                       "effort_requested":  "high",
+                                       "effort_sent":  null,
+                                       "effort_mapping":  "model-tier",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-07T10:01:15+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "native",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                       "reviewed_revision":  "6eff675 + uncommitted",
+                                       "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000",
+                                       "tree_sha256_after":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  18,
+                                       "brief_sha256":  "84e3bfc748406d5f740edbd478d7f0de19e4a4df2c79ef8031bf3e871a8d9235",
+                                       "brief_sha256_after":  "84e3bfc748406d5f740edbd478d7f0de19e4a4df2c79ef8031bf3e871a8d9235",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (5 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+                                                        "the -Diff patch includes 3 untracked file(s) with their content (--diff-untracked; redacted only where a value looks like a secret): `crates/c3-cli/tests/hook_zcode.rs`, `plugin/.zcode-plugin/plugin.json`, `plugin/hooks/zcode.json`"
+                                                    ],
+                                       "verdict":  "ACCEPT",
+                                       "verdict_reason":  "Z Code host detection, child-env scrubbing, SessionStart JSON hook, plugin wiring, tests, and documentation satisfy the stated invariants with only minor wording/concurrency notes and no blocker or major defects.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  3,
+                                                        "note":  3
+                                                    },
+                                       "finding_ids":  [
+                                                           "F03-1",
+                                                           "F03-2",
+                                                           "F03-3",
+                                                           "F03-4",
+                                                           "F03-5",
+                                                           "F03-6"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  282381,
+                                                     "cached_input_tokens":  3704218,
+                                                     "output_tokens":  43733,
+                                                     "reasoning_output_tokens":  32064,
+                                                     "total_tokens":  326114
+                                                 },
+                                       "compactions":  null,
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  322.7,
+                                       "finished_at":  "2026-12-07T10:08:58+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-f279de7dd04144efb1ca4b41289faaeb"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "HEAD",
+                                                    "patch":  ".collab/zcode-host/handoffs/01-zcode-diff-review.c4ba374ca524c05663b2d35bac36bb9a49ca4503d1fbd8472aa35c3fb900bfe5.patch",
+                                                    "sha256":  "c4ba374ca524c05663b2d35bac36bb9a49ca4503d1fbd8472aa35c3fb900bfe5",
+                                                    "files":  18,
+                                                    "bytes":  128357,
+                                                    "redactions":  0,
+                                                    "untracked":  [
+                                                                      "crates/c3-cli/tests/hook_zcode.rs",
+                                                                      "plugin/.zcode-plugin/plugin.json",
+                                                                      "plugin/hooks/zcode.json"
+                                                                  ],
+                                                    "untracked_count":  3
+                                                }
+                                   },
+                                   {
+                                       "n":  3,
+                                       "when":  "2026-12-07T12:30:37+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "ae4ac18a-dec3-4bea-b151-53e45b475281",
+                                       "consult_ref":  "5bd5ff1b-cb04-4dfb-ad17-08c9613a73a3",
+                                       "reviewer":  {
+                                                        "provider":  "kimi",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "kimi-code/kimi-for-coding",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "kimi",
+                                                        "harness":  "kimi-cli (version unknown)",
+                                                        "provider_fingerprint":  "282da20c8e15fa3b2e3d94d02c27980b0bfa790097f334cf219708a6ddf6990b",
+                                                        "provider_config":  {
+                                                                                "engine":  "kimi",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\.kimi-code\\bin\\kimi.exe"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "kimi :: kimi-code/kimi-for-coding",
+                                       "coordinator":  {
+                                                           "provider":  null,
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "unknown",
+                                                           "host_by":  "none",
+                                                           "source":  "none",
+                                                           "in_roster":  null,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (~/.kimi-code/credentials) - Kimi Code plan (managed oauth)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  13,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "session_ed8919dc-5ed9-4a93-8ec6-df0ac6e0f06d",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "kimi -p Your brief is the file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-1496e409531d48c2aaf390da215b1b19.txt. Read it completely first, then follow it; answer in the format it requires. --output-format stream-json -m kimi-code/kimi-for-coding",
+                                       "child_env_scrubbed":  [
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "ZCODE_APP_VERSION",
+                                                                  "ZCODE_BASE_URL",
+                                                                  "ZCODE_BUILD_COMMIT_ID",
+                                                                  "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+                                                                  "ZCODE_CLIENT_LANGUAGE",
+                                                                  "ZCODE_CUA_WIN_HELPER_RECIPE",
+                                                                  "ZCODE_DESKTOP_CONTEXT_PROMPT_ENABLED",
+                                                                  "ZCODE_ENV",
+                                                                  "ZCODE_GEN_UI_OUTPUT_ROOT",
+                                                                  "ZCODE_OFFICIAL_ENDPOINT",
+                                                                  "ZCODE_OFFICIAL_ENDPOINT_TOKEN",
+                                                                  "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
+                                                                  "ZCODE_PREINSTALLED_TOOLS_AVAILABLE",
+                                                                  "ZCODE_PROCESS_LABEL",
+                                                                  "ZCODE_PROJECT_DIR",
+                                                                  "ZCODE_RG_BINARY",
+                                                                  "ZCODE_RUNTIME_ENV",
+                                                                  "ZCODE_SESSION_ID",
+                                                                  "ZCODE_UGREP_BINARY",
+                                                                  "ZCODE_WINDOWS_APP_INSTALL_DIR"
+                                                              ],
+                                       "brief":  ".collab/zcode-host/handoffs/04-zcode-port-diff-review.md",
+                                       "range":  null,
+                                       "prompt_chars":  10720,
+                                       "reply":  "handoffs/05-kimi-kimi-zcode-port-review.md",
+                                       "reply_json":  "handoffs/05-kimi-kimi-zcode-port-review.reply.json",
+                                       "events":  "handoffs/05-kimi-kimi-zcode-port-review.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "kimi-code/kimi-for-coding",
+                                       "effort":  null,
+                                       "effort_requested":  "high",
+                                       "effort_sent":  null,
+                                       "effort_mapping":  "model-tier",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-07T12:30:00+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "ddde20700df63b192957e358b41fdd676c9141d3",
+                                       "reviewed_revision":  "ddde207 + uncommitted",
+                                       "tree_sha256":  "1f2b6c8e745b16116c02f283f162e7dca04d63c6d983eb95532bac2da032768f",
+                                       "tree_sha256_after":  "1f2b6c8e745b16116c02f283f162e7dca04d63c6d983eb95532bac2da032768f",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  21,
+                                       "brief_sha256":  "a28e264cc43e9b62ac750dde8abf2c704d07b55f99715d81a081cbf5e1f86668",
+                                       "brief_sha256_after":  "a28e264cc43e9b62ac750dde8abf2c704d07b55f99715d81a081cbf5e1f86668",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (10 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "ACCEPT",
+                                       "verdict_reason":  "All six pre-existing hosts are intact on main\u0027s surfaces, the three wrapper refactors are behaviour-preserving, the Z Code hook arm meets every stated invariant, and the only residual item is the now-documented F03-5 UNC-quoting limitation (note severity).",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+
+                                                       ],
+                                       "prior_findings":  [
+                                                              {
+                                                                  "id":  "F03-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F03-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F03-5",
+                                                                  "status":  "still-open"
+                                                              }
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  "unknown",
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  520.1,
+                                       "finished_at":  "2026-12-07T12:39:19+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "ddde20700df63b192957e358b41fdd676c9141d3",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-bf0bf12fdbec4b379f3a072c2b605e2b"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "HEAD",
+                                                    "patch":  ".collab/zcode-host/handoffs/04-zcode-port-diff-review.1e8fa1670fe58cda14ad40ddb21a1f37df9512542dd543234761ad1e88f1045c.patch",
+                                                    "sha256":  "1e8fa1670fe58cda14ad40ddb21a1f37df9512542dd543234761ad1e88f1045c",
+                                                    "files":  21,
+                                                    "bytes":  140599,
+                                                    "redactions":  0
+                                                }
+                                   }
+                               ]
+              }
+}

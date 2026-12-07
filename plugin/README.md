@@ -1,7 +1,7 @@
 # c3 coordinator plugins
 
 This directory packages the `c3` binary as a thin coordinator layer for Claude Code,
-Antigravity, Kimi Code, and Muse. The hosts share the same skills (`consult`, `coordinate`,
+Antigravity, Kimi Code, Muse, and Z Code. The hosts share the same skills (`consult`, `coordinate`,
 `setup-providers`, `c3-scout`, and `c3-fetch`) and brief/role templates; each host has its own
 manifest, SessionStart wiring, and coordinator rules. The layout mirrors the
 [`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin.
@@ -39,6 +39,10 @@ from the PowerShell plugin to `c3`'s subcommands.
 - **Install for Kimi Code:** at the Kimi Code prompt, run
   `/plugins install <path to this repository>/plugin`, then `/reload` or `/new`. Kimi copies the
   directory to `$KIMI_CODE_HOME/plugins/managed/c3/`; reinstall after editing this source tree.
+- **Install for Z Code:** in the app, **Plugin Marketplace → Add → Add Plugin Marketplace**, and
+  paste a small directory holding only `.claude-plugin/marketplace.json` (this repository's) and a
+  copy of `plugin/` - Z Code copies the whole directory into its storage, so never a built
+  checkout; then **Personal → c3 → c3 → Install**. See the section "Z Code" below.
 - **Install the binary:**
   - from source: `cargo install --path crates/c3-cli --force` (from a checkout of the C3
     repository; the default is the light bundle; add `--features index-surreal` for the embedded
@@ -69,7 +73,9 @@ For Claude Code, `hooks/hooks.json` registers a SessionStart hook that runs
 locates the `c3` binary (the `C3_EXE` override, then `<plugin root>/bin/`, then PATH), runs
 `c3 hook`, and prints its lines. A missing binary prints a warning and still exits 0.
 Antigravity's `hooks.json` runs `c3 hook --host antigravity`. Kimi's manifest declares
-`c3 hook --host kimi-code` inline, and its hook returns SessionStart `additionalContext`. The
+`c3 hook --host kimi-code` inline, and its hook returns SessionStart `additionalContext`. Z Code's
+manifest declares `hooks/zcode.json`, a process hook running `c3 hook --host zcode`, which answers
+with the same kind of JSON line. The
 shared skills remain available as `c3:<skill>`. In reviewer children, C3's reviewer prompt and
 read-only isolation govern; the coordinator system prompt explicitly defers to that reviewer
 prompt. See `docs/hosts.md` for the JSON contracts.
@@ -90,8 +96,43 @@ those directly; `c3 <subcommand> --help` is the authoritative current flag list,
 skill points at. Native coordinator bundles are provided for Claude Code, Antigravity, Kimi
 Code, Codex CLI, and Qwen Code (`qwen-extension.json` + `hooks/qwen.json` + `QWEN.md`; install
 with `qwen extensions link <checkout>/plugin`); Muse installs the same shared skills directly
-(`muse skills install`). A plain shell retains ledger host detection and the bridge's CLI
+(`muse skills install`); Z Code installs through its own plugin marketplace (the section "Z Code"
+below). A plain shell retains ledger host detection and the bridge's CLI
 surface — see `docs/hosts.md` in the C3 repository.
+
+## Z Code
+
+The same `plugin/` directory is a Z Code plugin. Z Code probes `.zcode-plugin/plugin.json`
+before `.claude-plugin/` and `.codex-plugin/` and reads the repository root's
+`.claude-plugin/marketplace.json` as its own marketplace; the manifest names the shared
+`skills/` (never a copy of it), `hooks/zcode.json` and Antigravity's `mcp_config.json`, and
+the other hosts never read `.zcode-plugin/`. Like Kimi's manifest it carries no
+version: Z Code takes the plugin's version from the marketplace entry.
+
+- **Install:** Z Code copies a marketplace added from a directory into its plugin storage,
+  `target/` and `.git` included - so never point it at a built checkout. Make a small directory
+  that holds only this repository's `.claude-plugin/marketplace.json` and a copy of `plugin/`
+  (`docs/hosts.md` has the three PowerShell lines). In the Z Code app:
+  **Plugin Marketplace → Add → Add Plugin Marketplace** - paste that directory - then
+  **Personal → c3 → c3 → Install**. The skills load as
+  `c3:consult`, `c3:coordinate`, `c3:setup-providers`, `c3:c3-scout` and `c3:c3-fetch`, and the
+  `c3` MCP server is registered with them. After a source change, copy `plugin/` again, refresh
+  the marketplace and update the plugin; source edits are not hot-reloaded.
+- **Instructions:** Z Code reads `AGENTS.md` only (the workspace's and the user's
+  `~/.zcode/AGENTS.md`) - neither `CLAUDE.md` nor this plugin's `rules/`. The repository's
+  `AGENTS.md` names Z Code as a coordinator host.
+- **The hook:** `hooks/zcode.json` starts `c3 hook --host zcode` as a `process` hook (an
+  argument vector, no shell), so `c3` must be on PATH. Z Code takes a hook's context from JSON
+  only and drops plain text; `c3 hook --host zcode` answers with one `hookSpecificOutput` line
+  that carries the SessionStart lines and the Z Code waiting rule, after a `compact` source too.
+- **The Claude Code hook under Z Code:** Z Code also starts `hooks/hooks.json`, which it reads by
+  convention. That file stays exactly as Claude Code needs it; under Z Code it is inert - its
+  plain lines are not injected, and Z Code may log a recoverable failed hook for it. The Z Code
+  hook does the work.
+- **Waiting:** run `c3 consult` / `c3 work` without `--detach` as a background command and end
+  the turn; Z Code calls the model back when it exits. A `--detach` child outlives its command
+  and ends with the Z Code app - come back with `--status`, or run `--wait` as a background
+  command.
 
 ## Telemetry
 
@@ -120,7 +161,7 @@ unsigned-tag limitation.
 `c3 mcp` runs a stdio MCP server that exposes C3's read-and-record tools (providers,
 consult, findings, scoreboard, pack, explain, snapshot, index query) to any MCP client.
 Antigravity declares it through `mcp_config.json`; Kimi declares the same server inline in
-`.kimi-plugin/plugin.json`. The Claude Code bundle deliberately does not enable it: Claude already
+`.kimi-plugin/plugin.json`, and Z Code's manifest points at the same `mcp_config.json`. The Claude Code bundle deliberately does not enable it: Claude already
 loads the skills, and enabling the plugin should not start a second, unguided surface. To opt in
 there anyway, add a repository-root `.mcp.json`
 (`{"mcpServers":{"c3":{"command":"c3","args":["mcp"]}}}`) — see `docs/port/mcp.md`.

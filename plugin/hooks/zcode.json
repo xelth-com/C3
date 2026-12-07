@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "c3",
+            "args": ["hook", "--host", "zcode"],
+            "timeoutMs": 20000,
+            "statusMessage": "c3: checking whether the reviewer bridge is usable"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -3,8 +3,9 @@
 //!
 //! C3 calls [`crate::providers::short_line`] in-process instead of shelling out to the
 //! PowerShell plugin's provider script. The default/Claude mode prints the availability and
-//! coordinator-pointer lines, plus any enabled maintenance or repository notices. Antigravity, Kimi Code
-//! and Codex CLI join those lines with their waiting rule inside one host-specific JSON line.
+//! coordinator-pointer lines, plus any enabled maintenance or repository notices. Antigravity, Kimi
+//! Code, Codex CLI and Z Code join those lines with their waiting rule inside one host-specific
+//! JSON line.
 
 use c3_core::one_line;
 
@@ -56,6 +57,19 @@ pub const QWEN_WAITING_NOTICE: &str = "waiting rule (Qwen Code): the detached ch
 #[cfg(not(windows))]
 pub const QWEN_WAITING_NOTICE: &str = "waiting rule (Qwen Code): the detached child survives this command's exit (it runs in its own process group) but sends no task-notification - arm a loop_wakeup (delaySeconds 1800, a /loop prompt naming what to check) and read --status at each wake; or run c3 consult / c3 work without --detach as a background task (is_background), whose exit wakes you with a task-notification; do not poll in a tight loop";
 
+/// (zcode host) The Z Code SessionStart waiting rule appended after the computed hook lines when
+/// `c3 hook --host zcode` runs. Z Code has no `ScheduleWakeup`: its Bash tool runs a command with
+/// `run_in_background` and calls the model back when it exits. A `--detach` child is NOT killed
+/// with the command that started it (measured on Windows: the tool shell runs in the app's
+/// kill-on-close Job object, breakaway refused, the handle outlives every command) - it ends with
+/// the Z Code app.
+pub const ZCODE_WAITING_RULE: &str = "c3: WAITING RULE (Z Code host). Run consultations, panels, and c3 work without --detach as a background command (the Bash tool's run_in_background) and end your turn: Z Code calls you back when it exits. A --detach child outlives its command and ends with the Z Code app - come back with --status, or run --wait as a background command. Do not poll in a loop and do not set cache-warming timers.";
+
+/// (zcode host) The Z Code detach waiting notice printed by `c3 consult --detach` and
+/// `c3 work --detach` when the coordinator host is `zcode` - so it names no subcommand: the
+/// command that printed it names its own `--status` line.
+pub const ZCODE_WAITING_NOTICE: &str = "waiting rule (Z Code): a --detach child outlives this command (it ends with the Z Code app) - come back with the printed --status command, or run --wait as a background command and end your turn; do not poll or set cache-warming timers";
+
 /// The visible note printed where a detached run begins when the caller's Windows Job object
 /// forbade `CREATE_BREAKAWAY_FROM_JOB`: the child stays in that Job and ends when it closes.
 /// `None` when breakaway succeeded (or there is no Job), so nothing is printed.
@@ -72,6 +86,7 @@ pub fn waiting_notice(host: &str) -> &'static str {
         "kimi-code" => KIMI_WAITING_NOTICE,
         "codex" => CODEX_WAITING_NOTICE,
         "qwen-code" => QWEN_WAITING_NOTICE,
+        "zcode" => ZCODE_WAITING_NOTICE,
         _ => WAITING_NOTICE,
     }
 }
@@ -89,6 +104,8 @@ pub enum HookHost {
     Codex,
     #[value(name = "qwen-code")]
     QwenCode,
+    /// (zcode host) Z Code: the same SessionStart lines as ONE `hookSpecificOutput` JSON line.
+    Zcode,
 }
 
 /// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
@@ -113,7 +130,10 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
 /// `antigravity`, `kimi-code`, and `codex` read bounded stdin JSON, switch to the payload workspace,
 /// append their waiting rule, and print one host-specific JSON line; `qwen-code` reads bounded
 /// stdin JSON, switches cwd to `cwd`, honours the SessionStart `source`, appends the Qwen waiting
-/// rule, and prints plain lines - Qwen Code injects SessionStart stdout as context).
+/// rule, and prints plain lines - Qwen Code injects SessionStart stdout as context; `zcode` reads
+/// bounded stdin JSON the same way and answers with ONE `hookSpecificOutput` JSON line, because Z
+/// Code takes a hook's context from JSON only and drops plain text - the event's `source` wins
+/// over `--source` when it is one Z Code names).
 pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
     match host {
         HookHost::Auto | HookHost::ClaudeCode => {
@@ -158,6 +178,15 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
             )
         }),
         HookHost::QwenCode => run_qwen(collab_dir, explain_command, source),
+        HookHost::Zcode => run_json_hook(context_json_line, |event| {
+            message_around_pointer(
+                collab_dir,
+                hook_field(event, "cwd")?,
+                &zcode_pointer_line(explain_command),
+                &zcode_hook_source(event).unwrap_or_else(|| source.to_string()),
+                ZCODE_WAITING_RULE,
+            )
+        }),
     }
 }
 
@@ -166,6 +195,8 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
 const DEFAULT_COORDINATE_SKILL: &str = "codex-consult:coordinate";
 /// The coordinate skill's name as the Qwen Code extension registers it (extension `c3`).
 const QWEN_COORDINATE_SKILL: &str = "c3:coordinate";
+/// (zcode host) The coordinate skill's name as the Z Code plugin registers it (plugin `c3`).
+const ZCODE_COORDINATE_SKILL: &str = "c3:coordinate";
 
 fn collect_lines(
     collab_dir: &str,
@@ -173,6 +204,17 @@ fn collect_lines(
     source: &str,
     skill: &str,
 ) -> Vec<String> {
+    collect_lines_with_pointer(
+        collab_dir,
+        &pointer_line_with_skill(explain_command, skill),
+        source,
+    )
+}
+
+/// The lines a host hook prints around `pointer` - the line naming the coordinator's rules as
+/// that host spells them - with `source` the SessionStart source (only `compact` adds the R30
+/// re-hydration line).
+fn collect_lines_with_pointer(collab_dir: &str, pointer: &str, source: &str) -> Vec<String> {
     // (0.2.5, S1) the hook never moves C3's project folder, whatever collab path it looks at
     crate::state_dir::forbid_moves();
     // (0.2.5) every line goes out through `Printed`: at most MAX_LINE_CHARS characters, cut at a
@@ -181,7 +223,7 @@ fn collect_lines(
     let mut out = Printed::default();
     let mut lines = Vec::new();
     lines.extend(out.lines(&line(collab_dir)));
-    lines.extend(out.lines(&pointer_line_with_skill(explain_command, skill)));
+    lines.extend(out.lines(pointer));
     // (R30 wave-boundary compaction) after a compaction the coordinator has lost the in-context
     // memory of who it is coordinating; restore it from the record it would itself write
     // (CODEX_CONSULT_COORDINATOR, resolved against the roster) so it can pick its detached runs
@@ -338,6 +380,26 @@ fn extract_hook_cwd(
     Ok(None)
 }
 
+/// The message a JSON-reading host hook prints: the startup lines around `pointer` (the
+/// coordinator's rules as that host spells them), computed in the workspace the event names, then
+/// the host's waiting rule. `source` is the SessionStart source - only `compact` adds the R30
+/// re-hydration line.
+fn message_around_pointer(
+    collab_dir: &str,
+    cwd: Option<&str>,
+    pointer: &str,
+    source: &str,
+    waiting_rule: &str,
+) -> Result<String, String> {
+    if let Some(dir) = cwd {
+        std::env::set_current_dir(dir)
+            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+    }
+    let mut lines = collect_lines_with_pointer(collab_dir, pointer, source);
+    lines.push(waiting_rule.to_string());
+    Ok(lines.join("\n"))
+}
+
 fn json_hook_message(
     collab_dir: &str,
     explain_command: &str,
@@ -346,13 +408,13 @@ fn json_hook_message(
     waiting_rule: &str,
     skill_name: &str,
 ) -> Result<String, String> {
-    if let Some(dir) = cwd {
-        std::env::set_current_dir(dir)
-            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
-    }
-    let mut lines = collect_lines(collab_dir, explain_command, source, skill_name);
-    lines.push(waiting_rule.to_string());
-    Ok(lines.join("\n"))
+    message_around_pointer(
+        collab_dir,
+        cwd,
+        &pointer_line_with_skill(explain_command, skill_name),
+        source,
+        waiting_rule,
+    )
 }
 
 fn hook_stdin_object() -> Result<HookEvent, String> {
@@ -387,6 +449,18 @@ fn extract_hook_source(obj: &serde_json::Map<String, serde_json::Value>) -> Opti
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
+}
+
+/// (zcode host) The SessionStart sources Z Code names.
+const HOOK_SOURCES: [&str; 4] = ["startup", "resume", "clear", "compact"];
+
+/// (zcode host) The SessionStart `source` of a Z Code event ([`HOOK_SOURCES`]), lower-cased as the
+/// hook spells it; `None` when the event names none of them - absent, empty, not a string, or a
+/// later build's new name - so the hook falls back to its own `--source`, exactly as when it names
+/// no source at all.
+fn zcode_hook_source(event: &HookEvent) -> Option<String> {
+    let s = extract_hook_source(event)?.to_ascii_lowercase();
+    HOOK_SOURCES.contains(&s.as_str()).then_some(s)
 }
 
 /// `c3 hook --host qwen-code`: Qwen Code's SessionStart hook stdout is injected as context
@@ -522,11 +596,32 @@ pub fn pointer_line(explain_command: &str) -> String {
 /// plugin's `codex-consult:coordinate` (the default), or `c3:coordinate`. The line's own
 /// prefix stays `codex-consult:` - the bridge's line namespace.
 fn pointer_line_with_skill(explain_command: &str, skill: &str) -> String {
+    pointer_line_with(explain_command, skill, default_explain_command)
+}
+
+/// (zcode host) The same pointer for the Z Code hook: the `coordinate` skill as Z Code names it
+/// inside the `c3` plugin, and the default command as Z Code's shells read it.
+fn zcode_pointer_line(explain_command: &str) -> String {
+    pointer_line_with(
+        explain_command,
+        ZCODE_COORDINATE_SKILL,
+        zcode_default_explain_command,
+    )
+}
+
+/// `codex-consult: coordinator rules - skill <skill> (or <command>); telemetry: <switch>` with
+/// the command the hook config passed, else this binary's own in the spelling of the host
+/// (`default_command`).
+fn pointer_line_with(
+    explain_command: &str,
+    skill: &str,
+    default_command: fn(&str, bool) -> String,
+) -> String {
     let cmd = if explain_command.trim().is_empty() {
         let exe = std::env::current_exe()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|_| "c3".to_string());
-        default_explain_command(&exe, cfg!(windows))
+        default_command(&exe, cfg!(windows))
     } else {
         explain_command.trim().to_string()
     };
@@ -534,6 +629,20 @@ fn pointer_line_with_skill(explain_command: &str, skill: &str) -> String {
         "codex-consult: coordinator rules - skill {skill} (or {cmd}); telemetry: {}",
         crate::telemetry::switch(None).text()
     )
+}
+
+/// (zcode host) The default pointer command of the Z Code hook - this binary's `consult --explain
+/// coordinate` as both shells Z Code runs a command in read it: a POSIX shell (Git Bash on Windows)
+/// and cmd.exe take the double-quoted path, where the PowerShell call operator of
+/// [`default_explain_command`] is a syntax error. Elsewhere the POSIX form. A path holding `$`, a
+/// backtick, `"` or `%` is printed as it is - no spelling is right for both shells - and a UNC
+/// path (`\\server\share\c3.exe`) was never tried in either.
+pub fn zcode_default_explain_command(exe: &str, windows: bool) -> String {
+    if windows {
+        format!("\"{exe}\" consult --explain coordinate")
+    } else {
+        default_explain_command(exe, false)
+    }
 }
 
 /// (wave 2e, F11-4) The default pointer command - this binary's `consult --explain coordinate` -
@@ -864,6 +973,11 @@ mod tests {
         // The Qwen hook prints plain lines: the waiting rule must fit the hook's own line cap.
         assert!(QWEN_WAITING_RULE.chars().count() <= MAX_LINE_CHARS);
         assert!(QWEN_WAITING_RULE.starts_with("c3: "));
+        // (zcode host) its own notice: no cache-warming timer, no Antigravity command
+        assert_eq!(waiting_notice("zcode"), ZCODE_WAITING_NOTICE);
+        assert!(waiting_notice("zcode").contains("--wait as a background command"));
+        assert!(!waiting_notice("zcode").contains("ScheduleWakeup"));
+        assert!(!waiting_notice("zcode").contains("run_command"));
     }
 
     #[test]
@@ -918,6 +1032,117 @@ mod tests {
         assert!(qwen.contains("skill c3:coordinate (or"), "{qwen}");
         // The line's own prefix stays the bridge's namespace on every host.
         assert!(qwen.starts_with("codex-consult: coordinator rules - "));
+    }
+
+    // (zcode host) The Z Code hook's texts say what was measured: a detached child outlives its
+    // command (the app-level Job object is not closed per command), the native wait is the
+    // background command, and neither text names another host's means.
+    #[test]
+    fn zcode_waiting_texts_name_the_measured_behaviour() {
+        for t in [ZCODE_WAITING_RULE, ZCODE_WAITING_NOTICE] {
+            assert!(t.contains("outlives"), "{t}");
+            assert!(t.contains("background command"), "{t}");
+            assert!(
+                t.contains("Do not poll in a loop") || t.contains("do not poll"),
+                "{t}"
+            );
+            assert!(!t.contains("ScheduleWakeup"), "{t}");
+            assert!(!t.contains("NotificationTimeoutSeconds"), "{t}");
+            assert!(!t.contains('\n') && !t.contains('\r'), "one line: {t}");
+        }
+        assert!(ZCODE_WAITING_RULE.starts_with("c3: WAITING RULE (Z Code host)."));
+        assert!(ZCODE_WAITING_RULE.contains("without --detach"));
+        assert!(ZCODE_WAITING_NOTICE.starts_with("waiting rule (Z Code):"));
+        assert!(ZCODE_WAITING_RULE.chars().count() <= 500);
+    }
+
+    // (zcode host) The hook input Z Code sends (read from its own session code): `cwd`, `source`
+    // and the session id, read with the helpers the JSON hook modes share; and the output - ONE
+    // JSON object of exactly the keys Z Code's strict schema admits.
+    #[test]
+    fn zcode_hook_input_and_output_shape() {
+        let parse = |s: &str| {
+            serde_json::from_str::<serde_json::Value>(s)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let live = r#"{"agentName":"main","cwd":"C:\\w","hookEventName":"SessionStart","mode":"build",
+            "model":"zai-individual-coding-plan/GLM","sessionId":"s-1","source":"startup",
+            "timestamp":"2026-12-07T00:00:00.000Z","agent_type":"main","hook_event_name":"SessionStart",
+            "permission_mode":"build","session_id":"s-1","transcript_path":"C:\\t\\transcript.jsonl",
+            "transcriptPath":"C:\\t\\transcript.jsonl"}"#;
+        let obj = parse(live);
+        assert_eq!(extract_hook_cwd(&obj).unwrap().as_deref(), Some("C:\\w"));
+        assert_eq!(zcode_hook_source(&obj).as_deref(), Some("startup"));
+        // the source in Z Code's spellings, lower-cased; anything else is no source, so `--source`
+        // counts there as when the event names none
+        for (given, want) in [
+            ("resume", Some("resume")),
+            ("clear", Some("clear")),
+            ("compact", Some("compact")),
+            ("Compact", Some("compact")),
+            (" compact ", Some("compact")),
+            ("clear|startup", None),
+            ("", None),
+        ] {
+            let o = parse(&format!(r#"{{"source":"{given}"}}"#));
+            assert_eq!(zcode_hook_source(&o).as_deref(), want, "{given:?}");
+        }
+        assert_eq!(zcode_hook_source(&parse(r#"{"source":7}"#)), None);
+        assert_eq!(zcode_hook_source(&parse("{}")), None);
+
+        // the output: ONE JSON object of exactly the keys Z Code's strict schema admits
+        let line = context_json_line("line1\nline2");
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert!(!line.contains('\n'), "one line: {line}");
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "SessionStart",
+                    "additionalContext": "line1\nline2"
+                }
+            })
+        );
+    }
+
+    // (zcode host) The pointer of the Z Code hook names the skill as Z Code does, with a command
+    // both of its shells run; the other hosts' pointer is unchanged.
+    #[test]
+    fn zcode_pointer_names_the_plugin_skill_and_a_portable_command() {
+        assert_eq!(
+            zcode_default_explain_command(r"C:\Program Files\c3\c3.exe", true),
+            r#""C:\Program Files\c3\c3.exe" consult --explain coordinate"#
+        );
+        assert_eq!(
+            zcode_default_explain_command("/opt/my c3/c3", false),
+            "'/opt/my c3/c3' consult --explain coordinate"
+        );
+        let z = zcode_pointer_line("");
+        assert!(
+            z.starts_with("codex-consult: coordinator rules - skill c3:coordinate (or \""),
+            "{z}"
+        );
+        assert!(
+            z.ends_with("\" consult --explain coordinate); telemetry: on")
+                || z.ends_with("\" consult --explain coordinate); telemetry: off"),
+            "{z}"
+        );
+        let given = zcode_pointer_line("c3 consult --explain coordinate");
+        assert!(
+            given.starts_with(
+                "codex-consult: coordinator rules - skill c3:coordinate (or c3 consult --explain coordinate); telemetry: "
+            ),
+            "{given}"
+        );
+        // the pointer of the other hosts is unchanged
+        let p = pointer_line("");
+        assert!(p.contains("skill codex-consult:coordinate (or "), "{p}");
+        if cfg!(windows) {
+            assert!(p.contains("(or & \""), "{p}");
+        }
     }
 
     #[test]

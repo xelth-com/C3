@@ -34,8 +34,9 @@ pub fn machine_name() -> String {
     from_env
 }
 
-/// Coordinator session and runtime state. Exact names keep operator settings such as
-/// `CODEX_HOME`, `KIMI_API_KEY` and `CLAUDE_CODE_USE_BEDROCK` available to children.
+/// Coordinator session and runtime state, plus the two names a Z Code session exports under the
+/// `CLAUDE_` spelling. Exact names keep operator settings such as `CODEX_HOME`, `KIMI_API_KEY`
+/// and `CLAUDE_CODE_USE_BEDROCK` available to children.
 pub const HOST_MARKER_NAMES: &[&str] = &[
     "CODEX_SESSION_ID",
     "CODEX_THREAD_ID",
@@ -67,13 +68,24 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "MUSE_SESSION_ID",
     "MUSE_THREAD_ID",
     "MUSE_TOOL_USE_ID",
+    // (zcode host) Z Code gives every command and hook it starts the same session id and workspace
+    // root under the `CLAUDE_` spelling as under `ZCODE_` (a plugin's MCP server: the workspace
+    // root only): its session id (`CLAUDE_CODE_SESSION_ID`, already above, and
+    // `CLAUDE_SESSION_ID`) and the workspace root (`CLAUDE_PROJECT_DIR`). The `ZCODE_` half is
+    // swept by the prefix below; these two are the non-`ZCODE_` markers, so a `claude` reviewer
+    // never takes the coordinator's workspace for its own project directory. `CLAUDE_PLUGIN_ROOT`
+    // / `CLAUDE_PLUGIN_DATA` stay the operator's.
+    "CLAUDE_PROJECT_DIR",
+    "CLAUDE_SESSION_ID",
 ];
 
 /// The wildcard marker prefixes include Codex's sandbox and browser access context (executor,
 /// pipe and identity) and the other hosts' session, language-server, and credential namespaces
 /// (`ZCODE_`, `ANTIGRAVITY_`, and `QWEN_CODE_`). Other `AGY_*` names (such as `AGY_ACCOUNT`),
 /// `CLAUDE_CODE_*` non-marker settings, and operator API keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`,
-/// ...) survive. Muse session identity is scrubbed by the exact `MUSE_SESSION_ID` /
+/// ...) survive - and with `ZAI_API_KEY` the rest of the Z.ai provider's own configuration
+/// (`ZAI_BUSINESS_BASE_URL`, `ZAI_OAUTH_*`): it is the operator's, not a session marker. Muse
+/// session identity is scrubbed by the exact `MUSE_SESSION_ID` /
 /// `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID` names above, never the whole `MUSE_` prefix, so
 /// `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY`, and other operator settings survive;
 /// Kimi Code likewise by its two exact `KIMI_CODE_*` names.
@@ -129,16 +141,17 @@ pub fn host_marker_names() -> Vec<String> {
 }
 
 /// The coordinator host, from an env accessor:
-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|unknown`.
-/// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
-/// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
-/// 4. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
-/// 5. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
-/// 6. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
-/// 7. `MUSE_SESSION_ID` non-empty -> `muse` (live Muse session markers are
+/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|unknown`.
+/// 2. A Z Code marker (`ZCODE_SESSION_ID` or `ZCODE_PROJECT_DIR` non-empty) -> `zcode`.
+/// 3. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
+/// 4. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
+/// 5. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
+/// 6. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
+/// 7. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
+/// 8. `MUSE_SESSION_ID` non-empty -> `muse` (live Muse session markers are
 ///    `MUSE_SESSION_ID` / `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID`; `MUSE_RELEASE_INFO` and the
 ///    provider keys `META_API_KEY` / `MODEL_API_KEY` are operator settings, never markers).
-/// 8. Otherwise `unknown`.
+/// 9. Otherwise `unknown`.
 ///
 /// A set-but-empty variable is not a hint (PowerShell truthiness).
 pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
@@ -150,11 +163,21 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
             "codex" => return "codex",
             "qwen-code" => return "qwen-code",
             "muse" => return "muse",
+            "zcode" => return "zcode",
             "unknown" => return "unknown",
             _ => {}
         }
     }
     let nonempty = |k: &str| get(k).map(|v| !v.is_empty()).unwrap_or(false);
+    // (zcode host) Z Code's own markers come BEFORE the other hosts': only Z Code sets them, while
+    // `CLAUDECODE` and the `ANTIGRAVITY_*` names can be inherited by a session that runs inside
+    // Claude Code or Antigravity - there the innermost host is the coordinator. Two names, because
+    // a Z Code plugin's MCP server is given the workspace root (`ZCODE_PROJECT_DIR`) but no session
+    // id, while a command or a hook gets both; other `ZCODE_*` names are no hint (a user may set
+    // one, such as `ZCODE_HTTP_PROXY`, outside any Z Code session).
+    if nonempty("ZCODE_SESSION_ID") || nonempty("ZCODE_PROJECT_DIR") {
+        return "zcode";
+    }
     let ai = get("AI_AGENT").unwrap_or_default();
     if nonempty("CLAUDECODE")
         || nonempty("CLAUDE_CODE_ENTRYPOINT")
@@ -667,6 +690,7 @@ mod tests {
             "codex",
             "qwen-code",
             "muse",
+            "zcode",
             "unknown",
         ] {
             let env = |k: &str| match k {
@@ -689,8 +713,56 @@ mod tests {
             _ => None,
         };
         assert_eq!(coordinator_host_from(&empty_override), "kimi-code");
+        // `C3_HOST` is matched as written: another case or spelling is no override.
+        let cased = |k: &str| (k == "C3_HOST").then(|| "ZCode".to_string());
+        assert_eq!(coordinator_host_from(&cased), "unknown");
 
-        // 2. Claude Code markers (win over every later host's markers).
+        // 2. (zcode host) A Z Code marker: the session id, or the workspace root alone (what a
+        // Z Code plugin's MCP server is given) -> zcode.
+        let zcode_id = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
+        assert_eq!(coordinator_host_from(&zcode_id), "zcode");
+        let zcode_dir = |k: &str| (k == "ZCODE_PROJECT_DIR").then(|| "C:\\w".to_string());
+        assert_eq!(coordinator_host_from(&zcode_dir), "zcode");
+        // Empty Z Code markers do not match; another `ZCODE_` name alone is no hint (a user may
+        // set one outside any Z Code session), nor is the `CLAUDE_` spelling alone.
+        let empty_zcode = |k: &str| match k {
+            "ZCODE_SESSION_ID" | "ZCODE_PROJECT_DIR" => Some(String::new()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&empty_zcode), "unknown");
+        let other_zcode = |k: &str| (k == "ZCODE_HTTP_PROXY").then(|| "h:1".to_string());
+        assert_eq!(coordinator_host_from(&other_zcode), "unknown");
+        let claude_spelling = |k: &str| match k {
+            "CLAUDE_PROJECT_DIR" | "CLAUDE_SESSION_ID" | "CLAUDE_CODE_SESSION_ID" => {
+                Some("x".to_string())
+            }
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&claude_spelling), "unknown");
+        // Z Code wins over every other host's markers: those can be inherited by a session
+        // running inside them, and the innermost host is the coordinator.
+        let inherited = |k: &str| match k {
+            "CLAUDECODE"
+            | "ANTIGRAVITY_AGENT"
+            | "KIMI_CODE_SESSION_ID"
+            | "CODEX_SESSION_ID"
+            | "QWEN_CODE_SESSION_ID"
+            | "MUSE_SESSION_ID" => Some("1".to_string()),
+            "ZCODE_SESSION_ID" => Some("z".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&inherited), "zcode");
+        // ... and `C3_HOST` still wins over a Z Code marker, both ways.
+        let host_unknown = |k: &str| match k {
+            "C3_HOST" => Some("unknown".to_string()),
+            "ZCODE_SESSION_ID" => Some("z".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&host_unknown), "unknown");
+        let host_zcode = |k: &str| (k == "C3_HOST").then(|| "zcode".to_string());
+        assert_eq!(coordinator_host_from(&host_zcode), "zcode");
+
+        // 3. Claude Code markers (win over every later host's markers).
         let cc1 = |k: &str| match k {
             "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => {
                 Some("1".to_string())
@@ -703,7 +775,7 @@ mod tests {
         let cc3 = |k: &str| (k == "CLAUDE_CODE_ENTRYPOINT").then(|| "cli".to_string());
         assert_eq!(coordinator_host_from(&cc3), "claude-code");
 
-        // 3. Antigravity markers (win over Kimi Code and Codex markers).
+        // 4. Antigravity markers (win over Kimi Code and Codex markers).
         let agy1 = |k: &str| match k {
             "ANTIGRAVITY_AGENT" | "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => {
                 Some("1".to_string())
@@ -717,7 +789,7 @@ mod tests {
         let empty_agy = |k: &str| (k == "ANTIGRAVITY_AGENT").then(String::new);
         assert_eq!(coordinator_host_from(&empty_agy), "unknown");
 
-        // 4. Either Kimi Code marker is sufficient; Kimi Code wins over Codex.
+        // 5. Either Kimi Code marker is sufficient; Kimi Code wins over Codex.
         let kimi_session = |k: &str| match k {
             "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => Some("session-1".to_string()),
             _ => None,
@@ -731,7 +803,7 @@ mod tests {
         };
         assert_eq!(coordinator_host_from(&empty_kimi), "unknown");
 
-        // 5. A Codex session or tool call identifies the host. A thread id alone stays unknown.
+        // 6. A Codex session or tool call identifies the host. A thread id alone stays unknown.
         let codex = |k: &str| (k == "CODEX_SESSION_ID").then(|| "s1".to_string());
         assert_eq!(coordinator_host_from(&codex), "codex");
         let call = |k: &str| (k == "CODEX_TOOL_CALL_ID").then(|| "call-1".to_string());
@@ -740,9 +812,7 @@ mod tests {
         assert_eq!(coordinator_host_from(&empty_call), "unknown");
         let codex_thread = |k: &str| (k == "CODEX_THREAD_ID").then(|| "t".to_string());
         assert_eq!(coordinator_host_from(&codex_thread), "unknown");
-        let zcode = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
-        assert_eq!(coordinator_host_from(&zcode), "unknown");
-        // 6. Qwen Code markers (the live session sets both); the earlier hosts win over them.
+        // 7. Qwen Code markers (the live session sets both); the earlier hosts win over them.
         let qwen1 = |k: &str| (k == "QWEN_CODE_SESSION_ID").then(|| "s1".to_string());
         assert_eq!(coordinator_host_from(&qwen1), "qwen-code");
         let qwen2 = |k: &str| (k == "QWEN_CODE").then(|| "1".to_string());
@@ -760,7 +830,7 @@ mod tests {
         // Empty Qwen markers do not match.
         let empty_qwen = |k: &str| (k == "QWEN_CODE_SESSION_ID").then(String::new);
         assert_eq!(coordinator_host_from(&empty_qwen), "unknown");
-        // 7. MUSE_SESSION_ID non-empty -> muse; thread/tool ids alone and empty values stay unknown.
+        // 8. MUSE_SESSION_ID non-empty -> muse; thread/tool ids alone and empty values stay unknown.
         let muse = |k: &str| (k == "MUSE_SESSION_ID").then(|| "m1".to_string());
         assert_eq!(coordinator_host_from(&muse), "muse");
         let muse_thread = |k: &str| (k == "MUSE_THREAD_ID").then(|| "t".to_string());
@@ -769,6 +839,28 @@ mod tests {
         assert_eq!(coordinator_host_from(&empty_muse), "unknown");
         let none = |_: &str| None;
         assert_eq!(coordinator_host_from(&none), "unknown");
+        // every host this module can name is recorded as a known host (`host_by: markers`), never
+        // the way `unknown` is
+        for h in [
+            "claude-code",
+            "antigravity",
+            "kimi-code",
+            "codex",
+            "qwen-code",
+            "muse",
+            "zcode",
+        ] {
+            assert_eq!(
+                build_coordinator(h, None).host_by.as_deref(),
+                Some("markers"),
+                "{h}"
+            );
+            assert_eq!(build_coordinator(h, None).source, "inferred", "{h}");
+        }
+        assert_eq!(
+            build_coordinator("unknown", None).host_by.as_deref(),
+            Some("none")
+        );
     }
 
     #[test]
@@ -852,6 +944,91 @@ mod tests {
         assert!(!is_host_marker("QWEN_HOME"));
         // A different prefix is never swept by QWEN_CODE_.
         assert!(!is_host_marker("QWEN_CODEX_SOMETHING"));
+        // (zcode host) Z Code spells two of its session markers the Claude Code way: exact names, so
+        // a claude engine's own settings and the plugin roots above survive.
+        assert!(is_host_marker("CLAUDE_PROJECT_DIR"));
+        assert!(is_host_marker("CLAUDE_SESSION_ID"));
+        assert!(!is_host_marker("CLAUDE_PLUGIN_DATA"));
+        // The Z.ai provider's settings are the operator's, not session markers.
+        assert!(!is_host_marker("ZAI_API_KEY"));
+        assert!(!is_host_marker("ZAI_BUSINESS_BASE_URL"));
+    }
+
+    #[test]
+    fn zcode_session_names_are_scrubbed_as_read_live() {
+        // (zcode host) every `ZCODE_` variable name a live Z Code session exported - the union of
+        // what its tool shell, a plugin's hook and a plugin's MCP server were given - names only.
+        // What a session is given must not reach a reviewer child; what the operator configured
+        // must.
+        let zcode = [
+            "ZCODE_APP_VERSION",
+            "ZCODE_BASE_URL",
+            "ZCODE_BUILD_COMMIT_ID",
+            "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+            "ZCODE_CLIENT_LANGUAGE",
+            "ZCODE_CUA_WIN_HELPER_RECIPE",
+            "ZCODE_DESKTOP_CONTEXT_PROMPT_ENABLED",
+            "ZCODE_ENV",
+            "ZCODE_GEN_UI_OUTPUT_ROOT",
+            "ZCODE_OFFICIAL_ENDPOINT",
+            "ZCODE_OFFICIAL_ENDPOINT_TOKEN",
+            "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
+            "ZCODE_PLUGIN_DATA",
+            "ZCODE_PLUGIN_ID",
+            "ZCODE_PLUGIN_NAME",
+            "ZCODE_PLUGIN_ROOT",
+            "ZCODE_PREINSTALLED_TOOLS_AVAILABLE",
+            "ZCODE_PROCESS_LABEL",
+            "ZCODE_PROJECT_DIR",
+            "ZCODE_RG_BINARY",
+            "ZCODE_RUNTIME_ENV",
+            "ZCODE_SESSION_ID",
+            "ZCODE_UGREP_BINARY",
+            "ZCODE_WINDOWS_APP_INSTALL_DIR",
+        ];
+        // the same session id and workspace root under the other spelling
+        let claude_spelled = [
+            "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_PROJECT_DIR",
+            "CLAUDE_SESSION_ID",
+        ];
+        // the operator's and the Z.ai provider's own: never a marker
+        let kept = [
+            "ZAI_API_KEY",
+            "ZAI_BUSINESS_BASE_URL",
+            "ZAI_OAUTH_CLIENT_ID",
+            "ZAI_OAUTH_ORIGIN",
+            "CLAUDE_PLUGIN_ROOT",
+            "CLAUDE_PLUGIN_DATA",
+            "PATH",
+        ];
+        let names: Vec<String> = zcode
+            .iter()
+            .copied()
+            .chain(claude_spelled)
+            .chain(kept)
+            .map(str::to_string)
+            .collect();
+        let scrubbed = host_marker_names_in(&names);
+        for name in zcode.iter().copied().chain(claude_spelled) {
+            assert!(
+                scrubbed.iter().any(|s| s == name),
+                "{name} of a Z Code session must be scrubbed"
+            );
+        }
+        for name in kept {
+            assert!(
+                !scrubbed.iter().any(|s| s == name),
+                "{name} is the operator's or the provider's, not a session marker"
+            );
+        }
+        assert_eq!(
+            scrubbed.len(),
+            zcode.len() + claude_spelled.len(),
+            "every session marker, each once: {scrubbed:?}"
+        );
+        // the ledger never carries a value: the result is built from names alone
+        assert!(scrubbed.iter().all(|s| !s.contains('=')));
     }
 
     #[test]

@@ -24,7 +24,7 @@ pub struct HookArgs {
     pub source: String,
     /// Hook protocol. Auto, Claude Code and Qwen Code print plain lines (`qwen-code` reads
     /// stdin JSON, enters `cwd` and appends the Qwen waiting rule). Antigravity emits
-    /// `injectSteps`. Kimi Code and Codex CLI emit SessionStart `additionalContext`.
+    /// `injectSteps`. Kimi Code, Codex CLI and Z Code emit SessionStart `additionalContext`.
     #[arg(long, value_enum, default_value_t = crate::hook::HookHost::Auto)]
     pub host: crate::hook::HookHost,
 }

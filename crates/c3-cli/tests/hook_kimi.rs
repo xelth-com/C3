@@ -34,6 +34,9 @@ fn clean_host_env(cmd: &mut Command) {
             || k.starts_with("ANTIGRAVITY_")
             || k == "KIMI_CODE_SESSION_ID"
             || k == "KIMI_CODE_WORKSPACE_ID"
+            // (zcode host) and every host marker `c3_core::host` names (Z Code's included):
+            // the suite reads the same from inside any coordinator session
+            || c3_core::host::is_host_marker(&k)
         {
             cmd.env_remove(&k);
         }

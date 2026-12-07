@@ -40,6 +40,15 @@ fn seeded_names() -> Vec<String> {
     ] {
         v.push(z.to_string());
     }
+    // (zcode host) more of the same prefix, read in a live Z Code session: its tool shell and
+    // its hooks are given them.
+    for z in [
+        "ZCODE_ENV",
+        "ZCODE_RUNTIME_ENV",
+        "ZCODE_OFFICIAL_ENDPOINT_TOKEN",
+    ] {
+        v.push(z.to_string());
+    }
     for a in [
         "ANTIGRAVITY_AGENT",
         "ANTIGRAVITY_CONVERSATION_ID",
@@ -80,6 +89,15 @@ fn list_child_env_names() {
 #[test]
 fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
     let markers = seeded_names();
+    // (zcode host) a Z Code session gives its tool shell, its hooks and a plugin's MCP server the
+    // session id and the workspace root under the Claude Code spelling too: both are exact markers
+    // (`HOST_MARKER_NAMES`), so both are seeded here whatever else that list holds.
+    for name in ["CLAUDE_PROJECT_DIR", "CLAUDE_SESSION_ID"] {
+        assert!(
+            markers.iter().any(|n| n == name),
+            "{name} of a Z Code session must be a seeded marker"
+        );
+    }
     let kept = [
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_PLUGIN_ROOT",
@@ -98,6 +116,10 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
         "MUSE_RELEASE_INFO",
         "META_API_KEY",
         "MODEL_API_KEY",
+        // (zcode host) the Z.ai provider's own settings are the operator's: a `ZAI_` name is no
+        // hint of a Z Code session and is never swept.
+        "ZAI_API_KEY",
+        "ZAI_BUSINESS_BASE_URL",
     ];
     for name in markers.iter().map(String::as_str).chain(kept) {
         std::env::set_var(name, "seeded");

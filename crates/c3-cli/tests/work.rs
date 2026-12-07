@@ -573,6 +573,9 @@ impl Env {
                 || k.starts_with("CLAUDE")
                 || k == "QWEN_CODE"
                 || k.starts_with("QWEN_CODE_")
+                // (zcode host) and every host marker `c3_core::host` names (Z Code's included):
+                // the suite reads the same from inside any coordinator session
+                || c3_core::host::is_host_marker(&k)
             {
                 cmd.env_remove(&k);
             }

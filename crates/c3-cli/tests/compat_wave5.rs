@@ -649,3 +649,87 @@ fn codex_detach_prints_a_reconnect_command_and_skips_claude_hints() {
         "{stderr}"
     );
 }
+
+/// (zcode host) The session of a Z Code coordinator: the host read from its markers, and only the
+/// session's identity scrubbed - the `ZCODE_` prefix and the two names Z Code spells the Claude
+/// Code way - while the Z.ai provider's own key is the operator's and survives.
+#[test]
+fn zcode_markers_record_host_and_scrub_only_session_identity() {
+    let e = setup("zcodehost");
+    let o = e.consult(
+        &["--reply-name", "zcode-host"],
+        &[
+            ("ZCODE_SESSION_ID", "session-marker"),
+            ("ZCODE_PROJECT_DIR", "workspace-marker"),
+            ("CLAUDE_PROJECT_DIR", "workspace-marker"),
+            ("CLAUDE_SESSION_ID", "session-marker"),
+            ("ZCODE_HTTP_PROXY", "proxy-marker"),
+            ("ZAI_API_KEY", "kept-provider-setting"),
+        ],
+    );
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    let p = e.repo.join(".collab").join("t").join("sessions.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
+    assert_eq!(entry["coordinator"]["host"], "zcode");
+    assert_eq!(entry["coordinator"]["host_by"], "markers");
+    assert_eq!(entry["coordinator"]["source"], "inferred");
+    let scrubbed: Vec<String> = entry["child_env_scrubbed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect();
+    for marker in [
+        "ZCODE_SESSION_ID",
+        "ZCODE_PROJECT_DIR",
+        "ZCODE_HTTP_PROXY",
+        "CLAUDE_PROJECT_DIR",
+        "CLAUDE_SESSION_ID",
+    ] {
+        assert!(scrubbed.contains(&marker.to_string()), "{scrubbed:?}");
+    }
+    assert!(
+        !scrubbed.contains(&"ZAI_API_KEY".to_string()),
+        "ZAI_API_KEY must not be scrubbed: {scrubbed:?}"
+    );
+    // names only: no seeded value reaches the console
+    assert!(!t.contains("-marker"), "{t}");
+}
+
+/// (zcode host) `--detach` under Z Code: its own waiting notice - a detached child OUTLIVES the
+/// command that started it and ends with the Z Code app, so the wait is `--status` or `--wait` as
+/// a background command - with the wave-boundary hint kept (Z Code has `/compact`) and no other
+/// host's waiting means borrowed.
+#[test]
+fn zcode_detach_uses_zcode_notice_and_keeps_compact_hint() {
+    let e = setup("zcodedetach");
+    let o = e.consult(
+        &["--detach", "--reply-name", "zcode-detach"],
+        &[("C3_HOST", "zcode")],
+    );
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(
+        stderr.contains("waiting rule (Z Code):"),
+        "expected the Z Code waiting notice on stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("outlives this command")
+            && stderr.contains("--wait as a background command"),
+        "expected the measured Z Code waiting guidance: {stderr}"
+    );
+    assert!(
+        !stderr.contains("waiting rule (Antigravity):")
+            && !stderr.contains("waiting rule (Kimi Code):")
+            && !stderr.contains("NotificationTimeoutSeconds")
+            && !stderr.contains("ScheduleWakeup")
+            && !stderr.contains("run_command"),
+        "Z Code notice must not borrow another host's waiting mechanism: {stderr}"
+    );
+    assert!(
+        stderr.contains("compact now (wave boundary):"),
+        "Z Code has /compact and must keep the wave-boundary hint: {stderr}"
+    );
+}

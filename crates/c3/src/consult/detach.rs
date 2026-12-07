@@ -718,8 +718,9 @@ pub fn start_detached_run(
         // right here, at the wave boundary, instead of mid-review. The background is already
         // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`
         // background and `--panel-spec` members take other paths; `--dry-run --detach` is refused).
-        // Qwen Code compacts with `/compress` (it takes the same keep-instructions); Antigravity
-        // cannot compact at all and gets no hint.
+        // Qwen Code compacts with `/compress` (it takes the same keep-instructions); Z Code keeps
+        // Claude Code's `/compact`, so it gets this hint as it is; Antigravity cannot compact at
+        // all and gets no hint.
         let compact_cmd = if host == "qwen-code" {
             "/compress"
         } else {

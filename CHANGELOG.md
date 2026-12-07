@@ -7,6 +7,28 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- **Z Code (`zcode`) as a first-class coordinator host.** Detection accepts `C3_HOST=zcode` and the markers a Z Code session exports (`ZCODE_SESSION_ID`, or `ZCODE_PROJECT_DIR` alone - what a plugin's MCP server is given), recorded as `zcode` in consultation ledgers. They are read before every other host's markers, because those can be inherited by a session started inside Claude Code, Antigravity or Kimi Code while only Z Code sets its own; no other `ZCODE_*` name is a hint. The child scrub also removes the two names Z Code spells the Claude Code way, `CLAUDE_PROJECT_DIR` and `CLAUDE_SESSION_ID`, while the Z.ai provider's own configuration (`ZAI_API_KEY`, `ZAI_BUSINESS_BASE_URL`, `ZAI_OAUTH_*`) and the plugin roots under that spelling (`CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`) survive; their `ZCODE_` twins are swept with the whole `ZCODE_` prefix.
+- **Native Z Code plugin bundle.** `plugin/.zcode-plugin/plugin.json` names the shared skills (nothing duplicated), `plugin/hooks/zcode.json` and Antigravity's `mcp_config.json`; like Kimi's manifest it carries no version, since Z Code takes one from the marketplace entry. The hook is a `process` entry - an argument vector with no shell - running `c3 hook --host zcode`, which reads the SessionStart event from stdin, enters its workspace, honours its `source` (`compact` prints the R30 re-hydration line; the CLI `--source` is only the fallback), appends the Z Code waiting rule and answers with one `hookSpecificOutput` JSON line (`{}` inside a C3 child, always exit 0). Z Code reads context from JSON only and drops plain text. Verified through Z Code's own loader (CLI 0.18.3): an install from a local marketplace lists `c3@c3 (0.2.10) [enabled]` with five skills, the `c3` MCP server, the SessionStart hook and no diagnostic.
+- **Installing for Z Code.** A marketplace Z Code adds from a directory is copied whole into its plugin storage, so it must be pointed at a small directory holding only `.claude-plugin/marketplace.json` and a copy of `plugin/` - never a built checkout, whose `target/` it would copy too. The steps are in `docs/hosts.md`.
+- **Z Code-specific background and compaction guidance.** The native wait is the background command (`run_in_background`); a `--detach` child outlives its command and ends with the Z Code app - measured on Windows: the tool shell sits in Z Code's app-level kill-on-close Job object, breakaway refused, the Job not closed per command - so it is collected with `--status` or `--wait` as a background command. The `/compact` wave-boundary hint remains, and the SessionStart hook fires on the `compact` source.
+
+### Changed
+
+- `plugin/skills/coordinate/SKILL.md` states the Z Code waiting means next to the other hosts'; `AGENTS.md` names Z Code as a coordinator host; `docs/hosts.md` and `plugin/README.md` describe detection, scrubbing, the hook format, the plugin layout and the install steps for Z Code.
+
+### Fixed
+
+- The integration harnesses `work`, `claude_engine`, `hook_antigravity`, `hook_kimi`, `host_qwen` and `hook_zcode` clear every host marker `c3_core::host` names before setting their own, as `compat_wave5`, `wave6_live_diffs` and `wave9_consilium` already do: a suite now reads the same from inside a Z Code session as from a plain shell.
+- `docs/hosts.md` carried the note on Kimi Code's two markers twice; it is there once.
+
+### Not changed
+
+- `plugin/hooks/hooks.json` (Claude Code's hook) is left exactly as it was. Z Code loads it too, by convention, and it is inert there: its plain lines are not injected and a shell that cannot run it yields a recoverable failed-hook record, while `hooks/zcode.json` does the work. A cross-shell guard in front of it (`@rem ...; ...`) was tried and reverted - it breaks Claude Code's own hook under both cmd.exe and a POSIX shell.
+
 ## [0.2.10] - 2026-12-07
 
 ### Added

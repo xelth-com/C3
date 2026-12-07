@@ -1,0 +1,475 @@
+{
+    "task_id":  "zcode-host",
+    "findings":  [
+                     {
+                         "id":  "F03-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  1481
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  182
+                                           }
+                                       ],
+                         "claim":  "ZCODE_WAITING_NOTICE hardcodes `c3 consult --status`, which misnames the status command when emitted by `c3 work --detach` under Z Code.",
+                         "trigger":  "Run `c3 work --detach` inside a Z Code session (`ZCODE_SESSION_ID` or `C3_HOST=zcode`).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/zcode-host/handoffs/01-zcode-diff-review.c4ba374ca524c05663b2d35bac36bb9a49ca4503d1fbd8472aa35c3fb900bfe5.patch#L1479-L1482",
+                                              "observation":  "ZCODE_WAITING_NOTICE says `come back with c3 consult --status, or run --wait as a background command and end your turn`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs#L172-L183",
+                                              "observation":  "`c3 work --detach` prints `crate::hook::waiting_notice(c3_core::host::coordinator_host())` to stderr right after printing `come back  : c3 work --task ... --status --id ...` on stdout."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 work --detach` with `C3_HOST=zcode` and inspect stderr vs stdout `come back :` line.",
+                         "remedy":  "Reword ZCODE_WAITING_NOTICE to say `come back with --status` (or `c3 consult --status / c3 work --status`), matching the subcommand-neutral style of ANTIGRAVITY_WAITING_NOTICE.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-agy-gemini-zcode-diff-review.md",
+                                        "thread":  "0886df57-d067-4e13-bae8-9e92feeb0aff",
+                                        "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                        "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T10:08:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T11:41:16+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "ZCODE_WAITING_NOTICE reworded: it names the printed --status command, no subcommand (c3 work --detach prints it too).",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "94c571fe542aa9097451c864211845d987f68089334634d0cf1157cebfa7f282"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-07T12:39:19+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "ZCODE_WAITING_NOTICE now reads \u0027come back with the printed --status command\u0027 and names no subcommand, so it is correct for both `c3 consult --detach` and `c3 work --detach` (hook/mod.rs patch lines 1526-1529; work/detach.rs:176,189 prints the work-specific come-back line first).",
+                                                     "base_commit":  "ddde20700df63b192957e358b41fdd676c9141d3",
+                                                     "tree_sha256":  "1f2b6c8e745b16116c02f283f162e7dca04d63c6d983eb95532bac2da032768f"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/hooks/hooks.json",
+                                               "line":  9
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/zcode.json",
+                                               "line":  6
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  139
+                                           }
+                                       ],
+                         "claim":  "When Z Code runs on a POSIX shell (or Windows with sh/pwsh available), both `plugin/hooks/zcode.json` and the conventional `plugin/hooks/hooks.json` execute `c3 hook` at SessionStart, creating a concurrent repo-model repair race.",
+                         "trigger":  "SessionStart in Z Code on macOS/Linux (or Windows with a POSIX shell) in a repository whose `AGENTS.md` or `.claude/agents/*.md` needs a model repair.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/hooks.json#L3-L14",
+                                              "observation":  "`plugin/hooks/hooks.json` runs `c3-hook.ps1`/`c3-hook.sh` (`c3 hook` without `--host`) on `startup|resume|compact`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs#L139-L141",
+                                              "observation":  "Both `HookHost::Auto` and `HookHost::Zcode` invoke `collect_lines_with_pointer`, which calls `crate::setup::repo_models::hook_line()`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/repo_models.rs#L14-L18",
+                                              "observation":  "`repo_models` exchanges repaired files and moves concurrent edits to `\u003cname\u003e.displaced-\u003cUTC time\u003e`."
+                                          }
+                                      ],
+                         "verification":  "Start a Z Code session on macOS/Linux (or run `sh plugin/hooks/c3-hook.sh` concurrently with `c3 hook --host zcode`) in a repo with a pinned `.claude/agents/*.md` and check for `.displaced-*` files.",
+                         "remedy":  "Keep `plugin/hooks/hooks.json` untouched for Claude Code compatibility as decided, and optionally skip creating a `.displaced-*` backup in `repo_models` when the concurrent content already matches `new_content`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-agy-gemini-zcode-diff-review.md",
+                                        "thread":  "0886df57-d067-4e13-bae8-9e92feeb0aff",
+                                        "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                        "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T10:08:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T11:41:17+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Documented residual (docs/hosts.md, The Claude Code hook under Z Code): hooks.json stays untouched by the operator\u0027s instruction; the repair re-reads the file right before replacing it, so the second hook steps aside and says so in one line, as with two sessions of any host started together; a displaced copy needs an exchange inside that last instant.",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "94c571fe542aa9097451c864211845d987f68089334634d0cf1157cebfa7f282"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  26
+                                           },
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  1962
+                                           },
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  1971
+                                           }
+                                       ],
+                         "claim":  "`CHANGELOG.md` and `docs/hosts.md` contain minor wording contradictions regarding scrubbed Z Code plugin roots and MCP session-id exposure.",
+                         "trigger":  "Reading `CHANGELOG.md` and `docs/hosts.md` against `crates/c3-core/src/host.rs`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/zcode-host/handoffs/01-zcode-diff-review.c4ba374ca524c05663b2d35bac36bb9a49ca4503d1fbd8472aa35c3fb900bfe5.patch#L26",
+                                              "observation":  "`CHANGELOG.md` states under Added that `ZAI_*` and `the plugin roots survive`, without noting that `ZCODE_PLUGIN_ROOT` and `ZCODE_PLUGIN_DATA` are scrubbed by `HOST_MARKER_PREFIXES` (`ZCODE_`)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/zcode-host/handoffs/01-zcode-diff-review.c4ba374ca524c05663b2d35bac36bb9a49ca4503d1fbd8472aa35c3fb900bfe5.patch#L1962-L1971",
+                                              "observation":  "`docs/hosts.md` first states `a Z Code plugin\u0027s MCP server is given the workspace root but no session id` and later states `Z Code gives every command, hook and MCP server it starts the same session id and workspace root under two spellings`."
+                                          }
+                                      ],
+                         "verification":  "Inspect `CHANGELOG.md` `[Unreleased]` and `docs/hosts.md` `## Host detection` after updating the wording.",
+                         "remedy":  "Qualify `CHANGELOG.md` to specify that `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PLUGIN_DATA`, and `KIMI_PLUGIN_ROOT` survive while `ZCODE_PLUGIN_ROOT`/`ZCODE_PLUGIN_DATA` are scrubbed, and clarify in `docs/hosts.md` whether MCP servers receive the `CLAUDE_` session id or none.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-agy-gemini-zcode-diff-review.md",
+                                        "thread":  "0886df57-d067-4e13-bae8-9e92feeb0aff",
+                                        "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                        "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T10:08:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T11:41:17+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "CHANGELOG and docs/hosts.md now say which plugin roots survive (the CLAUDE_PLUGIN_* pair; the ZCODE_ twins are swept) and that a plugin\u0027s MCP server gets the workspace root only.",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "94c571fe542aa9097451c864211845d987f68089334634d0cf1157cebfa7f282"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-07T12:39:19+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "CHANGELOG [Unreleased] now states the CLAUDE_-spelled plugin roots survive while their ZCODE_ twins are swept, and docs/hosts.md consistently says a plugin\u0027s MCP server gets the workspace root under both spellings and no session id — both agree with host.rs marker lists.",
+                                                     "base_commit":  "ddde20700df63b192957e358b41fdd676c9141d3",
+                                                     "tree_sha256":  "1f2b6c8e745b16116c02f283f162e7dca04d63c6d983eb95532bac2da032768f"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "rejected",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  1662
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  57
+                                           }
+                                       ],
+                         "claim":  "`run_zcode` falls back to `--source` when the event JSON carries an unrecognized `source` string, and `read_stdin_bounded` waits up to 1000 ms (`HOOK_STDIN_TIMEOUT`) on an unclosed non-TTY stdin pipe.",
+                         "trigger":  "Invoke `c3 hook --host zcode --source compact` with `{\"source\":\"unknown\"}` or keep stdin pipe open without closing.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/zcode-host/handoffs/01-zcode-diff-review.c4ba374ca524c05663b2d35bac36bb9a49ca4503d1fbd8472aa35c3fb900bfe5.patch#L1581-L1668",
+                                              "observation":  "`hook_source` returns `\"\"` when `source` is not in `HOOK_SOURCES`, and `run_zcode` uses `fallback_source` whenever `hook_source(\u0026obj)` is empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs#L57-L210",
+                                              "observation":  "`HOOK_STDIN_TIMEOUT` is 1000 ms in `read_stdin_bounded`, discarding partial input if the pipe stays open past 1000 ms."
+                                          }
+                                      ],
+                         "verification":  "Covered by `zcode_hook_prints_the_session_lines_as_one_json_line` in `crates/c3-cli/tests/hook_zcode.rs`.",
+                         "remedy":  "Intentional and bounded (well under `timeoutMs: 20000`, and `hooks/zcode.json` passes no `--source`); no code change required unless strict event-source precedence over `--source` is wanted for unknown strings.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-agy-gemini-zcode-diff-review.md",
+                                        "thread":  "0886df57-d067-4e13-bae8-9e92feeb0aff",
+                                        "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                        "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T10:08:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T11:41:18+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Intentional and covered by hook_zcode.rs: the event\u0027s source wins, --source counts only when the event names none; the 1 s stdin bound is the Kimi and Antigravity hooks\u0027 own.",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "94c571fe542aa9097451c864211845d987f68089334634d0cf1157cebfa7f282"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  1724
+                                           }
+                                       ],
+                         "claim":  "On Windows, `zcode_default_explain_command` wraps `exe` in double quotes without escaping UNC `\\\\` prefixes or shell metacharacters, which can break Git Bash execution for UNC paths.",
+                         "trigger":  "Run `c3 hook --host zcode` without `--explain-command` from a Windows UNC path and execute the printed command in Git Bash.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/zcode-host/handoffs/01-zcode-diff-review.c4ba374ca524c05663b2d35bac36bb900bfe5.patch#L1719-L1730",
+                                              "observation":  "`zcode_default_explain_command` formats `format!(\"\\\"{exe}\\\" consult --explain coordinate\")` on Windows, noting in its docstring that `$`, backtick, `\"`, and `%` are printed as-is."
+                                          }
+                                      ],
+                         "verification":  "Inspect `zcode_default_explain_command` output for `\\\\server\\share\\c3.exe`.",
+                         "remedy":  "No fix needed for local drive paths; optionally note UNC `\\\\` paths in the docstring alongside `$`, backtick, `\"`, and `%`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-agy-gemini-zcode-diff-review.md",
+                                        "thread":  "0886df57-d067-4e13-bae8-9e92feeb0aff",
+                                        "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                        "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T10:08:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T11:41:18+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "Docstring now says a UNC path was never tried in either shell.",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "94c571fe542aa9097451c864211845d987f68089334634d0cf1157cebfa7f282"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-07T12:39:19+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "zcode_default_explain_command still wraps the exe in double quotes without escaping; the new doc comment documents that `$`, backtick, \u0027\"\u0027, \u0027%\u0027 print as-is and that a UNC path was never tried. Behaviour unchanged, so the claim stands; it is now disclosed text (note severity). Not re-filed as a new finding.",
+                                                     "base_commit":  "ddde20700df63b192957e358b41fdd676c9141d3",
+                                                     "tree_sha256":  "1f2b6c8e745b16116c02f283f162e7dca04d63c6d983eb95532bac2da032768f"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F03-6",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  ".claude-plugin/marketplace.json",
+                                               "line":  3
+                                           },
+                                           {
+                                               "path":  ".claude-plugin/marketplace.json",
+                                               "line":  13
+                                           }
+                                       ],
+                         "claim":  "`.claude-plugin/marketplace.json` still describes the plugin as for Claude Code and Antigravity only, despite being Z Code\u0027s documented marketplace entry.",
+                         "trigger":  "Browse the marketplace entry in Z Code.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".claude-plugin/marketplace.json#L3-L13",
+                                              "observation":  "Both `description` strings in `.claude-plugin/marketplace.json` name only `Claude Code and Antigravity`."
+                                          }
+                                      ],
+                         "verification":  "Inspect `.claude-plugin/marketplace.json` lines 3 and 13.",
+                         "remedy":  "Update the marketplace descriptions to include Kimi Code and Z Code when convenient.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-agy-gemini-zcode-diff-review.md",
+                                        "thread":  "0886df57-d067-4e13-bae8-9e92feeb0aff",
+                                        "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                        "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T10:08:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "d33d29a0af41e58e7bacb292c246386b13119c5774bdca01ad286dfcec4fe000"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T11:41:19+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  ".claude-plugin/marketplace.json is Claude Code\u0027s file, outside this host\u0027s brief; its descriptions are flagged to the release coordinator.",
+                                             "evidence":  "",
+                                             "base_commit":  "6eff675c58003864e88b6e967653e5b7b8f9097e",
+                                             "tree_sha256":  "94c571fe542aa9097451c864211845d987f68089334634d0cf1157cebfa7f282"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  2,
+                        "consult_id":  "ff207b84-f01d-428b-a5ad-dc040d51df6c",
+                        "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-hydrogen-high",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T10:03:15+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-07T11:41:31+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796640091
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "ae4ac18a-dec3-4bea-b151-53e45b475281",
+                        "lineage":  "kimi :: kimi-code/kimi-for-coding [kimi]",
+                        "provider":  "kimi",
+                        "model":  "kimi-code/kimi-for-coding",
+                        "engine":  "kimi",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T12:30:37+01:00",
+                        "useful":  "yes",
+                        "note":  "Port review of the Z Code host onto main ddde207: ACCEPT, no findings; confirmed the wrapper refactors and the six other hosts intact; asked for the full test run (done: all green).",
+                        "when":  "2026-12-07T13:10:40+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "unknown"
+                                  },
+                        "telemetry_sent":  1796645441
+                    }
+                ]
+}
