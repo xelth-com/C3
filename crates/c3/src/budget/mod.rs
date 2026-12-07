@@ -53,7 +53,7 @@ pub struct BudgetWindow {
     /// 24 h or more.
     pub period_secs: f64,
     pub resets_at: DateTime<Utc>,
-    /// `codex-rollout` | `kimi-usages` | `zai-quota` | `muse-usage` | `agy-usage` | `snapshot`.
+    /// `codex-rollout` | `kimi-usages` | `zai-quota` | `muse-usage` | `agy-usage` | `grok-log` | `snapshot`.
     pub source: String,
     pub observed_at: DateTime<Utc>,
     /// A snapshot older than [`STALE_DAYS`]: not used for the multiplier at all.
@@ -441,7 +441,9 @@ fn grok_log_windows(plan: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
 }
 
 /// The weekly credits window from a Grok `unified.jsonl`, or empty when the file is missing
-/// or holds no open weekly reading. The last ~1 MiB is read; a cut lands on a line boundary.
+/// or holds no open weekly reading. The last ~1 MiB is read as bytes. A cut drops the partial
+/// first line (including a multi-byte character the seek split), then the rest is decoded
+/// lossily so one bad byte does not drop the window.
 pub(crate) fn grok_log_windows_at(
     path: &Path,
     plan: &str,
@@ -457,22 +459,27 @@ pub(crate) fn grok_log_windows_at(
     if file.seek(SeekFrom::Start(start)).is_err() {
         return Vec::new();
     }
-    let mut buf = String::new();
-    if file.read_to_string(&mut buf).is_err() {
+    let mut bytes = Vec::new();
+    if file.read_to_end(&mut bytes).is_err() {
         return Vec::new();
     }
-    let body = if start > 0 {
-        buf.split_once('\n').map(|(_, rest)| rest).unwrap_or("")
+    let tail = if start > 0 {
+        match bytes.iter().position(|&b| b == b'\n') {
+            Some(i) => &bytes[i + 1..],
+            None => return Vec::new(),
+        }
     } else {
-        buf.as_str()
+        bytes.as_slice()
     };
-    windows_from_grok_log(body, plan, now)
+    let body = String::from_utf8_lossy(tail);
+    windows_from_grok_log(&body, plan, now)
 }
 
 /// Parse a Grok credits log. The last line whose message is `billing: fetched credits config`,
-/// whose `creditUsagePercent` is a number in `0..=100`, and whose `currentPeriod.type` is
-/// `USAGE_PERIOD_TYPE_WEEKLY` with `end` still ahead of `now`, wins. A period that has already
-/// ended is skipped so an older open period can apply. No network.
+/// whose `creditUsagePercent` is a finite number at least 0 (a value above 100 is clamped to
+/// 100, so an overage line wins instead of falling back to an older lower reading), and whose
+/// `currentPeriod.type` is `USAGE_PERIOD_TYPE_WEEKLY` with `end` still ahead of `now`, wins. A
+/// period that has already ended is skipped so an older open period can apply. No network.
 pub(crate) fn windows_from_grok_log(
     body: &str,
     plan: &str,
@@ -494,9 +501,12 @@ fn grok_log_line_window(line: &str, plan: &str, now: DateTime<Utc>) -> Option<Bu
     }
     let config = v.get("ctx")?.get("config")?;
     let percent = config.get("creditUsagePercent")?.as_f64()?;
-    if !(0.0..=100.0).contains(&percent) {
+    // Above 100 is overage: clamp so this newest line still wins. A negative or non-finite
+    // value is not a reading.
+    if !percent.is_finite() || percent < 0.0 {
         return None;
     }
+    let percent = percent.min(100.0);
     let period = config.get("currentPeriod")?;
     if period.get("type")?.as_str()? != "USAGE_PERIOD_TYPE_WEEKLY" {
         return None;
@@ -1454,7 +1464,8 @@ pub fn explain_budget_cell(windows: &[BudgetWindow], governing: &Option<String>)
 
 /// `c3 providers` QUOTA cell for a plan's windows, in the openai style
 /// (`5h 72% until 22:08; wk 56% until Nov 15`; month -> `mo 14% until Nov 26`; a snapshot adds
-/// `(seen Nd ago)`, a stale one `(seen Nd ago, stale - refresh)`).
+/// `(seen Nd ago)`, a stale one `(seen Nd ago, stale - refresh)`). A `grok-log` reading that is
+/// not fresh adds the same age (`(seen Nh ago)` within the same day).
 pub fn providers_quota_cell(windows: &[BudgetWindow], now: DateTime<Utc>) -> String {
     let parts: Vec<String> = windows
         .iter()
@@ -1483,6 +1494,16 @@ pub fn providers_quota_cell(windows: &[BudgetWindow], now: DateTime<Utc>) -> Str
                 // two days' rollouts, so the real observation age is shown.
                 let days = (now - w.observed_at).num_days().max(0);
                 s.push_str(&format!(" (seen {days}d ago)"));
+            } else if w.source == "grok-log" && !w.fresh {
+                let days = (now - w.observed_at).num_days().max(0);
+                if w.stale {
+                    s.push_str(&format!(" (seen {days}d ago, stale - refresh)"));
+                } else if days >= 1 {
+                    s.push_str(&format!(" (seen {days}d ago)"));
+                } else {
+                    let hours = (now - w.observed_at).num_hours().max(0);
+                    s.push_str(&format!(" (seen {hours}h ago)"));
+                }
             }
             s
         })

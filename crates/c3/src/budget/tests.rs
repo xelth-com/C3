@@ -883,6 +883,25 @@ fn grok_log_keeps_the_last_open_weekly_reading() {
         now
     )
     .is_empty());
+    // Overage on the newest open line is clamped to full, so it wins over an older lower reading.
+    let over = [
+        grok_credits_line(
+            "10",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            open_end,
+            "2026-12-07T10:00:00Z",
+        ),
+        grok_credits_line(
+            "150",
+            "USAGE_PERIOD_TYPE_WEEKLY",
+            open_end,
+            "2026-12-07T11:50:00Z",
+        ),
+    ]
+    .join("\n");
+    let over_w = windows_from_grok_log(&over, "xai", now);
+    assert_eq!(over_w.len(), 1);
+    assert!((over_w[0].used_ratio - 1.0).abs() < 1e-9);
 }
 
 #[test]
@@ -940,4 +959,75 @@ fn grok_log_windows_at_reads_a_temp_file_and_not_other_engines() {
         None => std::env::remove_var("GROK_HOME"),
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn grok_log_tail_keeps_the_window_when_the_cut_splits_utf8() {
+    let now = utc("2026-12-07T12:00:00Z");
+    let billing = grok_credits_line(
+        "25.5",
+        "USAGE_PERIOD_TYPE_WEEKLY",
+        "2026-12-14T00:00:00Z",
+        "2026-12-07T11:00:00Z",
+    );
+    let tail = 1024 * 1024;
+    let mut after = Vec::new();
+    after.extend_from_slice(b"\n{\"bad\":");
+    after.push(0xFF);
+    after.extend_from_slice(b"}\n");
+    after.extend_from_slice(billing.as_bytes());
+    after.push(b'\n');
+    let fill = tail - 1 - after.len();
+    assert!(fill > 0, "tail fixture must leave room for the cut byte");
+    let mut bytes = Vec::with_capacity(tail + 1);
+    bytes.push(0xD1);
+    bytes.push(0x8F);
+    bytes.extend(std::iter::repeat_n(b'x', fill));
+    bytes.extend_from_slice(&after);
+    assert_eq!(bytes.len(), tail + 1);
+    let start = bytes.len() - tail;
+    assert_eq!(
+        bytes[start], 0x8F,
+        "the 1 MiB cut must land on a continuation byte"
+    );
+
+    let dir = std::env::temp_dir().join(format!(
+        "c3-grok-tail-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(dir.join("logs")).unwrap();
+    let path = dir.join("logs").join("unified.jsonl");
+    std::fs::write(&path, &bytes).unwrap();
+    let windows = grok_log_windows_at(&path, "xai", now);
+    assert_eq!(
+        windows.len(),
+        1,
+        "a split UTF-8 cut must not drop the window"
+    );
+    assert_eq!(windows[0].source, "grok-log");
+    assert!((windows[0].used_ratio - 0.255).abs() < 1e-9);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn grok_log_quota_cell_names_an_old_reading() {
+    let now = utc("2026-12-07T12:00:00Z");
+    let mut old = win("week", 0.25, 0.5, false);
+    old.source = "grok-log".into();
+    old.fresh = false;
+    old.observed_at = utc("2026-12-04T12:00:00Z");
+    old.resets_at = utc("2026-12-14T00:00:00Z");
+    let cell = providers_quota_cell(&[old], now);
+    assert!(cell.contains("(seen 3d ago)"), "cell = {cell}");
+
+    let mut fresh = win("week", 0.25, 0.5, false);
+    fresh.source = "grok-log".into();
+    fresh.observed_at = now;
+    fresh.resets_at = utc("2026-12-14T00:00:00Z");
+    let fresh_cell = providers_quota_cell(&[fresh], now);
+    assert!(!fresh_cell.contains("seen"), "cell = {fresh_cell}");
 }

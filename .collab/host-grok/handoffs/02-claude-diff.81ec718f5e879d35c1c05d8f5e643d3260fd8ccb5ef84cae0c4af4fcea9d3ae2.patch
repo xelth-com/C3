@@ -1,0 +1,1446 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 01f0915..7d37022 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,7 +5,7 @@ This repository is C3 (Rust): the reviewer bridge and coordinator toolkit. Proje
+ ## Which role you have
+ - **Reviewer** (C3 started you for a consultation; your prompt says so, `C3_CHILD` is set): read-only. Answer the consultation; ignore everything below about workers, finishing and committing.
+ - **Worker** (a brief handed you one task: `c3 work`, a subagent, a delegated chunk): do that task end to end inside the allowed paths; never commit, branch or push; never call `c3 finish` / `c3 fail` or the `c3_finish_task` / `c3_fail_task` tools; do not edit `.c3/` unless the brief says so. End with a report: files changed, verification (commands and results), open questions.
+-- **Coordinator** (the operator's own session - Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code): plan, delegate, verify, and finish through `c3 finish` (never a raw `git commit`); manifests are edited with `c3 manifest`.
++- **Coordinator** (the operator's own session - Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI): plan, delegate, verify, and finish through `c3 finish` (never a raw `git commit`); manifests are edited with `c3 manifest`.
+ 
+ ## Always
+ - Build and test as in `.c3/DEPLOY_CHECKLIST.md` (fmt, clippy -D warnings, tests; never a full test run beside a release/LTO build).
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 59eef09..92c65e2 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,22 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
+ tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
+ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ 
++## [Unreleased]
++
++### Added
++
++- **Grok CLI (`grok`) as a first-class coordinator host.** Detection accepts `C3_HOST=grok` and a live session's `GROK_SESSION_ID` or `GROK_AGENT` (after Z Code, before every other host). The child scrub removes those names plus `GROK_WORKSPACE_ROOT`, `GROK_HOOK_EVENT` and `GROK_HOOK_NAME`. There is no `GROK_` prefix, so `GROK_HOME`, the plugin roots, `GROK_SANDBOX`, `GROK_AUTH_PATH` and `XAI_API_KEY` survive. `plugin/.grok-plugin/plugin.json` points at the shared skills, `plugin/hooks/grok.json` and `mcp_config.json` (no version of its own). `c3 hook --host grok` prints one `systemMessage` line (`{}` inside a C3 child, always exit 0). Sources `new` and `load` do not rehydrate; `/compact` does not re-run SessionStart.
++- **Grok waiting notice.** Prefer a background shell command (`block_until_ms` 0) without `--detach`. Measured on Windows: breakaway is denied and the command's kill-on-close Job stays open after the command returns, so a `--detach` child survives that command and ends when the Job closes. `c3 consult --detach` omits the R30 `/compact` hint.
++- **`grok-log` budget window.** A roster plan that seats the `grok` engine reads the last open weekly `billing: fetched credits config` line from the local `unified.jsonl` (`GROK_HOME` or the user `.grok` directory) before the operator snapshot. No network.
++
++### Changed
++
++- `docs/hosts.md`, `AGENTS.md`, `README.md`, `plugin/README.md` and `plugin/skills/coordinate/SKILL.md` name Grok CLI beside the other coordinator hosts.
++
++### Not changed
++
++- `plugin/hooks/hooks.json` (Claude Code's hook) is left exactly as it was. Its matcher does not match a Grok SessionStart (`new`|`load`). `plugin/rules/` stays `AGENTS.md` only. No `plugin/.mcp.json`.
++
+ ## [0.2.11] - 2026-12-07
+ 
+ ### Added
+diff --git a/README.md b/README.md
+index d7c50fd..60bd5ac 100644
+--- a/README.md
++++ b/README.md
+@@ -15,7 +15,7 @@ SurrealDB behind the opt-in `index-surreal` feature), the **router** (milestone
+ `docs/port/m1-acceptance.md` (byte-for-byte against `codex-providers.ps1`) and the per-milestone
+ `m*-acceptance.md` / `m7-status.md` notes, plus `cargo test` (the c3 lib, `c3-core`, and the
+ `http_engine` integration suite incl. a seeded-secret grep of every written file) and
+-`cargo clippy -D warnings`. **Multi-host coordination:** C3 supports **Claude Code**, **Antigravity**, **Kimi Code**, **Codex CLI**, **Qwen Code**, **Muse**, and **Z Code** as coordinator hosts (plus plain shells via `C3_HOST` — see [docs/hosts.md](docs/hosts.md)).
++`cargo clippy -D warnings`. **Multi-host coordination:** C3 supports **Claude Code**, **Antigravity**, **Kimi Code**, **Codex CLI**, **Qwen Code**, **Muse**, **Z Code**, and **Grok CLI** as coordinator hosts (plus plain shells via `C3_HOST` — see [docs/hosts.md](docs/hosts.md)).
+ The PowerShell plugin [`codex-consult`](https://github.com/xelth-com/claude-codex-consult)
+ remains installable (`/plugin marketplace add xelth-com/claude-codex-consult`, then
+ `/plugin install codex-consult@claude-codex-consult`) and its `.collab` files are byte-compatible
+diff --git a/crates/c3-cli/tests/compat_wave5.rs b/crates/c3-cli/tests/compat_wave5.rs
+index 97ccd3a..d06b6bd 100644
+--- a/crates/c3-cli/tests/compat_wave5.rs
++++ b/crates/c3-cli/tests/compat_wave5.rs
+@@ -711,6 +711,81 @@ fn zcode_markers_record_host_and_scrub_only_session_identity() {
+     assert!(!t.contains("-marker"), "{t}");
+ }
+ 
++/// (grok host) A Grok session's exact marker names record `grok` and are scrubbed. Operator
++/// settings and the API key stay, and no seeded value is printed.
++#[test]
++fn grok_markers_record_host_and_scrub_only_session_identity() {
++    let e = setup("grokhost");
++    let o = e.consult(
++        &["--reply-name", "grok1"],
++        &[
++            ("GROK_SESSION_ID", "sess-grok-marker"),
++            ("GROK_AGENT", "1"),
++            ("GROK_WORKSPACE_ROOT", "C:\\work"),
++            ("GROK_HOOK_EVENT", "SessionStart"),
++            ("GROK_HOOK_NAME", "c3"),
++            ("GROK_SANDBOX", "keep-sandbox"),
++            ("GROK_PLUGIN_ROOT", "keep-plugin"),
++            ("XAI_API_KEY", "keep-key"),
++        ],
++    );
++    let t = text(&o);
++    assert_eq!(o.status.code(), Some(0), "{t}");
++    assert!(!t.contains("sess-grok-marker"), "{t}");
++    assert!(!t.contains("keep-key"), "{t}");
++    assert!(!t.contains("keep-sandbox"), "{t}");
++    let p = e.repo.join(".collab").join("t").join("sessions.json");
++    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
++    let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
++    assert_eq!(entry["coordinator"]["host"], "grok");
++    assert_eq!(entry["coordinator"]["host_by"], "markers");
++    assert_eq!(entry["coordinator"]["source"], "inferred");
++    let scrubbed: Vec<String> = entry["child_env_scrubbed"]
++        .as_array()
++        .unwrap()
++        .iter()
++        .filter_map(|x| x.as_str().map(str::to_string))
++        .collect();
++    for name in [
++        "GROK_SESSION_ID",
++        "GROK_AGENT",
++        "GROK_WORKSPACE_ROOT",
++        "GROK_HOOK_EVENT",
++        "GROK_HOOK_NAME",
++    ] {
++        assert!(
++            scrubbed.iter().any(|s| s == name),
++            "{name} missing: {scrubbed:?}"
++        );
++    }
++    for name in ["GROK_SANDBOX", "GROK_PLUGIN_ROOT", "XAI_API_KEY"] {
++        assert!(
++            !scrubbed.iter().any(|s| s == name),
++            "{name} must survive: {scrubbed:?}"
++        );
++    }
++}
++
++#[test]
++fn grok_detach_uses_grok_notice_and_skips_compact_hint() {
++    let e = setup("grokdetach");
++    let o = e.consult(&["--detach", "--reply-name", "d1"], &[("C3_HOST", "grok")]);
++    let stderr = String::from_utf8_lossy(&o.stderr);
++    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
++    assert!(
++        stderr.contains("waiting rule (Grok):"),
++        "expected grok waiting notice on stderr: {stderr}"
++    );
++    assert!(
++        !stderr.contains("compact now (wave boundary):"),
++        "grok must not print R30 /compact hint: {stderr}"
++    );
++    assert!(
++        !stderr.contains("ScheduleWakeup"),
++        "grok must not print ScheduleWakeup notice: {stderr}"
++    );
++}
++
+ /// (zcode host) `--detach` under Z Code: its own waiting notice - a detached child OUTLIVES the
+ /// command that started it and ends with the Z Code app, so the wait is `--status` or `--wait` as
+ /// a background command - with the wave-boundary hint kept (Z Code has `/compact`) and no other
+diff --git a/crates/c3-cli/tests/hook_grok.rs b/crates/c3-cli/tests/hook_grok.rs
+new file mode 100644
+index 0000000..0e4b369
+--- /dev/null
++++ b/crates/c3-cli/tests/hook_grok.rs
+@@ -0,0 +1,354 @@
++//! (grok host) Grok CLI as a coordinator host, end to end through the real `c3` binary:
++//!
++//! - `c3 hook --host grok`: the SessionStart lines as ONE `{"systemMessage":...}` line, the
++//!   workspace from `cwd` or `workspaceRoot`, sources `new` and `load` (neither adds the R30
++//!   line; `--source` is the fallback), `{}` inside a C3 child, a failure in the same shape
++//!   plus the waiting rule, always exit 0;
++//! - `--detach`: the Grok waiting notice and no R30 `/compact` hint;
++//! - `c3 mcp` read-only inside a C3 child that still carries Grok session markers;
++//! - the plugin wires Grok over the shared skills, and Claude Code's `hooks/hooks.json` is
++//!   unchanged.
++
++use std::io::{BufRead, BufReader, Write};
++use std::path::{Path, PathBuf};
++use std::process::{Command, Output, Stdio};
++
++use serde_json::{json, Value};
++
++fn c3_bin() -> PathBuf {
++    PathBuf::from(env!("CARGO_BIN_EXE_c3"))
++}
++
++fn plugin_dir() -> PathBuf {
++    Path::new(env!("CARGO_MANIFEST_DIR"))
++        .join("..")
++        .join("..")
++        .join("plugin")
++}
++
++fn scratch(tag: &str) -> PathBuf {
++    let nanos = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map(|d| d.as_nanos())
++        .unwrap_or(0);
++    let p = std::env::temp_dir().join(format!("c3-grok-{tag}-{}-{nanos}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&p);
++    std::fs::create_dir_all(&p).unwrap();
++    p
++}
++
++fn is_host_marker_name(k: &str) -> bool {
++    k.starts_with("CLAUDE") || k.starts_with("ZAI_") || c3_core::host::is_host_marker(k)
++}
++
++fn c3_cmd(home: &Path) -> Command {
++    let mut cmd = Command::new(c3_bin());
++    for (k, _) in std::env::vars() {
++        if k.starts_with("CODEX_CONSULT_")
++            || k.starts_with("FAKE_")
++            || k.starts_with("C3_")
++            || is_host_marker_name(&k)
++        {
++            cmd.env_remove(&k);
++        }
++    }
++    cmd.env("CODEX_HOME", home)
++        .env("HOME", home)
++        .env("USERPROFILE", home)
++        .env("C3_UPDATE_CHECK", "off")
++        .env("C3_CI_CHECK", "off")
++        .env("C3_BRANCH_CHECK", "off")
++        .env("CODEX_CONSULT_TELEMETRY", "off")
++        .env("C3_PRIORS", "off")
++        .env("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T");
++    cmd
++}
++
++fn run_hook(
++    cwd: &Path,
++    home: &Path,
++    args: &[&str],
++    stdin_bytes: Option<&[u8]>,
++    extra_env: &[(&str, &str)],
++) -> Output {
++    let mut cmd = c3_cmd(home);
++    cmd.arg("hook").args(args).current_dir(cwd);
++    for (k, v) in extra_env {
++        cmd.env(k, v);
++    }
++    if stdin_bytes.is_some() {
++        cmd.stdin(Stdio::piped());
++    } else {
++        cmd.stdin(Stdio::null());
++    }
++    cmd.stdout(Stdio::piped());
++    cmd.stderr(Stdio::piped());
++    let mut child = cmd.spawn().expect("spawn c3 hook");
++    if let Some(bytes) = stdin_bytes {
++        let mut stdin = child.stdin.take().unwrap();
++        stdin.write_all(bytes).unwrap();
++        drop(stdin);
++    }
++    child.wait_with_output().expect("wait c3 hook")
++}
++
++fn git(repo: &Path, args: &[&str]) {
++    let out = Command::new("git")
++        .arg("-C")
++        .arg(repo)
++        .args(args)
++        .output()
++        .expect("git on PATH");
++    assert!(
++        out.status.success(),
++        "git {args:?} failed: {}",
++        String::from_utf8_lossy(&out.stderr).trim()
++    );
++}
++
++fn init_repo(repo: &Path) {
++    std::fs::create_dir_all(repo).unwrap();
++    git(repo, &["init", "-q"]);
++    git(repo, &["config", "user.email", "t@e.com"]);
++    git(repo, &["config", "user.name", "T"]);
++    std::fs::write(repo.join("README.md"), "hi\n").unwrap();
++    git(repo, &["add", "-A"]);
++    git(repo, &["commit", "-q", "-m", "init"]);
++}
++
++fn grok_event(workspace: &Path, source: &str, cwd: Option<&Path>) -> String {
++    let mut v = json!({
++        "hookEventName": "SessionStart",
++        "hook_event_name": "SessionStart",
++        "session_id": "s-1",
++        "source": source,
++        "workspaceRoot": workspace.to_string_lossy(),
++    });
++    if let Some(dir) = cwd {
++        v["cwd"] = json!(dir.to_string_lossy());
++    }
++    v.to_string()
++}
++
++const GROK_RULE_PREFIX: &str = "c3: WAITING RULE (Grok host).";
++
++fn grok_message(out: &Output) -> String {
++    assert_eq!(out.status.code(), Some(0), "the hook always exits 0");
++    let stdout = String::from_utf8_lossy(&out.stdout);
++    let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
++    assert_eq!(lines.len(), 1, "expected one JSON line, got: {stdout}");
++    let v: Value = serde_json::from_str(lines[0]).unwrap_or_else(|e| panic!("bad JSON: {e}"));
++    assert_eq!(v.as_object().map(|o| o.len()), Some(1), "{v}");
++    v["systemMessage"]
++        .as_str()
++        .expect("systemMessage string")
++        .to_string()
++}
++
++#[test]
++fn grok_hook_prints_one_system_message() {
++    let work = scratch("hook");
++    let elsewhere = work.join("elsewhere");
++    let repo = work.join("repo");
++    let home = work.join("home");
++    std::fs::create_dir_all(&elsewhere).unwrap();
++    std::fs::create_dir_all(&home).unwrap();
++    init_repo(&repo);
++
++    let msg = grok_message(&run_hook(
++        &elsewhere,
++        &home,
++        &["--host", "grok"],
++        Some(grok_event(&repo, "new", None).as_bytes()),
++        &[],
++    ));
++    assert!(msg.contains("codex-consult: "), "{msg}");
++    assert!(msg.contains("skill c3:coordinate"), "{msg}");
++    assert!(msg.contains(GROK_RULE_PREFIX), "{msg}");
++    assert!(!msg.contains("after compaction"), "{msg}");
++    assert!(!msg.contains("ScheduleWakeup"), "{msg}");
++    assert!(!msg.contains("skill codex-consult:coordinate"), "{msg}");
++    let exe = c3_bin();
++    if cfg!(windows) {
++        assert!(
++            msg.contains(&format!(
++                "& \"{}\" consult --explain coordinate",
++                exe.display()
++            )),
++            "{msg}"
++        );
++    } else {
++        assert!(
++            msg.contains(&format!("'{}' consult --explain coordinate", exe.display())),
++            "{msg}"
++        );
++    }
++
++    let identity = [("CODEX_CONSULT_COORDINATOR", "openai :: gpt-5.1")];
++    for source in ["new", "load"] {
++        let m = grok_message(&run_hook(
++            &elsewhere,
++            &home,
++            &["--host", "grok", "--source", "compact"],
++            Some(grok_event(&repo, source, None).as_bytes()),
++            &identity,
++        ));
++        assert!(
++            !m.contains("after compaction"),
++            "source {source} must not rehydrate: {m}"
++        );
++    }
++    // `--source compact` applies only when the event names no Grok source.
++    let fallback = grok_message(&run_hook(
++        &elsewhere,
++        &home,
++        &["--host", "grok", "--source", "compact"],
++        Some(grok_event(&repo, "startup", None).as_bytes()),
++        &identity,
++    ));
++    assert!(
++        fallback.contains("after compaction - coordinator openai :: gpt-5.1 recorded"),
++        "{fallback}"
++    );
++
++    // `cwd` wins; a missing `workspaceRoot` alone is entered and fails closed in the JSON shape.
++    let missing = work.join("no-such-workspace");
++    let failed = grok_message(&run_hook(
++        &elsewhere,
++        &home,
++        &["--host", "grok"],
++        Some(grok_event(&missing, "new", None).as_bytes()),
++        &[],
++    ));
++    assert!(
++        failed.contains("c3: hook check failed - cannot enter workspace '"),
++        "{failed}"
++    );
++    assert!(failed.contains(GROK_RULE_PREFIX), "{failed}");
++
++    let child = run_hook(
++        &elsewhere,
++        &home,
++        &["--host", "grok"],
++        Some(grok_event(&repo, "load", None).as_bytes()),
++        &[("C3_CHILD", "1")],
++    );
++    assert_eq!(child.status.code(), Some(0));
++    assert_eq!(String::from_utf8_lossy(&child.stdout).trim(), "{}");
++
++    let plain = run_hook(&repo, &home, &[], None, &[("GROK_SESSION_ID", "s")]);
++    let stdout = String::from_utf8_lossy(&plain.stdout);
++    assert_eq!(plain.status.code(), Some(0));
++    assert!(!stdout.contains("systemMessage"), "{stdout}");
++    assert!(stdout.contains("codex-consult: "), "{stdout}");
++
++    let _ = std::fs::remove_dir_all(&work);
++}
++
++#[test]
++fn c3_mcp_inside_a_c3_child_stays_read_only_under_grok_markers() {
++    let home = scratch("mcp");
++    let mut child = c3_cmd(&home)
++        .arg("mcp")
++        .env("C3_CHILD", "1")
++        .env("GROK_SESSION_ID", "g-1")
++        .env("GROK_AGENT", "1")
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::null())
++        .spawn()
++        .expect("spawn c3 mcp");
++    let mut stdin = child.stdin.take().unwrap();
++    let mut reader = BufReader::new(child.stdout.take().unwrap());
++    let send = |w: &mut std::process::ChildStdin, v: &Value| {
++        w.write_all(v.to_string().as_bytes()).unwrap();
++        w.write_all(b"\n").unwrap();
++        w.flush().unwrap();
++    };
++    let recv = |r: &mut BufReader<std::process::ChildStdout>| -> Value {
++        let mut line = String::new();
++        r.read_line(&mut line).unwrap();
++        serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("bad frame {line:?}: {e}"))
++    };
++    send(
++        &mut stdin,
++        &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }),
++    );
++    let list = recv(&mut reader);
++    let names: Vec<String> = list["result"]["tools"]
++        .as_array()
++        .unwrap()
++        .iter()
++        .map(|t| t["name"].as_str().unwrap().to_string())
++        .collect();
++    assert_eq!(
++        names,
++        vec![
++            "c3_providers",
++            "c3_status",
++            "c3_router_explain",
++            "c3_router_replay",
++            "c3_findings_list",
++            "c3_findings_stats",
++            "c3_scoreboard",
++            "c3_telemetry_status",
++            "c3_index_stats",
++            "c3_index_query",
++        ]
++    );
++    send(
++        &mut stdin,
++        &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
++            "params": { "name": "c3_finish_task", "arguments": { "status": "done", "message": "x" } } }),
++    );
++    let refused = recv(&mut reader);
++    assert_eq!(refused["result"]["isError"], true, "{refused}");
++    assert_eq!(
++        refused["result"]["content"][0]["text"],
++        "refused inside a C3 child (C3_CHILD is set)"
++    );
++    drop(stdin);
++    let _ = child.wait();
++    let _ = std::fs::remove_dir_all(&home);
++}
++
++#[test]
++fn the_plugin_wires_grok_over_the_shared_skills_and_leaves_claude_hooks() {
++    let plugin = plugin_dir();
++    let read = |rel: &str| -> Value {
++        let bytes = std::fs::read(plugin.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
++        serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("parse {rel}: {e}"))
++    };
++    let manifest = read(".grok-plugin/plugin.json");
++    assert_eq!(manifest["name"], "c3");
++    assert_eq!(manifest["skills"], "./skills");
++    assert_eq!(manifest["hooks"], "./hooks/grok.json");
++    assert_eq!(manifest["mcpServers"], "./mcp_config.json");
++    assert!(manifest.get("version").is_none(), "{manifest}");
++    assert!(plugin
++        .join("skills")
++        .join("coordinate")
++        .join("SKILL.md")
++        .is_file());
++    assert!(!plugin.join(".grok-plugin").join("skills").exists());
++    let hooks = read("hooks/grok.json");
++    let group = &hooks["hooks"]["SessionStart"][0];
++    assert_eq!(group["matcher"], "new|load");
++    let hook = &group["hooks"][0];
++    assert_eq!(hook["type"], "command");
++    assert_eq!(hook["command"], "c3");
++    assert_eq!(hook["args"], json!(["hook", "--host", "grok"]));
++    assert!(hook["timeout"].as_u64().is_some_and(|s| s > 0));
++    let rules: Vec<String> = std::fs::read_dir(plugin.join("rules"))
++        .unwrap()
++        .filter_map(|e| e.ok())
++        .map(|e| e.file_name().to_string_lossy().to_string())
++        .collect();
++    assert_eq!(rules, vec!["AGENTS.md".to_string()]);
++    let claude = read("hooks/hooks.json");
++    let command = claude["hooks"]["SessionStart"][0]["hooks"][0]["command"]
++        .as_str()
++        .unwrap();
++    assert!(command.starts_with("if command -v pwsh >/dev/null 2>&1; then "));
++    assert!(!command.contains("grok"));
++}
+diff --git a/crates/c3-core/src/host.rs b/crates/c3-core/src/host.rs
+index f71443c..eb9fa30 100644
+--- a/crates/c3-core/src/host.rs
++++ b/crates/c3-core/src/host.rs
+@@ -68,6 +68,16 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
+     "MUSE_SESSION_ID",
+     "MUSE_THREAD_ID",
+     "MUSE_TOOL_USE_ID",
++    // (grok host) Grok CLI session identity, plus the names a hook process is given.
++    // Exact names only: there is no `GROK_` prefix scrub, so operator settings
++    // (`GROK_HOME`, `GROK_PLUGIN_ROOT`, `GROK_PLUGIN_DATA`, `GROK_SANDBOX`,
++    // `GROK_AUTH_PATH`, `GROK_AGENT_DASHBOARD`, skill toggles, `XAI_API_KEY`) survive.
++    // No IPC environment variable was found; the leader socket is a file.
++    "GROK_SESSION_ID",
++    "GROK_AGENT",
++    "GROK_WORKSPACE_ROOT",
++    "GROK_HOOK_EVENT",
++    "GROK_HOOK_NAME",
+     // (zcode host) Z Code gives every command and hook it starts the same session id and workspace
+     // root under the `CLAUDE_` spelling as under `ZCODE_` (a plugin's MCP server: the workspace
+     // root only): its session id (`CLAUDE_CODE_SESSION_ID`, already above, and
+@@ -88,7 +98,10 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
+ /// session identity is scrubbed by the exact `MUSE_SESSION_ID` /
+ /// `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID` names above, never the whole `MUSE_` prefix, so
+ /// `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY`, and other operator settings survive;
+-/// Kimi Code likewise by its two exact `KIMI_CODE_*` names.
++/// Kimi Code likewise by its two exact `KIMI_CODE_*` names. Grok CLI likewise by the exact
++/// `GROK_SESSION_ID` / `GROK_AGENT` / `GROK_WORKSPACE_ROOT` / `GROK_HOOK_EVENT` /
++/// `GROK_HOOK_NAME` names above, never a `GROK_` prefix, so `GROK_HOME`, the plugin roots,
++/// `GROK_SANDBOX`, `GROK_AUTH_PATH` and `XAI_API_KEY` survive.
+ pub const HOST_MARKER_PREFIXES: &[&str] = &[
+     "CODEX_SANDBOX",
+     // The CLI launcher sets one package-manager flag for its own installation.
+@@ -141,17 +154,18 @@ pub fn host_marker_names() -> Vec<String> {
+ }
+ 
+ /// The coordinator host, from an env accessor:
+-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|unknown`.
++/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|unknown`.
+ /// 2. A Z Code marker (`ZCODE_SESSION_ID` or `ZCODE_PROJECT_DIR` non-empty) -> `zcode`.
+-/// 3. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
+-/// 4. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
+-/// 5. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
+-/// 6. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
+-/// 7. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
+-/// 8. `MUSE_SESSION_ID` non-empty -> `muse` (live Muse session markers are
++/// 3. A Grok CLI marker (`GROK_SESSION_ID` or `GROK_AGENT` non-empty) -> `grok`.
++/// 4. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
++/// 5. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
++/// 6. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
++/// 7. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
++/// 8. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
++/// 9. `MUSE_SESSION_ID` non-empty -> `muse` (live Muse session markers are
+ ///    `MUSE_SESSION_ID` / `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID`; `MUSE_RELEASE_INFO` and the
+ ///    provider keys `META_API_KEY` / `MODEL_API_KEY` are operator settings, never markers).
+-/// 9. Otherwise `unknown`.
++/// 10. Otherwise `unknown`.
+ ///
+ /// A set-but-empty variable is not a hint (PowerShell truthiness).
+ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
+@@ -164,6 +178,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
+             "qwen-code" => return "qwen-code",
+             "muse" => return "muse",
+             "zcode" => return "zcode",
++            "grok" => return "grok",
+             "unknown" => return "unknown",
+             _ => {}
+         }
+@@ -178,6 +193,14 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
+     if nonempty("ZCODE_SESSION_ID") || nonempty("ZCODE_PROJECT_DIR") {
+         return "zcode";
+     }
++    // (grok host) After Z Code, before every other host. A Grok session started inside Claude
++    // Code, Codex, Kimi, Qwen or Muse inherits those markers; the innermost host is the
++    // coordinator. A Grok session started inside Z Code is read as `zcode` unless `C3_HOST=grok`.
++    // `GROK_WORKSPACE_ROOT` and the hook names are scrubbed but are not host hints (a hook child
++    // is not the coordinator). `GROK_SANDBOX` alone is not a hint.
++    if nonempty("GROK_SESSION_ID") || nonempty("GROK_AGENT") {
++        return "grok";
++    }
+     let ai = get("AI_AGENT").unwrap_or_default();
+     if nonempty("CLAUDECODE")
+         || nonempty("CLAUDE_CODE_ENTRYPOINT")
+@@ -691,6 +714,7 @@ mod tests {
+             "qwen-code",
+             "muse",
+             "zcode",
++            "grok",
+             "unknown",
+         ] {
+             let env = |k: &str| match k {
+@@ -747,7 +771,8 @@ mod tests {
+             | "KIMI_CODE_SESSION_ID"
+             | "CODEX_SESSION_ID"
+             | "QWEN_CODE_SESSION_ID"
+-            | "MUSE_SESSION_ID" => Some("1".to_string()),
++            | "MUSE_SESSION_ID"
++            | "GROK_SESSION_ID" => Some("1".to_string()),
+             "ZCODE_SESSION_ID" => Some("z".to_string()),
+             _ => None,
+         };
+@@ -762,7 +787,41 @@ mod tests {
+         let host_zcode = |k: &str| (k == "C3_HOST").then(|| "zcode".to_string());
+         assert_eq!(coordinator_host_from(&host_zcode), "zcode");
+ 
+-        // 3. Claude Code markers (win over every later host's markers).
++        // 3. Grok markers win over every later host. Empty values, the hook/workspace names
++        // and operator settings are not hints.
++        let grok_id = |k: &str| (k == "GROK_SESSION_ID").then(|| "g".to_string());
++        assert_eq!(coordinator_host_from(&grok_id), "grok");
++        let grok_agent = |k: &str| (k == "GROK_AGENT").then(|| "1".to_string());
++        assert_eq!(coordinator_host_from(&grok_agent), "grok");
++        let grok_over = |k: &str| match k {
++            "CLAUDECODE"
++            | "ANTIGRAVITY_AGENT"
++            | "KIMI_CODE_SESSION_ID"
++            | "CODEX_SESSION_ID"
++            | "QWEN_CODE_SESSION_ID"
++            | "MUSE_SESSION_ID"
++            | "GROK_SESSION_ID" => Some("1".to_string()),
++            _ => None,
++        };
++        assert_eq!(coordinator_host_from(&grok_over), "grok");
++        let empty_grok = |k: &str| match k {
++            "GROK_SESSION_ID" | "GROK_AGENT" => Some(String::new()),
++            _ => None,
++        };
++        assert_eq!(coordinator_host_from(&empty_grok), "unknown");
++        let not_hints = |k: &str| match k {
++            "GROK_WORKSPACE_ROOT"
++            | "GROK_HOOK_EVENT"
++            | "GROK_HOOK_NAME"
++            | "GROK_SANDBOX"
++            | "GROK_PLUGIN_ROOT"
++            | "GROK_HOME"
++            | "XAI_API_KEY" => Some("x".to_string()),
++            _ => None,
++        };
++        assert_eq!(coordinator_host_from(&not_hints), "unknown");
++
++        // 4. Claude Code markers (win over every later host's markers).
+         let cc1 = |k: &str| match k {
+             "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => {
+                 Some("1".to_string())
+@@ -849,6 +908,7 @@ mod tests {
+             "qwen-code",
+             "muse",
+             "zcode",
++            "grok",
+         ] {
+             assert_eq!(
+                 build_coordinator(h, None).host_by.as_deref(),
+@@ -952,6 +1012,30 @@ mod tests {
+         // The Z.ai provider's settings are the operator's, not session markers.
+         assert!(!is_host_marker("ZAI_API_KEY"));
+         assert!(!is_host_marker("ZAI_BUSINESS_BASE_URL"));
++        // (grok host) session and hook identity are exact names. Operator settings, the
++        // plugin roots and the API key survive: there is no GROK_ prefix scrub.
++        for marker in [
++            "GROK_SESSION_ID",
++            "GROK_AGENT",
++            "GROK_WORKSPACE_ROOT",
++            "GROK_HOOK_EVENT",
++            "GROK_HOOK_NAME",
++        ] {
++            assert!(is_host_marker(marker), "{marker}");
++        }
++        for kept in [
++            "GROK_HOME",
++            "GROK_PLUGIN_ROOT",
++            "GROK_PLUGIN_DATA",
++            "GROK_SANDBOX",
++            "GROK_AUTH_PATH",
++            "GROK_AGENT_DASHBOARD",
++            "GROK_FOLDER_TRUST",
++            "XAI_API_KEY",
++            "GROK_CODE_XAI_API_KEY",
++        ] {
++            assert!(!is_host_marker(kept), "{kept} must survive the scrub");
++        }
+     }
+ 
+     #[test]
+diff --git a/crates/c3/src/budget/mod.rs b/crates/c3/src/budget/mod.rs
+index 75aaf1d..b55a0fd 100644
+--- a/crates/c3/src/budget/mod.rs
++++ b/crates/c3/src/budget/mod.rs
+@@ -5,9 +5,10 @@
+ //!
+ //! A [`BudgetWindow`] is one cap window of a plan: how much of it is used (`used_ratio`), how much
+ //! of its period has elapsed (`elapsed_ratio`), when it resets and where the reading came from.
+-//! Sources are tried per plan in order - openai codex rollouts, the kimi `/usages` endpoint, then
+-//! a hand-written snapshot the operator refreshes from the vendor's web console - and the first
+-//! that yields windows wins.
++//! Sources are tried per plan in order - openai codex rollouts, the kimi `/usages` endpoint, the
++//! z.ai quota endpoint, the muse and agy local probes, a grok engine's local `unified.jsonl`
++//! credits tail (`grok-log`), then a hand-written snapshot the operator refreshes from the vendor's
++//! web console - and the first that yields windows wins.
+ //!
+ //! The multiplier ([`budget_multiplier`]) gives a plan with lots of headroom (used far below
+ //! elapsed) a weight above 1 and a plan burning fast a weight below 1; the most constraining
+@@ -238,7 +239,15 @@ pub fn plan_windows(
+             return w;
+         }
+     }
+-    // 6. snapshot: a file the operator writes with `c3 budget set`.
++    // 6. grok: the local TUI credits tail (`~/.grok/logs/unified.jsonl`). No network. Only a
++    // plan that seats the grok engine reads it, so other plans never depend on that file.
++    if entries.iter().any(is_grok) {
++        let w = grok_log_windows(plan, now);
++        if !w.is_empty() {
++            return w;
++        }
++    }
++    // 7. snapshot: a file the operator writes with `c3 budget set`.
+     snapshot_windows(plan, now)
+ }
+ 
+@@ -391,6 +400,127 @@ fn is_agy(e: &RosterEntry) -> bool {
+     e.engine.eq_ignore_ascii_case("agy")
+ }
+ 
++/// A roster entry on the xAI Grok CLI (`grok`) engine. The coordinator host id is also `grok`;
++/// this predicate keys off the reviewer engine, which is what spends the weekly credits window.
++fn is_grok(e: &RosterEntry) -> bool {
++    e.engine.eq_ignore_ascii_case("grok")
++}
++
++/// The Grok TUI credits log: `$GROK_HOME/logs/unified.jsonl` when `GROK_HOME` is set and
++/// non-empty, else `%USERPROFILE%\.grok\logs\unified.jsonl` on Windows (`USERPROFILE` only)
++/// and `$HOME/.grok/logs/unified.jsonl` elsewhere.
++fn grok_unified_log_path() -> Option<PathBuf> {
++    let root = std::env::var("GROK_HOME")
++        .ok()
++        .filter(|s| !s.trim().is_empty())
++        .map(PathBuf::from)
++        .or_else(|| {
++            #[cfg(windows)]
++            {
++                std::env::var("USERPROFILE")
++                    .ok()
++                    .filter(|s| !s.is_empty())
++                    .map(|h| PathBuf::from(h).join(".grok"))
++            }
++            #[cfg(not(windows))]
++            {
++                std::env::var("HOME")
++                    .ok()
++                    .filter(|s| !s.is_empty())
++                    .map(|h| PathBuf::from(h).join(".grok"))
++            }
++        })?;
++    Some(root.join("logs").join("unified.jsonl"))
++}
++
++fn grok_log_windows(plan: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
++    let Some(path) = grok_unified_log_path() else {
++        return Vec::new();
++    };
++    grok_log_windows_at(&path, plan, now)
++}
++
++/// The weekly credits window from a Grok `unified.jsonl`, or empty when the file is missing
++/// or holds no open weekly reading. The last ~1 MiB is read; a cut lands on a line boundary.
++pub(crate) fn grok_log_windows_at(
++    path: &Path,
++    plan: &str,
++    now: DateTime<Utc>,
++) -> Vec<BudgetWindow> {
++    use std::io::{Read, Seek, SeekFrom};
++    let mut file = match std::fs::File::open(path) {
++        Ok(f) => f,
++        Err(_) => return Vec::new(),
++    };
++    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
++    let start = len.saturating_sub(1024 * 1024);
++    if file.seek(SeekFrom::Start(start)).is_err() {
++        return Vec::new();
++    }
++    let mut buf = String::new();
++    if file.read_to_string(&mut buf).is_err() {
++        return Vec::new();
++    }
++    let body = if start > 0 {
++        buf.split_once('\n').map(|(_, rest)| rest).unwrap_or("")
++    } else {
++        buf.as_str()
++    };
++    windows_from_grok_log(body, plan, now)
++}
++
++/// Parse a Grok credits log. The last line whose message is `billing: fetched credits config`,
++/// whose `creditUsagePercent` is a number in `0..=100`, and whose `currentPeriod.type` is
++/// `USAGE_PERIOD_TYPE_WEEKLY` with `end` still ahead of `now`, wins. A period that has already
++/// ended is skipped so an older open period can apply. No network.
++pub(crate) fn windows_from_grok_log(
++    body: &str,
++    plan: &str,
++    now: DateTime<Utc>,
++) -> Vec<BudgetWindow> {
++    let mut found: Vec<BudgetWindow> = Vec::new();
++    for line in body.lines() {
++        if let Some(window) = grok_log_line_window(line, plan, now) {
++            found.push(window);
++        }
++    }
++    found.into_iter().next_back().into_iter().collect()
++}
++
++fn grok_log_line_window(line: &str, plan: &str, now: DateTime<Utc>) -> Option<BudgetWindow> {
++    let v: Value = serde_json::from_str(line).ok()?;
++    if v.get("msg")?.as_str()? != "billing: fetched credits config" {
++        return None;
++    }
++    let config = v.get("ctx")?.get("config")?;
++    let percent = config.get("creditUsagePercent")?.as_f64()?;
++    if !(0.0..=100.0).contains(&percent) {
++        return None;
++    }
++    let period = config.get("currentPeriod")?;
++    if period.get("type")?.as_str()? != "USAGE_PERIOD_TYPE_WEEKLY" {
++        return None;
++    }
++    let resets_at = parse_when(period.get("end")?.as_str()?)?.with_timezone(&Utc);
++    if resets_at <= now {
++        return None;
++    }
++    let observed_at = parse_when(v.get("ts")?.as_str()?)?.with_timezone(&Utc);
++    let period_secs = 7.0 * 86_400.0;
++    Some(BudgetWindow {
++        plan: plan.to_string(),
++        name: "week".to_string(),
++        used_ratio: percent / 100.0,
++        elapsed_ratio: elapsed_ratio(resets_at, period_secs, now),
++        period_secs,
++        resets_at,
++        source: "grok-log".to_string(),
++        observed_at,
++        stale: (now - observed_at).num_days() > STALE_DAYS,
++        fresh: observed_fresh(observed_at, now),
++    })
++}
++
+ /// The `agy usage` quota group a roster model draws from.
+ fn agy_model_group(model: &str) -> &'static str {
+     let lower = model.trim().to_ascii_lowercase();
+diff --git a/crates/c3/src/budget/tests.rs b/crates/c3/src/budget/tests.rs
+index 8ef3924..1d79783 100644
+--- a/crates/c3/src/budget/tests.rs
++++ b/crates/c3/src/budget/tests.rs
+@@ -795,3 +795,149 @@ fn agy_cache_plan_isolates_accounts_and_runs_launcher() {
+     std::env::remove_var("CODEX_HOME");
+     let _ = std::fs::remove_dir_all(&dir);
+ }
++
++fn grok_credits_line(percent: &str, kind: &str, end: &str, ts: &str) -> String {
++    format!(
++        r#"{{"msg":"billing: fetched credits config","ts":"{ts}","ctx":{{"config":{{"creditUsagePercent":{percent},"currentPeriod":{{"type":"{kind}","end":"{end}"}}}}}}}}"#
++    )
++}
++
++#[test]
++fn grok_log_keeps_the_last_open_weekly_reading() {
++    let now = utc("2026-12-07T12:00:00Z");
++    let open_end = "2026-12-14T00:00:00Z";
++    let ended = "2026-12-01T00:00:00Z";
++    let body = [
++        grok_credits_line(
++            "10",
++            "USAGE_PERIOD_TYPE_WEEKLY",
++            open_end,
++            "2026-12-07T10:00:00Z",
++        ),
++        grok_credits_line(
++            "80",
++            "USAGE_PERIOD_TYPE_MONTHLY",
++            open_end,
++            "2026-12-07T11:00:00Z",
++        ),
++        grok_credits_line(
++            "40",
++            "USAGE_PERIOD_TYPE_WEEKLY",
++            ended,
++            "2026-12-07T11:30:00Z",
++        ),
++        grok_credits_line(
++            "150",
++            "USAGE_PERIOD_TYPE_WEEKLY",
++            open_end,
++            "2026-12-07T11:40:00Z",
++        ),
++        grok_credits_line(
++            "25.5",
++            "USAGE_PERIOD_TYPE_WEEKLY",
++            open_end,
++            "2026-12-07T11:50:00Z",
++        ),
++        r#"{"msg":"something else"}"#.to_string(),
++    ]
++    .join("\n");
++    let windows = windows_from_grok_log(&body, "xai", now);
++    assert_eq!(windows.len(), 1);
++    let w = &windows[0];
++    assert_eq!(w.source, "grok-log");
++    assert_eq!(w.name, "week");
++    assert_eq!(w.plan, "xai");
++    assert!((w.used_ratio - 0.255).abs() < 1e-9);
++    assert_eq!(w.period_secs, 7.0 * 86_400.0);
++    assert!(w.fresh);
++    assert!(!w.stale);
++    assert!(w.resets_at > now);
++    // An ended period after the open one is skipped, so the earlier open reading remains.
++    let ended_last = format!(
++        "{}\n{}",
++        grok_credits_line(
++            "25.5",
++            "USAGE_PERIOD_TYPE_WEEKLY",
++            open_end,
++            "2026-12-07T11:50:00Z"
++        ),
++        grok_credits_line(
++            "90",
++            "USAGE_PERIOD_TYPE_WEEKLY",
++            ended,
++            "2026-12-07T11:55:00Z"
++        ),
++    );
++    let older = windows_from_grok_log(&ended_last, "xai", now);
++    assert_eq!(older.len(), 1);
++    assert!((older[0].used_ratio - 0.255).abs() < 1e-9);
++    assert!(windows_from_grok_log("", "xai", now).is_empty());
++    assert!(windows_from_grok_log(
++        &grok_credits_line(
++            "-1",
++            "USAGE_PERIOD_TYPE_WEEKLY",
++            open_end,
++            "2026-12-07T11:50:00Z"
++        ),
++        "xai",
++        now
++    )
++    .is_empty());
++}
++
++#[test]
++fn grok_log_windows_at_reads_a_temp_file_and_not_other_engines() {
++    let _guard = ENV_LOCK.lock().unwrap();
++    let dir = std::env::temp_dir().join(format!(
++        "c3-grok-log-{}-{}",
++        std::process::id(),
++        std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .map(|d| d.as_nanos())
++            .unwrap_or(0)
++    ));
++    std::fs::create_dir_all(dir.join("logs")).unwrap();
++    let path = dir.join("logs").join("unified.jsonl");
++    let now = utc("2026-12-07T12:00:00Z");
++    std::fs::write(
++        &path,
++        grok_credits_line(
++            "12",
++            "USAGE_PERIOD_TYPE_WEEKLY",
++            "2026-12-14T00:00:00Z",
++            "2026-12-07T11:00:00Z",
++        ),
++    )
++    .unwrap();
++    let from_file = grok_log_windows_at(&path, "xai", now);
++    assert_eq!(from_file.len(), 1);
++    assert_eq!(from_file[0].source, "grok-log");
++    assert!((from_file[0].used_ratio - 0.12).abs() < 1e-9);
++
++    let prev = std::env::var("GROK_HOME").ok();
++    std::env::set_var("GROK_HOME", &dir);
++    let grok = RosterEntry {
++        provider: "xai".into(),
++        engine: "grok".into(),
++        model: "grok".into(),
++        plan: "xai".into(),
++        ..Default::default()
++    };
++    let seated = plan_windows("xai", &[grok], now, false);
++    assert_eq!(seated.len(), 1);
++    assert_eq!(seated[0].source, "grok-log");
++    let other = RosterEntry {
++        provider: "otherlab".into(),
++        engine: "claude".into(),
++        model: "other".into(),
++        plan: "other".into(),
++        ..Default::default()
++    };
++    let untouched = plan_windows("other", &[other], now, false);
++    assert!(untouched.iter().all(|w| w.source != "grok-log"));
++    match prev {
++        Some(v) => std::env::set_var("GROK_HOME", v),
++        None => std::env::remove_var("GROK_HOME"),
++    }
++    let _ = std::fs::remove_dir_all(&dir);
++}
+diff --git a/crates/c3/src/cli/hook.rs b/crates/c3/src/cli/hook.rs
+index fd9ff79..90a40fc 100644
+--- a/crates/c3/src/cli/hook.rs
++++ b/crates/c3/src/cli/hook.rs
+@@ -25,6 +25,7 @@ pub struct HookArgs {
+     /// Hook protocol. Auto, Claude Code and Qwen Code print plain lines (`qwen-code` reads
+     /// stdin JSON, enters `cwd` and appends the Qwen waiting rule). Antigravity emits
+     /// `injectSteps`. Kimi Code, Codex CLI and Z Code emit SessionStart `additionalContext`.
++    /// Grok CLI emits one top-level `systemMessage`.
+     #[arg(long, value_enum, default_value_t = crate::hook::HookHost::Auto)]
+     pub host: crate::hook::HookHost,
+ }
+diff --git a/crates/c3/src/consult/detach.rs b/crates/c3/src/consult/detach.rs
+index 4cdca0d..fceaf2e 100644
+--- a/crates/c3/src/consult/detach.rs
++++ b/crates/c3/src/consult/detach.rs
+@@ -718,7 +718,10 @@ pub fn start_detached_run(
+     if warnings.iter().any(|w| w == test_mode_line) {
+         println!("WARNING: {test_mode_line}");
+     }
+-    if !matches!(host, "antigravity" | "codex" | "muse") {
++    // Grok's `/compact` is the operator's slash command. Compaction does not re-run
++    // SessionStart, and PreCompact/PostCompact drop `systemMessage`, so the hook cannot
++    // rehydrate: omit the agent-directed hint, as for Codex and Muse.
++    if !matches!(host, "antigravity" | "codex" | "muse" | "grok") {
+         // (R30 wave-boundary compaction) one stderr hint so the coordinator compacts its context
+         // right here, at the wave boundary, instead of mid-review. The background is already
+         // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`
+diff --git a/crates/c3/src/hook/mod.rs b/crates/c3/src/hook/mod.rs
+index 7adf568..dd2926a 100644
+--- a/crates/c3/src/hook/mod.rs
++++ b/crates/c3/src/hook/mod.rs
+@@ -72,6 +72,23 @@ pub const ZCODE_WAITING_RULE: &str = "c3: WAITING RULE (Z Code host). Run consul
+ /// command that printed it names its own `--status` line.
+ pub const ZCODE_WAITING_NOTICE: &str = "waiting rule (Z Code): a --detach child outlives this command (it ends with the Z Code app) - come back with the printed --status command, or run --wait as a background command and end your turn; do not poll or set cache-warming timers";
+ 
++/// (grok host) The Grok SessionStart waiting rule appended after the computed hook lines.
++/// Grok's native wait is a background shell command (`block_until_ms` 0), whose completion
++/// is delivered to the session. `/compact` is the operator's command: compaction does not
++/// re-run SessionStart, and `PreCompact` / `PostCompact` drop `systemMessage`, so this hook
++/// cannot rehydrate.
++pub const GROK_WAITING_RULE: &str = "c3: WAITING RULE (Grok host). Run consultations, panels, and c3 work without --detach as a background shell command (block_until_ms 0) and end your turn: Grok calls you back when it exits. A --detach child outlives its command and is not delivered automatically - come back with --status, or run --wait as a background command. /compact is the operator's command and SessionStart does not rehydrate after it: resume from the recorded detach id. Do not poll in a loop and do not set cache-warming timers.";
++
++/// (grok host) The detach waiting notice. On Windows the tool shell sits in its own
++/// kill-on-close Job (breakaway refused). Measured live: the Job is not closed when the
++/// command returns, so a `--detach` child survives that command and later commands, and
++/// ends when the Job handle closes. It is not a background shell command, so Grok does not
++/// deliver its completion. On Unix the child runs in its own process group.
++#[cfg(windows)]
++pub const GROK_WAITING_NOTICE: &str = "waiting rule (Grok): prefer running c3 consult / c3 work without --detach as a background shell command (block_until_ms 0) - Grok delivers its completion to this session. A --detach child survives the launching command (Windows: breakaway is denied, and this command's kill-on-close Job stays open after the command returns) but is not that command, so nothing wakes you when it finishes, and it ends when that Job closes: come back with the printed --status command, or run --wait as a background command. /compact is the operator's command and SessionStart does not rehydrate after it: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
++#[cfg(not(windows))]
++pub const GROK_WAITING_NOTICE: &str = "waiting rule (Grok): prefer running c3 consult / c3 work without --detach as a background shell command (block_until_ms 0) - Grok delivers its completion to this session. A --detach child survives this command's exit (it runs in its own process group) but is not that command, so nothing wakes you when it finishes: come back with the printed --status command, or run --wait as a background command. /compact is the operator's command and SessionStart does not rehydrate after it: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
++
+ /// The visible note printed where a detached run begins when the caller's Windows Job object
+ /// forbade `CREATE_BREAKAWAY_FROM_JOB`: the child stays in that Job and ends when it closes.
+ /// `None` when breakaway succeeded (or there is no Job), so nothing is printed.
+@@ -89,6 +106,7 @@ pub fn waiting_notice(host: &str) -> &'static str {
+         "codex" => CODEX_WAITING_NOTICE,
+         "qwen-code" => QWEN_WAITING_NOTICE,
+         "zcode" => ZCODE_WAITING_NOTICE,
++        "grok" => GROK_WAITING_NOTICE,
+         _ => WAITING_NOTICE,
+     }
+ }
+@@ -108,6 +126,9 @@ pub enum HookHost {
+     QwenCode,
+     /// (zcode host) Z Code: the same SessionStart lines as ONE `hookSpecificOutput` JSON line.
+     Zcode,
++    /// (grok host) Grok CLI: the same SessionStart lines as ONE top-level `systemMessage`.
++    #[value(name = "grok")]
++    Grok,
+ }
+ 
+ /// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
+@@ -135,7 +156,10 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
+ /// rule, and prints plain lines - Qwen Code injects SessionStart stdout as context; `zcode` reads
+ /// bounded stdin JSON the same way and answers with ONE `hookSpecificOutput` JSON line, because Z
+ /// Code takes a hook's context from JSON only and drops plain text - the event's `source` wins
+-/// over `--source` when it is one Z Code names).
++/// over `--source` when it is one Z Code names). `grok` reads bounded stdin the same way, takes
++/// the workspace from `cwd` or `workspaceRoot`, honours only the sources `new` and `load` (neither
++/// adds the R30 line; `--source` is the fallback when the event names neither), and answers with
++/// ONE `{"systemMessage":...}` line — the only field a Grok SessionStart hook's reply is read for.
+ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
+     match host {
+         HookHost::Auto | HookHost::ClaudeCode => {
+@@ -189,6 +213,7 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
+                 ZCODE_WAITING_RULE,
+             )
+         }),
++        HookHost::Grok => run_grok(collab_dir, explain_command, source),
+     }
+ }
+ 
+@@ -289,6 +314,11 @@ fn antigravity_json_line(message: &str) -> String {
+     .to_string()
+ }
+ 
++/// (grok host) SessionStart is observe-only and reads only a top-level `systemMessage`.
++fn grok_json_line(message: &str) -> String {
++    serde_json::json!({ "systemMessage": message }).to_string()
++}
++
+ fn context_json_line(message: &str) -> String {
+     serde_json::json!({
+         "hookSpecificOutput": {
+@@ -465,6 +495,57 @@ fn zcode_hook_source(event: &HookEvent) -> Option<String> {
+     HOOK_SOURCES.contains(&s.as_str()).then_some(s)
+ }
+ 
++/// (grok host) The SessionStart sources Grok names. Claude's `startup|resume|clear|compact`
++/// never match a Grok matcher, and neither of these adds the R30 re-hydration line.
++const GROK_HOOK_SOURCES: [&str; 2] = ["new", "load"];
++
++/// (grok host) `new` or `load`, lower-cased; `None` when the event names neither, so the hook
++/// falls back to `--source`.
++fn grok_hook_source(event: &HookEvent) -> Option<String> {
++    let s = extract_hook_source(event)?.to_ascii_lowercase();
++    GROK_HOOK_SOURCES.contains(&s.as_str()).then_some(s)
++}
++
++/// (grok host) Workspace for the Grok hook: the shared `cwd` / `workspacePaths[0]` resolution,
++/// else Grok's `workspaceRoot`. The shared helper is unchanged for the other hosts.
++fn grok_hook_cwd(event: &HookEvent) -> Result<Option<String>, String> {
++    if let Some(dir) = extract_hook_cwd(event)? {
++        return Ok(Some(dir));
++    }
++    Ok(hook_field(event, "workspaceRoot")?.map(str::to_string))
++}
++
++/// `c3 hook --host grok`. Inside a C3 child it prints `{}` and returns. Otherwise it reads
++/// bounded stdin, enters the workspace, appends the Grok waiting rule (on failure too) and
++/// prints one `systemMessage` line. Always exits 0.
++fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
++    if crate::engines::in_c3_child() {
++        println!("{{}}");
++        return 0;
++    }
++    let message = (|| -> Result<String, String> {
++        let event = read_hook_object()?;
++        let cwd = grok_hook_cwd(&event)?;
++        let source = grok_hook_source(&event).unwrap_or_else(|| cli_source.to_string());
++        message_around_pointer(
++            collab_dir,
++            cwd.as_deref(),
++            &pointer_line_with_skill(explain_command, "c3:coordinate"),
++            &source,
++            GROK_WAITING_RULE,
++        )
++    })();
++    let message = match message {
++        Ok(text) => text,
++        Err(reason) => format!(
++            "c3: hook check failed - {}\n{GROK_WAITING_RULE}",
++            one_line(&reason)
++        ),
++    };
++    println!("{}", grok_json_line(&message));
++    0
++}
++
+ /// `c3 hook --host qwen-code`: Qwen Code's SessionStart hook stdout is injected as context
+ /// (a plain-text context event, as Claude Code's), so this prints the plain hook lines plus the
+ /// Qwen waiting rule. Reads the hook input JSON (bounded, non-blocking), enters its `cwd`, and
+@@ -980,6 +1061,23 @@ mod tests {
+         assert!(waiting_notice("zcode").contains("--wait as a background command"));
+         assert!(!waiting_notice("zcode").contains("ScheduleWakeup"));
+         assert!(!waiting_notice("zcode").contains("run_command"));
++        // (grok host) prefer a background shell command. /compact is named only as the
++        // operator's command that does not rehydrate; the detach path omits the R30 hint.
++        assert_eq!(waiting_notice("grok"), GROK_WAITING_NOTICE);
++        assert!(waiting_notice("grok").contains("block_until_ms 0"));
++        assert!(waiting_notice("grok").contains("without --detach"));
++        assert!(waiting_notice("grok").contains("SessionStart does not rehydrate"));
++        assert!(!waiting_notice("grok").contains("ScheduleWakeup"));
++        assert!(!waiting_notice("grok").contains("compact now"));
++        if cfg!(windows) {
++            assert!(waiting_notice("grok").contains("breakaway is denied"));
++            assert!(waiting_notice("grok").contains("kill-on-close"));
++        } else {
++            assert!(waiting_notice("grok").contains("its own process group"));
++            assert!(!waiting_notice("grok").contains("Windows"));
++        }
++        assert!(GROK_WAITING_RULE.starts_with("c3: "));
++        assert!(!GROK_WAITING_RULE.contains("ScheduleWakeup"));
+     }
+ 
+     #[test]
+diff --git a/crates/c3/tests/scrub_markers.rs b/crates/c3/tests/scrub_markers.rs
+index 33319fb..fc5c80a 100644
+--- a/crates/c3/tests/scrub_markers.rs
++++ b/crates/c3/tests/scrub_markers.rs
+@@ -120,6 +120,15 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+         // hint of a Z Code session and is never swept.
+         "ZAI_API_KEY",
+         "ZAI_BUSINESS_BASE_URL",
++        // (grok host) operator settings and the API key. Session identity is seeded from
++        // HOST_MARKER_NAMES; these must not be.
++        "GROK_HOME",
++        "GROK_PLUGIN_ROOT",
++        "GROK_PLUGIN_DATA",
++        "GROK_SANDBOX",
++        "GROK_AUTH_PATH",
++        "GROK_AGENT_DASHBOARD",
++        "XAI_API_KEY",
+     ];
+     for name in markers.iter().map(String::as_str).chain(kept) {
+         std::env::set_var(name, "seeded");
+diff --git a/docs/hosts.md b/docs/hosts.md
+index a6eae62..76a6513 100644
+--- a/docs/hosts.md
++++ b/docs/hosts.md
+@@ -1,20 +1,21 @@
+ # Coordinator hosts
+ 
+-Claude Code (`claude-code`), Antigravity (`antigravity`), Kimi Code (`kimi-code`), Codex CLI (`codex`), Qwen Code (`qwen-code`), Muse Code (`muse`), and Z Code (`zcode`) can coordinate consultations, panels, and `c3 work` runs. A plain shell defaults to `unknown`.
++Claude Code (`claude-code`), Antigravity (`antigravity`), Kimi Code (`kimi-code`), Codex CLI (`codex`), Qwen Code (`qwen-code`), Muse Code (`muse`), Z Code (`zcode`), and Grok CLI (`grok`) can coordinate consultations, panels, and `c3 work` runs. A plain shell defaults to `unknown`.
+ 
+ ## Host detection
+ 
+ `c3_core::host::coordinator_host_from` resolves the coordinator host in this order:
+ 
+-1. `C3_HOST`, when set to one of `claude-code`, `antigravity`, `kimi-code`, `codex`, `qwen-code`, `muse`, `zcode`, or `unknown` (matched as written).
++1. `C3_HOST`, when set to one of `claude-code`, `antigravity`, `kimi-code`, `codex`, `qwen-code`, `muse`, `zcode`, `grok`, or `unknown` (matched as written).
+ 2. Z Code markers (`ZCODE_SESSION_ID` or `ZCODE_PROJECT_DIR` non-empty) → `zcode`. They come before the other hosts' markers: only Z Code sets them, while `CLAUDECODE` and the `ANTIGRAVITY_*` / `KIMI_CODE_*` names can be inherited by a session started inside those hosts - there the innermost host is the coordinator. Two names, because a Z Code plugin's MCP server is given the workspace root but no session id. No other `ZCODE_*` name is a hint (a user may set one, such as `ZCODE_HTTP_PROXY`, outside any Z Code session).
+-3. Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` non-empty, or `AI_AGENT` starting with `claude-code`) → `claude-code`.
+-4. Antigravity markers (`ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty) → `antigravity`.
+-5. Kimi Code markers (`KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty) → `kimi-code`.
+-6. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty → `codex`.
+-7. Qwen Code markers (`QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty) → `qwen-code`.
+-8. `MUSE_SESSION_ID` non-empty → `muse`.
+-9. Otherwise → `unknown`.
++3. Grok CLI markers (`GROK_SESSION_ID` or `GROK_AGENT` non-empty) → `grok`. They come after Z Code and before every other host, so a Grok session that inherited Claude Code, Codex, Kimi, Qwen or Muse markers is still `grok`. A Grok session started inside Z Code is read as `zcode` unless `C3_HOST=grok`. `GROK_WORKSPACE_ROOT`, `GROK_HOOK_EVENT` and `GROK_HOOK_NAME` are scrubbed but are not host hints. `GROK_SANDBOX` alone is not a hint. An empty value never counts.
++4. Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` non-empty, or `AI_AGENT` starting with `claude-code`) → `claude-code`.
++5. Antigravity markers (`ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty) → `antigravity`.
++6. Kimi Code markers (`KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty) → `kimi-code`.
++7. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty → `codex`.
++8. Qwen Code markers (`QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty) → `qwen-code`.
++9. `MUSE_SESSION_ID` non-empty → `muse`.
++10. Otherwise → `unknown`.
+ 
+ Kimi documents the two `KIMI_CODE_*` markers on every Bash execution. They are session/workspace identity, unlike operator settings such as `KIMI_CODE_HOME`. If a host wrapper does not expose the documented markers, set `C3_HOST=kimi-code` explicitly; an empty marker never counts as a hint.
+ 
+@@ -26,7 +27,7 @@ Every consultation ledger entry records `coordinator.host`, `host_by` (`markers`
+ 
+ Reviewer and worker children (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `c3 work`, and launcher probes) must never inherit the coordinator's session identity, messaging sockets, or language-server credentials:
+ 
+-- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` markers plus `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`, the bare `QWEN_CODE` flag, and the Muse session identity names `MUSE_SESSION_ID`, `MUSE_THREAD_ID`, and `MUSE_TOOL_USE_ID` (audited live in a Muse session on Windows; names only, never values), and the two names a Z Code session exports under the `CLAUDE_` spelling: `CLAUDE_PROJECT_DIR` and `CLAUDE_SESSION_ID` (without them a `claude` reviewer would take the coordinator's workspace for its own project directory).
++- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` markers plus `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`, the bare `QWEN_CODE` flag, and the Muse session identity names `MUSE_SESSION_ID`, `MUSE_THREAD_ID`, and `MUSE_TOOL_USE_ID` (audited live in a Muse session on Windows; names only, never values), the two names a Z Code session exports under the `CLAUDE_` spelling: `CLAUDE_PROJECT_DIR` and `CLAUDE_SESSION_ID` (without them a `claude` reviewer would take the coordinator's workspace for its own project directory), and the Grok CLI names `GROK_SESSION_ID`, `GROK_AGENT`, `GROK_WORKSPACE_ROOT`, `GROK_HOOK_EVENT`, and `GROK_HOOK_NAME` (audited live in a Grok CLI session on Windows; names only). There is no `GROK_` prefix: `GROK_HOME`, `GROK_PLUGIN_ROOT`, `GROK_PLUGIN_DATA`, `GROK_SANDBOX`, `GROK_AUTH_PATH`, `GROK_AGENT_DASHBOARD`, and `XAI_API_KEY` stay. No IPC environment variable was found; the leader socket is a file (`~/.grok/leader.sock`).
+ - `HOST_MARKER_PREFIXES` removes `CODEX_SANDBOX`, `CODEX_MANAGED_BY_`, `BROWSER_USE_ACCESS_`, `ZCODE_`, `ANTIGRAVITY_`, and `QWEN_CODE_` (so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, `QWEN_CODE_SESSION_ID`, `QWEN_CODE_AGENT_ID`, `QWEN_CODE_PROMPT_ID`, `QWEN_CODE_LAUNCHER_PID`, `QWEN_CODE_PROJECT_DIR`, `QWEN_CODE_MODEL_IDENTITY`, managed-npm pins, etc. never leak into children). The whole `ZCODE_` prefix is swept too - `ZCODE_SESSION_ID`, `ZCODE_PROJECT_DIR`, Z Code's own plugin roots (`ZCODE_PLUGIN_ROOT`, `ZCODE_PLUGIN_DATA`) and every build or provider-config name a live Z Code session was read to export.
+ - There is deliberately no `KIMI_` or `MUSE_` prefix scrub. `KIMI_API_KEY`, `KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`, `KIMI_VERSION`, `MUSE_RELEASE_INFO`, `META_API_KEY` / `MODEL_API_KEY`, and `~/.config/muse/auth.json` are **kept**, as are `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_CODE_USE_BEDROCK`, and API keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`, …). So is the Z.ai provider's own configuration (`ZAI_API_KEY`, `ZAI_BUSINESS_BASE_URL`, `ZAI_OAUTH_*`): it is the operator's, not a session marker. The plugin roots Z Code spells the Claude Code way (`CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA`) stay as on every host; only their `ZCODE_` twins are markers.
+ - Scrubbed variable **names** (never values) are recorded in the ledger's `child_env_scrubbed` field.
+@@ -43,7 +44,11 @@ An Antigravity reviewer can load C3 from a global plugin. A Codex reviewer can l
+ - `tools/list` exposes only the read-only inspection tools (`c3_providers`, `c3_status`, `c3_router_explain`, `c3_router_replay`, `c3_findings_list`, `c3_findings_stats`, `c3_scoreboard`, `c3_telemetry_status`, `c3_index_stats`, `c3_index_query`).
+ - `tools/call` on any other tool returns an MCP error: `refused inside a C3 child (C3_CHILD is set)`.
+ 
+-The mark decides whatever host started the run: inside a C3 child that still carries a Z Code session's markers the server is as read-only.
++The mark decides whatever host started the run: inside a C3 child that still carries a Z Code or Grok session's markers the server is as read-only.
++
++### Grok reviewer isolation
++
++C3 also uses `grok` as a reviewer engine (`crates/c3/src/engines/grok.rs`). That child is started with `C3_CHILD=1`, the coordinator's Grok session names removed, and a read-only argv (`--permission-mode dontAsk`, no write tools, no subagents). The prompt carries `REVIEWER_NOT_COORDINATOR`. Grok still loads the repository's `AGENTS.md`; the reviewer prompt tells it to ignore coordinator instructions. A `c3 mcp` server loaded into that child lists the ten inspection tools and refuses a write call. The engine name `grok` and the coordinator host id `grok` are different roles of the same string.
+ 
+ ## Hook format (`c3 hook`)
+ 
+@@ -53,10 +58,15 @@ The mark decides whatever host started the run: inside a C3 child that still car
+ - **Codex CLI (`c3 hook --host codex`)** reads the native SessionStart event from stdin. It resolves the workspace from `cwd`, uses the event's `source` for compact recovery and emits one JSON line with `hookSpecificOutput.hookEventName = SessionStart` and the hook lines in `additionalContext`.
+ - **Qwen Code (`c3 hook --host qwen-code`)**: invoked via `plugin/hooks/qwen.json` (declared in `plugin/qwen-extension.json`; SessionStart stdout is injected as context). Inside `C3_CHILD`, it prints nothing and exits `0`. Otherwise it reads bounded stdin JSON (`session_id`, `cwd`, `hook_event_name`, `source`, `model`, `permission_mode`), enters `cwd`, computes the hook lines for `source` (`startup`/`resume`/`compact` — Qwen Code fires `SessionStart` with `source: "compact"` after `/compress`, so the R30 re-hydration line applies) using the `c3:coordinate` skill name, appends the Qwen waiting rule, and prints plain lines.
+ - **Z Code (`c3 hook --host zcode`)**: declared by `plugin/.zcode-plugin/plugin.json` through `plugin/hooks/zcode.json`, as a `process` hook - an argument vector with no shell, the same under Git Bash and under cmd.exe. Z Code validates a hook's stdout against a strict schema and takes the session's context from JSON only: plain text is dropped without an error, and a non-zero exit is a failed hook. `c3 hook --host zcode` reads bounded stdin JSON as the other JSON hosts do (Z Code names the workspace `cwd` and the source `startup`, `resume`, `clear` or `compact`), switches to that `cwd`, computes the startup lines - the R30 re-hydration line included when the event's `source` is `compact` (`--source` counts only when the event names no source Z Code knows) - with the pointer naming the `c3:coordinate` skill and a command both of Z Code's shells run, appends the Z Code waiting rule, and prints one `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<lines joined by \\n>"}}` line.
++- **Grok CLI (`c3 hook --host grok`)**: declared by `plugin/.grok-plugin/plugin.json` through `plugin/hooks/grok.json`, as a `command` hook with an `args` array (no shell). SessionStart is observe-only and reads only a top-level `systemMessage`. The matcher is `new|load` (`new` covers a fresh session, including `/new` and `/clear`; `load` covers `--resume` / `--continue`). Claude's `startup|resume|clear|compact` never match. `c3 hook --host grok` reads bounded stdin JSON, enters `cwd` or else `workspaceRoot`, computes the startup lines with the `c3:coordinate` skill, appends the Grok waiting rule, and prints one `{"systemMessage":"<lines joined by \\n>"}` line. Sources `new` and `load` do not add the R30 line. `--source` is the fallback when the event names neither; a bare `--source compact` can still emit the shared compaction line inside `systemMessage`. Compaction itself fires only `PreCompact` / `PostCompact`, which drop `systemMessage`, so the shipped hook cannot rehydrate after `/compact`. Inside `C3_CHILD` it prints `{}` and exits 0. A failure still exits 0, and `systemMessage` contains `c3: hook check failed - ...` plus the waiting rule.
+ 
+ The Kimi manifest fields, root-relative `./` paths, inline MCP/hooks, hook event/command fields, and 20-second timeout follow Kimi's official [plugin](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html) and [hook](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html) documentation. The integration test checks the emitted payload against that documented contract; installing the managed plugin remains a separate host-level check. The Z Code hook's fields follow Z Code's own hook schema, read from its session code: a `process` entry (`type`, `command`, `args`, `timeoutMs`, `statusMessage`) under a `|` matcher, in a `{"hooks":{"SessionStart":[...]}}` file.
+ 
+-The JSON-reading hooks (`antigravity`, `kimi-code`, `codex`, `zcode`, `qwen-code`) read at most 1 MiB, skip stdin when it is a TTY, treat empty input as `{}`, and return from an open pipe after a one-second timeout. Inside `C3_CHILD`, the four JSON-output hooks (`antigravity`, `kimi-code`, `codex`, `zcode`) print `{}` immediately while `qwen-code` prints nothing. Invalid input produces `c3: hook check failed - <reason>` in the host's output shape (plus the waiting rule in `qwen-code`). Hook failures still exit `0`.
++The JSON-reading hooks (`antigravity`, `kimi-code`, `codex`, `zcode`, `qwen-code`, `grok`) read at most 1 MiB, skip stdin when it is a TTY, treat empty input as `{}`, and return from an open pipe after a one-second timeout. Inside `C3_CHILD`, the JSON-output hooks (`antigravity`, `kimi-code`, `codex`, `zcode`, `grok`) print `{}` immediately while `qwen-code` prints nothing. Invalid input produces `c3: hook check failed - <reason>` in the host's output shape (plus the waiting rule in `qwen-code` and `grok`). Hook failures still exit `0`.
++
++### The Claude Code hook under Grok
++
++Grok discovers a plugin's `hooks/hooks.json` by convention. That file is left exactly as Claude Code needs it. Its matcher is `startup|resume|compact`, which never matches a Grok SessionStart (`new` or `load`), so the conventional hook does not run. `plugin/hooks/grok.json` does the work when the Grok manifest's `hooks` path is honoured. If a Grok build still loads only `hooks/hooks.json`, copy `plugin/hooks/grok.json` to `~/.grok/hooks/c3.json` (user scope) and add the MCP server with `grok mcp add c3 -- c3 mcp`.
+ 
+ ### The Claude Code hook under Z Code
+ 
+@@ -82,6 +92,13 @@ One consequence where Z Code's shell *does* run the conventional hook (a POSIX s
+ - **Z Code (`zcode`)** has no `ScheduleWakeup`. Its native wait is the background command: run `c3 consult` / `c3 work` directly (**without `--detach`**) with the Bash tool's `run_in_background`, then end the turn - Z Code calls the model back when the command exits. Do not poll in a loop or set cache-warming timers; `--status` is for a one-off look.
+   - `--detach` is usable. Measured on Windows: the tool shell runs inside Z Code's **app-level** Job object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, breakaway not allowed - `CREATE_BREAKAWAY_FROM_JOB` is refused, and `C3_DEBUG=1` shows `job breakaway = denied`), but that Job is not closed per command. A detached run started in one command kept running across the commands after it and finished `done, exit 0` (an 83 s review against a real provider); it ends with the Z Code app. Come back with the printed `--status` command, or run `--wait` as a background command. The bridge's own note about a Job that forbids breakaway is printed there as well. (The same no-breakaway rule as Antigravity and Muse, a different scope: Antigravity's Job is per `run_command`, Muse's is the session's, Z Code's is the app's.)
+   - Z Code has `/compact` and SessionStart sources `startup`, `resume`, `clear` and `compact`, so `c3 consult --detach` prints the R30 `/compact` hint and the Z Code `waiting_notice` on stderr, and the `compact` hook rehydrates the coordinator.
++- **Grok CLI (`grok`)** has no `ScheduleWakeup`. Its native wait is a background shell command (`block_until_ms` 0): run `c3 consult` / `c3 work` **without `--detach`** that way and end the turn; Grok delivers the completion. Do not poll.
++  - `--detach` is usable but is not that notification. Measured on Windows from a Grok CLI tool shell (Grok CLI 1.0.100): the shell sits in its own Job (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, process count 1, breakaway not allowed). `CREATE_BREAKAWAY_FROM_JOB` is refused. The Job is not closed when the command returns: a child started with C3's flags (`CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, retry without breakaway) was still alive in a later command. It ends when that Job handle closes. Come back with the printed `--status` command, or run `--wait` as a background shell command. The bridge also prints the breakaway-denied note.
++  - `/compact` exists as the operator's slash command (and auto-compact). The agent has no compact tool, and SessionStart does not re-run after compaction (`PreCompact` / `PostCompact` drop `systemMessage`), so `c3 consult --detach` omits the R30 hint. Resume from the recorded detach id.
++
++## Coordinator instructions in Grok CLI
++
++Grok loads project instructions from `AGENTS.md` (and `Agents.md`, `CLAUDE.md`, `Claude.md`, plus `.grok/rules/` and `.claude/rules/`). It discovers skills from `.grok/`, `.agents/`, `.claude/`, and `.cursor/` `skills/` and `commands/`, then from plugins. C3 does not copy `plugin/skills/` or `plugin/templates/`: `plugin/.grok-plugin/plugin.json` points at the shared `./skills`. The coordinate skill is `c3:coordinate`. A reviewer Grok still loads the repository `AGENTS.md`; `REVIEWER_NOT_COORDINATOR` and `C3_CHILD=1` keep that run from acting as the coordinator. No Grok file goes in `plugin/rules/` — Antigravity validates that directory and rejects an unknown file.
+ 
+ ## Coordinator instructions in Z Code
+ 
+@@ -100,6 +117,7 @@ plugin/
+ │   ├── hooks.json                   # Claude Code SessionStart hook config (Z Code loads it too: inert there)
+ │   ├── qwen.json                    # Qwen Code SessionStart (`c3 hook --host qwen-code`)
+ │   ├── zcode.json                   # Z Code SessionStart (`c3 hook --host zcode`, a process hook)
++│   ├── grok.json                    # Grok CLI SessionStart (`c3 hook --host grok`)
+ │   ├── c3-hook.ps1                  # Windows wrapper calling `c3 hook`
+ │   └── c3-hook.sh                   # POSIX wrapper calling `c3 hook`
+ ├── .antigravity-plugin/plugin.json  # Antigravity plugin manifest
+@@ -110,13 +128,14 @@ plugin/
+ │   ├── plugin.json                  # Kimi skills, MCP, SessionStart hook, system prompt
+ │   └── KIMI.md                      # Kimi coordinator and waiting rules
+ ├── .zcode-plugin/plugin.json        # Z Code manifest: the shared skills, hooks/zcode.json, mcp_config.json
++├── .grok-plugin/plugin.json         # Grok CLI manifest: the shared skills, hooks/grok.json, mcp_config.json
+ ├── qwen-extension.json              # Qwen Code extension manifest (skills/, c3 MCP, QWEN.md, hooks/qwen.json)
+ ├── QWEN.md                          # Qwen Code host waiting & workflow rule (extension context file)
+ ├── skills/                          # Shared host-neutral skills (consult, coordinate, setup-providers, c3-scout, c3-fetch)
+ └── templates/                       # Shared brief and role templates
+ ```
+ 
+-Kimi's manifest declares `mcpServers` and `hooks` inline; it does not consume Antigravity's `mcp_config.json` or `hooks.json`. Z Code's manifest names the same `./skills` (Z Code discovers `skills/` by itself only when the manifest names no other directory), `./hooks/zcode.json` and Antigravity's `./mcp_config.json`: nothing is duplicated for it, and the other hosts never read `.zcode-plugin/`. Like Kimi's, the Z Code manifest carries no version of its own, so a release has no additional version to bump. A plugin component path may not escape the plugin root, so the plugin root stays `plugin/` for every host. Qwen Code discovers the shared `skills/` directories as `c3:consult`, `c3:coordinate`, `c3:setup-providers`, `c3:c3-scout`, and `c3:c3-fetch`, reads `QWEN.md` as extension context, starts the `c3` MCP server from `qwen-extension.json`, and loads `hooks/qwen.json` (an explicit `hooks` path takes precedence over default `hooks/hooks.json` discovery).
++Kimi's manifest declares `mcpServers` and `hooks` inline; it does not consume Antigravity's `mcp_config.json` or `hooks.json`. Z Code's manifest names the same `./skills` (Z Code discovers `skills/` by itself only when the manifest names no other directory), `./hooks/zcode.json` and Antigravity's `./mcp_config.json`: nothing is duplicated for it, and the other hosts never read `.zcode-plugin/`. Like Kimi's, the Z Code manifest carries no version of its own, so a release has no additional version to bump. Grok's manifest is the same shape (`plugin/.grok-plugin/plugin.json`: `./skills`, `./hooks/grok.json`, `./mcp_config.json`, no version). Grok also discovers `hooks/hooks.json` and a plugin `.mcp.json` by convention; this tree does not add `plugin/.mcp.json` (Claude Code would load it too) and does not edit `hooks/hooks.json`. A plugin component path may not escape the plugin root, so the plugin root stays `plugin/` for every host. Qwen Code discovers the shared `skills/` directories as `c3:consult`, `c3:coordinate`, `c3:setup-providers`, `c3:c3-scout`, and `c3:c3-fetch`, reads `QWEN.md` as extension context, starts the `c3` MCP server from `qwen-extension.json`, and loads `hooks/qwen.json` (an explicit `hooks` path takes precedence over default `hooks/hooks.json` discovery).
+ 
+ ## Installing for each host
+ 
+@@ -262,6 +281,21 @@ Without the plugin, the user configuration `~/.zcode/cli/config.json` wires the
+ 
+ Configuration-file hooks run only with `hooks.enabled: true`. The skills then come from the plugin alone.
+ 
++### Grok CLI
++
++Grok reads a marketplace from `.grok-plugin/marketplace.json` or the `.claude-plugin/` equivalent, so the repository's existing marketplace entry applies. From a terminal:
++
++```text
++grok plugin marketplace add <path to the C3 checkout>
++grok plugin install c3@c3 --trust
++```
++
++The `c3` binary must be on `PATH`. Confirm with `grok plugin validate <path to C3 checkout>/plugin` (no `--json`; that flag is not accepted) and, in a new trusted session, the `c3:coordinate` skill and a SessionStart `systemMessage`. The manifest carries no version of its own.
++
++If a build loads only `hooks/hooks.json` and ignores the manifest's `hooks` path, that file's matcher never matches Grok's `new|load` sources. Copy `plugin/hooks/grok.json` to `~/.grok/hooks/c3.json`. If the manifest's `mcpServers` path is not applied, register the server in user scope: `grok mcp add c3 -- c3 mcp`. Do not print or paste `XAI_API_KEY`.
++
++A Grok reviewer that C3 launches is a different role from this coordinator host. `C3_CHILD=1` keeps its `c3 mcp` server read-only (ten tools; a write call is refused) even when the child still sees Grok session markers before the scrub.
++
+ ## Running the test suites from a host
+ 
+-The integration tests that read the host start the real binary with every host's markers cleared before they set their own - through `c3_core::host::is_host_marker` where a test reads the host (`CLAUDE*`, `ANTIGRAVITY_*`, `ZCODE_*`, and the Codex, Kimi Code, Qwen Code and Muse names) - so a suite reads the same from a plain shell and from inside any coordinator session, where the markers are simply present in the environment.
++The integration tests that read the host start the real binary with every host's markers cleared before they set their own - through `c3_core::host::is_host_marker` where a test reads the host (`CLAUDE*`, `ANTIGRAVITY_*`, `ZCODE_*`, the Grok session and hook names, and the Codex, Kimi Code, Qwen Code and Muse names) - so a suite reads the same from a plain shell and from inside any coordinator session, where the markers are simply present in the environment.
+diff --git a/plugin/.grok-plugin/plugin.json b/plugin/.grok-plugin/plugin.json
+new file mode 100644
+index 0000000..1e2aeba
+--- /dev/null
++++ b/plugin/.grok-plugin/plugin.json
+@@ -0,0 +1,7 @@
++{
++  "name": "c3",
++  "description": "C3 reviewer bridge and coordinator toolkit for Grok CLI: consult read-only reviewers from other labs, run routed panels and workers, and track findings. Needs the c3 binary on PATH.",
++  "skills": "./skills",
++  "hooks": "./hooks/grok.json",
++  "mcpServers": "./mcp_config.json"
++}
+diff --git a/plugin/README.md b/plugin/README.md
+index 7fac03a..3f2a3b9 100644
+--- a/plugin/README.md
++++ b/plugin/README.md
+@@ -1,7 +1,7 @@
+ # c3 coordinator plugins
+ 
+ This directory packages the `c3` binary as a thin coordinator layer for Claude Code,
+-Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, and Z Code. The hosts share the same skills (`consult`, `coordinate`,
++Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, and Grok CLI. The hosts share the same skills (`consult`, `coordinate`,
+ `setup-providers`, `c3-scout`, and `c3-fetch`) and brief/role templates; each host has its own
+ manifest, SessionStart wiring, and coordinator rules. The layout mirrors the
+ [`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin.
+@@ -46,6 +46,11 @@ from the PowerShell plugin to `c3`'s subcommands.
+   paste a small directory holding only `.claude-plugin/marketplace.json` (this repository's) and a
+   copy of `plugin/` - Z Code copies the whole directory into its storage, so never a built
+   checkout; then **Personal → c3 → c3 → Install**. See the section "Z Code" below.
++- **Install for Grok CLI:** `grok plugin marketplace add <path to the C3 checkout>`, then
++  `grok plugin install c3@c3 --trust`. The manifest is `plugin/.grok-plugin/plugin.json` (shared
++  skills, `hooks/grok.json`, `mcp_config.json`). If a build ignores that hooks path, copy
++  `plugin/hooks/grok.json` to `~/.grok/hooks/c3.json` and run `grok mcp add c3 -- c3 mcp`.
++  Details are in `docs/hosts.md`.
+ - **Install the binary:**
+   - from source: `cargo install --path crates/c3-cli --force` (from a checkout of the C3
+     repository; the default is the light bundle; add `--features index-surreal` for the embedded
+diff --git a/plugin/hooks/grok.json b/plugin/hooks/grok.json
+new file mode 100644
+index 0000000..c9c4e3c
+--- /dev/null
++++ b/plugin/hooks/grok.json
+@@ -0,0 +1,17 @@
++{
++  "hooks": {
++    "SessionStart": [
++      {
++        "matcher": "new|load",
++        "hooks": [
++          {
++            "type": "command",
++            "command": "c3",
++            "args": ["hook", "--host", "grok"],
++            "timeout": 20
++          }
++        ]
++      }
++    ]
++  }
++}
+diff --git a/plugin/skills/coordinate/SKILL.md b/plugin/skills/coordinate/SKILL.md
+index 324f2ee..4a95461 100644
+--- a/plugin/skills/coordinate/SKILL.md
++++ b/plugin/skills/coordinate/SKILL.md
+@@ -8,7 +8,7 @@ disable-model-invocation: false
+ 
+ # Coordinate (c3)
+ 
+-This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
++This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
+ 
+ In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+ 
+@@ -60,6 +60,7 @@ cycle are under *Wait without blocking* below.)
+   - **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits — that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check) for the run that never reports; at the wake do one small read (`c3 consult --task <task> --status`), answer in a line or two, and re-arm only while work is still running. Do not poll in a tight loop. A `--detach` child survives the shell command's exit (Windows Job breakaway, verified live; its own process group on Unix) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress` (it takes keep-instructions): the bridge's R30 wave-boundary hint names it, and the SessionStart hook fires on the `compact` source afterwards with the coordinator record re-hydrated.
+   - **In Muse:** run `c3 consult` / `c3 work` without `--detach` as a background shell command — Muse delivers its completion to the session automatically, then end the turn. A `--detach` run survives the shell command that starts it (its Job forbids breakaway, so it ends when the Muse session's Job closes: the bridge prints a note when that happens), but nothing delivers it — track it with `c3 consult --task <task> --wait --id <id>` in a background shell command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
+   - **In Z Code:** run `c3 consult` (or `c3 work`) with the Bash tool's `run_in_background` and end the turn; Z Code calls you back when the command exits. A detached run is collected the same way: `c3 consult --task <task> --wait --id <id>` as a background command, or `--status` for a one-off look. A `--detach` child outlives its command and ends with the Z Code app. There is no `ScheduleWakeup` and no timer to set; never a polling loop. Compaction is `/compact`, and the SessionStart hook fires on its `compact` source too.
++  - **In Grok CLI:** background command (`block_until_ms` 0), not `--detach`; no polling
+   - **In Claude Code:**
+     - *Long suites and the host's memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` before relying on a background run's verdict.
+     - *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; the `ScheduleWakeup` tool is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while running work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
+@@ -87,8 +88,8 @@ done, then write what you queued. (The `http` engine never touches the machine 
+   `CLAUDE_PID`, `CLAUDE_EFFORT`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`,
+   `CLAUDE_PROJECT_DIR`, `CLAUDE_SESSION_ID` (the two names a Z Code session exports the Claude
+   Code way), every `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`, the bare `QWEN_CODE`
+-  flag, every `QWEN_CODE_*`, and the Muse session ids `MUSE_SESSION_ID` / `MUSE_THREAD_ID` /
+-  `MUSE_TOOL_USE_ID`) from every reviewer CLI, worker CLI and launcher probe. The ledger records
++  flag, every `QWEN_CODE_*`, the Muse session ids `MUSE_SESSION_ID` / `MUSE_THREAD_ID` /
++  `MUSE_TOOL_USE_ID`, and `GROK_SESSION_ID` / `GROK_AGENT`) from every reviewer CLI, worker CLI and launcher probe. The ledger records
+   the removed NAMES in `child_env_scrubbed`, never a value. The operator's own settings,
+   `AGY_ACCOUNT`, the plugin roots and provider keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`,
+   `KIMI_API_KEY`, `META_API_KEY`, `MODEL_API_KEY`, ...) are kept - for Z Code the rest of the
+@@ -97,8 +98,8 @@ done, then write what you queued. (The `http` engine never touches the machine 
+   `KIMI_VERSION`, and `MUSE_RELEASE_INFO` survive).
+ - The coordinator's identity is recorded once per run in the ledger `coordinator`
+   `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `kimi-code`,
+-  `codex`, `qwen-code`, `muse`, `zcode`, or `unknown` (override with
+-  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|unknown`). A live Z Code
++  `codex`, `qwen-code`, `muse`, `zcode`, `grok`, or `unknown` (override with
++  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|unknown`). A live Z Code
+   session is recognised first, whatever other markers it inherited. Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
+   (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
+   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a

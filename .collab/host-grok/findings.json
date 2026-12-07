@@ -1,0 +1,339 @@
+{
+    "task_id":  "host-grok",
+    "findings":  [
+                     {
+                         "id":  "F01-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  456
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  461
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/tests.rs",
+                                               "line":  945
+                                           }
+                                       ],
+                         "claim":  "grok_log_windows_at seeks to an arbitrary byte offset (len - 1 MiB) and calls read_to_string, causing any multi-byte UTF-8 character split at the seek boundary (or any invalid UTF-8 byte in the tail) to fail the read and silently drop the grok-log budget window.",
+                         "trigger":  "A unified.jsonl file larger than 1 MiB where len - 1048576 falls inside a multi-byte UTF-8 character (e.g., non-ASCII text in a prior log line) or where the last 1 MiB contains invalid UTF-8 bytes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:455-469",
+                                              "observation":  "start is computed as len.saturating_sub(1024 * 1024), seeked via SeekFrom::Start(start), and read with file.read_to_string(\u0026mut buf) before splitting on \u0027\\n\u0027; read_to_string errors return Vec::new()."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/tests.rs:945-999",
+                                              "observation":  "grok_log_windows_at_reads_a_temp_file_and_not_other_engines only writes a single short JSON line, leaving the start \u003e 0 seek/truncation path untested."
+                                          }
+                                      ],
+                         "verification":  "Write a \u003e1 MiB unified.jsonl whose byte at (len - 1048576) is the continuation byte of a multi-byte UTF-8 sequence followed by a valid open weekly billing line, and call grok_log_windows_at.",
+                         "remedy":  "Read raw bytes with file.read_to_end(\u0026mut bytes); when start \u003e 0, locate the first b\u0027\\n\u0027 byte and slice past it (returning empty if none), then decode lines lossily (e.g. String::from_utf8_lossy or per-line from_utf8) before calling windows_from_grok_log.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "e4c5caa1-b90e-4a25-8af3-468a7fd31a7b",
+                                        "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                        "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T17:42:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                             "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T18:02:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "cargo test -p c3 --lib grok_log: a 1 MiB cut on a UTF-8 continuation byte still returns the open weekly window (grok_log_tail_keeps_the_window_when_the_cut_splits_utf8)",
+                                             "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                             "tree_sha256":  "f68f0bdf51993bb1e9406430f7f038129f77557c7d939ce48e2f94440783ab50"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-07T17:53:48+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in this range: grok_log_windows_at still seeks to len - 1 MiB and read_to_string\u0027s the tail (budget/mod.rs:456-462); a split multi-byte UTF-8 char or invalid byte fails the read and silently drops the grok-log window. The new test only covers a small ASCII file (budget/tests.rs:889).",
+                                                     "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                                     "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F01-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  1470
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  56
+                                           }
+                                       ],
+                         "claim":  "providers_quota_cell does not show the observation age (seen Nd ago) for grok-log windows even when !w.fresh and days old, and BudgetWindow::source\u0027s doc comment omits grok-log.",
+                         "trigger":  "Running `c3 providers` when a grok plan\u0027s newest open weekly reading in unified.jsonl is \u003e= 1 day old (which grok-log returns and budget_multiplier treats as a floor only).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:1470-1486",
+                                              "observation":  "providers_quota_cell only appends \u0027(seen Nd ago)\u0027 when w.source is \u0027snapshot\u0027, \u0027codex-rollout-8d\u0027, or \u0027codex-recorded\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:56",
+                                              "observation":  "BudgetWindow::source doc comment lists `codex-rollout` | `kimi-usages` | `zai-quota` | `muse-usage` | `agy-usage` | `snapshot` without `grok-log`."
+                                          }
+                                      ],
+                         "verification":  "Inspect `c3 providers` output with a grok-log reading whose ts is 3 days before now and resets_at is 4 days ahead.",
+                         "remedy":  "Append `(seen {days}d ago)` in providers_quota_cell when w.source == \"grok-log\" and days \u003e= 1 (or !w.fresh), and add `grok-log` to BudgetWindow::source\u0027s doc comment.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "e4c5caa1-b90e-4a25-8af3-468a7fd31a7b",
+                                        "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                        "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T17:42:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                             "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T18:02:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "providers_quota_cell unit test: a non-fresh grok-log window includes (seen 3d ago); a fresh one does not",
+                                             "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                             "tree_sha256":  "f68f0bdf51993bb1e9406430f7f038129f77557c7d939ce48e2f94440783ab50"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-07T17:53:48+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged: providers_quota_cell adds \"(seen Nd ago)\" only for snapshot and codex-rollout-8d/codex-recorded (budget/mod.rs:1470-1486), never for grok-log; the BudgetWindow::source field doc (budget/mod.rs:56) still omits grok-log — only the module-level doc comment was extended.",
+                                                     "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                                     "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F01-3",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  63
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  92
+                                           }
+                                       ],
+                         "claim":  "plugin/skills/coordinate/SKILL.md leaves the Grok CLI waiting bullet as a one-liner that omits --detach recovery and /compact non-rehydration, and omits GROK_WORKSPACE_ROOT, GROK_HOOK_EVENT, and GROK_HOOK_NAME from the scrubbed-markers list.",
+                         "trigger":  "A Grok CLI coordinator reading only the coordinate skill after a detached run or compaction, or checking which GROK_* variables are scrubbed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:63,86-93",
+                                              "observation":  "Line 63 states only \u0027background command (`block_until_ms` 0), not `--detach`; no polling\u0027, whereas lines 59-62 for Kimi, Qwen, Muse, and Z Code document --status/--wait and compaction; line 92 lists only GROK_SESSION_ID / GROK_AGENT while crates/c3-core/src/host.rs:76-80 also scrubs GROK_WORKSPACE_ROOT, GROK_HOOK_EVENT, and GROK_HOOK_NAME."
+                                          }
+                                      ],
+                         "verification":  "Compare plugin/skills/coordinate/SKILL.md lines 63 and 92 against docs/hosts.md and crates/c3-core/src/host.rs:76-80.",
+                         "remedy":  "Expand the Grok CLI bullet in SKILL.md to note --status / --wait recovery if --detach is used and that /compact does not rehydrate via SessionStart, and list GROK_WORKSPACE_ROOT, GROK_HOOK_EVENT, and GROK_HOOK_NAME alongside GROK_SESSION_ID / GROK_AGENT.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/01-agy-reply.md",
+                                        "thread":  "e4c5caa1-b90e-4a25-8af3-468a7fd31a7b",
+                                        "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                        "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T17:42:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                             "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T17:43:09+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Deliberate: Antigravity loads only the first 24000 bytes of a skill and this file is exactly at that cap. The waiting rule, detach recovery, compact non-rehydration, and GROK_WORKSPACE_ROOT, GROK_HOOK_EVENT, GROK_HOOK_NAME are documented in docs/hosts.md.",
+                                             "evidence":  "",
+                                             "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                             "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  497
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/tests.rs",
+                                               "line":  830
+                                           }
+                                       ],
+                         "claim":  "grok_log_line_window rejects a weekly reading whose creditUsagePercent is above 100 instead of clamping it, so when the operator\u0027s newest open weekly reading reports overage (e.g. 150%), the plan silently falls back to an older, lower reading or to no grok-log window at all — masking the exact moment the plan is exhausted. The shipped test locks this in (the 150 line at tests.rs:830 must be ignored).",
+                         "trigger":  "A unified.jsonl whose newest open weekly `billing: fetched credits config` line has creditUsagePercent \u003e 100 (subscription overage) and either no older open weekly line in the last 1 MiB, or an older much-lower line.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:496-503",
+                                              "observation":  "`percent = config.get(\"creditUsagePercent\")?.as_f64()?` followed by `if !(0.0..=100.0).contains(\u0026percent) { return None; }` — an over-100 reading is discarded outright."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:481-487",
+                                              "observation":  "windows_from_grok_log keeps only the last surviving line (`next_back`), so skipping the \u003e100 line silently promotes an older reading or yields an empty vec (snapshot fallback)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/tests.rs:829-850",
+                                              "observation":  "The test builds a 150% line newer than a valid 25.5% line and asserts the 25.5% window wins — the discard behavior is intentional per the test, but the exhaustion-masking consequence is not addressed."
+                                          }
+                                      ],
+                         "verification":  "Craft a log with a single open weekly line at 150% and call windows_from_grok_log: it returns empty. Then decide whether overage should read as a clamped 100%+ window (used_ratio \u003e 1) so the multiplier penalizes instead of going silent.",
+                         "remedy":  "Clamp percent to the 0..=100 range (or accept \u003e100 and let used_ratio exceed 1.0 so budget_multiplier penalizes hard) instead of returning None; keep rejecting negatives and non-numbers.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/02-kimi-reply.md",
+                                        "thread":  "session_a2597289-9f18-4967-9532-8a44f669b9ba",
+                                        "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                        "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T17:53:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                             "tree_sha256":  "d810da4216cd1499d3f2af6b55d7ef12e2276cf7bdc233e23fdf1651cd3c4bee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T18:02:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "windows_from_grok_log clamps a 150 percent line to used_ratio 1.0 so it wins over an older 10 percent line; a negative percent stays empty",
+                                             "base_commit":  "9efdb1dcd4929440118127847c66404c4c75169e",
+                                             "tree_sha256":  "f68f0bdf51993bb1e9406430f7f038129f77557c7d939ce48e2f94440783ab50"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "494f57d7-0bec-4134-9cc4-c4854fb46c86",
+                        "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-hydrogen-high",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T17:37:20+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-07T17:43:09+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796661789
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "75380fb0-6d73-46bd-9d52-9c06e825fa2e",
+                        "lineage":  "kimi :: kimi-code/kimi-for-coding [kimi]",
+                        "provider":  "kimi",
+                        "model":  "kimi-code/kimi-for-coding",
+                        "engine":  "kimi",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T17:43:55+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-07T18:02:05+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796662925
+                    }
+                ]
+}

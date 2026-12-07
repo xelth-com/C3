@@ -19,6 +19,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 - `docs/hosts.md`, `AGENTS.md`, `README.md`, `plugin/README.md` and `plugin/skills/coordinate/SKILL.md` name Grok CLI beside the other coordinator hosts.
 
+### Fixed
+
+- **`grok-log` tail and overage.** The last 1 MiB of `unified.jsonl` is read as bytes. A cut drops the partial first line, so a multi-byte character split by the seek no longer fails the whole read, and one bad byte later in the tail does not drop the window. A `creditUsagePercent` above 100 is clamped to 100, so the newest overage line wins instead of falling back to an older lower reading. A `grok-log` window that is not fresh shows its age in `c3 providers`.
+
 ### Not changed
 
 - `plugin/hooks/hooks.json` (Claude Code's hook) is left exactly as it was. Its matcher does not match a Grok SessionStart (`new`|`load`). `plugin/rules/` stays `AGENTS.md` only. No `plugin/.mcp.json`.
