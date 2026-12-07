@@ -8,11 +8,13 @@ disable-model-invocation: false
 
 # Coordinate (c3)
 
-This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
+This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
 
 In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
 In Kimi Code: the plugin rule (`.kimi-plugin/KIMI.md`) and SessionStart context give the waiting means. Start reviews with `c3 consult --detach`; use `--status` for one-off checks or a bounded `--wait` as a background Bash task, whose completion Kimi reports automatically. Do not poll in a loop or schedule cache-warming timers. `/compact` is available, but Kimi has no compact-source SessionStart event: resume from the recorded detach id and status command instead of relying on compact-specific hook rehydration.
+
+In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
 ### In Codex CLI
 
@@ -48,6 +50,7 @@ cycle are under *Wait without blocking* below.)
   - *Running work:* a worker or subagent that has not reported; a detached consultation or panel (start `c3 consult --task <task> --wait` in the background - its exit is the signal - or read `--status`); a long shell job (a suite, a build); a window you gave another session, until it says it is done; an operator step with a named end ("I install it and come back"); a cooldown with a named end (a provider's `retry_after`, a quota window). Idle is only: none of these, and nothing can be done without the operator.
   - **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
   - **In Kimi Code:** start `c3 consult --detach` in Bash and let it return. For a completion signal, run `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` with Bash `run_in_background=true`, keeping the bounded wait below the task timeout; Kimi automatically notifies when the background task completes. Use `--status` only for one-off checks, never a polling loop or cache-warming timer.
+  - **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits — that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check) for the run that never reports; at the wake do one small read (`c3 consult --task <task> --status`), answer in a line or two, and re-arm only while work is still running. Do not poll in a tight loop. A `--detach` child survives the shell command's exit (Windows Job breakaway, verified live; its own process group on Unix) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress` (it takes keep-instructions): the bridge's R30 wave-boundary hint names it, and the SessionStart hook fires on the `compact` source afterwards with the coordinator record re-hydrated.
   - **In Claude Code:**
     - *Long suites and the host's memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` before relying on a background run's verdict.
     - *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; the `ScheduleWakeup` tool is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while running work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
@@ -73,15 +76,16 @@ done, then write what you queued. (The `http` engine never touches the machine �
 - The coordinator's session identity never reaches a reviewer child. `c3` scrubs the host
   markers (`CODEX_SESSION_ID`, the `CLAUDE_CODE_*` session ids, the messaging socket and token,
   `CLAUDE_PID`, `CLAUDE_EFFORT`, `KIMI_CODE_SESSION_ID`, `KIMI_CODE_WORKSPACE_ID`, every
-  `CODEX_SANDBOX*`, every `ZCODE_*`, and every `ANTIGRAVITY_*`) from every reviewer CLI, worker CLI
-  and launcher probe. The ledger records the removed NAMES in `child_env_scrubbed`, never a value.
-  The operator's own settings, `AGY_ACCOUNT`, the plugin roots and provider keys are kept. In
-  particular, Kimi's scrub is exact-name only: `KIMI_API_KEY`, `KIMI_CODE_HOME`,
-  `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`, and `KIMI_VERSION` survive.
+  `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`, the bare `QWEN_CODE` flag and every
+  `QWEN_CODE_*`) from every reviewer CLI, worker CLI and launcher probe. The ledger records the
+  removed NAMES in `child_env_scrubbed`, never a value. The operator's own settings, `AGY_ACCOUNT`,
+  the plugin roots and provider keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`, `KIMI_API_KEY`, ...) are
+  kept; Kimi's scrub is exact-name only (`KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`,
+  `KIMI_CODE_TRUST_WORKSPACE`, and `KIMI_VERSION` survive).
 - The coordinator's identity is recorded once per run in the ledger `coordinator`
   `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `kimi-code`,
-  `codex`, or `unknown` (override with
-  `C3_HOST=claude-code|antigravity|kimi-code|codex|unknown`). Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
+  `codex`, `qwen-code`, or `unknown` (override with
+  `C3_HOST=claude-code|antigravity|kimi-code|codex|qwen-code|unknown`). Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
   (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
   refusal), and an unparseable value is refused before anything starts. Keep the operator's value
@@ -128,12 +132,7 @@ each source file whose `#[cfg(test)]` module it may extend. Read `patch.diff` an
 limit is parked, not failed: `--status` shows `quota` (or `waiting_quota` while a detached run
 sleeps, which reads as running). A foreground run prints the `resume_at` time and the exact
 `c3 work --task <t> --resume <id>` line and exits 3 — in Claude Code schedule a `ScheduleWakeup`
-for that time instead of blocking, then resume it. In Kimi Code use a one-shot reminder at
-`resume_at`, never a recurring cache-warming timer, and run the printed `c3 work --resume ...`
-command when it fires; prefer a detached run for new work because it resumes itself when the
-window reopens (it sleeps until `resume_at`). `c3 work --kick [--id <id>]` forces it now (or
-resumes a foreground quota run directly). Resumes are capped by `--max-resumes` (default 3);
-past the cap the run is `quota` with `exhausted: true` and needs a human.
+for that time instead of blocking (in Qwen Code use a `loop_wakeup` or a one-shot cron; in Kimi Code use a one-shot reminder, never a recurring cache-warming timer), then run the printed `c3 work --resume ...` command when it fires. Prefer a detached run for new work because a detached run resumes itself when the window reopens (it sleeps until `resume_at`); `c3 work --kick [--id <id>]` forces it now (or resumes a foreground quota run directly). Resumes are capped by `--max-resumes` (default 3); past the cap the run is `quota` with `exhausted: true` and needs a human.
 
 **Quota windows (wave 8).** Before a wave of reviews on a subscription plan, read the QUOTA column of
 `c3 providers` (`5h 96% until 18:32; wk 15% until Oct 20`): a quota window at 98 % or more makes
@@ -197,6 +196,8 @@ as leftovers, the SessionStart line names them, and `c3 finish` notes them after
 In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
 In Kimi Code: `.kimi-plugin/KIMI.md` and the SessionStart line give the waiting means; workers are `c3 work` or Kimi's subagents.
+
+In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
 ### In Claude Code
 

@@ -7,6 +7,27 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- **Multi-host coordinator support: Qwen Code (`qwen-code`) alongside Claude Code, Antigravity, Kimi Code, and Codex CLI (`docs/hosts.md`).**
+  - `c3_core::host::coordinator_host_from` now accepts `C3_HOST=qwen-code` and detects the Qwen Code session markers `QWEN_CODE_SESSION_ID` / `QWEN_CODE` (checked after the Claude Code, Antigravity, Kimi Code, and Codex markers, before `unknown`).
+  - `HOST_MARKER_NAMES` adds the bare `QWEN_CODE` flag and `HOST_MARKER_PREFIXES` the whole `QWEN_CODE_` prefix (session/agent/prompt ids, launcher pid, project dir, model identity, managed-npm pins - the names read live in a Qwen Code session), so reviewer/worker children never inherit them; the operator's `ALIBABA_API_KEY` and other API keys survive.
+  - `c3 hook --host qwen-code`: Qwen Code's SessionStart hook stdout is injected as context, so this prints the plain hook lines plus the Qwen waiting rule; it reads the hook input JSON (bounded, non-blocking, 1 MiB cap), enters its `cwd`, honours its `source` (`startup` / `resume` / `compact` - Qwen Code fires `compact` after `/compress`, so the R30 re-hydration line applies), prints nothing inside a C3 child, and always exits 0.
+  - `c3::hook::waiting_notice("qwen-code")`: a background task wakes the coordinator with a `<task-notification>` when it exits; the detach notice names the fallback `loop_wakeup` (delaySeconds 1800, a `/loop` prompt) instead of Claude Code's `ScheduleWakeup`. Verified live on Windows: a `--detach` child survives the shell command's exit (`CREATE_BREAKAWAY_FROM_JOB` succeeds, `job breakaway = yes`), but sends no task-notification - the notice says to arm the `loop_wakeup` and read `--status` at each wake, or run without `--detach` as a background task for the exit notification.
+  - `c3 consult --detach` on `qwen-code` prints the R30 wave-boundary hint with `/compress` (Qwen Code's compaction command, which takes the same keep-instructions) instead of `/compact`; Antigravity still gets no hint.
+  - Qwen Code extension bundle in the shared `plugin/` tree: `plugin/qwen-extension.json` (manifest: the shared `skills/` discovered as `c3:*`, the `c3` MCP server, the `QWEN.md` context file), `plugin/hooks/qwen.json` (SessionStart `c3 hook --host qwen-code`; the explicit path takes precedence over Claude Code's `hooks/hooks.json`, which stays untouched) and `plugin/QWEN.md` (the Qwen coordinator waiting/workflow rule). Install: `qwen extensions link <path to the C3 checkout>/plugin` (see `docs/hosts.md`).
+  - Tests: `c3-core` host detection/marker unit tests, `c3` hook unit tests, the `scrub_markers` security test (Qwen witnesses, `ALIBABA_API_KEY` kept) and the new `c3-cli` integration suite `host_qwen` (hook output, cwd/source/child guard, marker detection and scrub through the real binary, the detach notice and `/compress` hint).
+
+### Fixed
+
+- **Diff-review fixes of the Qwen host wave (gemini F02-3/F02-4, kimi F04-1).**
+  - The `qwen-code` hook's pointer line names the coordinate skill as the Qwen extension registers it (`skill c3:coordinate`); `auto`/`claude-code`/`antigravity` keep `codex-consult:coordinate` byte-identical (F02-3).
+  - `c3 hook --host qwen-code --source <s>` now falls back to the CLI `--source` when the hook input JSON carries no `source` (empty stdin + `--source compact` re-hydrates the coordinator record); the input's own source still wins. The stdin-read/parse/cwd block is reused across the JSON-reading hook modes (F02-4).
+  - The Qwen detach notice's survival evidence is platform-specific: Windows names the verified Job breakaway, Unix names the background's own process group (`process_group(0)`) (F04-1).
+  - The three new plugin files end with a newline, as every existing plugin file does.
+
 ## [0.2.8] - 2026-12-07
 
 ### Added

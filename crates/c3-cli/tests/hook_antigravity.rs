@@ -33,6 +33,8 @@ fn hook_command(cwd: &Path, home: &Path, args: &[&str]) -> Command {
             || k.starts_with("C3_")
             || k == "CLAUDE_PLUGIN_ROOT"
             || k.starts_with("ANTIGRAVITY_")
+            || k == "QWEN_CODE"
+            || k.starts_with("QWEN_CODE_")
         {
             cmd.env_remove(&k);
         }

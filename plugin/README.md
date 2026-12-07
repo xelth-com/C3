@@ -87,8 +87,10 @@ full working surface — the routed panel, detach/status/wait/kick, the `agy`/`m
 engines, ratings, the scoreboard, packs, the index and the router — so the skills document
 those directly; `c3 <subcommand> --help` is the authoritative current flag list, and
 `skills/consult/reference.md` holds the detailed flag/engine/panel reference the short
-skill points at. Native coordinator bundles are provided for Claude Code, Antigravity, and Kimi
-Code. Codex CLI and a plain shell retain ledger host detection and the bridge's CLI surface.
+skill points at. Native coordinator bundles are provided for Claude Code, Antigravity, Kimi
+Code, Codex CLI, and Qwen Code (`qwen-extension.json` + `hooks/qwen.json` + `QWEN.md`; install
+with `qwen extensions link <checkout>/plugin`). A plain shell retains ledger host detection and
+the bridge's CLI surface — see `docs/hosts.md` in the C3 repository.
 
 ## Telemetry
 

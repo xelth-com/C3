@@ -1,0 +1,11 @@
+# C3 in Qwen Code
+
+C3 (`c3` on PATH, MCP server `c3`) is this machine's reviewer bridge and task toolkit. If C3 started you as a reviewer or worker (your prompt says so, `C3_CHILD` is set), this rule does not apply - follow your prompt.
+
+- Consultations and panels: follow the `c3:consult` skill; coordinator-wide rules are the `c3:coordinate` skill. Run `c3 providers --short` before planning reviewers.
+- Waiting: run consultations, panels, and `c3 work` as background tasks (`run_shell_command` with `is_background: true`); a background task wakes you with a `<task-notification>` when it exits. Before ending a turn while one runs, schedule a fallback `loop_wakeup` (delaySeconds 1800, a `/loop` prompt naming what to check) - the notification is the real wake signal, the wakeup is the fallback for a run that never reports. At the wake-up do one small check (`c3 consult --status`), answer in a line or two, and schedule the next only if work is still running. Do not poll in a tight loop.
+- Detached runs: with `--detach` the child survives the shell command's exit - on Windows via Job breakaway (verified live), on Unix in its own process group - but it is not a host background task and sends no `<task-notification>`: arm the `loop_wakeup` and read `c3 consult --task <t> --status --id <id8>` at each wake. Prefer the non-detach background task when you want the exit notification.
+- Compaction: at a wave boundary compact with `/compress keep the task <id>, the detach id <id8> and the coordinator record`; after compaction the SessionStart hook re-hydrates the coordinator record - re-read the `c3:coordinate` skill and `c3 consult --status` the detached runs before the next wave.
+- Live-member rule: while an `agy` or `muse` reviewer runs, write nothing in the working tree or the collab directory and run no git command.
+- Workers: a roster model through `c3 work` (near-free: `--provider meta`; ordinary coding: the GLM/DeepSeek endpoint workers; complex: `openai :: gpt-6.2-sol`), or the host's own subagents. Brief once, precisely; verify the report yourself.
+- Finishing: commit only through `c3 finish` (or the `c3_finish_task` tool); a blocked task is `c3 fail`. Never push unless the operator asks.

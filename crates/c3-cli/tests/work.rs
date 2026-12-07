@@ -571,6 +571,8 @@ impl Env {
                 || k.starts_with("C3_")
                 || k.starts_with("ANTHROPIC_")
                 || k.starts_with("CLAUDE")
+                || k == "QWEN_CODE"
+                || k.starts_with("QWEN_CODE_")
             {
                 cmd.env_remove(&k);
             }

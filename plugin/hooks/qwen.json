@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "c3 hook --host qwen-code",
+            "timeout": 20,
+            "statusMessage": "c3: checking whether the reviewer bridge is usable"
+          }
+        ]
+      }
+    ]
+  }
+}

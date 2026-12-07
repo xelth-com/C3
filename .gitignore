@@ -7,6 +7,7 @@
 .mcp.json
 .agents/
 .codex/
+.qwen/
 .collab/**/.consult.lock
 .collab/**/.consult.write.lock
 .collab/**/.consult.pending*.json

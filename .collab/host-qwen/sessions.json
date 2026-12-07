@@ -1,0 +1,396 @@
+{
+    "task_id":  "host-qwen",
+    "cwd":  "C:\\Users\\Dmytro\\C3-hosts\\qwen",
+    "codex":  {
+                  "tool":  "codex-cli 0.169.0",
+                  "consults":  [
+                                   {
+                                       "n":  1,
+                                       "when":  "2026-12-07T03:09:04+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "c1e6d21a-4931-4da4-8a46-aac239f55fb2",
+                                       "consult_ref":  "4b8c21b8-bdf8-41db-bc62-99f84ae30045",
+                                       "reviewer":  {
+                                                        "provider":  "gemini",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "gemini-4-hydrogen-high",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "agy",
+                                                        "harness":  "agy-cli (version unknown)",
+                                                        "provider_fingerprint":  "a612ba12e63ee09c058d51bdf7586dd99369594db20091637bc6dbe86c9d376c",
+                                                        "provider_config":  {
+                                                                                "engine":  "agy",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Google.AntigravityCLI_Microsoft.Winget.Source_8wekyb3d8bbwe\\agy.exe"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "gemini :: gemini-4-hydrogen-high",
+                                       "coordinator":  {
+                                                           "provider":  null,
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "qwen-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "inferred",
+                                                           "in_roster":  null,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (usable reply 50 min ago)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  8,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "a45bf41d-72e7-4b30-859e-20b00f0c9a54",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "agy -p= --input-format stream-json --output-format stream-json --model gemini-4-hydrogen-high --json-schema C:\\Users\\Dmytro\\.codex\\c3\\schemas\\consult-reply.v1.json --print-timeout 0 --sandbox --disable-slash-commands",
+                                       "child_env_scrubbed":  [
+                                                                  "QWEN_CODE",
+                                                                  "QWEN_CODE_AGENT_ID",
+                                                                  "QWEN_CODE_CLI",
+                                                                  "QWEN_CODE_LAUNCHER_PID",
+                                                                  "QWEN_CODE_MANAGED_NPM_PIN",
+                                                                  "QWEN_CODE_MANAGED_NPM_ROOT",
+                                                                  "QWEN_CODE_MODEL",
+                                                                  "QWEN_CODE_MODEL_IDENTITY",
+                                                                  "QWEN_CODE_NO_RELAUNCH",
+                                                                  "QWEN_CODE_PRIVATE_RELAUNCH_ENV_PROVENANCE",
+                                                                  "QWEN_CODE_PROJECT_DIR",
+                                                                  "QWEN_CODE_PROMPT_ID",
+                                                                  "QWEN_CODE_SESSION_ID",
+                                                                  "QWEN_CODE_STARTUP_VERSION"
+                                                              ],
+                                       "brief":  ".collab/host-qwen/handoffs/01-qwen-diffreview.md",
+                                       "range":  {
+                                                     "spec":  "main..HEAD",
+                                                     "files":  21,
+                                                     "insertions":  891,
+                                                     "deletions":  52,
+                                                     "lines":  943
+                                                 },
+                                       "prompt_chars":  5419,
+                                       "reply":  "handoffs/02-agy-diffreview-gemini.md",
+                                       "reply_json":  "handoffs/02-agy-diffreview-gemini.reply.json",
+                                       "events":  "handoffs/02-agy-diffreview-gemini.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "gemini-4-hydrogen-high",
+                                       "effort":  null,
+                                       "effort_requested":  "high",
+                                       "effort_sent":  null,
+                                       "effort_mapping":  "model-tier",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-07T03:07:02+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "native",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                       "reviewed_revision":  "abbde56",
+                                       "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c",
+                                       "tree_sha256_after":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "cdc85e6f20614c6e3b9a9ab2361eae79f2c22f64e97d53a28cf20de5b92a1b5d",
+                                       "brief_sha256_after":  "cdc85e6f20614c6e3b9a9ab2361eae79f2c22f64e97d53a28cf20de5b92a1b5d",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (1 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "HOLD",
+                                       "verdict_reason":  "The Rust host detection, child-env scrub, hook, and detach logic are sound, but the Qwen extension bundle (specifically hooks/qwen.json timeout: 20 unit and non-double-loading of hooks/hooks.json) has not been verified in a live Qwen Code session.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  4,
+                                                        "note":  1
+                                                    },
+                                       "finding_ids":  [
+                                                           "F02-1",
+                                                           "F02-2",
+                                                           "F02-3",
+                                                           "F02-4",
+                                                           "F02-5"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  186261,
+                                                     "cached_input_tokens":  2261741,
+                                                     "output_tokens":  37034,
+                                                     "reasoning_output_tokens":  25201,
+                                                     "total_tokens":  223295
+                                                 },
+                                       "compactions":  null,
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  275.1,
+                                       "finished_at":  "2026-12-07T03:13:58+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-b795146c2c1b4694beefee031549dadc"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "main..HEAD",
+                                                    "patch":  ".collab/host-qwen/handoffs/01-qwen-diffreview.1efd7760f9e3989a12bbcb020e89080f5fbbd00a7ccf3682681b1716ac804806.patch",
+                                                    "sha256":  "1efd7760f9e3989a12bbcb020e89080f5fbbd00a7ccf3682681b1716ac804806",
+                                                    "files":  21,
+                                                    "bytes":  73882,
+                                                    "redactions":  0
+                                                }
+                                   },
+                                   {
+                                       "n":  2,
+                                       "when":  "2026-12-07T03:21:35+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "19d3ce2f-9c16-4a89-bc92-ae2489d40aa3",
+                                       "consult_ref":  "22c6beb4-e875-4727-8e56-2fdfb8c4ccaa",
+                                       "reviewer":  {
+                                                        "provider":  "kimi",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "kimi-code/kimi-for-coding",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "kimi",
+                                                        "harness":  "kimi-cli (version unknown)",
+                                                        "provider_fingerprint":  "282da20c8e15fa3b2e3d94d02c27980b0bfa790097f334cf219708a6ddf6990b",
+                                                        "provider_config":  {
+                                                                                "engine":  "kimi",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\.kimi-code\\bin\\kimi.exe"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "kimi :: kimi-code/kimi-for-coding",
+                                       "coordinator":  {
+                                                           "provider":  null,
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "qwen-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "inferred",
+                                                           "in_roster":  null,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (~/.kimi-code/credentials) - Kimi Code plan (managed oauth)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  13,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "session_aeb8e9f6-302b-4cab-8dab-91bb97766f45",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "kimi -p Your brief is the file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-97ffd4c408e746b4a952eb1669681a37.txt. Read it completely first, then follow it; answer in the format it requires. --output-format stream-json -m kimi-code/kimi-for-coding",
+                                       "child_env_scrubbed":  [
+                                                                  "QWEN_CODE",
+                                                                  "QWEN_CODE_AGENT_ID",
+                                                                  "QWEN_CODE_CLI",
+                                                                  "QWEN_CODE_LAUNCHER_PID",
+                                                                  "QWEN_CODE_MANAGED_NPM_PIN",
+                                                                  "QWEN_CODE_MANAGED_NPM_ROOT",
+                                                                  "QWEN_CODE_MODEL",
+                                                                  "QWEN_CODE_MODEL_IDENTITY",
+                                                                  "QWEN_CODE_NO_RELAUNCH",
+                                                                  "QWEN_CODE_PRIVATE_RELAUNCH_ENV_PROVENANCE",
+                                                                  "QWEN_CODE_PROJECT_DIR",
+                                                                  "QWEN_CODE_PROMPT_ID",
+                                                                  "QWEN_CODE_SESSION_ID",
+                                                                  "QWEN_CODE_STARTUP_VERSION"
+                                                              ],
+                                       "brief":  ".collab/host-qwen/handoffs/03-qwen-diffreview-kimi.md",
+                                       "range":  {
+                                                     "spec":  "main..HEAD",
+                                                     "files":  21,
+                                                     "insertions":  891,
+                                                     "deletions":  52,
+                                                     "lines":  943
+                                                 },
+                                       "prompt_chars":  10069,
+                                       "reply":  "handoffs/04-kimi-diffreview-kimi.md",
+                                       "reply_json":  "handoffs/04-kimi-diffreview-kimi.reply.json",
+                                       "events":  "handoffs/04-kimi-diffreview-kimi.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "kimi-code/kimi-for-coding",
+                                       "effort":  null,
+                                       "effort_requested":  "high",
+                                       "effort_sent":  null,
+                                       "effort_mapping":  "model-tier",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-07T03:20:49+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                       "reviewed_revision":  "abbde56",
+                                       "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c",
+                                       "tree_sha256_after":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "7a50b20b19d4f01416421d3b08c975f3d7e25fb9f8333b30761d00594e5b1544",
+                                       "brief_sha256_after":  "7a50b20b19d4f01416421d3b08c975f3d7e25fb9f8333b30761d00594e5b1544",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (8 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "ACCEPT",
+                                       "verdict_reason":  "No new blockers or majors: the three still-open items are minors/notes whose fixes are already accepted and scheduled in the follow-up commit, and the first review\u0027s HOLD cause (the hook timeout unit) is now verified from the installed CLI source.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  1
+                                                    },
+                                       "finding_ids":  [
+                                                           "F04-1"
+                                                       ],
+                                       "prior_findings":  [
+                                                              {
+                                                                  "id":  "F02-3",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-4",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F02-5",
+                                                                  "status":  "still-open"
+                                                              }
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  "unknown",
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  196.5,
+                                       "finished_at":  "2026-12-07T03:25:15+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-9ce4889d290e4663b2e38bbcbb4a613e"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "main..HEAD",
+                                                    "patch":  ".collab/host-qwen/handoffs/03-qwen-diffreview-kimi.1efd7760f9e3989a12bbcb020e89080f5fbbd00a7ccf3682681b1716ac804806.patch",
+                                                    "sha256":  "1efd7760f9e3989a12bbcb020e89080f5fbbd00a7ccf3682681b1716ac804806",
+                                                    "files":  21,
+                                                    "bytes":  73882,
+                                                    "redactions":  0
+                                                }
+                                   }
+                               ]
+              }
+}

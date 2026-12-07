@@ -1,0 +1,510 @@
+{
+    "task_id":  "host-qwen",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/hooks/qwen.json",
+                                               "line":  11
+                                           }
+                                       ],
+                         "claim":  "`plugin/hooks/qwen.json` specifies `\"timeout\": 20` without verified unit semantics in Qwen Code; if Qwen Code interprets hook `timeout` in milliseconds rather than seconds, `c3 hook --host qwen-code` will be killed prematurely.",
+                         "trigger":  "Any Qwen Code session start where `c3 hook --host qwen-code` takes \u003e20 ms (e.g., 1 s stdin wait, 2 s branch scan, or 3 s CI check).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/qwen.json:11",
+                                              "observation":  "Hook entry sets `\"timeout\": 20` alongside `\"type\": \"command\"` and `\"statusMessage\"`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/host-qwen/handoffs/01-qwen-diffreview.md:52",
+                                              "observation":  "Handoff evidence records SessionStart schema, source values, and `hooks` precedence from Qwen CLI source, but records neither the `timeout` unit nor a live `qwen extensions link` test."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "Qwen CLI hook executor",
+                                              "observation":  "Timeout unit (seconds vs milliseconds) was not checked because `run_command` is unavailable in this consultation."
+                                          }
+                                      ],
+                         "verification":  "Check Qwen CLI\u0027s hook runner source for `timeout` units and run a live Qwen Code session with `qwen extensions link plugin/` (RC1).",
+                         "remedy":  "If Qwen CLI uses milliseconds, change `\"timeout\": 20` to `20000`; if seconds, record the verification in handoff evidence.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diffreview-gemini.md",
+                                        "thread":  "a45bf41d-72e7-4b30-859e-20b00f0c9a54",
+                                        "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                        "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T03:13:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:16:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "timeout is SECONDS in Qwen Code: readCommandHookTimeout multiplies a configured value by 1e3 (legacy-ms only for large values, with a warning); 20 -\u003e 20 s, correct as shipped. The live extension link part of RC1 is deferred by the operator\u0027s decision (link after merge + reinstall).",
+                                             "evidence":  "Installed qwen-code chunk-LBJDXM5T.js: readCommandHookTimeout -\u003e {timeoutMs: value*1e3, source:\u0027configured\u0027}; the installed codex-consult extension uses timeout:15 and its SessionStart hook ran in this session; operator answer 2026-12-07: link after merge.",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/host_qwen.rs",
+                                               "line":  428
+                                           }
+                                       ],
+                         "claim":  "All `c3 consult` and `--detach` integration tests for `qwen-code` in `host_qwen.rs` are gated with `#[cfg(windows)]`, leaving Linux/macOS without end-to-end verification of ledger host recording, child scrub, `/compress`, and `QWEN_WAITING_NOTICE`.",
+                         "trigger":  "Running `cargo test --test host_qwen` on a non-Windows target.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/host_qwen.rs:428-620",
+                                              "observation":  "`mod consult` is annotated `#[cfg(windows)]` and relies on `.cmd`/`.ps1` fake codex helpers."
+                                          }
+                                      ],
+                         "verification":  "Run `cargo test --test host_qwen -- --list` on Linux/macOS to confirm `consult::*` tests are absent.",
+                         "remedy":  "Add a `#[cfg(not(windows))]` POSIX shell fake-codex launcher (or cross-platform unit tests over `detach::start_detached_run` / `work::detach::start_detached`) covering `qwen-code` on Unix.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diffreview-gemini.md",
+                                        "thread":  "a45bf41d-72e7-4b30-859e-20b00f0c9a54",
+                                        "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                        "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T03:13:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:17:08+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Repository convention, not a gap of this wave: all 14 consult/engine integration suites (compat_wave5, compat_wave2b, claude_engine, grok_engine, kimi_engine, wave6, wave9, telemetry_parity, notspooled_parity, panel_light_required, work-adjacent suites) are #![cfg(windows)] because the fake launchers are .cmd wrappers; CI runs the workspace tests on Linux and the Windows gate runs locally. host_qwen follows the same split: its hook tests are cross-platform, its consult tests Windows-only. A POSIX fake-codex launcher would be a repo-wide change outside this wave\u0027s scope.",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  444
+                                           }
+                                       ],
+                         "claim":  "`pointer_line` hardcodes `skill codex-consult:coordinate` in `c3 hook --host qwen-code` output, whereas Qwen Code registers the skill as `c3:coordinate` (and `compaction_line` already says `c3:coordinate`).",
+                         "trigger":  "Any Qwen Code SessionStart hook run (`c3 hook --host qwen-code`).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:444",
+                                              "observation":  "`pointer_line` formats `codex-consult: coordinator rules - skill codex-consult:coordinate (or {cmd}); telemetry: {}`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:107-110",
+                                              "observation":  "`docs/hosts.md` states Qwen Code discovers the shared skills as `c3:consult`, `c3:coordinate`, etc., matching `plugin/qwen-extension.json` `\"name\": \"c3\"`."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 hook --host qwen-code` and inspect the second stdout line.",
+                         "remedy":  "Parameterize the skill prefix in `pointer_line` (or `collect_lines`) so `qwen-code` (and `antigravity`) print `c3:coordinate` while `auto`/`claude-code` keep `codex-consult:coordinate`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diffreview-gemini.md",
+                                        "thread":  "a45bf41d-72e7-4b30-859e-20b00f0c9a54",
+                                        "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                        "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T03:13:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:48:59+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "pointer_line_with_skill(explain_command, skill): qwen-code mode names skill c3:coordinate (the Qwen extension\u0027s registration); auto/claude-code/antigravity keep codex-consult:coordinate byte-identical via DEFAULT_COORDINATE_SKILL. Unit test the_pointer_line_names_the_hosts_coordinate_skill + host_qwen assertions on both modes.",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "6b9d67678cdfc7f8d4043b7655554eed69c728450eedf13f7c9c2b5d70f906b5"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T04:42:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Fix in the tree and verified: qwen mode prints skill c3:coordinate, auto mode keeps codex-consult:coordinate.",
+                                             "evidence":  "cargo test -p c3-core -p c3 (978+257, 0 failed) incl. the_pointer_line_names_the_hosts_coordinate_skill; full cargo test -p c3-cli --test-threads=1: 379 passed / 0 failed incl. host_qwen pointer assertions; live hook run from the Qwen session printed \u0027skill c3:coordinate (or ...)\u0027.",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "89010318d8a3a4e5e6213e52670c9e7b1312b4206627c3a1e1c8cddd33698a12"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-07T03:25:15+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Confirmed at crates/c3/src/hook/mod.rs:444: pointer_line hardcodes \u0027skill codex-consult:coordinate\u0027 and is fed to run_qwen via collect_lines (hook/mod.rs:119), while compaction_line (hook/mod.rs:427) already says c3:coordinate; the qwen-only parameterization fix is pending in the follow-up commit.",
+                                                     "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                                     "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  106
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  300
+                                           }
+                                       ],
+                         "claim":  "`run_for_host` drops the CLI `--source` argument for `HookHost::QwenCode`, and `run_qwen` duplicates `run_antigravity`\u0027s stdin-read, JSON-parse, and `set_current_dir` logic.",
+                         "trigger":  "Invoking `c3 hook --host qwen-code --source compact` with empty stdin.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:106",
+                                              "observation":  "`HookHost::QwenCode =\u003e run_qwen(collab_dir, explain_command)` does not pass `source`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:246-338",
+                                              "observation":  "`run_antigravity` and `run_qwen` repeat identical stdin/JSON/`extract_hook_cwd`/`set_current_dir` blocks."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 hook --host qwen-code --source compact \u003c /dev/null` with `CODEX_CONSULT_COORDINATOR` set and check whether the re-hydration line is omitted.",
+                         "remedy":  "Extract a shared helper for the JSON hook stdin/cwd setup and fall back to the CLI `source` parameter when the JSON `source` field is absent.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diffreview-gemini.md",
+                                        "thread":  "a45bf41d-72e7-4b30-859e-20b00f0c9a54",
+                                        "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                        "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T03:13:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:49:20+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "extract_hook_source now returns Option (absent/empty/non-string -\u003e None); run_qwen takes the CLI --source and falls back to it when the input carries no source (the input\u0027s own source wins). The stdin-read/parse/cwd block is one shared helper hook_stdin_object for both JSON modes; run_antigravity keeps computing the startup lines only. Regression tests: qwen_hook_falls_back_to_the_cli_source_when_the_input_has_none (null stdin, empty stdin, input-source-wins) + qwen_hook_source_parsing unit test.",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "6b9d67678cdfc7f8d4043b7655554eed69c728450eedf13f7c9c2b5d70f906b5"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T04:42:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "CLI --source fallback + shared hook_stdin_object in the tree; antigravity keeps startup-only output.",
+                                             "evidence":  "cargo test -p c3-core -p c3 (0 failed) incl. qwen_hook_source_parsing (Option semantics); full cargo test -p c3-cli --test-threads=1: 379 passed / 0 failed incl. qwen_hook_falls_back_to_the_cli_source_when_the_input_has_none (null stdin, empty stdin, input-source-wins) and hook_antigravity unchanged; live run: c3 hook --host qwen-code --source compact with {} stdin printed the after-compaction re-hydration line.",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "89010318d8a3a4e5e6213e52670c9e7b1312b4206627c3a1e1c8cddd33698a12"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-07T03:25:15+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Confirmed: run_for_host (hook/mod.rs:106) calls run_qwen without the CLI source, and run_qwen (hook/mod.rs:300-338) duplicates run_antigravity\u0027s stdin/JSON/cwd block (hook/mod.rs:251-268); the CLI-source fallback and shared-helper fix is pending.",
+                                                     "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                                     "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  136
+                                           },
+                                           {
+                                               "path":  "plugin/qwen-extension.json",
+                                               "line":  5
+                                           },
+                                           {
+                                               "path":  "Cargo.toml",
+                                               "line":  6
+                                           }
+                                       ],
+                         "claim":  "`docs/hosts.md` states `c3 hook --host qwen-code` requires `0.2.7+`, while `Cargo.toml` and `plugin/qwen-extension.json` are still at `0.2.6`.",
+                         "trigger":  "Checking extension manifest version parity when releasing `0.2.7`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:136",
+                                              "observation":  "Docs state `needs a c3 build that knows the qwen-code host (0.2.7+)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/qwen-extension.json:5",
+                                              "observation":  "`\"version\": \"0.2.6\"`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Cargo.toml:6",
+                                              "observation":  "Workspace package version is `\"0.2.6\"`."
+                                          }
+                                      ],
+                         "verification":  "Compare `version` fields across `Cargo.toml` and `plugin/qwen-extension.json`.",
+                         "remedy":  "Ensure `plugin/qwen-extension.json` (and `.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json`) are bumped together when tagging `0.2.7`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diffreview-gemini.md",
+                                        "thread":  "a45bf41d-72e7-4b30-859e-20b00f0c9a54",
+                                        "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                        "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T03:13:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:50:04+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "By wave rule the versions stay at the current released 0.2.6 until the merge/release bump; the CHANGELOG [Unreleased] now carries an explicit release note naming plugin/qwen-extension.json in the bump set (Cargo.toml, Cargo.lock, .claude-plugin/plugin.json, .claude-plugin/marketplace.json, .antigravity-plugin/plugin.json) so the release bumps them together. docs/hosts.md\u0027s 0.2.7+ wording is the forward reference to that release.",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "6b9d67678cdfc7f8d4043b7655554eed69c728450eedf13f7c9c2b5d70f906b5"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T04:43:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Release-time bump reminder recorded; versions stay 0.2.6 until the merge/release by wave rule.",
+                                             "evidence":  "CHANGELOG [Unreleased] release note names plugin/qwen-extension.json in the bump set (Cargo.toml, Cargo.lock, .claude-plugin/plugin.json, .claude-plugin/marketplace.json, .antigravity-plugin/plugin.json); read back in the committed CHANGELOG.",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "89010318d8a3a4e5e6213e52670c9e7b1312b4206627c3a1e1c8cddd33698a12"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-07T03:25:15+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Cargo.toml:6 and plugin/qwen-extension.json:5 are still 0.2.6 while docs/hosts.md:141 states the hook needs 0.2.7+ (the finding cited line 136; the note now sits at line 141 — claim unchanged); bump is deferred to merge/release by wave rule with a CHANGELOG reminder pending.",
+                                                     "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                                     "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F04-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  49
+                                           }
+                                       ],
+                         "claim":  "QWEN_WAITING_NOTICE states the detached child \u0027survives this command\u0027s exit (Windows Job breakaway succeeds)\u0027 and is printed verbatim on every platform via waiting_notice (crates/c3/src/consult/detach.rs:733, crates/c3/src/work/detach.rs:182); the survival evidence is Windows-only, so on Linux/macOS the notice asserts an unverified claim and carries a Windows-only parenthetical.",
+                         "trigger":  "c3 consult --detach or c3 work --detach with coordinator host qwen-code on Linux/macOS.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:49",
+                                              "observation":  "The constant\u0027s text names Windows Job breakaway as the survival evidence and has no platform conditional."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:180-183 and crates/c3/src/consult/detach.rs:733",
+                                              "observation":  "Both call sites print waiting_notice(host) unconditionally; waiting_notice returns QWEN_WAITING_NOTICE for qwen-code on any OS."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/work/detach.rs:189",
+                                              "observation":  "The non-Windows spawn path is described as a plain spawn; no qwen-specific Unix survival verification exists in the wave evidence."
+                                          }
+                                      ],
+                         "verification":  "On Linux or macOS run `C3_HOST=qwen-code c3 consult --task t --prompt x --detach` with a fake codex and observe whether the detached child survives and how the notice reads (RC1).",
+                         "remedy":  "Platform-qualify the notice (cfg-split the parenthetical, or verify Unix detach survival for the qwen host and drop the Windows-only aside).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-kimi-diffreview-kimi.md",
+                                        "thread":  "session_aeb8e9f6-302b-4cab-8dab-91bb97766f45",
+                                        "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                        "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T03:25:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "4ac3d810cd36f13597dd6778349ef3afd27741ca0c732c552c52c2edef07916c"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T03:49:43+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "QWEN_WAITING_NOTICE is cfg-split: Windows names the live-verified Job breakaway; non-Windows names the background\u0027s own process group (spawn_background sets process_group(0) on Unix - the code-level survival guarantee, read in consult/detach.rs). docs/hosts.md, plugin/QWEN.md and the coordinate skill carry the same platform wording. Unit test waiting_notice_varies_by_host asserts the platform-specific evidence.",
+                                             "evidence":  "",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "6b9d67678cdfc7f8d4043b7655554eed69c728450eedf13f7c9c2b5d70f906b5"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T04:43:12+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Platform-specific survival evidence in the notice, docs, QWEN.md and the coordinate skill.",
+                                             "evidence":  "cfg-split QWEN_WAITING_NOTICE; waiting_notice_varies_by_host asserts the platform branch (Windows: \u0027Windows Job breakaway succeeds\u0027; else \u0027its own process group\u0027, no \u0027Windows\u0027); Unix guarantee read in consult/detach.rs spawn_background (process_group(0)); cargo test -p c3-core -p c3 and full c3-cli suite 379/0 green.",
+                                             "base_commit":  "abbde568383fdf76b2768cc063acc4c31fbff920",
+                                             "tree_sha256":  "89010318d8a3a4e5e6213e52670c9e7b1312b4206627c3a1e1c8cddd33698a12"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "c1e6d21a-4931-4da4-8a46-aac239f55fb2",
+                        "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-hydrogen-high",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T03:09:04+01:00",
+                        "useful":  "yes",
+                        "note":  "Thorough adversarial read: two real code findings (pointer skill name, dropped --source + duplication), the timeout-unit question settled from CLI source, and the Windows-only gate correctly identified as convention. Verdict HOLD with no blockers matched the unverified live-link state.",
+                        "when":  "2026-12-07T03:17:27+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796609847
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "19d3ce2f-9c16-4a89-bc92-ae2489d40aa3",
+                        "lineage":  "kimi :: kimi-code/kimi-for-coding [kimi]",
+                        "provider":  "kimi",
+                        "model":  "kimi-code/kimi-for-coding",
+                        "engine":  "kimi",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T03:21:35+01:00",
+                        "useful":  "yes",
+                        "note":  "Independent second read confirmed the first review\u0027s open items, added one real note (Windows-only survival wording in the platform-neutral notice), and gave precise fix-shape cautions (Option source fallback, keep antigravity startup hardcoded, qwen-only skill name). ACCEPT with no blockers after the timeout-unit verification.",
+                        "when":  "2026-12-07T03:26:36+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796610396
+                    }
+                ]
+}

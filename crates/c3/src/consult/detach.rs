@@ -710,12 +710,19 @@ pub fn start_detached_run(
     }
     let host = c3_core::host::coordinator_host();
     if !matches!(host, "antigravity" | "codex") {
-        // (R30 wave-boundary compaction) one stderr hint so a Claude Code coordinator compacts its
-        // context right here, at the wave boundary, instead of mid-review. The background is already
+        // (R30 wave-boundary compaction) one stderr hint so the coordinator compacts its context
+        // right here, at the wave boundary, instead of mid-review. The background is already
         // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`
         // background and `--panel-spec` members take other paths; `--dry-run --detach` is refused).
+        // Qwen Code compacts with `/compress` (it takes the same keep-instructions); Antigravity
+        // cannot compact at all and gets no hint.
+        let compact_cmd = if host == "qwen-code" {
+            "/compress"
+        } else {
+            "/compact"
+        };
         eprintln!(
-            "compact now (wave boundary): /compact keep the task {}, the detach id {} and the coordinator record; then `{}` on wake",
+            "compact now (wave boundary): {compact_cmd} keep the task {}, the detach id {} and the coordinator record; then `{}` on wake",
             o.task,
             paths.id8,
             c3_core::spelling::status_cmd(&o.task, collab_for_cmd.as_deref(), &paths.id8),

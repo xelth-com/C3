@@ -63,11 +63,14 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "CLAUDE_EFFORT",
     "KIMI_CODE_SESSION_ID",
     "KIMI_CODE_WORKSPACE_ID",
+    "QWEN_CODE",
 ];
 
 /// The wildcard marker prefixes include Codex's sandbox and browser access context (executor,
-/// pipe and identity) and the other hosts' session, language-server and credential namespaces.
-/// Other `AGY_*` names (such as `AGY_ACCOUNT`) and `CLAUDE_CODE_*` non-marker settings survive.
+/// pipe and identity) and the other hosts' session, language-server, and credential namespaces
+/// (`ZCODE_`, `ANTIGRAVITY_`, and `QWEN_CODE_`). Other `AGY_*` names (such as `AGY_ACCOUNT`),
+/// `CLAUDE_CODE_*` non-marker settings, and operator API keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`,
+/// ...) survive.
 pub const HOST_MARKER_PREFIXES: &[&str] = &[
     "CODEX_SANDBOX",
     // The CLI launcher sets one package-manager flag for its own installation.
@@ -75,6 +78,7 @@ pub const HOST_MARKER_PREFIXES: &[&str] = &[
     "BROWSER_USE_ACCESS_",
     "ZCODE_",
     "ANTIGRAVITY_",
+    "QWEN_CODE_",
 ];
 
 /// The variable C3 sets (to `1`) in the environment of every process it starts: reviewer and worker
@@ -119,12 +123,13 @@ pub fn host_marker_names() -> Vec<String> {
 }
 
 /// The coordinator host, from an env accessor:
-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|unknown`.
+/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|unknown`.
 /// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
 /// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
 /// 4. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
 /// 5. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
-/// 6. Otherwise `unknown`.
+/// 6. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
+/// 7. Otherwise `unknown`.
 ///
 /// A set-but-empty variable is not a hint (PowerShell truthiness).
 pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
@@ -134,6 +139,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
             "antigravity" => return "antigravity",
             "kimi-code" => return "kimi-code",
             "codex" => return "codex",
+            "qwen-code" => return "qwen-code",
             "unknown" => return "unknown",
             _ => {}
         }
@@ -154,6 +160,9 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     }
     if nonempty("CODEX_SESSION_ID") || nonempty("CODEX_TOOL_CALL_ID") {
         return "codex";
+    }
+    if nonempty("QWEN_CODE_SESSION_ID") || nonempty("QWEN_CODE") {
+        return "qwen-code";
     }
     "unknown"
 }
@@ -643,6 +652,7 @@ mod tests {
             "antigravity",
             "kimi-code",
             "codex",
+            "qwen-code",
             "unknown",
         ] {
             let env = |k: &str| match k {
@@ -718,6 +728,25 @@ mod tests {
         assert_eq!(coordinator_host_from(&codex_thread), "unknown");
         let zcode = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
         assert_eq!(coordinator_host_from(&zcode), "unknown");
+
+        // 5. Qwen Code markers (the live session sets both); the earlier hosts win over them.
+        let qwen1 = |k: &str| (k == "QWEN_CODE_SESSION_ID").then(|| "s1".to_string());
+        assert_eq!(coordinator_host_from(&qwen1), "qwen-code");
+        let qwen2 = |k: &str| (k == "QWEN_CODE").then(|| "1".to_string());
+        assert_eq!(coordinator_host_from(&qwen2), "qwen-code");
+        let qwen_behind_codex = |k: &str| match k {
+            "CODEX_SESSION_ID" | "QWEN_CODE_SESSION_ID" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&qwen_behind_codex), "codex");
+        let qwen_behind_claude = |k: &str| match k {
+            "CLAUDECODE" | "QWEN_CODE" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&qwen_behind_claude), "claude-code");
+        // Empty Qwen markers do not match.
+        let empty_qwen = |k: &str| (k == "QWEN_CODE_SESSION_ID").then(String::new);
+        assert_eq!(coordinator_host_from(&empty_qwen), "unknown");
         let none = |_: &str| None;
         assert_eq!(coordinator_host_from(&none), "unknown");
     }
@@ -777,6 +806,25 @@ mod tests {
         assert!(!is_host_marker("CODEX_MCP_NODE_PATH"));
         // A different prefix is never swept by ZCODE_.
         assert!(!is_host_marker("ZCODEX_SOMETHING"));
+        // The bare QWEN_CODE flag is an exact marker; the WHOLE QWEN_CODE_ prefix is scrubbed
+        // (the session/agent/prompt ids, launcher pid, project dir, model identity and
+        // managed-npm pins read live in a Qwen Code session, and any name a later build adds).
+        assert!(is_host_marker("QWEN_CODE"));
+        assert!(is_host_marker("QWEN_CODE_SESSION_ID"));
+        assert!(is_host_marker("QWEN_CODE_AGENT_ID"));
+        assert!(is_host_marker("QWEN_CODE_PROMPT_ID"));
+        assert!(is_host_marker("QWEN_CODE_LAUNCHER_PID"));
+        assert!(is_host_marker("QWEN_CODE_PROJECT_DIR"));
+        assert!(is_host_marker("QWEN_CODE_MODEL_IDENTITY"));
+        assert!(is_host_marker("QWEN_CODE_MANAGED_NPM_ROOT"));
+        assert!(is_host_marker("QWEN_CODE_PRIVATE_RELAUNCH_ENV_PROVENANCE"));
+        assert!(is_host_marker("QWEN_CODE_ANYTHING_A_LATER_BUILD_ADDS"));
+        // The operator's API keys and settings survive (no QWEN_CODE_ prefix).
+        assert!(!is_host_marker("ALIBABA_API_KEY"));
+        assert!(!is_host_marker("BAILIAN_CODING_PLAN_API_KEY"));
+        assert!(!is_host_marker("QWEN_HOME"));
+        // A different prefix is never swept by QWEN_CODE_.
+        assert!(!is_host_marker("QWEN_CODEX_SOMETHING"));
     }
 
     #[test]

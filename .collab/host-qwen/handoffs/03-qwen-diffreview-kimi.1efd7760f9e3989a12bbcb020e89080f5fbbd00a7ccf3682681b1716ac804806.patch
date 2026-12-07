@@ -1,0 +1,1407 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 4cd65ab..e5ada09 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,45 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
+ tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
+ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ 
++## [Unreleased]
++
++### Added
++
++- **Multi-host coordinator support: Qwen Code (`qwen-code`) alongside Claude Code and Antigravity
++  (`docs/hosts.md`).**
++  - `c3_core::host::coordinator_host_from` now accepts `C3_HOST=qwen-code` and detects the Qwen
++    Code session markers `QWEN_CODE_SESSION_ID` / `QWEN_CODE` (checked after the Claude Code,
++    Antigravity and Codex markers, before `unknown`).
++  - `HOST_MARKER_NAMES` adds the bare `QWEN_CODE` flag and `HOST_MARKER_PREFIXES` the whole
++    `QWEN_CODE_` prefix (session/agent/prompt ids, launcher pid, project dir, model identity,
++    managed-npm pins - the names read live in a Qwen Code session), so reviewer/worker children
++    never inherit them; the operator's `ALIBABA_API_KEY` and other API keys survive.
++  - `c3 hook --host qwen-code`: Qwen Code's SessionStart hook stdout is injected as context, so
++    this prints the plain hook lines plus the Qwen waiting rule; it reads the hook input JSON
++    (bounded, non-blocking, 1 MiB cap), enters its `cwd`, honours its `source` (`startup` /
++    `resume` / `compact` - Qwen Code fires `compact` after `/compress`, so the R30 re-hydration
++    line applies), prints nothing inside a C3 child, and always exits 0.
++  - `c3::hook::waiting_notice("qwen-code")`: a background task wakes the coordinator with a
++    `<task-notification>` when it exits; the detach notice names the fallback `loop_wakeup`
++    (delaySeconds 1800, a `/loop` prompt) instead of Claude Code's `ScheduleWakeup`. Verified
++    live on Windows: a `--detach` child survives the shell command's exit
++    (`CREATE_BREAKAWAY_FROM_JOB` succeeds, `job breakaway = yes`), but sends no
++    task-notification - the notice says to arm the `loop_wakeup` and read `--status` at each
++    wake, or run without `--detach` as a background task for the exit notification.
++  - `c3 consult --detach` on `qwen-code` prints the R30 wave-boundary hint with `/compress`
++    (Qwen Code's compaction command, which takes the same keep-instructions) instead of
++    `/compact`; Antigravity still gets no hint.
++  - Qwen Code extension bundle in the shared `plugin/` tree: `plugin/qwen-extension.json`
++    (manifest: the shared `skills/` discovered as `c3:*`, the `c3` MCP server, the `QWEN.md`
++    context file), `plugin/hooks/qwen.json` (SessionStart `c3 hook --host qwen-code`; the
++    explicit path takes precedence over Claude Code's `hooks/hooks.json`, which stays untouched)
++    and `plugin/QWEN.md` (the Qwen coordinator waiting/workflow rule). Install:
++    `qwen extensions link <path to the C3 checkout>/plugin` (see `docs/hosts.md`).
++  - Tests: `c3-core` host detection/marker unit tests, `c3` hook unit tests, the
++    `scrub_markers` security test (Qwen witnesses, `ALIBABA_API_KEY` kept) and the new
++    `c3-cli` integration suite `host_qwen` (hook output, cwd/source/child guard, marker
++    detection and scrub through the real binary, the detach notice and `/compress` hint).
++
+ ## [0.2.6] - 2026-12-06
+ 
+ ### Added
+diff --git a/README.md b/README.md
+index 49e8681..9acc070 100644
+--- a/README.md
++++ b/README.md
+@@ -15,9 +15,9 @@ SurrealDB behind the opt-in `index-surreal` feature), the **router** (milestone
+ `docs/port/m1-acceptance.md` (byte-for-byte against `codex-providers.ps1`) and the per-milestone
+ `m*-acceptance.md` / `m7-status.md` notes, plus `cargo test` (the c3 lib, `c3-core`, and the
+ `http_engine` integration suite incl. a seeded-secret grep of every written file) and
+-`cargo clippy -D warnings`. **Multi-host coordination:** C3 supports **Claude Code** and
+-**Antigravity** as coordinator hosts (plus Codex CLI / plain shells via `C3_HOST` — see
+-[docs/hosts.md](docs/hosts.md)).
++`cargo clippy -D warnings`. **Multi-host coordination:** C3 supports **Claude Code**,
++**Antigravity** and **Qwen Code** as coordinator hosts (plus Codex CLI / plain shells via
++`C3_HOST` — see [docs/hosts.md](docs/hosts.md)).
+ The PowerShell plugin [`codex-consult`](https://github.com/xelth-com/claude-codex-consult)
+ remains installable (`/plugin marketplace add xelth-com/claude-codex-consult`, then
+ `/plugin install codex-consult@claude-codex-consult`) and its `.collab` files are byte-compatible
+diff --git a/crates/c3-cli/tests/claude_engine.rs b/crates/c3-cli/tests/claude_engine.rs
+index 70b6369..acee86f 100644
+--- a/crates/c3-cli/tests/claude_engine.rs
++++ b/crates/c3-cli/tests/claude_engine.rs
+@@ -124,6 +124,8 @@ impl Env {
+                 || k.starts_with("C3_")
+                 || k.starts_with("ANTHROPIC_")
+                 || k.starts_with("CLAUDE")
++                || k == "QWEN_CODE"
++                || k.starts_with("QWEN_CODE_")
+             {
+                 cmd.env_remove(&k);
+             }
+diff --git a/crates/c3-cli/tests/compat_wave5.rs b/crates/c3-cli/tests/compat_wave5.rs
+index b20f8f9..7026cff 100644
+--- a/crates/c3-cli/tests/compat_wave5.rs
++++ b/crates/c3-cli/tests/compat_wave5.rs
+@@ -110,6 +110,8 @@ impl Env {
+                 || k.starts_with("ANTIGRAVITY_")
+                 || k == "CODEX_SESSION_ID"
+                 || k == "AI_AGENT"
++                || k == "QWEN_CODE"
++                || k.starts_with("QWEN_CODE_")
+             {
+                 cmd.env_remove(&k);
+             }
+diff --git a/crates/c3-cli/tests/hook_antigravity.rs b/crates/c3-cli/tests/hook_antigravity.rs
+index abcd898..043acc4 100644
+--- a/crates/c3-cli/tests/hook_antigravity.rs
++++ b/crates/c3-cli/tests/hook_antigravity.rs
+@@ -39,6 +39,8 @@ fn run_hook(
+             || k.starts_with("C3_")
+             || k == "CLAUDE_PLUGIN_ROOT"
+             || k.starts_with("ANTIGRAVITY_")
++            || k == "QWEN_CODE"
++            || k.starts_with("QWEN_CODE_")
+         {
+             cmd.env_remove(&k);
+         }
+@@ -216,6 +218,8 @@ fn antigravity_hook_switches_cwd_and_emits_inject_steps_json() {
+             || k.starts_with("C3_")
+             || k == "CLAUDE_PLUGIN_ROOT"
+             || k.starts_with("ANTIGRAVITY_")
++            || k == "QWEN_CODE"
++            || k.starts_with("QWEN_CODE_")
+         {
+             open_cmd.env_remove(&k);
+         }
+diff --git a/crates/c3-cli/tests/host_qwen.rs b/crates/c3-cli/tests/host_qwen.rs
+new file mode 100644
+index 0000000..1a39f3e
+--- /dev/null
++++ b/crates/c3-cli/tests/host_qwen.rs
+@@ -0,0 +1,499 @@
++//! (Qwen Code host wave) `qwen-code` as a coordinator host, end to end through the real `c3`
++//! binary: the SessionStart hook's plain-line output (Qwen Code injects SessionStart stdout as
++//! context), its bounded stdin / cwd / source handling and C3_CHILD guard, the live marker
++//! detection and the child-env scrub (the operator's `ALIBABA_API_KEY` survives), and the
++//! detach waiting notice with the `/compress` wave-boundary hint (Qwen Code compacts with
++//! `/compress`, not `/compact`).
++//!
++//! The consult tests run against a fake codex `.cmd` launcher (Windows only, as
++//! `compat_wave5.rs`); nothing reaches a real provider or intake. The hook tests run on both
++//! platforms.
++
++use std::io::Write;
++use std::path::{Path, PathBuf};
++use std::process::{Command, Output, Stdio};
++
++fn c3_bin() -> PathBuf {
++    PathBuf::from(env!("CARGO_BIN_EXE_c3"))
++}
++
++fn scratch(tag: &str) -> PathBuf {
++    let nanos = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map(|d| d.as_nanos())
++        .unwrap_or(0);
++    let p = std::env::temp_dir().join(format!("c3-qwen-{tag}-{}-{nanos}", std::process::id()));
++    std::fs::create_dir_all(&p).unwrap();
++    p
++}
++
++fn git(repo: &Path, args: &[&str]) {
++    let st = Command::new("git")
++        .arg("-C")
++        .arg(repo)
++        .args(args)
++        .status()
++        .expect("git on PATH");
++    assert!(st.success(), "git {args:?}");
++}
++
++/// Remove every inherited bridge, fake, C3 and host-marker variable (the Qwen markers included:
++/// this suite may itself run inside a Qwen Code session).
++fn scrub(cmd: &mut Command) {
++    for (k, _) in std::env::vars() {
++        if k.starts_with("CODEX_CONSULT_")
++            || k.starts_with("FAKE_")
++            || k.starts_with("C3_")
++            || k.starts_with("CLAUDE")
++            || k.starts_with("ANTIGRAVITY_")
++            || k == "CODEX_SESSION_ID"
++            || k == "AI_AGENT"
++            || k == "QWEN_CODE"
++            || k.starts_with("QWEN_CODE_")
++        {
++            cmd.env_remove(&k);
++        }
++    }
++}
++
++fn run_hook(
++    cwd: &Path,
++    home: &Path,
++    args: &[&str],
++    stdin_bytes: Option<&[u8]>,
++    extra_env: &[(&str, &str)],
++) -> Output {
++    let mut cmd = Command::new(c3_bin());
++    scrub(&mut cmd);
++    cmd.arg("hook")
++        .args(args)
++        .current_dir(cwd)
++        .env("CODEX_HOME", home)
++        .env("HOME", home)
++        .env("USERPROFILE", home)
++        .env("C3_UPDATE_CHECK", "off")
++        .env("C3_CI_CHECK", "off")
++        .env("CODEX_CONSULT_TELEMETRY", "off")
++        .env("C3_PRIORS", "off");
++    for (k, v) in extra_env {
++        cmd.env(k, v);
++    }
++    if stdin_bytes.is_some() {
++        cmd.stdin(Stdio::piped());
++    } else {
++        cmd.stdin(Stdio::null());
++    }
++    cmd.stdout(Stdio::piped());
++    cmd.stderr(Stdio::piped());
++    let mut child = cmd.spawn().expect("spawn c3 hook");
++    if let Some(bytes) = stdin_bytes {
++        let mut stdin = child.stdin.take().unwrap();
++        stdin.write_all(bytes).unwrap();
++        drop(stdin);
++    }
++    child.wait_with_output().expect("wait c3 hook")
++}
++
++#[test]
++fn qwen_hook_prints_plain_lines_with_the_waiting_rule_and_enters_cwd() {
++    let work = scratch("hook");
++    let plugin_dir = work.join("plugin-cwd");
++    let repo = work.join("proj-repo");
++    let home = work.join("home");
++    std::fs::create_dir_all(&plugin_dir).unwrap();
++    std::fs::create_dir_all(&repo).unwrap();
++    std::fs::create_dir_all(&home).unwrap();
++
++    git(&repo, &["init", "-q"]);
++    git(&repo, &["config", "user.email", "t@e.com"]);
++    git(&repo, &["config", "user.name", "T"]);
++    std::fs::write(repo.join("README.md"), "hi\n").unwrap();
++    git(&repo, &["add", "-A"]);
++    git(&repo, &["commit", "-q", "-m", "init"]);
++
++    let payload = serde_json::json!({
++        "session_id": "s-1",
++        "cwd": repo.to_string_lossy(),
++        "hook_event_name": "SessionStart",
++        "source": "startup"
++    })
++    .to_string();
++
++    let out = run_hook(
++        &plugin_dir,
++        &home,
++        &["--host", "qwen-code"],
++        Some(payload.as_bytes()),
++        &[],
++    );
++    assert_eq!(out.status.code(), Some(0));
++    let stdout = String::from_utf8_lossy(&out.stdout);
++    // Plain lines (Qwen Code injects SessionStart stdout as context), never the Antigravity JSON.
++    assert!(
++        !stdout.trim_start().starts_with('{'),
++        "qwen hook must stay plain text: {stdout}"
++    );
++    assert!(stdout.contains("codex-consult:"), "{stdout}");
++    assert!(
++        stdout.contains("c3: WAITING RULE (Qwen Code host)."),
++        "missing waiting rule in: {stdout}"
++    );
++    assert!(
++        stdout.contains("Do not poll in a tight loop."),
++        "waiting rule must not be truncated: {stdout}"
++    );
++    assert!(stdout.contains("task-notification"), "{stdout}");
++    assert!(stdout.contains("loop_wakeup"), "{stdout}");
++
++    // Same with C3_CHILD=1 -> no coordinator lines at all, exit 0.
++    let child_out = run_hook(
++        &plugin_dir,
++        &home,
++        &["--host", "qwen-code"],
++        Some(payload.as_bytes()),
++        &[("C3_CHILD", "1")],
++    );
++    assert_eq!(child_out.status.code(), Some(0));
++    assert!(
++        String::from_utf8_lossy(&child_out.stdout).trim().is_empty(),
++        "expected no output inside C3_CHILD"
++    );
++
++    // Empty stdin -> treated as {} (uses the current dir), exit 0.
++    let empty_out = run_hook(&repo, &home, &["--host", "qwen-code"], None, &[]);
++    assert_eq!(empty_out.status.code(), Some(0));
++    let empty_stdout = String::from_utf8_lossy(&empty_out.stdout);
++    assert!(
++        empty_stdout.contains("c3: WAITING RULE (Qwen Code host)."),
++        "{empty_stdout}"
++    );
++
++    // Invalid JSON -> one error line plus the waiting rule, exit 0.
++    let err_out = run_hook(
++        &plugin_dir,
++        &home,
++        &["--host", "qwen-code"],
++        Some(b"{not-json"),
++        &[],
++    );
++    assert_eq!(err_out.status.code(), Some(0));
++    let err_stdout = String::from_utf8_lossy(&err_out.stdout);
++    assert!(
++        err_stdout.contains("c3: hook check failed - "),
++        "unexpected error shape: {err_stdout}"
++    );
++    assert!(
++        err_stdout.contains("c3: WAITING RULE (Qwen Code host)."),
++        "the waiting rule is printed on the error path too: {err_stdout}"
++    );
++
++    // Default `c3 hook` (omitted --host) stays the plain Claude Code output even with the Qwen
++    // markers set: no Qwen waiting rule there.
++    let default_out = run_hook(
++        &repo,
++        &home,
++        &[],
++        None,
++        &[("QWEN_CODE_SESSION_ID", "s-1"), ("QWEN_CODE", "1")],
++    );
++    assert_eq!(default_out.status.code(), Some(0));
++    let default_stdout = String::from_utf8_lossy(&default_out.stdout);
++    assert!(
++        default_stdout.contains("codex-consult:"),
++        "{default_stdout}"
++    );
++    assert!(
++        !default_stdout.contains("WAITING RULE (Qwen Code host)."),
++        "auto mode must not append the Qwen rule: {default_stdout}"
++    );
++
++    // Open stdin pipe with no EOF must degrade gracefully within the bounded stdin timeout.
++    let mut open_cmd = Command::new(c3_bin());
++    scrub(&mut open_cmd);
++    open_cmd
++        .args(["hook", "--host", "qwen-code"])
++        .current_dir(&repo)
++        .env("CODEX_HOME", &home)
++        .env("HOME", &home)
++        .env("USERPROFILE", &home)
++        .env("C3_UPDATE_CHECK", "off")
++        .env("C3_CI_CHECK", "off")
++        .env("CODEX_CONSULT_TELEMETRY", "off")
++        .env("C3_PRIORS", "off")
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::piped());
++    let start = std::time::Instant::now();
++    let mut open_child = open_cmd.spawn().expect("spawn open-pipe c3 hook");
++    let held_stdin = open_child.stdin.take();
++    let open_out = open_child.wait_with_output().expect("wait open-pipe hook");
++    drop(held_stdin);
++    assert_eq!(open_out.status.code(), Some(0));
++    assert!(
++        start.elapsed() < std::time::Duration::from_secs(5),
++        "open-pipe hook hung for {:?}",
++        start.elapsed()
++    );
++    assert!(
++        String::from_utf8_lossy(&open_out.stdout).contains("c3: WAITING RULE (Qwen Code host)."),
++        "{}",
++        String::from_utf8_lossy(&open_out.stdout)
++    );
++
++    let _ = std::fs::remove_dir_all(&work);
++}
++
++#[test]
++fn qwen_hook_compact_source_rehydrates_the_coordinator() {
++    let work = scratch("compact");
++    let repo = work.join("repo");
++    let home = work.join("home");
++    std::fs::create_dir_all(&repo).unwrap();
++    std::fs::create_dir_all(&home).unwrap();
++    git(&repo, &["init", "-q"]);
++    git(&repo, &["config", "user.email", "t@e.com"]);
++    git(&repo, &["config", "user.name", "T"]);
++    std::fs::write(repo.join("README.md"), "hi\n").unwrap();
++    git(&repo, &["add", "-A"]);
++    git(&repo, &["commit", "-q", "-m", "init"]);
++
++    let identity = [("CODEX_CONSULT_COORDINATOR", "openai :: gpt-5.1")];
++    let compact = serde_json::json!({
++        "cwd": repo.to_string_lossy(),
++        "hook_event_name": "SessionStart",
++        "source": "compact"
++    })
++    .to_string();
++    let out = run_hook(
++        &repo,
++        &home,
++        &["--host", "qwen-code"],
++        Some(compact.as_bytes()),
++        &identity,
++    );
++    assert_eq!(out.status.code(), Some(0));
++    let stdout = String::from_utf8_lossy(&out.stdout);
++    assert!(
++        stdout.contains("after compaction - coordinator openai :: gpt-5.1 recorded"),
++        "the compact source must re-hydrate the coordinator: {stdout}"
++    );
++
++    // The startup source prints no re-hydration line.
++    let startup = serde_json::json!({
++        "cwd": repo.to_string_lossy(),
++        "hook_event_name": "SessionStart",
++        "source": "startup"
++    })
++    .to_string();
++    let out = run_hook(
++        &repo,
++        &home,
++        &["--host", "qwen-code"],
++        Some(startup.as_bytes()),
++        &identity,
++    );
++    assert_eq!(out.status.code(), Some(0));
++    let stdout = String::from_utf8_lossy(&out.stdout);
++    assert!(
++        !stdout.contains("after compaction"),
++        "startup must not re-hydrate: {stdout}"
++    );
++
++    let _ = std::fs::remove_dir_all(&work);
++}
++
++// ------------------------------------------------------------------ consult (fake codex, Windows)
++
++#[cfg(windows)]
++mod consult {
++    use super::*;
++
++    const FAKE_CMD: &str = "@echo off\r\nset \"FAKE_CODEX_ARGS=%*\"\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0fake-codex.ps1\"\r\nexit /b %ERRORLEVEL%\r\n";
++
++    /// `--version`, `login status`, and an exec turn that copies `FAKE_CODEX_REPLY` to the `-o` file.
++    const FAKE_PS1: &str = r#"$ErrorActionPreference = 'Stop'
++$raw = [string]$env:FAKE_CODEX_ARGS
++if ($raw -match '--version') { Write-Output 'codex-cli 0.155.1-fake'; exit 0 }
++if ($raw -match '^\s*login\s+status(\s|$)') { [Console]::Error.WriteLine('Logged in using ChatGPT'); exit 0 }
++$o = $null
++if ($raw -match '(?:^| )-o (?:"([^"]+)"|(\S+))') { $o = $(if ($Matches[1]) { $Matches[1] } else { $Matches[2] }) }
++$null = [Console]::In.ReadToEnd()
++$tid = [guid]::NewGuid().ToString()
++[Console]::Out.Write("{""type"":""thread.started"",""thread_id"":""$tid""}`n")
++[Console]::Out.Write("{""type"":""turn.started""}`n")
++if ($o -and $env:FAKE_CODEX_REPLY) { [IO.File]::Copy($env:FAKE_CODEX_REPLY, $o, $true) }
++[Console]::Out.Write("{""type"":""turn.completed"",""usage"":{""input_tokens"":1000,""cached_input_tokens"":200,""output_tokens"":300}}`n")
++exit 0
++"#;
++
++    const ADVISE: &str = r#"{"schema_version":"1","verdict":"ADVISE","verdict_reason":"r","reply_markdown":"m","findings":[],"prior_findings":[],"unproven":[],"first_run_checklist":[]}"#;
++
++    const CODEX_TOML: &str = "model = \"gpt-5.1\"\n";
++
++    pub struct Env {
++        pub work: PathBuf,
++        pub repo: PathBuf,
++        pub home: PathBuf,
++        pub fake: PathBuf,
++        pub reply: PathBuf,
++    }
++
++    pub fn setup(tag: &str) -> Env {
++        let work = scratch(tag);
++        let repo = work.join("repo");
++        std::fs::create_dir_all(&repo).unwrap();
++        git(&repo, &["init", "-q"]);
++        git(&repo, &["config", "user.email", "t@e.com"]);
++        git(&repo, &["config", "user.name", "T"]);
++        std::fs::write(repo.join("app.txt"), "one\n").unwrap();
++        git(&repo, &["add", "-A"]);
++        git(&repo, &["commit", "-q", "-m", "init"]);
++        let home = work.join("home");
++        std::fs::create_dir_all(&home).unwrap();
++        std::fs::write(home.join("config.toml"), CODEX_TOML).unwrap();
++        let fake = work.join("fake-codex.cmd");
++        std::fs::write(&fake, FAKE_CMD).unwrap();
++        std::fs::write(work.join("fake-codex.ps1"), FAKE_PS1).unwrap();
++        let reply = work.join("advise.json");
++        std::fs::write(&reply, ADVISE).unwrap();
++        std::fs::create_dir_all(work.join("userhome")).unwrap();
++        Env {
++            work,
++            repo,
++            home,
++            fake,
++            reply,
++        }
++    }
++
++    impl Env {
++        /// `c3 consult --task t --prompt x <extra>` in the repo with only this test's switches.
++        pub fn consult(&self, extra: &[&str], env: &[(&str, &str)]) -> Output {
++            let mut cmd = Command::new(c3_bin());
++            scrub(&mut cmd);
++            cmd.current_dir(&self.repo)
++                .env("CODEX_HOME", &self.home)
++                .env("HOME", self.work.join("userhome"))
++                .env("USERPROFILE", self.work.join("userhome"))
++                .env("CODEX_CONSULT_EXE", &self.fake)
++                .env("CODEX_CONSULT_ROSTER", "none")
++                .env("CODEX_CONSULT_HEALTH", "none")
++                .env("CODEX_CONSULT_TELEMETRY", "off")
++                .env("CODEX_CONSULT_TEST_MODE", "1")
++                .env("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T")
++                .env("C3_PRIORS", "off")
++                .env("FAKE_CODEX_REPLY", &self.reply);
++            for (k, v) in env {
++                cmd.env(k, v);
++            }
++            cmd.args(["consult", "--task", "t", "--prompt", "x"]);
++            cmd.args(extra);
++            cmd.output().expect("run c3")
++        }
++    }
++
++    pub fn text(o: &Output) -> String {
++        format!(
++            "{}{}",
++            String::from_utf8_lossy(&o.stdout),
++            String::from_utf8_lossy(&o.stderr)
++        )
++        .replace("\r\n", "\n")
++    }
++
++    #[test]
++    fn qwen_markers_record_host_and_scrub_names_keeping_the_alibaba_key() {
++        let e = setup("qwenhost");
++        let o = e.consult(
++            &["--reply-name", "qw"],
++            &[
++                ("QWEN_CODE", "1"),
++                ("QWEN_CODE_SESSION_ID", "s-1"),
++                ("QWEN_CODE_PROJECT_DIR", "C:\\proj"),
++                ("QWEN_CODE_LAUNCHER_PID", "4242"),
++                ("ALIBABA_API_KEY", "operator-key"),
++            ],
++        );
++        let t = text(&o);
++        assert_eq!(o.status.code(), Some(0), "{t}");
++        let p = e.repo.join(".collab").join("t").join("sessions.json");
++        let v: serde_json::Value =
++            serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
++        let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
++        assert_eq!(entry["coordinator"]["host"], "qwen-code");
++        assert_eq!(entry["coordinator"]["host_by"], "markers");
++        assert_eq!(entry["coordinator"]["source"], "inferred");
++        let scrubbed: Vec<String> = entry["child_env_scrubbed"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .filter_map(|x| x.as_str().map(str::to_string))
++            .collect();
++        for name in [
++            "QWEN_CODE",
++            "QWEN_CODE_SESSION_ID",
++            "QWEN_CODE_PROJECT_DIR",
++            "QWEN_CODE_LAUNCHER_PID",
++        ] {
++            assert!(scrubbed.contains(&name.to_string()), "{scrubbed:?}");
++        }
++        assert!(
++            !scrubbed.contains(&"ALIBABA_API_KEY".to_string()),
++            "ALIBABA_API_KEY must not be scrubbed: {scrubbed:?}"
++        );
++        // The key itself never reaches the ledger text.
++        let raw = std::fs::read_to_string(p).unwrap();
++        assert!(!raw.contains("operator-key"), "a key value leaked");
++    }
++
++    #[test]
++    fn c3_host_qwen_code_override_is_accepted() {
++        let e = setup("qwenoverride");
++        let o = e.consult(&["--dry-run"], &[("C3_HOST", "qwen-code")]);
++        let t = text(&o);
++        assert_eq!(o.status.code(), Some(0), "{t}");
++        assert!(
++            t.contains("host qwen-code (inferred, a hint)"),
++            "expected the qwen-code host in the dry run: {t}"
++        );
++    }
++
++    #[test]
++    fn qwen_detach_uses_the_qwen_notice_and_the_compress_hint() {
++        let e = setup("qwendetach");
++        let o = e.consult(
++            &["--detach", "--reply-name", "d1"],
++            &[("C3_HOST", "qwen-code")],
++        );
++        let stderr = String::from_utf8_lossy(&o.stderr);
++        assert_eq!(o.status.code(), Some(0), "{}", text(&o));
++        assert!(
++            stderr.contains("waiting rule (Qwen Code):"),
++            "expected the qwen waiting notice on stderr: {stderr}"
++        );
++        assert!(
++            stderr.contains("compact now (wave boundary): /compress keep the task"),
++            "qwen-code must get the /compress wave-boundary hint: {stderr}"
++        );
++        assert!(
++            !stderr.contains("/compact keep"),
++            "qwen-code must not get the /compact hint: {stderr}"
++        );
++    }
++
++    #[test]
++    fn a_clean_env_detach_keeps_the_compact_hint_and_the_default_notice() {
++        let e = setup("cleandetach");
++        let o = e.consult(&["--detach", "--reply-name", "d2"], &[]);
++        let stderr = String::from_utf8_lossy(&o.stderr);
++        assert_eq!(o.status.code(), Some(0), "{}", text(&o));
++        assert!(
++            stderr.contains("compact now (wave boundary): /compact keep the task"),
++            "the default host keeps /compact: {stderr}"
++        );
++        assert!(
++            stderr.contains("ScheduleWakeup with delaySeconds 1800"),
++            "the default host keeps the ScheduleWakeup notice: {stderr}"
++        );
++    }
++}
+diff --git a/crates/c3-cli/tests/wave6_live_diffs.rs b/crates/c3-cli/tests/wave6_live_diffs.rs
+index 696e79b..43ce5fa 100644
+--- a/crates/c3-cli/tests/wave6_live_diffs.rs
++++ b/crates/c3-cli/tests/wave6_live_diffs.rs
+@@ -148,6 +148,8 @@ impl Env {
+                 || k.starts_with("ANTIGRAVITY_")
+                 || k == "CODEX_SESSION_ID"
+                 || k == "AI_AGENT"
++                || k == "QWEN_CODE"
++                || k.starts_with("QWEN_CODE_")
+             {
+                 cmd.env_remove(&k);
+             }
+diff --git a/crates/c3-cli/tests/wave9_consilium.rs b/crates/c3-cli/tests/wave9_consilium.rs
+index a4d2648..8d2e95d 100644
+--- a/crates/c3-cli/tests/wave9_consilium.rs
++++ b/crates/c3-cli/tests/wave9_consilium.rs
+@@ -113,6 +113,8 @@ impl Env {
+                 || k.starts_with("ANTIGRAVITY_")
+                 || k == "CODEX_SESSION_ID"
+                 || k == "AI_AGENT"
++                || k == "QWEN_CODE"
++                || k.starts_with("QWEN_CODE_")
+             {
+                 cmd.env_remove(&k);
+             }
+diff --git a/crates/c3-cli/tests/work.rs b/crates/c3-cli/tests/work.rs
+index 852a5c9..d27bcfd 100644
+--- a/crates/c3-cli/tests/work.rs
++++ b/crates/c3-cli/tests/work.rs
+@@ -571,6 +571,8 @@ impl Env {
+                 || k.starts_with("C3_")
+                 || k.starts_with("ANTHROPIC_")
+                 || k.starts_with("CLAUDE")
++                || k == "QWEN_CODE"
++                || k.starts_with("QWEN_CODE_")
+             {
+                 cmd.env_remove(&k);
+             }
+diff --git a/crates/c3-core/src/host.rs b/crates/c3-core/src/host.rs
+index 55c6e26..fcff865 100644
+--- a/crates/c3-core/src/host.rs
++++ b/crates/c3-core/src/host.rs
+@@ -53,13 +53,18 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
+     "CLAUDE_CODE_EXECPATH",
+     "CLAUDE_PID",
+     "CLAUDE_EFFORT",
++    "QWEN_CODE",
+ ];
+ 
+ /// The wildcard marker prefixes (`$script:HostMarkerPrefixes`): every `CODEX_SANDBOX*`, the
+-/// WHOLE `ZCODE_` prefix (wave 27c, D21), and the WHOLE `ANTIGRAVITY_` prefix so no reviewer or
+-/// worker child inherits the coordinator's language-server address, CSRF token, or session ids.
+-/// Other `AGY_*` names (such as `AGY_ACCOUNT`) and `CLAUDE_CODE_*` non-marker settings survive.
+-pub const HOST_MARKER_PREFIXES: &[&str] = &["CODEX_SANDBOX", "ZCODE_", "ANTIGRAVITY_"];
++/// WHOLE `ZCODE_` prefix (wave 27c, D21), the WHOLE `ANTIGRAVITY_` prefix so no reviewer or
++/// worker child inherits the coordinator's language-server address, CSRF token, or session ids,
++/// and the WHOLE `QWEN_CODE_` prefix (the Qwen Code host wave: session/agent/prompt ids, the
++/// launcher pid, the project dir, the model identity and the managed-npm pins read live in a
++/// Qwen Code session). Other `AGY_*` names (such as `AGY_ACCOUNT`), `CLAUDE_CODE_*` non-marker
++/// settings and the operator's API keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`, ...) survive.
++pub const HOST_MARKER_PREFIXES: &[&str] =
++    &["CODEX_SANDBOX", "ZCODE_", "ANTIGRAVITY_", "QWEN_CODE_"];
+ 
+ /// The variable C3 sets (to `1`) in the environment of every process it starts: reviewer and worker
+ /// CLIs (the claude engine's allow-listed environment included), launcher probes and its own
+@@ -103,11 +108,12 @@ pub fn host_marker_names() -> Vec<String> {
+ }
+ 
+ /// The coordinator host, from an env accessor:
+-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|codex|unknown`.
++/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|codex|qwen-code|unknown`.
+ /// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
+ /// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
+ /// 4. `CODEX_SESSION_ID` non-empty -> `codex`.
+-/// 5. Otherwise `unknown`.
++/// 5. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
++/// 6. Otherwise `unknown`.
+ ///
+ /// A set-but-empty variable is not a hint (PowerShell truthiness).
+ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
+@@ -116,6 +122,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
+             "claude-code" => return "claude-code",
+             "antigravity" => return "antigravity",
+             "codex" => return "codex",
++            "qwen-code" => return "qwen-code",
+             "unknown" => return "unknown",
+             _ => {}
+         }
+@@ -134,6 +141,9 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
+     if nonempty("CODEX_SESSION_ID") {
+         return "codex";
+     }
++    if nonempty("QWEN_CODE_SESSION_ID") || nonempty("QWEN_CODE") {
++        return "qwen-code";
++    }
+     "unknown"
+ }
+ 
+@@ -616,8 +626,15 @@ mod tests {
+ 
+     #[test]
+     fn host_detection_order() {
+-        // 1. Explicit C3_HOST override (claude-code|antigravity|codex|unknown), even if markers disagree.
+-        for h in ["claude-code", "antigravity", "codex", "unknown"] {
++        // 1. Explicit C3_HOST override (claude-code|antigravity|codex|qwen-code|unknown), even if
++        // markers disagree.
++        for h in [
++            "claude-code",
++            "antigravity",
++            "codex",
++            "qwen-code",
++            "unknown",
++        ] {
+             let env = |k: &str| match k {
+                 "C3_HOST" => Some(h.to_string()),
+                 "CLAUDECODE" => Some("1".to_string()),
+@@ -663,6 +680,25 @@ mod tests {
+         assert_eq!(coordinator_host_from(&codex_thread), "unknown");
+         let zcode = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
+         assert_eq!(coordinator_host_from(&zcode), "unknown");
++
++        // 5. Qwen Code markers (the live session sets both); the earlier hosts win over them.
++        let qwen1 = |k: &str| (k == "QWEN_CODE_SESSION_ID").then(|| "s1".to_string());
++        assert_eq!(coordinator_host_from(&qwen1), "qwen-code");
++        let qwen2 = |k: &str| (k == "QWEN_CODE").then(|| "1".to_string());
++        assert_eq!(coordinator_host_from(&qwen2), "qwen-code");
++        let qwen_behind_codex = |k: &str| match k {
++            "CODEX_SESSION_ID" | "QWEN_CODE_SESSION_ID" => Some("1".to_string()),
++            _ => None,
++        };
++        assert_eq!(coordinator_host_from(&qwen_behind_codex), "codex");
++        let qwen_behind_claude = |k: &str| match k {
++            "CLAUDECODE" | "QWEN_CODE" => Some("1".to_string()),
++            _ => None,
++        };
++        assert_eq!(coordinator_host_from(&qwen_behind_claude), "claude-code");
++        // Empty Qwen markers do not match.
++        let empty_qwen = |k: &str| (k == "QWEN_CODE_SESSION_ID").then(String::new);
++        assert_eq!(coordinator_host_from(&empty_qwen), "unknown");
+         let none = |_: &str| None;
+         assert_eq!(coordinator_host_from(&none), "unknown");
+     }
+@@ -694,6 +730,25 @@ mod tests {
+         assert!(!is_host_marker("CODEX_HOME"));
+         // A different prefix is never swept by ZCODE_.
+         assert!(!is_host_marker("ZCODEX_SOMETHING"));
++        // The bare QWEN_CODE flag is an exact marker; the WHOLE QWEN_CODE_ prefix is scrubbed
++        // (the session/agent/prompt ids, launcher pid, project dir, model identity and
++        // managed-npm pins read live in a Qwen Code session, and any name a later build adds).
++        assert!(is_host_marker("QWEN_CODE"));
++        assert!(is_host_marker("QWEN_CODE_SESSION_ID"));
++        assert!(is_host_marker("QWEN_CODE_AGENT_ID"));
++        assert!(is_host_marker("QWEN_CODE_PROMPT_ID"));
++        assert!(is_host_marker("QWEN_CODE_LAUNCHER_PID"));
++        assert!(is_host_marker("QWEN_CODE_PROJECT_DIR"));
++        assert!(is_host_marker("QWEN_CODE_MODEL_IDENTITY"));
++        assert!(is_host_marker("QWEN_CODE_MANAGED_NPM_ROOT"));
++        assert!(is_host_marker("QWEN_CODE_PRIVATE_RELAUNCH_ENV_PROVENANCE"));
++        assert!(is_host_marker("QWEN_CODE_ANYTHING_A_LATER_BUILD_ADDS"));
++        // The operator's API keys and settings survive (no QWEN_CODE_ prefix).
++        assert!(!is_host_marker("ALIBABA_API_KEY"));
++        assert!(!is_host_marker("BAILIAN_CODING_PLAN_API_KEY"));
++        assert!(!is_host_marker("QWEN_HOME"));
++        // A different prefix is never swept by QWEN_CODE_.
++        assert!(!is_host_marker("QWEN_CODEX_SOMETHING"));
+     }
+ 
+     #[test]
+diff --git a/crates/c3/src/cli/hook.rs b/crates/c3/src/cli/hook.rs
+index 5b8b11b..1148b2a 100644
+--- a/crates/c3/src/cli/hook.rs
++++ b/crates/c3/src/cli/hook.rs
+@@ -23,7 +23,8 @@ pub struct HookArgs {
+     #[arg(long, default_value = "", hide = true)]
+     pub source: String,
+     /// Host output mode (`auto` and `claude-code` print plain lines; `antigravity` reads stdin JSON
+-    /// and emits one `injectSteps` JSON line).
++    /// and emits one `injectSteps` JSON line; `qwen-code` reads stdin JSON and prints plain lines
++    /// with the Qwen waiting rule).
+     #[arg(long, value_enum, default_value_t = crate::hook::HookHost::Auto)]
+     pub host: crate::hook::HookHost,
+ }
+diff --git a/crates/c3/src/consult/detach.rs b/crates/c3/src/consult/detach.rs
+index 3f68910..5932ca4 100644
+--- a/crates/c3/src/consult/detach.rs
++++ b/crates/c3/src/consult/detach.rs
+@@ -710,12 +710,19 @@ pub fn start_detached_run(
+     }
+     let host = c3_core::host::coordinator_host();
+     if host != "antigravity" {
+-        // (R30 wave-boundary compaction) one stderr hint so a Claude Code coordinator compacts its
+-        // context right here, at the wave boundary, instead of mid-review. The background is already
++        // (R30 wave-boundary compaction) one stderr hint so the coordinator compacts its context
++        // right here, at the wave boundary, instead of mid-review. The background is already
+         // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`
+         // background and `--panel-spec` members take other paths; `--dry-run --detach` is refused).
++        // Qwen Code compacts with `/compress` (it takes the same keep-instructions); Antigravity
++        // cannot compact at all and gets no hint.
++        let compact_cmd = if host == "qwen-code" {
++            "/compress"
++        } else {
++            "/compact"
++        };
+         eprintln!(
+-            "compact now (wave boundary): /compact keep the task {}, the detach id {} and the coordinator record; then `{}` on wake",
++            "compact now (wave boundary): {compact_cmd} keep the task {}, the detach id {} and the coordinator record; then `{}` on wake",
+             o.task,
+             paths.id8,
+             c3_core::spelling::status_cmd(&o.task, collab_for_cmd.as_deref(), &paths.id8),
+diff --git a/crates/c3/src/hook/mod.rs b/crates/c3/src/hook/mod.rs
+index 90a5636..71624f1 100644
+--- a/crates/c3/src/hook/mod.rs
++++ b/crates/c3/src/hook/mod.rs
+@@ -36,13 +36,25 @@ pub const ANTIGRAVITY_WAITING_RULE: &str = "c3: WAITING RULE (Antigravity host).
+ /// when the coordinator host is `antigravity`.
+ pub const ANTIGRAVITY_WAITING_NOTICE: &str = "waiting rule (Antigravity): on Windows run_command kills --detach children when the command exits - prefer running c3 consult / c3 work without --detach as a background run_command (set NotificationTimeoutSeconds), or chain --wait in the same command; do not poll or set cache-warming timers";
+ 
++/// The Qwen Code SessionStart waiting rule appended after the computed hook lines when
++/// `c3 hook --host qwen-code` runs. Qwen Code wakes the coordinator with a task-notification
++/// when a background task exits; `loop_wakeup` (the `/loop` skill) is the fallback heartbeat.
++pub const QWEN_WAITING_RULE: &str = "c3: WAITING RULE (Qwen Code host). Run consultations, panels, and c3 work as background tasks (is_background); a background task wakes you with a task-notification when it exits. Before ending a turn while one runs, schedule a fallback loop_wakeup (delaySeconds 1800, a /loop prompt naming what to check). Do not poll in a tight loop.";
++
++/// The Qwen Code detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`
++/// when the coordinator host is `qwen-code`. Verified live on Windows: the detached child
++/// survives the shell command's exit (`CREATE_BREAKAWAY_FROM_JOB` succeeds), but it is not a
++/// host background task, so no task-notification reports its exit - the wake is a `loop_wakeup`
++/// that reads `--status`.
++pub const QWEN_WAITING_NOTICE: &str = "waiting rule (Qwen Code): the detached child survives this command's exit (Windows Job breakaway succeeds) but sends no task-notification - arm a loop_wakeup (delaySeconds 1800, a /loop prompt naming what to check) and read --status at each wake; or run c3 consult / c3 work without --detach as a background task (is_background), whose exit wakes you with a task-notification; do not poll in a tight loop";
++
+ /// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
+ /// `c3 work --detach`).
+ pub fn waiting_notice(host: &str) -> &'static str {
+-    if host == "antigravity" {
+-        ANTIGRAVITY_WAITING_NOTICE
+-    } else {
+-        WAITING_NOTICE
++    match host {
++        "antigravity" => ANTIGRAVITY_WAITING_NOTICE,
++        "qwen-code" => QWEN_WAITING_NOTICE,
++        _ => WAITING_NOTICE,
+     }
+ }
+ 
+@@ -54,11 +66,14 @@ pub enum HookHost {
+     #[value(name = "claude-code")]
+     ClaudeCode,
+     Antigravity,
++    #[value(name = "qwen-code")]
++    QwenCode,
+ }
+ 
+-/// Maximum stdin payload read by `c3 hook --host antigravity` (1 MiB).
++/// Maximum stdin payload read by `c3 hook --host antigravity` / `--host qwen-code` (1 MiB).
+ pub const MAX_HOOK_STDIN_BYTES: usize = 1024 * 1024;
+-/// Maximum time `run_antigravity` waits for a non-TTY stdin pipe to close before falling back to `{}`.
++/// Maximum time the JSON-reading hook modes wait for a non-TTY stdin pipe to close before
++/// falling back to `{}`.
+ const HOOK_STDIN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1000);
+ 
+ /// The exact message the plugin prints when `codex` is not on PATH.
+@@ -76,7 +91,9 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
+ 
+ /// [`run`] with an explicit `--host` selection (`auto`/`claude-code` keep the plain-line stdout;
+ /// `antigravity` reads stdin JSON, switches cwd to `cwd`/`workspacePaths[0]`, appends the
+-/// Antigravity waiting rule, and prints one `injectSteps` JSON line).
++/// Antigravity waiting rule, and prints one `injectSteps` JSON line; `qwen-code` reads stdin
++/// JSON, switches cwd to `cwd`, honours the SessionStart `source`, appends the Qwen waiting
++/// rule, and prints plain lines - Qwen Code injects SessionStart stdout as context).
+ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
+     match host {
+         HookHost::Auto | HookHost::ClaudeCode => {
+@@ -86,6 +103,7 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
+             0
+         }
+         HookHost::Antigravity => run_antigravity(collab_dir, explain_command),
++        HookHost::QwenCode => run_qwen(collab_dir, explain_command),
+     }
+ }
+ 
+@@ -189,7 +207,9 @@ fn read_stdin_bounded(max_bytes: usize, timeout: std::time::Duration) -> Result<
+     }
+ }
+ 
+-fn extract_antigravity_cwd(
++/// The workspace directory a JSON-reading hook mode enters before resolving the repo root:
++/// `cwd` (Antigravity and Qwen Code both send it), else Antigravity's `workspacePaths[0]`.
++fn extract_hook_cwd(
+     obj: &serde_json::Map<String, serde_json::Value>,
+ ) -> Result<Option<String>, String> {
+     if let Some(v) = obj.get("cwd") {
+@@ -242,7 +262,7 @@ fn run_antigravity(collab_dir: &str, explain_command: &str) -> i32 {
+         let obj = val
+             .as_object()
+             .ok_or_else(|| "hook input must be a JSON object".to_string())?;
+-        if let Some(dir) = extract_antigravity_cwd(obj)? {
++        if let Some(dir) = extract_hook_cwd(obj)? {
+             std::env::set_current_dir(&dir)
+                 .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+         }
+@@ -260,6 +280,63 @@ fn run_antigravity(collab_dir: &str, explain_command: &str) -> i32 {
+     0
+ }
+ 
++/// The SessionStart `source` of a hook input (`startup`/`resume`/`compact` - Qwen Code fires
++/// `compact` after `/compress`); an absent or non-string value is no hint (the lenient parse of
++/// the Claude Code wrapper), so the startup/resume output stays unchanged.
++fn extract_hook_source(obj: &serde_json::Map<String, serde_json::Value>) -> String {
++    obj.get("source")
++        .and_then(|v| v.as_str())
++        .map(|s| s.trim().to_string())
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| "startup".to_string())
++}
++
++/// `c3 hook --host qwen-code`: Qwen Code's SessionStart hook stdout is injected as context
++/// (a plain-text context event, as Claude Code's), so this prints the plain hook lines plus the
++/// Qwen waiting rule. Reads the hook input JSON (bounded, non-blocking), enters its `cwd`, and
++/// honours its `source` (the R30 re-hydration line after `/compress`). Inside a C3 child it
++/// prints nothing; every failure prints one `c3: hook check failed` line and the waiting rule,
++/// and it always exits 0.
++fn run_qwen(collab_dir: &str, explain_command: &str) -> i32 {
++    if crate::engines::in_c3_child() {
++        return 0;
++    }
++    let res = (|| -> Result<Vec<String>, String> {
++        use std::io::IsTerminal;
++        let raw = if std::io::stdin().is_terminal() {
++            String::new()
++        } else {
++            read_stdin_bounded(MAX_HOOK_STDIN_BYTES, HOOK_STDIN_TIMEOUT)?
++        };
++        let trimmed = raw.trim();
++        let json_src = if trimmed.is_empty() { "{}" } else { trimmed };
++        let val: serde_json::Value =
++            serde_json::from_str(json_src).map_err(|e| format!("invalid hook JSON: {e}"))?;
++        let obj = val
++            .as_object()
++            .ok_or_else(|| "hook input must be a JSON object".to_string())?;
++        if let Some(dir) = extract_hook_cwd(obj)? {
++            std::env::set_current_dir(&dir)
++                .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
++        }
++        let mut lines = collect_lines(collab_dir, explain_command, &extract_hook_source(obj));
++        lines.push(QWEN_WAITING_RULE.to_string());
++        Ok(lines)
++    })();
++    match res {
++        Ok(lines) => {
++            for l in lines {
++                println!("{l}");
++            }
++        }
++        Err(reason) => {
++            println!("c3: hook check failed - {}", one_line(&reason));
++            println!("{QWEN_WAITING_RULE}");
++        }
++    }
++    0
++}
++
+ /// (0.2.5) The longest line `c3 hook` prints, in characters (Unicode scalar values). The cap is
+ /// the hook's own - the SessionStart scripts (`plugin/hooks/c3-hook.ps1` and `c3-hook.sh`) forward
+ /// the lines as they are, so both print the same text whatever the line holds.
+@@ -666,6 +743,39 @@ mod tests {
+         assert_eq!(waiting_notice("antigravity"), ANTIGRAVITY_WAITING_NOTICE);
+         assert!(waiting_notice("antigravity").contains("NotificationTimeoutSeconds"));
+         assert!(!waiting_notice("antigravity").contains("ScheduleWakeup"));
++        assert_eq!(waiting_notice("qwen-code"), QWEN_WAITING_NOTICE);
++        assert!(waiting_notice("qwen-code").contains("task-notification"));
++        assert!(waiting_notice("qwen-code").contains("loop_wakeup"));
++        assert!(!waiting_notice("qwen-code").contains("ScheduleWakeup"));
++        // The Qwen hook prints plain lines: the waiting rule must fit the hook's own line cap.
++        assert!(QWEN_WAITING_RULE.chars().count() <= MAX_LINE_CHARS);
++        assert!(QWEN_WAITING_RULE.starts_with("c3: "));
++    }
++
++    #[test]
++    fn qwen_hook_source_parsing() {
++        let v: serde_json::Value = serde_json::json!({
++            "cwd": "/tmp/proj",
++            "hook_event_name": "SessionStart",
++            "source": "compact"
++        });
++        let obj = v.as_object().unwrap();
++        assert_eq!(extract_hook_source(obj), "compact");
++        assert_eq!(extract_hook_cwd(obj).unwrap().as_deref(), Some("/tmp/proj"));
++        for src in ["startup", "resume"] {
++            let v: serde_json::Value = serde_json::json!({ "source": src });
++            assert_eq!(extract_hook_source(v.as_object().unwrap()), src);
++        }
++        // Absent, empty, blank or non-string source: the startup output stays unchanged.
++        for bad in [
++            serde_json::json!({}),
++            serde_json::json!({ "source": "" }),
++            serde_json::json!({ "source": "  " }),
++            serde_json::json!({ "source": 3 }),
++            serde_json::json!({ "source": null }),
++        ] {
++            assert_eq!(extract_hook_source(bad.as_object().unwrap()), "startup");
++        }
+     }
+ 
+     #[test]
+@@ -676,9 +786,7 @@ mod tests {
+             "hookEventName": "SessionStart"
+         });
+         assert_eq!(
+-            extract_antigravity_cwd(v.as_object().unwrap())
+-                .unwrap()
+-                .as_deref(),
++            extract_hook_cwd(v.as_object().unwrap()).unwrap().as_deref(),
+             Some("/tmp/proj")
+         );
+ 
+@@ -686,17 +794,14 @@ mod tests {
+             "workspacePaths": ["/tmp/ws0", "/tmp/ws1"]
+         });
+         assert_eq!(
+-            extract_antigravity_cwd(v2.as_object().unwrap())
++            extract_hook_cwd(v2.as_object().unwrap())
+                 .unwrap()
+                 .as_deref(),
+             Some("/tmp/ws0")
+         );
+ 
+         let v3: serde_json::Value = serde_json::json!({});
+-        assert_eq!(
+-            extract_antigravity_cwd(v3.as_object().unwrap()).unwrap(),
+-            None
+-        );
++        assert_eq!(extract_hook_cwd(v3.as_object().unwrap()).unwrap(), None);
+ 
+         assert_eq!(
+             read_stdin_capped(&b""[..], MAX_HOOK_STDIN_BYTES).unwrap(),
+diff --git a/crates/c3/tests/scrub_markers.rs b/crates/c3/tests/scrub_markers.rs
+index d1a605a..d729816 100644
+--- a/crates/c3/tests/scrub_markers.rs
++++ b/crates/c3/tests/scrub_markers.rs
+@@ -41,6 +41,22 @@ fn seeded_names() -> Vec<String> {
+     ] {
+         v.push(a.to_string());
+     }
++    // (Qwen Code host wave) the whole QWEN_CODE_ prefix is scrubbed: the session/agent/prompt
++    // ids, the launcher pid, the project dir, the model identity, the managed-npm pins, and any
++    // name a later build adds.
++    for q in [
++        "QWEN_CODE_SESSION_ID",
++        "QWEN_CODE_AGENT_ID",
++        "QWEN_CODE_PROMPT_ID",
++        "QWEN_CODE_LAUNCHER_PID",
++        "QWEN_CODE_PROJECT_DIR",
++        "QWEN_CODE_MODEL_IDENTITY",
++        "QWEN_CODE_MANAGED_NPM_ROOT",
++        "QWEN_CODE_PRIVATE_RELAUNCH_ENV_PROVENANCE",
++        "QWEN_CODE_A_LATER_BUILD_ADDS_THIS",
++    ] {
++        v.push(q.to_string());
++    }
+     v
+ }
+ 
+@@ -57,6 +73,7 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+     std::env::set_var("CLAUDE_PLUGIN_ROOT", "KEEP-ROOT-27b");
+     std::env::set_var("CLAUDE_PLUGIN_DATA", "KEEP-DATA-27b");
+     std::env::set_var("AGY_ACCOUNT", "KEEP-AGY-ACCOUNT-1");
++    std::env::set_var("ALIBABA_API_KEY", "KEEP-ALIBABA-KEY-1");
+ 
+     // Launch a plain env-dump helper (NOT a reviewer) through the reviewer scrub.
+     let mut cmd = if cfg!(windows) {
+@@ -96,6 +113,10 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+         dump.contains("KEEP-AGY-ACCOUNT-1"),
+         "AGY_ACCOUNT must survive the scrub"
+     );
++    assert!(
++        dump.contains("KEEP-ALIBABA-KEY-1"),
++        "ALIBABA_API_KEY must survive the scrub"
++    );
+ 
+     // `host_marker_names` reports the NAMES only (sorted), never a value — the ledger value.
+     let names = c3_core::host::host_marker_names();
+@@ -106,9 +127,12 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+         );
+     }
+     assert!(names.iter().any(|n| n == "ANTIGRAVITY_CSRF_TOKEN"));
++    assert!(names.iter().any(|n| n == "QWEN_CODE"));
++    assert!(names.iter().any(|n| n == "QWEN_CODE_SESSION_ID"));
+     assert!(!names.iter().any(|n| n == "CLAUDE_CODE_USE_BEDROCK"));
+     assert!(!names.iter().any(|n| n == "CLAUDE_PLUGIN_ROOT"));
+     assert!(!names.iter().any(|n| n == "AGY_ACCOUNT"));
++    assert!(!names.iter().any(|n| n == "ALIBABA_API_KEY"));
+ 
+     // Cleanup so no other test in this binary inherits the seeds.
+     for name in seeded_names() {
+@@ -118,4 +142,5 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+     std::env::remove_var("CLAUDE_PLUGIN_ROOT");
+     std::env::remove_var("CLAUDE_PLUGIN_DATA");
+     std::env::remove_var("AGY_ACCOUNT");
++    std::env::remove_var("ALIBABA_API_KEY");
+ }
+diff --git a/docs/hosts.md b/docs/hosts.md
+index 19ff04a..81b37e0 100644
+--- a/docs/hosts.md
++++ b/docs/hosts.md
+@@ -1,16 +1,17 @@
+-# Coordinator Hosts (`claude-code` and `antigravity`)
++# Coordinator Hosts (`claude-code`, `antigravity` and `qwen-code`)
+ 
+-C3 supports coordinating consultations, panels, and `c3 work` runs from multiple host applications — **Claude Code** (`claude-code`) and **Antigravity** (`antigravity`), as well as Codex CLI (`codex`) or a plain shell (`unknown`).
++C3 supports coordinating consultations, panels, and `c3 work` runs from multiple host applications — **Claude Code** (`claude-code`), **Antigravity** (`antigravity`) and **Qwen Code** (`qwen-code`), as well as Codex CLI (`codex`) or a plain shell (`unknown`).
+ 
+ ## Host detection
+ 
+ `c3_core::host::coordinator_host_from` resolves the coordinator host in this order:
+ 
+-1. `C3_HOST` environment variable, when set to one of `claude-code`, `antigravity`, `codex`, or `unknown`.
++1. `C3_HOST` environment variable, when set to one of `claude-code`, `antigravity`, `codex`, `qwen-code`, or `unknown`.
+ 2. Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` non-empty, or `AI_AGENT` starting with `claude-code`) → `claude-code`.
+ 3. Antigravity markers (`ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty) → `antigravity`.
+ 4. `CODEX_SESSION_ID` non-empty → `codex`.
+-5. Otherwise → `unknown`.
++5. Qwen Code markers (`QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty) → `qwen-code`.
++6. Otherwise → `unknown`.
+ 
+ Every consultation ledger entry records `coordinator.host`, `host_by` (`markers` or `none`), and `source`.
+ 
+@@ -18,15 +19,15 @@ Every consultation ledger entry records `coordinator.host`, `host_by` (`markers`
+ 
+ Reviewer and worker children (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `c3 work`, and launcher probes) must never inherit the coordinator's session identity, messaging sockets, or language-server credentials:
+ 
+-- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` marker variables.
+-- `HOST_MARKER_PREFIXES` removes `CODEX_SANDBOX`, `ZCODE_`, and `ANTIGRAVITY_` (so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, etc. never leak into children).
+-- Operator settings and account selectors such as `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_USE_BEDROCK` are **kept**.
++- `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` marker variables and the bare `QWEN_CODE` flag.
++- `HOST_MARKER_PREFIXES` removes `CODEX_SANDBOX`, `ZCODE_`, `ANTIGRAVITY_`, and `QWEN_CODE_` (so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, `QWEN_CODE_SESSION_ID`, `QWEN_CODE_AGENT_ID`, `QWEN_CODE_PROMPT_ID`, `QWEN_CODE_LAUNCHER_PID`, `QWEN_CODE_PROJECT_DIR`, `QWEN_CODE_MODEL_IDENTITY`, the managed-npm pins, etc. never leak into children).
++- Operator settings and account selectors such as `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_USE_BEDROCK` are **kept**, as are the API keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`, `KIMI_API_KEY`, … — none carries a scrubbed prefix).
+ - Scrubbed variable **names** (never values) are recorded in the ledger's `child_env_scrubbed` field.
+ - Every child process launched by C3 gets `C3_CHILD=1`.
+ 
+ ### `c3 mcp` inside a C3 child
+ 
+-An `agy` CLI reviewer loads the user's global Antigravity plugins, including C3's own MCP server (`c3 mcp`). When `C3_CHILD` is active (`in_c3_child()`):
++An `agy` CLI reviewer loads the user's global Antigravity plugins, including C3's own MCP server (`c3 mcp`); likewise a Qwen Code child session would load the user's `c3` extension. The guard is host-agnostic — when `C3_CHILD` is active (`in_c3_child()`):
+ 
+ - `tools/list` exposes only the read-only inspection tools (`c3_providers`, `c3_status`, `c3_router_explain`, `c3_router_replay`, `c3_findings_list`, `c3_findings_stats`, `c3_scoreboard`, `c3_telemetry_status`, `c3_index_stats`, `c3_index_query`).
+ - `tools/call` on any other tool returns an MCP error: `refused inside a C3 child (C3_CHILD is set)`.
+@@ -42,6 +43,13 @@ An `agy` CLI reviewer loads the user's global Antigravity plugins, including C3'
+   3. Extracts `cwd`, else `workspacePaths[0]`, else keeps the current directory, and `set_current_dir`s there before resolving the repo root and `.collab`.
+   4. Computes the startup hook lines and appends the Antigravity waiting rule.
+   5. Prints a single JSON line: `{"injectSteps":[{"systemMessage":{"systemMessage":"<lines joined by \\n>"}}]}` (or `c3: hook check failed - <reason>` in the same shape on error), always exiting `0`.
++- **Qwen Code (`c3 hook --host qwen-code`)**:
++  Invoked via `plugin/hooks/qwen.json` (the `hooks` path in `plugin/qwen-extension.json`; Qwen Code's SessionStart hook schema is Claude Code-compatible, and SessionStart stdout is injected as context — a plain-text context event). `c3 hook --host qwen-code`:
++  1. Prints nothing and exits `0` immediately when `in_c3_child()` is true (a reviewer/worker child session gets no coordinator lines).
++  2. Reads stdin JSON (up to 1 MiB, skipping if stdin is a TTY, treating empty stdin as `{}`); the input carries `session_id`, `cwd`, `hook_event_name`, `source`, `model`, `permission_mode`.
++  3. Extracts `cwd` and `set_current_dir`s there before resolving the repo root and `.collab`.
++  4. Computes the hook lines with the input's `source` (`startup`/`resume`/`compact` — Qwen Code fires `SessionStart` with `source: "compact"` after `/compress`, so the R30 re-hydration line applies) and appends the Qwen waiting rule.
++  5. Prints the plain lines (or `c3: hook check failed - <reason>` plus the waiting rule on error), always exiting `0`.
+ 
+ ## Waiting means and detach notices
+ 
+@@ -52,26 +60,39 @@ An `agy` CLI reviewer loads the user's global Antigravity plugins, including C3'
+   - Uses Antigravity's native background command notification: run `c3 consult` / `c3 work` directly (**without `--detach`**) as a background `run_command` with `NotificationTimeoutSeconds`, then end the turn and wait for wake-up; do not poll in a loop or set cache-warming timers.
+   - On Windows, Antigravity's `run_command` executes inside a kill-on-close Job object that forbids breakaway (`JobBreakaway::Denied`), so a `--detach` background child started in one `run_command` is terminated as soon as that `run_command` exits. Only use `--detach` when chained with `--wait` in the same `run_command`, on Unix, or via `c3_panel` MCP.
+   - `c3 consult --detach` omits the R30 `/compact` line (the agent cannot run `/compact`) and prints the Antigravity `waiting_notice` to stderr.
++- **Qwen Code (`qwen-code`)**:
++  - Uses Qwen Code's background-task notification: run `c3 consult` / `c3 work` as a background task (`run_shell_command` with `is_background: true`, without `--detach`); a `<task-notification>` wakes the coordinator when it exits. Before ending the turn, arm a fallback `loop_wakeup` (the `/loop` skill; `delaySeconds` 1800, a prompt naming what to check) for the run that never reports; at the wake do one small read (`--status`) and re-arm only while work is still running. Do not poll in a tight loop.
++  - On Windows, a `--detach` background child **survives** the shell command's exit: the spawn's `CREATE_BREAKAWAY_FROM_JOB` succeeds (`job breakaway = yes`, verified live — the detached run kept running across later shell commands). But a detached run is not a host background task, so no `<task-notification>` reports its exit: the wake means for `--detach` is the `loop_wakeup` reading `c3 consult --task <t> --status --id <id8>`.
++  - `c3 consult --detach` prints the R30 wave-boundary hint with `/compress` (Qwen Code's compaction command; it takes the same keep-instructions, and Qwen Code fires `SessionStart` with `source: "compact"` afterwards, so the hook's re-hydration line applies) and the Qwen `waiting_notice` to stderr.
+ 
+-## Dual-host `plugin/` layout
++## Multi-host `plugin/` layout
+ 
+-The `plugin/` directory packages both hosts from one tree with shared skills and templates:
++The `plugin/` directory packages every host from one tree with shared skills and templates:
+ 
+ ```
+ plugin/
+ ├── .claude-plugin/plugin.json       # Claude Code plugin manifest
+ ├── hooks/
+ │   ├── hooks.json                   # Claude Code SessionStart hook config
++│   ├── qwen.json                    # Qwen Code SessionStart (`c3 hook --host qwen-code`)
+ │   ├── c3-hook.ps1                  # Windows wrapper calling `c3 hook`
+ │   └── c3-hook.sh                   # POSIX wrapper calling `c3 hook`
+ ├── .antigravity-plugin/plugin.json  # Antigravity plugin manifest
+ ├── hooks.json                       # Antigravity SessionStart (`c3 hook --host antigravity`)
+ ├── mcp_config.json                  # Antigravity MCP server (`c3 mcp`)
+ ├── rules/AGENTS.md                  # Antigravity host waiting & workflow rule
++├── qwen-extension.json              # Qwen Code extension manifest (skills/, c3 MCP, QWEN.md, hooks/qwen.json)
++├── QWEN.md                          # Qwen Code host waiting & workflow rule (extension context file)
+ ├── skills/                          # Shared host-neutral skills (consult, coordinate, setup-providers, c3-scout, c3-fetch)
+ └── templates/                       # Shared brief and role templates
+ ```
+ 
++Qwen Code discovers the shared `skills/` directories as the `c3:consult`, `c3:coordinate`,
++`c3:setup-providers`, `c3:c3-scout` and `c3:c3-fetch` skills (no copies), reads `QWEN.md` as the
++extension context, starts the `c3` MCP server from the manifest's `mcpServers`, and loads
++`hooks/qwen.json` — an explicit `hooks` path takes precedence over the default `hooks/hooks.json`
++discovery, so Claude Code's hook config is never loaded by Qwen Code.
++
+ ## Installing for each host
+ 
+ Ensure the `c3` binary is built and on `PATH` (e.g. `cargo install --path crates/c3-cli --force`).
+@@ -99,3 +120,27 @@ Register the `plugin/` subdirectory of your C3 checkout in `~/.gemini/config/plu
+   ]
+ }
+ ```
++
++### Qwen Code
++
++Link the `plugin/` subdirectory of your C3 checkout as a Qwen Code extension (from a terminal,
++in any directory):
++
++```text
++qwen extensions link <path to C3 checkout>/plugin
++```
++
++Answer the consent prompt (it registers the `c3` MCP server and the SessionStart hook), then
++restart Qwen Code. Verify with `qwen extensions list` (the extension is named `c3`) and, in a
++new session, the `c3:*` skills and the `c3: WAITING RULE (Qwen Code host).` startup line. The
++extension carries no binary: `c3` must be on PATH (`cargo install --path crates/c3-cli --force`
++from the checkout). To unlink: `qwen extensions uninstall c3`.
++
++Notes:
++- The hook runs `c3 hook --host qwen-code`, which needs a `c3` build that knows the
++  `qwen-code` host (0.2.7+); an older binary makes the hook fail non-blockingly (the session
++  still starts, the skills and MCP server still load).
++- `C3_CHILD=1` keeps the `c3` MCP server read-only in any reviewer/worker child that inherits
++  it, and `c3 hook --host qwen-code` prints nothing there.
++- Qwen Code also reads the repository's own `AGENTS.md`; the extension's `QWEN.md` adds the
++  host-specific waiting rule on top, in every project.
+diff --git a/plugin/QWEN.md b/plugin/QWEN.md
+new file mode 100644
+index 0000000..704af0e
+--- /dev/null
++++ b/plugin/QWEN.md
+@@ -0,0 +1,11 @@
++# C3 in Qwen Code
++
++C3 (`c3` on PATH, MCP server `c3`) is this machine's reviewer bridge and task toolkit. If C3 started you as a reviewer or worker (your prompt says so, `C3_CHILD` is set), this rule does not apply - follow your prompt.
++
++- Consultations and panels: follow the `c3:consult` skill; coordinator-wide rules are the `c3:coordinate` skill. Run `c3 providers --short` before planning reviewers.
++- Waiting: run consultations, panels, and `c3 work` as background tasks (`run_shell_command` with `is_background: true`); a background task wakes you with a `<task-notification>` when it exits. Before ending a turn while one runs, schedule a fallback `loop_wakeup` (delaySeconds 1800, a `/loop` prompt naming what to check) - the notification is the real wake signal, the wakeup is the fallback for a run that never reports. At the wake-up do one small check (`c3 consult --status`), answer in a line or two, and schedule the next only if work is still running. Do not poll in a tight loop.
++- Detached runs: with `--detach` the child survives the shell command's exit on Windows (Job breakaway succeeds - verified live), but it is not a host background task and sends no `<task-notification>`: arm the `loop_wakeup` and read `c3 consult --task <t> --status --id <id8>` at each wake. Prefer the non-detach background task when you want the exit notification.
++- Compaction: at a wave boundary compact with `/compress keep the task <id>, the detach id <id8> and the coordinator record`; after compaction the SessionStart hook re-hydrates the coordinator record - re-read the `c3:coordinate` skill and `c3 consult --status` the detached runs before the next wave.
++- Live-member rule: while an `agy` or `muse` reviewer runs, write nothing in the working tree or the collab directory and run no git command.
++- Workers: a roster model through `c3 work` (near-free: `--provider meta`; ordinary coding: the GLM/DeepSeek endpoint workers; complex: `openai :: gpt-6.2-sol`), or the host's own subagents. Brief once, precisely; verify the report yourself.
++- Finishing: commit only through `c3 finish` (or the `c3_finish_task` tool); a blocked task is `c3 fail`. Never push unless the operator asks.
+\ No newline at end of file
+diff --git a/plugin/README.md b/plugin/README.md
+index c86637e..4c0bb09 100644
+--- a/plugin/README.md
++++ b/plugin/README.md
+@@ -84,9 +84,10 @@ full working surface — the routed panel, detach/status/wait/kick, the `agy`/`m
+ engines, ratings, the scoreboard, packs, the index and the router — so the skills document
+ those directly; `c3 <subcommand> --help` is the authoritative current flag list, and
+ `skills/consult/reference.md` holds the detailed flag/engine/panel reference the short
+-skill points at. The one part the PowerShell plugin has that C3 deliberately does not port
+-is multi-host coordination (Codex CLI, Z Code, Kimi Code, a plain shell): C3's coordinator
+-host is Claude Code only.
++skill points at. C3 coordinates from multiple hosts — Claude Code, Antigravity and Qwen Code
++(the `qwen-extension.json` + `hooks/qwen.json` + `QWEN.md` bundle in this directory; install
++with `qwen extensions link <checkout>/plugin`), as well as Codex CLI or a plain shell; see
++`docs/hosts.md` in the C3 repository for each host's detection, waiting means and install steps.
+ 
+ ## Telemetry
+ 
+diff --git a/plugin/hooks/qwen.json b/plugin/hooks/qwen.json
+new file mode 100644
+index 0000000..f16a578
+--- /dev/null
++++ b/plugin/hooks/qwen.json
+@@ -0,0 +1,17 @@
++{
++  "hooks": {
++    "SessionStart": [
++      {
++        "matcher": "startup|resume|compact",
++        "hooks": [
++          {
++            "type": "command",
++            "command": "c3 hook --host qwen-code",
++            "timeout": 20,
++            "statusMessage": "c3: checking whether the reviewer bridge is usable"
++          }
++        ]
++      }
++    ]
++  }
++}
+\ No newline at end of file
+diff --git a/plugin/qwen-extension.json b/plugin/qwen-extension.json
+new file mode 100644
+index 0000000..7411d45
+--- /dev/null
++++ b/plugin/qwen-extension.json
+@@ -0,0 +1,14 @@
++{
++  "name": "c3",
++  "displayName": "C3",
++  "description": "C3 reviewer bridge and coordinator toolkit for Qwen Code: consult a roster of read-only reviewers from other labs (single or routed panels), run roster models as workers, track findings, and finish tasks through c3 finish. Needs the c3 binary on PATH.",
++  "version": "0.2.6",
++  "contextFileName": "QWEN.md",
++  "mcpServers": {
++    "c3": {
++      "command": "c3",
++      "args": ["mcp"]
++    }
++  },
++  "hooks": "hooks/qwen.json"
++}
+\ No newline at end of file
+diff --git a/plugin/skills/coordinate/SKILL.md b/plugin/skills/coordinate/SKILL.md
+index 663f2b6..01b702c 100644
+--- a/plugin/skills/coordinate/SKILL.md
++++ b/plugin/skills/coordinate/SKILL.md
+@@ -8,10 +8,12 @@ disable-model-invocation: false
+ 
+ # Coordinate (c3)
+ 
+-This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
++This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Qwen Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
+ 
+ In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+ 
++In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
++
+ ### In Claude Code
+ 
+ **WAITING RULE - the operator's standing instruction, for every session, with or without c3 (not
+@@ -41,6 +43,7 @@ cycle are under *Wait without blocking* below.)
+ - **Wait without blocking.** Poll a state file or `c3 consult --task <task> --status`, or use the host's background-wait notification (`c3 consult --task <task> --wait`); never sit in a blocking foreground wait longer than the shell tool's limit.
+   - *Running work:* a worker or subagent that has not reported; a detached consultation or panel (start `c3 consult --task <task> --wait` in the background - its exit is the signal - or read `--status`); a long shell job (a suite, a build); a window you gave another session, until it says it is done; an operator step with a named end ("I install it and come back"); a cooldown with a named end (a provider's `retry_after`, a quota window). Idle is only: none of these, and nothing can be done without the operator.
+   - **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
++  - **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits — that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check) for the run that never reports; at the wake do one small read (`c3 consult --task <task> --status`), answer in a line or two, and re-arm only while work is still running. Do not poll in a tight loop. A `--detach` child survives the shell command's exit on Windows (Job breakaway succeeds) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress` (it takes keep-instructions): the bridge's R30 wave-boundary hint names it, and the SessionStart hook fires on the `compact` source afterwards with the coordinator record re-hydrated.
+   - **In Claude Code:**
+     - *Long suites and the host's memory reaper.* Claude Code stops background shells under memory pressure, so a `FAILED` line - or a log that just ends - in a partial background log can be that kill, not the code: run a long suite in the foreground, one test binary at a time, or start Claude Code with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` before relying on a background run's verdict.
+     - *Keep the prompt cache warm.* After the cache's lifetime the next request re-writes the whole context, so a large context must not go cold by oversight. A `Monitor` or a background wait is the primary signal; the `ScheduleWakeup` tool is the heartbeat - 30 minutes (1800 s), armed at the first delegation or wait of the session and kept while running work goes on. Every wake: small reads only (a state file's tail, `c3 consult --task <task> --status`); one line when nothing finished. Anything finished or needing action is activity: act, and the idle count restarts.
+@@ -65,13 +68,14 @@ done, then write what you queued. (The `http` engine never touches the machine 
+ 
+ - The coordinator's session identity never reaches a reviewer child. `c3` scrubs the host
+   markers (`CODEX_SESSION_ID`, the `CLAUDE_CODE_*` session ids, the messaging socket and token,
+-  `CLAUDE_PID`, `CLAUDE_EFFORT`, every `CODEX_SANDBOX*`, every `ZCODE_*`, and every `ANTIGRAVITY_*`)
++  `CLAUDE_PID`, `CLAUDE_EFFORT`, every `CODEX_SANDBOX*`, every `ZCODE_*`, every `ANTIGRAVITY_*`,
++  the bare `QWEN_CODE` flag and every `QWEN_CODE_*`)
+   from every reviewer CLI, worker CLI and launcher probe. The ledger records the removed NAMES in
+   `child_env_scrubbed`, never a value. The operator's own settings, `AGY_ACCOUNT`, the plugin roots
+-  and the provider keys are kept.
++  and the provider keys (`ALIBABA_API_KEY`, `ZAI_API_KEY`, ...) are kept.
+ - The coordinator's identity is recorded once per run in the ledger `coordinator`
+-  `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `codex`, or
+-  `unknown` (override with `C3_HOST=claude-code|antigravity|codex|unknown`). Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
++  `{provider, model, engine, host, source}`. `host` is `claude-code`, `antigravity`, `codex`,
++  `qwen-code`, or `unknown` (override with `C3_HOST=claude-code|antigravity|codex|qwen-code|unknown`). Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
+   (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
+   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
+   refusal), and an unparseable value is refused before anything starts. Keep the operator's value
+@@ -118,7 +122,7 @@ each source file whose `#[cfg(test)]` module it may extend. Read `patch.diff` an
+ limit is parked, not failed: `--status` shows `quota` (or `waiting_quota` while a detached run
+ sleeps, which reads as running). A foreground run prints the `resume_at` time and the exact
+ `c3 work --task <t> --resume <id>` line and exits 3 — in Claude Code schedule a `ScheduleWakeup`
+-for that time instead of blocking, then resume it. A detached run resumes itself when the window reopens (it
++for that time instead of blocking (in Qwen Code a `loop_wakeup` or a one-shot cron), then resume it. A detached run resumes itself when the window reopens (it
+ sleeps until `resume_at`); `c3 work --kick [--id <id>]` forces it now (or resumes a foreground
+ quota run directly). Resumes are capped by `--max-resumes` (default 3); past the cap the run is
+ `quota` with `exhausted: true` and needs a human.
+@@ -184,6 +188,8 @@ as leftovers, the SessionStart line names them, and `c3 finish` notes them after
+ 
+ In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+ 
++In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
++
+ ### In Claude Code
+ 
+ Pick the tier by what the task needs; the names stay, the models behind them change.
+diff --git a/plugin/skills/setup-providers/SKILL.md b/plugin/skills/setup-providers/SKILL.md
+index 3c165c2..382cbf7 100644
+--- a/plugin/skills/setup-providers/SKILL.md
++++ b/plugin/skills/setup-providers/SKILL.md
+@@ -103,7 +103,7 @@ Conventions:
+ - Only in the user-level `<codex home>/config.toml`: the bridge reads no other Codex
+   config, so a table anywhere else is invisible to its identity and preflight.
+ 
+-Then tell the user to set the key themselves and restart your host session (Claude Code or Antigravity; a running session
++Then tell the user to set the key themselves and restart your host session (Claude Code, Antigravity or Qwen Code; a running session
+ does not see a variable set after it started):
+ 
+ - Windows: `setx ZAI_API_KEY "<key>"` in their own terminal

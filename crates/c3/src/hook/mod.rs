@@ -31,6 +31,22 @@ pub const KIMI_WAITING_NOTICE: &str = "waiting rule (Kimi Code): c3 consult --de
 
 const CODEX_WAITING_NOTICE: &str = "waiting rule (Codex CLI): keep the task and run id, then use the printed --wait command in a shell session and collect its result. Use --status to reconnect in a later shell call.";
 
+/// The Qwen Code SessionStart waiting rule appended after the computed hook lines when
+/// `c3 hook --host qwen-code` runs. Qwen Code wakes the coordinator with a task-notification
+/// when a background task exits; `loop_wakeup` (the `/loop` skill) is the fallback heartbeat.
+pub const QWEN_WAITING_RULE: &str = "c3: WAITING RULE (Qwen Code host). Run consultations, panels, and c3 work as background tasks (is_background); a background task wakes you with a task-notification when it exits. Before ending a turn while one runs, schedule a fallback loop_wakeup (delaySeconds 1800, a /loop prompt naming what to check). Do not poll in a tight loop.";
+
+/// The Qwen Code detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`
+/// when the coordinator host is `qwen-code`. The detached child survives the shell command's
+/// exit, but it is not a host background task, so no task-notification reports its exit - the
+/// wake is a `loop_wakeup` that reads `--status`. The survival evidence is platform-specific:
+/// verified live on Windows (`CREATE_BREAKAWAY_FROM_JOB` succeeds); on Unix the spawn runs in
+/// its own process group (`process_group(0)`), the counterpart of `CREATE_NEW_PROCESS_GROUP`.
+#[cfg(windows)]
+pub const QWEN_WAITING_NOTICE: &str = "waiting rule (Qwen Code): the detached child survives this command's exit (Windows Job breakaway succeeds) but sends no task-notification - arm a loop_wakeup (delaySeconds 1800, a /loop prompt naming what to check) and read --status at each wake; or run c3 consult / c3 work without --detach as a background task (is_background), whose exit wakes you with a task-notification; do not poll in a tight loop";
+#[cfg(not(windows))]
+pub const QWEN_WAITING_NOTICE: &str = "waiting rule (Qwen Code): the detached child survives this command's exit (it runs in its own process group) but sends no task-notification - arm a loop_wakeup (delaySeconds 1800, a /loop prompt naming what to check) and read --status at each wake; or run c3 consult / c3 work without --detach as a background task (is_background), whose exit wakes you with a task-notification; do not poll in a tight loop";
+
 /// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
 /// `c3 work --detach`).
 pub fn waiting_notice(host: &str) -> &'static str {
@@ -38,6 +54,7 @@ pub fn waiting_notice(host: &str) -> &'static str {
         "antigravity" => ANTIGRAVITY_WAITING_NOTICE,
         "kimi-code" => KIMI_WAITING_NOTICE,
         "codex" => CODEX_WAITING_NOTICE,
+        "qwen-code" => QWEN_WAITING_NOTICE,
         _ => WAITING_NOTICE,
     }
 }
@@ -53,6 +70,8 @@ pub enum HookHost {
     #[value(name = "kimi-code")]
     KimiCode,
     Codex,
+    #[value(name = "qwen-code")]
+    QwenCode,
 }
 
 /// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
@@ -74,12 +93,19 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
 }
 
 /// [`run`] with an explicit `--host` selection (`auto`/`claude-code` keep the plain-line stdout;
-/// `antigravity`, `kimi-code` and `codex` read bounded stdin JSON, switch to the payload workspace, append
-/// their waiting rule, and print one host-specific JSON line).
+/// `antigravity`, `kimi-code`, and `codex` read bounded stdin JSON, switch to the payload workspace,
+/// append their waiting rule, and print one host-specific JSON line; `qwen-code` reads bounded
+/// stdin JSON, switches cwd to `cwd`, honours the SessionStart `source`, appends the Qwen waiting
+/// rule, and prints plain lines - Qwen Code injects SessionStart stdout as context).
 pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
     match host {
         HookHost::Auto | HookHost::ClaudeCode => {
-            for l in collect_lines(collab_dir, explain_command, source) {
+            for l in collect_lines(
+                collab_dir,
+                explain_command,
+                source,
+                DEFAULT_COORDINATE_SKILL,
+            ) {
                 println!("{l}");
             }
             0
@@ -88,10 +114,10 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
             json_hook_message(
                 collab_dir,
                 explain_command,
-                extract_antigravity_cwd(event)?.as_deref(),
+                extract_hook_cwd(event)?.as_deref(),
                 "startup",
                 ANTIGRAVITY_WAITING_RULE,
-                "codex-consult:coordinate",
+                DEFAULT_COORDINATE_SKILL,
             )
         }),
         HookHost::KimiCode => run_json_hook(context_json_line, |event| {
@@ -114,23 +140,21 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
                 "c3:coordinate",
             )
         }),
+        HookHost::QwenCode => run_qwen(collab_dir, explain_command, source),
     }
 }
 
-fn collect_lines(collab_dir: &str, explain_command: &str, source: &str) -> Vec<String> {
-    collect_lines_for_skill(
-        collab_dir,
-        explain_command,
-        source,
-        "codex-consult:coordinate",
-    )
-}
+/// The coordinate skill's name as the Claude Code plugin registers it; the pointer line's
+/// default, kept byte-identical for `auto`/`claude-code`/`antigravity`.
+const DEFAULT_COORDINATE_SKILL: &str = "codex-consult:coordinate";
+/// The coordinate skill's name as the Qwen Code extension registers it (extension `c3`).
+const QWEN_COORDINATE_SKILL: &str = "c3:coordinate";
 
-fn collect_lines_for_skill(
+fn collect_lines(
     collab_dir: &str,
     explain_command: &str,
     source: &str,
-    skill_name: &str,
+    skill: &str,
 ) -> Vec<String> {
     // (0.2.5, S1) the hook never moves C3's project folder, whatever collab path it looks at
     crate::state_dir::forbid_moves();
@@ -140,7 +164,7 @@ fn collect_lines_for_skill(
     let mut out = Printed::default();
     let mut lines = Vec::new();
     lines.extend(out.lines(&line(collab_dir)));
-    lines.extend(out.lines(&pointer_line_for_skill(explain_command, skill_name)));
+    lines.extend(out.lines(&pointer_line_with_skill(explain_command, skill)));
     // (R30 wave-boundary compaction) after a compaction the coordinator has lost the in-context
     // memory of who it is coordinating; restore it from the record it would itself write
     // (CODEX_CONSULT_COORDINATOR, resolved against the roster) so it can pick its detached runs
@@ -268,7 +292,9 @@ fn hook_field<'a>(event: &'a HookEvent, key: &str) -> Result<Option<&'a str>, St
     }
 }
 
-fn extract_antigravity_cwd(
+/// The workspace directory a JSON-reading hook mode enters before resolving the repo root:
+/// `cwd` (Antigravity, Kimi, Codex, and Qwen Code send it), else Antigravity's `workspacePaths[0]`.
+fn extract_hook_cwd(
     obj: &serde_json::Map<String, serde_json::Value>,
 ) -> Result<Option<String>, String> {
     if let Some(dir) = hook_field(obj, "cwd")? {
@@ -307,9 +333,18 @@ fn json_hook_message(
         std::env::set_current_dir(dir)
             .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
     }
-    let mut lines = collect_lines_for_skill(collab_dir, explain_command, source, skill_name);
+    let mut lines = collect_lines(collab_dir, explain_command, source, skill_name);
     lines.push(waiting_rule.to_string());
     Ok(lines.join("\n"))
+}
+
+fn hook_stdin_object() -> Result<HookEvent, String> {
+    let obj = read_hook_object()?;
+    if let Some(dir) = extract_hook_cwd(&obj)? {
+        std::env::set_current_dir(&dir)
+            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+    }
+    Ok(obj)
 }
 
 fn run_json_hook(
@@ -324,6 +359,47 @@ fn run_json_hook(
         .and_then(|event| collect(&event))
         .unwrap_or_else(|reason| format!("c3: hook check failed - {}", one_line(&reason)));
     println!("{}", format(&message));
+    0
+}
+
+/// The SessionStart `source` of a hook input (`startup`/`resume`/`compact` - Qwen Code fires
+/// `compact` after `/compress`); `None` when absent, empty or non-string (the lenient parse of
+/// the Claude Code wrapper), so the caller can fall back to its own `--source`.
+fn extract_hook_source(obj: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    obj.get("source")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// `c3 hook --host qwen-code`: Qwen Code's SessionStart hook stdout is injected as context
+/// (a plain-text context event, as Claude Code's), so this prints the plain hook lines plus the
+/// Qwen waiting rule. Reads the hook input JSON (bounded, non-blocking), enters its `cwd`, and
+/// honours its `source` (the R30 re-hydration line after `/compress`), falling back to the CLI
+/// `--source` when the input carries none. Inside a C3 child it prints nothing; every failure
+/// prints one `c3: hook check failed` line and the waiting rule, and it always exits 0.
+fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+    if crate::engines::in_c3_child() {
+        return 0;
+    }
+    let res = (|| -> Result<Vec<String>, String> {
+        let obj = hook_stdin_object()?;
+        let source = extract_hook_source(&obj).unwrap_or_else(|| cli_source.to_string());
+        let mut lines = collect_lines(collab_dir, explain_command, &source, QWEN_COORDINATE_SKILL);
+        lines.push(QWEN_WAITING_RULE.to_string());
+        Ok(lines)
+    })();
+    match res {
+        Ok(lines) => {
+            for l in lines {
+                println!("{l}");
+            }
+        }
+        Err(reason) => {
+            println!("c3: hook check failed - {}", one_line(&reason));
+            println!("{QWEN_WAITING_RULE}");
+        }
+    }
     0
 }
 
@@ -422,10 +498,13 @@ fn compaction_line() -> Option<String> {
 /// command that prints it, then the telemetry switch (`CODEX_CONSULT_TELEMETRY`, the environment
 /// only).
 pub fn pointer_line(explain_command: &str) -> String {
-    pointer_line_for_skill(explain_command, "codex-consult:coordinate")
+    pointer_line_with_skill(explain_command, DEFAULT_COORDINATE_SKILL)
 }
 
-fn pointer_line_for_skill(explain_command: &str, skill_name: &str) -> String {
+/// [`pointer_line`] naming the coordinate skill as the host registers it: the Claude Code
+/// plugin's `codex-consult:coordinate` (the default), or `c3:coordinate`. The line's own
+/// prefix stays `codex-consult:` - the bridge's line namespace.
+fn pointer_line_with_skill(explain_command: &str, skill: &str) -> String {
     let cmd = if explain_command.trim().is_empty() {
         let exe = std::env::current_exe()
             .map(|p| p.to_string_lossy().to_string())
@@ -435,7 +514,7 @@ fn pointer_line_for_skill(explain_command: &str, skill_name: &str) -> String {
         explain_command.trim().to_string()
     };
     format!(
-        "codex-consult: coordinator rules - skill {skill_name} (or {cmd}); telemetry: {}",
+        "codex-consult: coordinator rules - skill {skill} (or {cmd}); telemetry: {}",
         crate::telemetry::switch(None).text()
     )
 }
@@ -743,6 +822,51 @@ mod tests {
             assert!(!text.contains("ScheduleWakeup"), "{text}");
             assert!(!text.contains("NotificationTimeoutSeconds"), "{text}");
         }
+        assert_eq!(waiting_notice("qwen-code"), QWEN_WAITING_NOTICE);
+        assert!(waiting_notice("qwen-code").contains("task-notification"));
+        assert!(waiting_notice("qwen-code").contains("loop_wakeup"));
+        assert!(!waiting_notice("qwen-code").contains("ScheduleWakeup"));
+        // The survival evidence is platform-specific (F04-1): the Windows Job breakaway was
+        // verified live; the Unix spawn runs in its own process group.
+        if cfg!(windows) {
+            assert!(waiting_notice("qwen-code").contains("Windows Job breakaway succeeds"));
+        } else {
+            assert!(waiting_notice("qwen-code").contains("its own process group"));
+            assert!(!waiting_notice("qwen-code").contains("Windows"));
+        }
+        // The Qwen hook prints plain lines: the waiting rule must fit the hook's own line cap.
+        assert!(QWEN_WAITING_RULE.chars().count() <= MAX_LINE_CHARS);
+        assert!(QWEN_WAITING_RULE.starts_with("c3: "));
+    }
+
+    #[test]
+    fn qwen_hook_source_parsing() {
+        let v: serde_json::Value = serde_json::json!({
+            "cwd": "/tmp/proj",
+            "hook_event_name": "SessionStart",
+            "source": "compact"
+        });
+        let obj = v.as_object().unwrap();
+        assert_eq!(extract_hook_source(obj).as_deref(), Some("compact"));
+        assert_eq!(extract_hook_cwd(obj).unwrap().as_deref(), Some("/tmp/proj"));
+        for src in ["startup", "resume"] {
+            let v: serde_json::Value = serde_json::json!({ "source": src });
+            assert_eq!(
+                extract_hook_source(v.as_object().unwrap()).as_deref(),
+                Some(src)
+            );
+        }
+        // Absent, empty, blank or non-string source: None, so the caller falls back to its own
+        // --source (the CLI default is "startup").
+        for bad in [
+            serde_json::json!({}),
+            serde_json::json!({ "source": "" }),
+            serde_json::json!({ "source": "  " }),
+            serde_json::json!({ "source": 3 }),
+            serde_json::json!({ "source": null }),
+        ] {
+            assert_eq!(extract_hook_source(bad.as_object().unwrap()), None);
+        }
     }
 
     #[test]
@@ -758,6 +882,18 @@ mod tests {
     }
 
     #[test]
+    fn the_pointer_line_names_the_hosts_coordinate_skill() {
+        let cmd = "c3 consult --explain coordinate";
+        assert!(pointer_line(cmd).contains("skill codex-consult:coordinate (or"));
+        assert!(pointer_line_with_skill(cmd, DEFAULT_COORDINATE_SKILL)
+            .contains("skill codex-consult:coordinate (or"));
+        let qwen = pointer_line_with_skill(cmd, QWEN_COORDINATE_SKILL);
+        assert!(qwen.contains("skill c3:coordinate (or"), "{qwen}");
+        // The line's own prefix stays the bridge's namespace on every host.
+        assert!(qwen.starts_with("codex-consult: coordinator rules - "));
+    }
+
+    #[test]
     fn antigravity_stdin_and_cwd_parsing() {
         let v: serde_json::Value = serde_json::json!({
             "cwd": "/tmp/proj",
@@ -765,9 +901,7 @@ mod tests {
             "hookEventName": "SessionStart"
         });
         assert_eq!(
-            extract_antigravity_cwd(v.as_object().unwrap())
-                .unwrap()
-                .as_deref(),
+            extract_hook_cwd(v.as_object().unwrap()).unwrap().as_deref(),
             Some("/tmp/proj")
         );
 
@@ -775,17 +909,14 @@ mod tests {
             "workspacePaths": ["/tmp/ws0", "/tmp/ws1"]
         });
         assert_eq!(
-            extract_antigravity_cwd(v2.as_object().unwrap())
+            extract_hook_cwd(v2.as_object().unwrap())
                 .unwrap()
                 .as_deref(),
             Some("/tmp/ws0")
         );
 
         let v3: serde_json::Value = serde_json::json!({});
-        assert_eq!(
-            extract_antigravity_cwd(v3.as_object().unwrap()).unwrap(),
-            None
-        );
+        assert_eq!(extract_hook_cwd(v3.as_object().unwrap()).unwrap(), None);
 
         assert_eq!(
             read_stdin_capped(&b""[..], MAX_HOOK_STDIN_BYTES).unwrap(),

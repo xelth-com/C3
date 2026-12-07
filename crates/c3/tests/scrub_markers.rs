@@ -50,6 +50,22 @@ fn seeded_names() -> Vec<String> {
     ] {
         v.push(a.to_string());
     }
+    // (Qwen Code host wave) the whole QWEN_CODE_ prefix is scrubbed: the session/agent/prompt
+    // ids, the launcher pid, the project dir, the model identity, the managed-npm pins, and any
+    // name a later build adds.
+    for q in [
+        "QWEN_CODE_SESSION_ID",
+        "QWEN_CODE_AGENT_ID",
+        "QWEN_CODE_PROMPT_ID",
+        "QWEN_CODE_LAUNCHER_PID",
+        "QWEN_CODE_PROJECT_DIR",
+        "QWEN_CODE_MODEL_IDENTITY",
+        "QWEN_CODE_MANAGED_NPM_ROOT",
+        "QWEN_CODE_PRIVATE_RELAUNCH_ENV_PROVENANCE",
+        "QWEN_CODE_A_LATER_BUILD_ADDS_THIS",
+    ] {
+        v.push(q.to_string());
+    }
     v
 }
 
@@ -78,6 +94,7 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
         "CODEX_MCP_NODE_PATH",
         "CODEX_CONSULT_COORDINATOR",
         "OPENAI_API_KEY",
+        "ALIBABA_API_KEY",
     ];
     for name in markers.iter().map(String::as_str).chain(kept) {
         std::env::set_var(name, "seeded");
