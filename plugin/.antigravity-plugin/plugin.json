@@ -2,7 +2,7 @@
   "name": "c3",
   "displayName": "C3",
   "description": "C3 reviewer bridge and coordinator toolkit for Antigravity: consult a roster of read-only reviewers from other labs (single or routed panels), run roster models as workers, track findings, and finish tasks through c3 finish. Needs the c3 binary on PATH.",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "author": {
     "name": "xelth-com",
     "url": "https://xelth.com"

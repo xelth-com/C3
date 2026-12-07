@@ -1,6 +1,6 @@
 {
   "name": "c3",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Coordinate read-only code reviews with C3.",
   "skills": "./skills/",
   "hooks": "./hooks/codex.json"
