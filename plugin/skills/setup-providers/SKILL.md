@@ -103,8 +103,8 @@ Conventions:
 - Only in the user-level `<codex home>/config.toml`: the bridge reads no other Codex
   config, so a table anywhere else is invisible to its identity and preflight.
 
-Then tell the user to set the key themselves and restart your host session (Claude Code or Antigravity; a running session
-does not see a variable set after it started):
+Then tell the user to set the key themselves and restart your host session (Claude Code,
+Antigravity, or Kimi Code; a running session does not see a variable set after it started):
 
 - Windows: `setx ZAI_API_KEY "<key>"` in their own terminal
 - macOS/Linux: `export ZAI_API_KEY="<key>"` in `~/.bashrc`, `~/.zshrc` or `~/.profile`

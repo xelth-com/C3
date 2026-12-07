@@ -108,6 +108,8 @@ impl Env {
                 || k.starts_with("C3_")
                 || k.starts_with("CLAUDE")
                 || k.starts_with("ANTIGRAVITY_")
+                || k == "KIMI_CODE_SESSION_ID"
+                || k == "KIMI_CODE_WORKSPACE_ID"
                 || k == "CODEX_SESSION_ID"
                 || k == "AI_AGENT"
             {
@@ -470,5 +472,71 @@ fn antigravity_detach_uses_antigravity_notice_and_skips_compact_hint() {
     assert!(
         !stderr.contains("compact now (wave boundary):"),
         "antigravity must not print R30 /compact hint: {stderr}"
+    );
+}
+
+#[test]
+fn kimi_markers_record_host_and_scrub_only_session_identity() {
+    let e = setup("kimihost");
+    let o = e.consult(
+        &["--reply-name", "kimi-host"],
+        &[
+            ("KIMI_CODE_SESSION_ID", "session-marker"),
+            ("KIMI_CODE_WORKSPACE_ID", "workspace-marker"),
+            ("KIMI_API_KEY", "kept-provider-setting"),
+            ("KIMI_CODE_HOME", "kept-home-setting"),
+        ],
+    );
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    let p = e.repo.join(".collab").join("t").join("sessions.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
+    assert_eq!(entry["coordinator"]["host"], "kimi-code");
+    assert_eq!(entry["coordinator"]["host_by"], "markers");
+    assert_eq!(entry["coordinator"]["source"], "inferred");
+    let scrubbed: Vec<String> = entry["child_env_scrubbed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect();
+    for marker in ["KIMI_CODE_SESSION_ID", "KIMI_CODE_WORKSPACE_ID"] {
+        assert!(scrubbed.contains(&marker.to_string()), "{scrubbed:?}");
+    }
+    for kept in ["KIMI_API_KEY", "KIMI_CODE_HOME"] {
+        assert!(
+            !scrubbed.contains(&kept.to_string()),
+            "{kept} must not be scrubbed: {scrubbed:?}"
+        );
+    }
+}
+
+#[test]
+fn kimi_detach_uses_kimi_notice_and_keeps_compact_hint() {
+    let e = setup("kimidetach");
+    let o = e.consult(
+        &["--detach", "--reply-name", "kimi-detach"],
+        &[("C3_HOST", "kimi-code")],
+    );
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(
+        stderr.contains("waiting rule (Kimi Code):"),
+        "expected Kimi waiting notice on stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("automatic completion notification"),
+        "expected Kimi background notification guidance: {stderr}"
+    );
+    assert!(
+        !stderr.contains("waiting rule (Antigravity):")
+            && !stderr.contains("NotificationTimeoutSeconds")
+            && !stderr.contains("ScheduleWakeup"),
+        "Kimi notice must not borrow another host's waiting mechanism: {stderr}"
+    );
+    assert!(
+        stderr.contains("compact now (wave boundary):"),
+        "Kimi supports /compact and must keep the wave-boundary hint: {stderr}"
     );
 }

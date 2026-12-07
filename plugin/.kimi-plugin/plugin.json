@@ -1,0 +1,19 @@
+{
+  "name": "c3",
+  "description": "C3 reviewer bridge and coordinator toolkit for Kimi Code: consult read-only reviewers from other labs, run routed panels and workers, and track findings. Needs the c3 binary on PATH.",
+  "skills": "./skills/",
+  "systemPromptPath": "./rules/KIMI.md",
+  "mcpServers": {
+    "c3": {
+      "command": "c3",
+      "args": ["mcp"]
+    }
+  },
+  "hooks": [
+    {
+      "event": "SessionStart",
+      "command": "c3 hook --host kimi-code",
+      "timeout": 20
+    }
+  ]
+}

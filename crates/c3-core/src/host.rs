@@ -34,9 +34,9 @@ pub fn machine_name() -> String {
     from_env
 }
 
-/// The exact host-marker names, in `$script:HostMarkerNames` source order (wave 27 + 27b). These
-/// are removed by exact name — never the whole `CLAUDE_CODE_` prefix, so `CLAUDE_CODE_USE_BEDROCK`
-/// (and a future claude engine's settings) survive.
+/// The exact host-marker names, in `$script:HostMarkerNames` source order (wave 27 + 27b), plus
+/// Kimi Code's session and workspace ids. These are removed by exact name — never the whole
+/// `CLAUDE_CODE_` or `KIMI_` prefix, so operator settings and provider credentials survive.
 pub const HOST_MARKER_NAMES: &[&str] = &[
     "CODEX_SESSION_ID",
     "CODEX_THREAD_ID",
@@ -53,6 +53,8 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "CLAUDE_CODE_EXECPATH",
     "CLAUDE_PID",
     "CLAUDE_EFFORT",
+    "KIMI_CODE_SESSION_ID",
+    "KIMI_CODE_WORKSPACE_ID",
 ];
 
 /// The wildcard marker prefixes (`$script:HostMarkerPrefixes`): every `CODEX_SANDBOX*`, the
@@ -103,11 +105,12 @@ pub fn host_marker_names() -> Vec<String> {
 }
 
 /// The coordinator host, from an env accessor:
-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|codex|unknown`.
+/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|unknown`.
 /// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
 /// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
-/// 4. `CODEX_SESSION_ID` non-empty -> `codex`.
-/// 5. Otherwise `unknown`.
+/// 4. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
+/// 5. `CODEX_SESSION_ID` non-empty -> `codex`.
+/// 6. Otherwise `unknown`.
 ///
 /// A set-but-empty variable is not a hint (PowerShell truthiness).
 pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
@@ -115,6 +118,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
         match explicit.as_str() {
             "claude-code" => return "claude-code",
             "antigravity" => return "antigravity",
+            "kimi-code" => return "kimi-code",
             "codex" => return "codex",
             "unknown" => return "unknown",
             _ => {}
@@ -130,6 +134,9 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     }
     if nonempty("ANTIGRAVITY_AGENT") || nonempty("ANTIGRAVITY_CONVERSATION_ID") {
         return "antigravity";
+    }
+    if nonempty("KIMI_CODE_SESSION_ID") || nonempty("KIMI_CODE_WORKSPACE_ID") {
+        return "kimi-code";
     }
     if nonempty("CODEX_SESSION_ID") {
         return "codex";
@@ -616,8 +623,14 @@ mod tests {
 
     #[test]
     fn host_detection_order() {
-        // 1. Explicit C3_HOST override (claude-code|antigravity|codex|unknown), even if markers disagree.
-        for h in ["claude-code", "antigravity", "codex", "unknown"] {
+        // 1. Explicit C3_HOST override, even if markers disagree.
+        for h in [
+            "claude-code",
+            "antigravity",
+            "kimi-code",
+            "codex",
+            "unknown",
+        ] {
             let env = |k: &str| match k {
                 "C3_HOST" => Some(h.to_string()),
                 "CLAUDECODE" => Some("1".to_string()),
@@ -628,14 +641,22 @@ mod tests {
         // Invalid or empty C3_HOST falls through to markers.
         let invalid_override = |k: &str| match k {
             "C3_HOST" => Some("bogus".to_string()),
-            "ANTIGRAVITY_AGENT" => Some("1".to_string()),
+            "KIMI_CODE_SESSION_ID" => Some("session-1".to_string()),
             _ => None,
         };
-        assert_eq!(coordinator_host_from(&invalid_override), "antigravity");
+        assert_eq!(coordinator_host_from(&invalid_override), "kimi-code");
+        let empty_override = |k: &str| match k {
+            "C3_HOST" => Some(String::new()),
+            "KIMI_CODE_WORKSPACE_ID" => Some("workspace-1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&empty_override), "kimi-code");
 
-        // 2. Claude Code markers (win over Antigravity and Codex markers).
+        // 2. Claude Code markers (win over every later host's markers).
         let cc1 = |k: &str| match k {
-            "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "CODEX_SESSION_ID" => Some("1".to_string()),
+            "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => {
+                Some("1".to_string())
+            }
             _ => None,
         };
         assert_eq!(coordinator_host_from(&cc1), "claude-code");
@@ -644,9 +665,11 @@ mod tests {
         let cc3 = |k: &str| (k == "CLAUDE_CODE_ENTRYPOINT").then(|| "cli".to_string());
         assert_eq!(coordinator_host_from(&cc3), "claude-code");
 
-        // 3. Antigravity markers (win over Codex marker).
+        // 3. Antigravity markers (win over Kimi Code and Codex markers).
         let agy1 = |k: &str| match k {
-            "ANTIGRAVITY_AGENT" | "CODEX_SESSION_ID" => Some("1".to_string()),
+            "ANTIGRAVITY_AGENT" | "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => {
+                Some("1".to_string())
+            }
             _ => None,
         };
         assert_eq!(coordinator_host_from(&agy1), "antigravity");
@@ -656,7 +679,21 @@ mod tests {
         let empty_agy = |k: &str| (k == "ANTIGRAVITY_AGENT").then(String::new);
         assert_eq!(coordinator_host_from(&empty_agy), "unknown");
 
-        // 4. CODEX_SESSION_ID non-empty -> codex; CODEX_THREAD_ID alone stays unknown.
+        // 4. Either Kimi Code marker is sufficient; Kimi Code wins over Codex.
+        let kimi_session = |k: &str| match k {
+            "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => Some("session-1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&kimi_session), "kimi-code");
+        let kimi_workspace =
+            |k: &str| (k == "KIMI_CODE_WORKSPACE_ID").then(|| "workspace-1".to_string());
+        assert_eq!(coordinator_host_from(&kimi_workspace), "kimi-code");
+        let empty_kimi = |k: &str| {
+            matches!(k, "KIMI_CODE_SESSION_ID" | "KIMI_CODE_WORKSPACE_ID").then(String::new)
+        };
+        assert_eq!(coordinator_host_from(&empty_kimi), "unknown");
+
+        // 5. CODEX_SESSION_ID non-empty -> codex; CODEX_THREAD_ID alone stays unknown.
         let codex = |k: &str| (k == "CODEX_SESSION_ID").then(|| "s1".to_string());
         assert_eq!(coordinator_host_from(&codex), "codex");
         let codex_thread = |k: &str| (k == "CODEX_THREAD_ID").then(|| "t".to_string());
@@ -688,6 +725,18 @@ mod tests {
         assert!(is_host_marker("ANTIGRAVITY_CONVERSATION_ID"));
         assert!(!is_host_marker("AGY_ACCOUNT"));
         assert!(!is_host_marker("CODEX_CONSULT_AGY_EXE"));
+        // Kimi Code's two session markers are exact; credentials and operator settings survive.
+        assert!(is_host_marker("KIMI_CODE_SESSION_ID"));
+        assert!(is_host_marker("KIMI_CODE_WORKSPACE_ID"));
+        for kept in [
+            "KIMI_API_KEY",
+            "KIMI_CODE_HOME",
+            "KIMI_PLUGIN_ROOT",
+            "KIMI_CODE_TRUST_WORKSPACE",
+            "KIMI_VERSION",
+        ] {
+            assert!(!is_host_marker(kept), "{kept} must survive the scrub");
+        }
         // The CLAUDE_CODE_ names stay EXACT — a future claude engine's settings survive.
         assert!(!is_host_marker("CLAUDE_CODE_USE_BEDROCK"));
         assert!(!is_host_marker("CLAUDE_PLUGIN_ROOT"));

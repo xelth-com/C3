@@ -51,12 +51,22 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
     for name in seeded_names() {
         std::env::set_var(&name, seed(&name));
     }
-    // KEPT: the operator's own settings, plugin roots and AGY_ACCOUNT are NOT markers (never
-    // the whole CLAUDE_CODE_ or AGY_ prefix).
-    std::env::set_var("CLAUDE_CODE_USE_BEDROCK", "KEEP-BEDROCK-27b");
-    std::env::set_var("CLAUDE_PLUGIN_ROOT", "KEEP-ROOT-27b");
-    std::env::set_var("CLAUDE_PLUGIN_DATA", "KEEP-DATA-27b");
-    std::env::set_var("AGY_ACCOUNT", "KEEP-AGY-ACCOUNT-1");
+    // KEPT: operator settings, plugin roots and provider credentials are NOT markers (never the
+    // whole CLAUDE_CODE_, AGY_ or KIMI_ prefix).
+    let kept = [
+        ("CLAUDE_CODE_USE_BEDROCK", "KEEP-BEDROCK-27b"),
+        ("CLAUDE_PLUGIN_ROOT", "KEEP-ROOT-27b"),
+        ("CLAUDE_PLUGIN_DATA", "KEEP-DATA-27b"),
+        ("AGY_ACCOUNT", "KEEP-AGY-ACCOUNT-1"),
+        ("KIMI_API_KEY", "KEEP-KIMI-API-KEY"),
+        ("KIMI_CODE_HOME", "KEEP-KIMI-HOME"),
+        ("KIMI_PLUGIN_ROOT", "KEEP-KIMI-PLUGIN-ROOT"),
+        ("KIMI_CODE_TRUST_WORKSPACE", "KEEP-KIMI-TRUST"),
+        ("KIMI_VERSION", "KEEP-KIMI-VERSION"),
+    ];
+    for (name, value) in kept {
+        std::env::set_var(name, value);
+    }
 
     // Launch a plain env-dump helper (NOT a reviewer) through the reviewer scrub.
     let mut cmd = if cfg!(windows) {
@@ -80,22 +90,9 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
     }
 
     // The operator's own variables survive (exact-name scrub, not a prefix sweep).
-    assert!(
-        dump.contains("KEEP-BEDROCK-27b"),
-        "CLAUDE_CODE_USE_BEDROCK must survive the scrub"
-    );
-    assert!(
-        dump.contains("KEEP-ROOT-27b"),
-        "CLAUDE_PLUGIN_ROOT must survive the scrub"
-    );
-    assert!(
-        dump.contains("KEEP-DATA-27b"),
-        "CLAUDE_PLUGIN_DATA must survive the scrub"
-    );
-    assert!(
-        dump.contains("KEEP-AGY-ACCOUNT-1"),
-        "AGY_ACCOUNT must survive the scrub"
-    );
+    for (name, value) in kept {
+        assert!(dump.contains(value), "{name} must survive the scrub");
+    }
 
     // `host_marker_names` reports the NAMES only (sorted), never a value — the ledger value.
     let names = c3_core::host::host_marker_names();
@@ -106,16 +103,15 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
         );
     }
     assert!(names.iter().any(|n| n == "ANTIGRAVITY_CSRF_TOKEN"));
-    assert!(!names.iter().any(|n| n == "CLAUDE_CODE_USE_BEDROCK"));
-    assert!(!names.iter().any(|n| n == "CLAUDE_PLUGIN_ROOT"));
-    assert!(!names.iter().any(|n| n == "AGY_ACCOUNT"));
+    for (name, _) in kept {
+        assert!(!names.iter().any(|n| n == name), "{name} is not a marker");
+    }
 
     // Cleanup so no other test in this binary inherits the seeds.
     for name in seeded_names() {
         std::env::remove_var(&name);
     }
-    std::env::remove_var("CLAUDE_CODE_USE_BEDROCK");
-    std::env::remove_var("CLAUDE_PLUGIN_ROOT");
-    std::env::remove_var("CLAUDE_PLUGIN_DATA");
-    std::env::remove_var("AGY_ACCOUNT");
+    for (name, _) in kept {
+        std::env::remove_var(name);
+    }
 }

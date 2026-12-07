@@ -1,23 +1,10 @@
-//! The SessionStart hook line behind `c3 hook` (milestone 3): the availability
-//! summary of `providers --short` without any network call, always exit 0.
+//! The SessionStart hook behind `c3 hook`: the availability summary of `providers --short`
+//! without any network call, always exit 0.
 //!
-//! Mirrors `codex-consult-hook.ps1`. The plugin hook shells out to
-//! `codex-providers.ps1 -Short -Json -NoNetwork -CollabDir <dir>` and prints the `line`
-//! field of the JSON it emits; C3 calls [`crate::providers::short_line`] in-process
-//! instead (the cli-surface doc's sanctioned alternative), so the same one line reaches
-//! stdout with no subprocess. The contract, line for line:
-//!
-//! * Codex CLI not on PATH -> the fixed `codex CLI not found on PATH` line.
-//! * Otherwise the availability line, but only if it is well-formed (`^codex-consult: `
-//!   and single-line, exactly the plugin's guard); anything else, or any failure inside
-//!   the check, becomes `codex-consult: reviewer check failed - <reason>`.
-//! * Then (wave 27, R13 D5) ONE pointer line, always, whatever the first line says - (wave 27c,
-//!   D13) with a command runnable as written on a host that substitutes nothing (wave 2e, F11-4:
-//!   by default `& "<this c3>" consult --explain coordinate` on Windows - PowerShell -, `'<this
-//!   c3>' consult --explain coordinate` elsewhere) - and (wave 28, R17) ending with the telemetry
-//!   switch: `codex-consult: coordinator rules - skill codex-consult:coordinate (or <command>);
-//!   telemetry: on|off`.
-//! * Always exactly two lines to stdout, always exit 0.
+//! C3 calls [`crate::providers::short_line`] in-process instead of shelling out to the
+//! PowerShell plugin's provider script. The default/Claude mode prints the availability and
+//! coordinator-pointer lines, plus any enabled maintenance or repository notices. Antigravity and
+//! Kimi Code join those lines with their waiting rule inside one host-specific JSON line.
 
 use c3_core::one_line;
 
@@ -36,13 +23,19 @@ pub const ANTIGRAVITY_WAITING_RULE: &str = "c3: WAITING RULE (Antigravity host).
 /// when the coordinator host is `antigravity`.
 pub const ANTIGRAVITY_WAITING_NOTICE: &str = "waiting rule (Antigravity): on Windows run_command kills --detach children when the command exits - prefer running c3 consult / c3 work without --detach as a background run_command (set NotificationTimeoutSeconds), or chain --wait in the same command; do not poll or set cache-warming timers";
 
+/// The Kimi Code SessionStart waiting rule appended after the computed hook lines.
+pub const KIMI_WAITING_RULE: &str = "c3: WAITING RULE (Kimi Code host). Start reviews with c3 consult --detach, then end your turn. Use --status for a one-off non-blocking check, or run bounded --wait as a background Bash task and rely on Kimi's automatic completion notification. Kimi has no compact-source SessionStart, so do not rely on compact-specific hook rehydration: resume from the recorded detach id and status command. Do not poll in a loop and do not schedule cache-warming timers.";
+
+/// The Kimi Code detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`.
+pub const KIMI_WAITING_NOTICE: &str = "waiting rule (Kimi Code): c3 consult --detach returns immediately; use non-blocking --status for one-off checks or bounded --wait as a background Bash task and rely on Kimi's automatic completion notification; Kimi has no compact-source SessionStart, so after /compact resume from the recorded detach id/status command instead of relying on compact-specific hook rehydration; do not poll or set cache-warming timers";
+
 /// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
 /// `c3 work --detach`).
 pub fn waiting_notice(host: &str) -> &'static str {
-    if host == "antigravity" {
-        ANTIGRAVITY_WAITING_NOTICE
-    } else {
-        WAITING_NOTICE
+    match host {
+        "antigravity" => ANTIGRAVITY_WAITING_NOTICE,
+        "kimi-code" => KIMI_WAITING_NOTICE,
+        _ => WAITING_NOTICE,
     }
 }
 
@@ -54,11 +47,13 @@ pub enum HookHost {
     #[value(name = "claude-code")]
     ClaudeCode,
     Antigravity,
+    #[value(name = "kimi-code")]
+    KimiCode,
 }
 
-/// Maximum stdin payload read by `c3 hook --host antigravity` (1 MiB).
+/// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
 pub const MAX_HOOK_STDIN_BYTES: usize = 1024 * 1024;
-/// Maximum time `run_antigravity` waits for a non-TTY stdin pipe to close before falling back to `{}`.
+/// Maximum time a JSON hook waits for a non-TTY stdin pipe to close before falling back to `{}`.
 const HOOK_STDIN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// The exact message the plugin prints when `codex` is not on PATH.
@@ -75,8 +70,8 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
 }
 
 /// [`run`] with an explicit `--host` selection (`auto`/`claude-code` keep the plain-line stdout;
-/// `antigravity` reads stdin JSON, switches cwd to `cwd`/`workspacePaths[0]`, appends the
-/// Antigravity waiting rule, and prints one `injectSteps` JSON line).
+/// `antigravity` and `kimi-code` read bounded stdin JSON, switch to the payload workspace, append
+/// their waiting rule, and print one host-specific JSON line).
 pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
     match host {
         HookHost::Auto | HookHost::ClaudeCode => {
@@ -86,10 +81,25 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
             0
         }
         HookHost::Antigravity => run_antigravity(collab_dir, explain_command),
+        HookHost::KimiCode => run_kimi(collab_dir, explain_command),
     }
 }
 
 fn collect_lines(collab_dir: &str, explain_command: &str, source: &str) -> Vec<String> {
+    collect_lines_for_skill(
+        collab_dir,
+        explain_command,
+        source,
+        "codex-consult:coordinate",
+    )
+}
+
+fn collect_lines_for_skill(
+    collab_dir: &str,
+    explain_command: &str,
+    source: &str,
+    skill_name: &str,
+) -> Vec<String> {
     // (0.2.5, S1) the hook never moves C3's project folder, whatever collab path it looks at
     crate::state_dir::forbid_moves();
     // (0.2.5) every line goes out through `Printed`: at most MAX_LINE_CHARS characters, cut at a
@@ -98,7 +108,7 @@ fn collect_lines(collab_dir: &str, explain_command: &str, source: &str) -> Vec<S
     let mut out = Printed::default();
     let mut lines = Vec::new();
     lines.extend(out.lines(&line(collab_dir)));
-    lines.extend(out.lines(&pointer_line(explain_command)));
+    lines.extend(out.lines(&pointer_line_for_skill(explain_command, skill_name)));
     // (R30 wave-boundary compaction) after a compaction the coordinator has lost the in-context
     // memory of who it is coordinating; restore it from the record it would itself write
     // (CODEX_CONSULT_COORDINATOR, resolved against the roster) so it can pick its detached runs
@@ -162,6 +172,16 @@ fn antigravity_json_line(message: &str) -> String {
     .to_string()
 }
 
+fn kimi_json_line(message: &str) -> String {
+    serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": "SessionStart",
+            "additionalContext": message
+        }
+    })
+    .to_string()
+}
+
 fn read_stdin_capped<R: std::io::Read>(reader: R, max_bytes: usize) -> Result<String, String> {
     use std::io::Read;
     let mut buf = Vec::new();
@@ -189,9 +209,24 @@ fn read_stdin_bounded(max_bytes: usize, timeout: std::time::Duration) -> Result<
     }
 }
 
-fn extract_antigravity_cwd(
-    obj: &serde_json::Map<String, serde_json::Value>,
-) -> Result<Option<String>, String> {
+fn read_hook_object() -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    use std::io::IsTerminal;
+    let raw = if std::io::stdin().is_terminal() {
+        String::new()
+    } else {
+        read_stdin_bounded(MAX_HOOK_STDIN_BYTES, HOOK_STDIN_TIMEOUT)?
+    };
+    let trimmed = raw.trim();
+    let json_src = if trimmed.is_empty() { "{}" } else { trimmed };
+    let val: serde_json::Value =
+        serde_json::from_str(json_src).map_err(|e| format!("invalid hook JSON: {e}"))?;
+    match val {
+        serde_json::Value::Object(obj) => Ok(obj),
+        _ => Err("hook input must be a JSON object".to_string()),
+    }
+}
+
+fn extract_cwd(obj: &serde_json::Map<String, serde_json::Value>) -> Result<Option<String>, String> {
     if let Some(v) = obj.get("cwd") {
         if let Some(s) = v.as_str() {
             let s = s.trim();
@@ -201,6 +236,15 @@ fn extract_antigravity_cwd(
         } else if !v.is_null() {
             return Err("hook input 'cwd' must be a string".to_string());
         }
+    }
+    Ok(None)
+}
+
+fn extract_antigravity_cwd(
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Option<String>, String> {
+    if let Some(dir) = extract_cwd(obj)? {
+        return Ok(Some(dir));
     }
     if let Some(v) = obj.get("workspacePaths") {
         if let Some(arr) = v.as_array() {
@@ -223,41 +267,67 @@ fn extract_antigravity_cwd(
     Ok(None)
 }
 
+fn json_hook_message(
+    collab_dir: &str,
+    explain_command: &str,
+    cwd: Option<String>,
+    waiting_rule: &str,
+    skill_name: &str,
+) -> Result<String, String> {
+    if let Some(dir) = cwd {
+        std::env::set_current_dir(&dir)
+            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+    }
+    let mut lines = collect_lines_for_skill(collab_dir, explain_command, "startup", skill_name);
+    lines.push(waiting_rule.to_string());
+    Ok(lines.join("\n"))
+}
+
+fn print_json_hook_result(res: Result<String, String>, format: fn(&str) -> String) -> i32 {
+    match res {
+        Ok(msg) => println!("{}", format(&msg)),
+        Err(reason) => {
+            let msg = format!("c3: hook check failed - {}", one_line(&reason));
+            println!("{}", format(&msg));
+        }
+    }
+    0
+}
+
 fn run_antigravity(collab_dir: &str, explain_command: &str) -> i32 {
     if crate::engines::in_c3_child() {
         println!("{{}}");
         return 0;
     }
-    let res = (|| -> Result<String, String> {
-        use std::io::IsTerminal;
-        let raw = if std::io::stdin().is_terminal() {
-            String::new()
-        } else {
-            read_stdin_bounded(MAX_HOOK_STDIN_BYTES, HOOK_STDIN_TIMEOUT)?
-        };
-        let trimmed = raw.trim();
-        let json_src = if trimmed.is_empty() { "{}" } else { trimmed };
-        let val: serde_json::Value =
-            serde_json::from_str(json_src).map_err(|e| format!("invalid hook JSON: {e}"))?;
-        let obj = val
-            .as_object()
-            .ok_or_else(|| "hook input must be a JSON object".to_string())?;
-        if let Some(dir) = extract_antigravity_cwd(obj)? {
-            std::env::set_current_dir(&dir)
-                .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
-        }
-        let mut lines = collect_lines(collab_dir, explain_command, "startup");
-        lines.push(ANTIGRAVITY_WAITING_RULE.to_string());
-        Ok(lines.join("\n"))
-    })();
-    match res {
-        Ok(msg) => println!("{}", antigravity_json_line(&msg)),
-        Err(reason) => {
-            let msg = format!("c3: hook check failed - {}", one_line(&reason));
-            println!("{}", antigravity_json_line(&msg));
-        }
+    let res = read_hook_object().and_then(|obj| {
+        let cwd = extract_antigravity_cwd(&obj)?;
+        json_hook_message(
+            collab_dir,
+            explain_command,
+            cwd,
+            ANTIGRAVITY_WAITING_RULE,
+            "codex-consult:coordinate",
+        )
+    });
+    print_json_hook_result(res, antigravity_json_line)
+}
+
+fn run_kimi(collab_dir: &str, explain_command: &str) -> i32 {
+    if crate::engines::in_c3_child() {
+        println!("{{}}");
+        return 0;
     }
-    0
+    let res = read_hook_object().and_then(|obj| {
+        let cwd = extract_cwd(&obj)?;
+        json_hook_message(
+            collab_dir,
+            explain_command,
+            cwd,
+            KIMI_WAITING_RULE,
+            "c3:coordinate",
+        )
+    });
+    print_json_hook_result(res, kimi_json_line)
 }
 
 /// (0.2.5) The longest line `c3 hook` prints, in characters (Unicode scalar values). The cap is
@@ -355,6 +425,10 @@ fn compaction_line() -> Option<String> {
 /// command that prints it, then the telemetry switch (`CODEX_CONSULT_TELEMETRY`, the environment
 /// only).
 pub fn pointer_line(explain_command: &str) -> String {
+    pointer_line_for_skill(explain_command, "codex-consult:coordinate")
+}
+
+fn pointer_line_for_skill(explain_command: &str, skill_name: &str) -> String {
     let cmd = if explain_command.trim().is_empty() {
         let exe = std::env::current_exe()
             .map(|p| p.to_string_lossy().to_string())
@@ -364,7 +438,7 @@ pub fn pointer_line(explain_command: &str) -> String {
         explain_command.trim().to_string()
     };
     format!(
-        "codex-consult: coordinator rules - skill codex-consult:coordinate (or {cmd}); telemetry: {}",
+        "codex-consult: coordinator rules - skill {skill_name} (or {cmd}); telemetry: {}",
         crate::telemetry::switch(None).text()
     )
 }
@@ -666,6 +740,11 @@ mod tests {
         assert_eq!(waiting_notice("antigravity"), ANTIGRAVITY_WAITING_NOTICE);
         assert!(waiting_notice("antigravity").contains("NotificationTimeoutSeconds"));
         assert!(!waiting_notice("antigravity").contains("ScheduleWakeup"));
+        assert_eq!(waiting_notice("kimi-code"), KIMI_WAITING_NOTICE);
+        for text in [KIMI_WAITING_RULE, KIMI_WAITING_NOTICE] {
+            assert!(!text.contains("ScheduleWakeup"), "{text}");
+            assert!(!text.contains("NotificationTimeoutSeconds"), "{text}");
+        }
     }
 
     #[test]
