@@ -659,7 +659,7 @@ fn gate_record(dir: &Path, key: &str, now: DateTime<Utc>) {
 /// repository, without `gh` or a GitHub remote (no record is written then: the answer is free).
 /// Every process of the check runs under [`HOOK_DEADLINE`].
 pub fn hook_line() -> Option<String> {
-    if !enabled() || crate::engines::in_c3_child() {
+    if !enabled() || crate::engines::child_or_reviewer_worktree().is_some() {
         return None;
     }
     crate::bounded::within(HOOK_DEADLINE, hook_failure).map(|f| f.line())

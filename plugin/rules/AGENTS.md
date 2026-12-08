@@ -1,3 +1,8 @@
+---
+trigger: always_on
+paths:
+  - "/qwen-code-skips-this-antigravity-rule"
+---
 # C3 in Antigravity
 
 C3 (`c3` on PATH, MCP server `c3`) is this machine's reviewer bridge and task toolkit. If C3 started you as a reviewer or worker (your prompt says so), this rule does not apply - follow your prompt.

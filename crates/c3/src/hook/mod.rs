@@ -279,8 +279,10 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
             // (0.2.16, W1-5) a reviewer or worker on the claude engine runs this hook too: inside a
             // C3 child it prints nothing and touches nothing, like every other host's path - no
             // coordinator pointer, no maintenance report taken from the coordinator, no detached
-            // maintenance pass started while panel members run
-            if crate::engines::in_c3_child() {
+            // maintenance pass started while panel members run. (0.2.16, F02-2) Every host path
+            // also treats a working directory inside a throwaway reviewer worktree as a child, the
+            // mark dropped or not ([`crate::engines::child_or_reviewer_worktree`]).
+            if crate::engines::child_or_reviewer_worktree().is_some() {
                 return 0;
             }
             for l in collect_lines(
@@ -584,7 +586,7 @@ fn run_json_hook(
     format: fn(&str) -> String,
     collect: impl FnOnce(&HookEvent) -> Result<String, String>,
 ) -> i32 {
-    if crate::engines::in_c3_child() {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
         println!("{{}}");
         return 0;
     }
@@ -641,7 +643,7 @@ fn grok_hook_cwd(event: &HookEvent) -> Result<Option<String>, String> {
 /// bounded stdin, enters the workspace, appends the Grok waiting rule (on failure too) and
 /// prints one `systemMessage` line. Always exits 0.
 fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
-    if crate::engines::in_c3_child() {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
         println!("{{}}");
         return 0;
     }
@@ -698,7 +700,7 @@ fn vibe_hook_source(event: &HookEvent) -> Option<String> {
 /// appends the Vibe waiting rule (on failure too) and prints one `additional_context` JSON line.
 /// Always exits 0.
 fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
-    if crate::engines::in_c3_child() {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
         println!("{{}}");
         return 0;
     }
@@ -731,7 +733,7 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
 /// `--source` when the input carries none. Inside a C3 child it prints nothing; every failure
 /// prints one `c3: hook check failed` line and the waiting rule, and it always exits 0.
 fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
-    if crate::engines::in_c3_child() {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
         return 0;
     }
     let res = (|| -> Result<Vec<String>, String> {
@@ -766,7 +768,7 @@ const MCODE_COORDINATE_SKILL: &str = "c3:coordinate";
 /// Inside a C3 child it prints nothing; every failure prints one `c3: hook check failed` line and
 /// the waiting rule, and it always exits 0.
 fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
-    if crate::engines::in_c3_child() {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
         return 0;
     }
     let res = (|| -> Result<Vec<String>, String> {

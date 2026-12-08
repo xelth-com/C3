@@ -108,7 +108,7 @@ const NOT_RUN_PLACES: &[&str] = &[
 ];
 
 /// How a refusal inside a C3 child reads.
-pub const CHILD_REFUSAL: &str = "C3 does not create or move its .c3/ folder inside a C3 child (C3_CHILD is set) - run the command outside the reviewer or worker";
+pub const CHILD_REFUSAL: &str = "C3 does not create or move its .c3/ folder inside a C3 child (C3_CHILD is set, or the working directory is inside a throwaway reviewer worktree) - run the command outside the reviewer or worker";
 
 /// The test hook that makes the folder's rename fail (honoured only in test mode), so a failed
 /// move can be tested without holding a file open.
@@ -398,7 +398,7 @@ pub fn ensure(repo_root: &Path, collab_root: Option<&Path>) -> Result<Ensured, S
     if let Some(why) = link_problem(repo_root) {
         return Err(why);
     }
-    if crate::engines::in_c3_child() {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
         return if real_dir(&dir) {
             Ok(Ensured {
                 dir,
@@ -567,7 +567,7 @@ fn state_folder(repo_root: &Path, root: &Root) -> Result<(Dir, bool), FolderErro
         Ok(None) => {}
         Err(e) => return Err(FolderError::Step(Step::Io(e))),
     }
-    if crate::engines::in_c3_child() {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
         return Err(FolderError::Child);
     }
     // `.eck` a real directory - or one that cannot be read (fail closed): only under the lock
@@ -1707,7 +1707,7 @@ pub fn begin_run(
             .map_err(|why| format!("{why}; nothing was started"))?;
         Ok(RunStart { _lock: lock })
     };
-    if crate::engines::in_c3_child() {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
         return start(None);
     }
     match split_state_path(repo_root, collab_root) {
@@ -2163,7 +2163,7 @@ fn resolve_collab(repo_root: &Path, given: PathBuf, may_move: bool) -> PathBuf {
             if !may_move || NO_MOVE.load(std::sync::atomic::Ordering::SeqCst) {
                 return legacy;
             }
-            let why = if crate::engines::in_c3_child() {
+            let why = if crate::engines::child_or_reviewer_worktree().is_some() {
                 "inside a C3 child".to_string()
             } else {
                 let m = migrate_legacy(repo_root);

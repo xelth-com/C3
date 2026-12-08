@@ -283,6 +283,8 @@ fn vibe_child_gets_read_only_argv_and_allow_listed_env() {
             ("GIT_ASKPASS", "C:\\nowhere\\askpass.exe"),
             ("VIBE_ENABLE_MCP", "true"),
             ("VIBE_HOME", "C:\\nowhere\\vibe-home"),
+            ("VIBE_SOMETHING", "C:\\nowhere\\vibe-config"),
+            ("VIBE_TOKEN_STORE", "file"),
         ],
     );
     let t = text(&o);
@@ -330,6 +332,9 @@ fn vibe_child_gets_read_only_argv_and_allow_listed_env() {
         assert!(has(keep), "{keep} missing from {env:?}");
     }
     for drop in [
+        // (0.2.16, F02-3) no inherited VIBE_* setting but VIBE_HOME
+        "VIBE_SOMETHING",
+        "VIBE_TOKEN_STORE",
         "ZAI_API_KEY",
         "ALIBABA_API_KEY",
         "OPENAI_API_KEY",

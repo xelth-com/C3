@@ -301,7 +301,7 @@ fn seat_marks(
         if let Ok(c) = crate::consult::orchestrate::resolve_coordinator(Some(&roster.entries[..])) {
             let _ = crate::panel::plan::apply_coordinator_lab_rule(
                 &mut members,
-                &crate::panel::plan::coordinator_lab(&c),
+                &crate::panel::plan::coordinator_lab_in(&c, &roster.entries),
                 &required.positions,
                 "--require",
             );

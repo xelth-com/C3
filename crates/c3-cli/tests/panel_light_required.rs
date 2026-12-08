@@ -125,6 +125,11 @@ impl Fixture {
     /// `c3 <args> --codex-exe <fake>`; the run sees only this test's switches: no inherited
     /// bridge, fake or C3 variable.
     fn run(&self, args: &[&str]) -> std::process::Output {
+        self.run_env(args, &[])
+    }
+
+    /// [`Fixture::run`] with `env` set on top.
+    fn run_env(&self, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
         let mut cmd = Command::new(c3_bin());
         for (k, _) in std::env::vars() {
             // (0.2.16) no host marker either: the coordinator-lab rule reads the host, and
@@ -145,6 +150,7 @@ impl Fixture {
             .env("CODEX_CONSULT_TELEMETRY", "off")
             .env("C3_PRIORS", "off")
             .env("FAKE_CODEX_REPLY", &self.reply)
+            .envs(env.iter().copied())
             .args(args)
             .arg("--codex-exe")
             .arg(&self.fake)
@@ -316,6 +322,56 @@ fn a_dry_run_panel_seats_one_entry_per_lab_and_the_upper_tier() {
         "{stdout}"
     );
     assert!(!stdout.contains("not picked"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&f.work);
+}
+
+// (0.2.16, RC5) #1 openai - the lab of the codex host - and #2 ZAI.
+const ROSTER_HOST_LAB: &str = r#"{"roster_version":1,"reviewers":[{"provider":"openai","model":"gpt-5.1"},{"provider":"ZAI","model":"glm-5.3"}]}"#;
+
+/// (0.2.16, RC5) Under a codex host the coordinator-lab rule keeps the openai entry out of a framing
+/// panel, which leaves one seat: the dry-run plan prints the rule's line AND the panel-floor
+/// warning.
+#[test]
+fn a_panel_the_coordinator_lab_rule_leaves_below_its_floor_still_warns() {
+    let f = fixture("panel-host-lab-floor", ROSTER_HOST_LAB);
+    let out = f.run_env(
+        &[
+            "consult",
+            "--task",
+            "t",
+            "--panel",
+            "--prompt",
+            "x",
+            "--purpose",
+            "framing",
+            "--dry-run",
+        ],
+        &[("C3_HOST", "codex")],
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    let plan = stdout.split("\n=== panel ").next().unwrap_or_default();
+    assert!(
+        plan.contains(
+            "1 reviewer(s) of the coordinator's lab (openai) not seated; name one with --require\n"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        plan.contains(
+            "WARNING: panel floor: a framing panel runs 1 member - framing questions should hear at least 2 reviewers (pass -PanelSize to choose the size explicitly)"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        plan.contains("  #2 ZAI :: glm-5.3 - member, n=1, handoff 01"),
+        "{stdout}"
+    );
     let _ = std::fs::remove_dir_all(&f.work);
 }
 

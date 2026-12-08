@@ -50,6 +50,11 @@ pub struct SnapshotArgs {
 
 /// Build the snapshot and print a one-line summary. Returns the process exit code.
 pub fn run(args: SnapshotArgs) -> i32 {
+    // (0.2.16, F02-1) every form writes a file (into `.c3/`, which a child may find already there,
+    // or at `--out`): refused inside a reviewer or worker child or a throwaway reviewer worktree
+    if let Some(code) = super::refuse_in_child("c3 snapshot") {
+        return code;
+    }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let repo_root = providers::resolve_repo_root(&cwd);
     let collab_root = providers::resolve_collab_root(&repo_root, &args.collab_dir);

@@ -373,6 +373,20 @@ pub fn plan_windows_and_failure(
     now: DateTime<Utc>,
     network: bool,
 ) -> (Vec<BudgetWindow>, String) {
+    // (0.2.16, F02-1) a group without a plan whose quota a live source reads is keyed by that
+    // source and its credential: that key is its slug here (cache, snapshot, window label), so
+    // every caller that passes the entry's empty `plan` reads the group's own windows.
+    let derived;
+    let plan = if plan.is_empty() {
+        derived = entries
+            .iter()
+            .map(credential_key)
+            .find(|k| !k.is_empty())
+            .unwrap_or_default();
+        derived.as_str()
+    } else {
+        plan
+    };
     let mut failure = String::new();
     // 1. openai: the codex rollouts' account window (account-wide, read from the codex home).
     if entries.iter().any(is_openai_builtin) {
@@ -426,7 +440,10 @@ pub fn plan_windows_and_failure(
 /// The budget group of a roster entry: all built-in openai entries share one ChatGPT account
 /// (`openai-account`, whatever their `plan` slug); every other entry's group is its `plan` slug;
 /// `agy` entries without an explicit `plan` share one key per model group (`agy-gemini` or
-/// `agy-claude-gpt`); any other entry with no plan has no budget group (`""` -> multiplier 1.0).
+/// `agy-claude-gpt`); (0.2.16, F02-1) any other entry with no plan whose quota a live source
+/// reads is grouped by that source and the credential it reads with ([`credential_key`]), so
+/// those windows judge it as they judge a keyed entry; the rest has no budget group (`""` ->
+/// multiplier 1.0).
 pub fn budget_key(e: &RosterEntry) -> String {
     if is_openai_builtin(e) {
         "openai-account".to_string()
@@ -443,6 +460,42 @@ pub fn budget_key(e: &RosterEntry) -> String {
         }
     } else if !e.plan.is_empty() {
         e.plan.clone()
+    } else {
+        credential_key(e)
+    }
+}
+
+/// (0.2.16, F02-1) The budget group of an entry WITHOUT a `plan` whose quota a live source reads:
+/// the source and the credential it reads with - `kimi@<key var>`, `zai@<key var>`,
+/// `minimax@<key var>` (the endpoint entry's `env_key`, else the source's default variable, the
+/// one the native engine's read sends), `muse@local` and `grok@local` (the machine's own probe and
+/// log). Every plan-less entry on one source and credential shares the group, and its windows are
+/// the ones that source reads with that credential. `""` for an entry no live source reads, and
+/// for the codex account and `agy`, which [`budget_key`] keys itself. The key is also the group's
+/// cache and snapshot slug, so it holds only file-name characters.
+fn credential_key(e: &RosterEntry) -> String {
+    let own = std::slice::from_ref(e);
+    if is_openai_builtin(e) || is_agy(e) {
+        String::new()
+    } else if is_kimi(e) {
+        format!(
+            "kimi@{}",
+            endpoint_env_key(own, "api.kimi.ai", KIMI_ENV_KEY_DEFAULT)
+        )
+    } else if is_zai(e) {
+        format!(
+            "zai@{}",
+            endpoint_env_key(own, "api.z.ai", ZAI_ENV_KEY_DEFAULT)
+        )
+    } else if is_minimax(e) {
+        format!(
+            "minimax@{}",
+            endpoint_env_key(own, "api.minimax.io", MINIMAX_ENV_KEY_DEFAULT)
+        )
+    } else if is_muse(e) {
+        "muse@local".to_string()
+    } else if is_grok(e) {
+        "grok@local".to_string()
     } else {
         String::new()
     }
@@ -632,6 +685,15 @@ fn grok_unified_log_path() -> Option<PathBuf> {
 }
 
 fn grok_log_windows(plan: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
+    // (0.2.16, F02-1) a run in test mode reads no machine state of its own: the log only under an
+    // explicit GROK_HOME (a plan-less grok entry reads it too now, see [`credential_key`]).
+    if !fetch_allowed()
+        && std::env::var("GROK_HOME")
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true)
+    {
+        return Vec::new();
+    }
     let Some(path) = grok_unified_log_path() else {
         return Vec::new();
     };
@@ -1730,8 +1792,9 @@ thread_local! {
 
 /// Whether a live read may reach the vendor. (0.2.16) A run in test mode (`CODEX_CONSULT_TEST_MODE`:
 /// the c3-cli tests, the harnesses) reads the cached windows only - it never sends a test's fake key
-/// to a vendor, nor the machine's real key, nor starts the machine's own `agy` / `muse` usage probe -
-/// unless `CODEX_CONSULT_TEST_BUDGET_NETWORK=on`. Outside test mode: always.
+/// to a vendor, nor the machine's real key, nor starts the machine's own `agy` / `muse` usage probe,
+/// nor reads the machine's own Grok log (an explicit `GROK_HOME` only) - unless
+/// `CODEX_CONSULT_TEST_BUDGET_NETWORK=on`. Outside test mode: always.
 fn fetch_allowed() -> bool {
     #[cfg(test)]
     {

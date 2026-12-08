@@ -130,8 +130,8 @@ pub fn child_role_from(
 }
 
 /// (0.2.16) The throwaway reviewer worktree `dir` lies in - `dir` itself or one of its ancestors
-/// that [`kimi::is_throwaway_worktree`] recognises (C3's own name prefix AND a linked worktree's
-/// `.git` file) - or `None`. A worktree the operator made by hand has another name and never
+/// that [`kimi::is_throwaway_worktree`] recognises (C3's own name - the prefix and 32 hex digits,
+/// ASCII case ignored - AND a linked worktree's `.git` file) - or `None`. A worktree the operator made by hand has another name and never
 /// counts. Both the path as given and its resolved form are walked (a Windows short `8.3` name of
 /// the worktree directory does not hide it).
 pub fn throwaway_worktree_of(dir: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -149,6 +149,11 @@ pub fn throwaway_worktree_of(dir: &std::path::Path) -> Option<std::path::PathBuf
 /// `maintenance`, and any process whose working directory lies in a throwaway reviewer worktree
 /// ([`throwaway_worktree_of`]) - whatever its environment (a host CLI may start its tools with an
 /// environment of its own that drops `C3_CHILD`).
+///
+/// (0.2.16, F02-3) The mark is an environment variable, so a child with a shell can unset it or claim
+/// the role `maintenance`, and the worktree check ends once it changes into another folder. This is a
+/// guard against accidental recursion and for read-only reviewers that follow their instructions,
+/// not a sandbox: process lineage is what can close it, planned with the tree-kill work.
 pub fn run_refusal() -> Option<String> {
     run_refusal_from(
         std::env::var_os(C3_CHILD_ENV).as_deref(),
@@ -167,6 +172,32 @@ pub fn run_refusal_from(
         if role != ChildRole::Maintenance {
             return Some(format!("C3_CHILD is set, role {}", role.as_str()));
         }
+    }
+    cwd.and_then(throwaway_worktree_of).map(|wt| {
+        format!(
+            "the working directory is inside the throwaway reviewer worktree {}",
+            wt.display()
+        )
+    })
+}
+
+/// (0.2.16, F02-2) Why this process must keep its hands off the repository - never write, repair or
+/// spawn on its own initiative - or `None`: a child C3 started ([`in_c3_child`], EVERY role, the
+/// maintenance pass included), or a working directory inside a throwaway reviewer worktree
+/// ([`throwaway_worktree_of`]; a host may start its tools with an environment of its own that drops
+/// `C3_CHILD`). Unlike [`run_refusal`], role `maintenance` is no exemption here.
+pub fn child_or_reviewer_worktree() -> Option<String> {
+    child_or_reviewer_worktree_from(in_c3_child(), std::env::current_dir().ok().as_deref())
+}
+
+/// [`child_or_reviewer_worktree`] over explicit values (whether the mark is set, the working
+/// directory).
+pub fn child_or_reviewer_worktree_from(
+    marked: bool,
+    cwd: Option<&std::path::Path>,
+) -> Option<String> {
+    if marked {
+        return Some("C3_CHILD is set".to_string());
     }
     cwd.and_then(throwaway_worktree_of).map(|wt| {
         format!(
@@ -250,8 +281,8 @@ mod c3_child_value_tests {
 #[cfg(test)]
 mod child_guard_tests {
     use super::{
-        child_role_from, run_refusal_from, scrub_host_markers, scrub_host_markers_as,
-        throwaway_worktree_of, ChildRole, C3_CHILD_ENV, C3_CHILD_ROLE_ENV,
+        child_or_reviewer_worktree_from, child_role_from, run_refusal_from, scrub_host_markers,
+        scrub_host_markers_as, throwaway_worktree_of, ChildRole, C3_CHILD_ENV, C3_CHILD_ROLE_ENV,
     };
     use std::ffi::OsStr;
     use std::path::{Path, PathBuf};
@@ -361,6 +392,34 @@ mod child_guard_tests {
         let clone = fake_worktree(&base, "c3-kimi-wt-clone", false);
         assert_eq!(throwaway_worktree_of(&clone.join("sub")), None);
         assert_eq!(throwaway_worktree_of(&base), None);
+        // (0.2.16, F02-4) the full name shape: the prefix alone is not enough; ASCII case is ignored
+        let notes = fake_worktree(&base, "c3-kimi-wt-notes", true);
+        assert_eq!(throwaway_worktree_of(&notes.join("sub")), None);
+        let upper = fake_worktree(&base, "C3-KIMI-WT-0123456789ABCDEF0123456789ABCDEF", true);
+        assert_eq!(
+            throwaway_worktree_of(&upper.join("sub")),
+            Some(upper.clone())
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // (0.2.16, F02-2) Hands off for EVERY child - the maintenance role included, unlike the run
+    // guard - and for any process in a throwaway reviewer worktree with the mark unset.
+    #[test]
+    fn hands_off_covers_every_child_and_the_worktree_without_the_mark() {
+        let plain = scratch("hands-plain");
+        assert_eq!(child_or_reviewer_worktree_from(false, Some(&plain)), None);
+        assert_eq!(child_or_reviewer_worktree_from(false, None), None);
+        assert_eq!(
+            child_or_reviewer_worktree_from(true, Some(&plain)).as_deref(),
+            Some("C3_CHILD is set")
+        );
+        let base = scratch("hands-wt");
+        let wt = fake_worktree(&base, "c3-kimi-wt-abcdefabcdefabcdefabcdefabcdefab", true);
+        let why = child_or_reviewer_worktree_from(false, Some(&wt.join("sub").join("deeper")))
+            .expect("hands off in the worktree");
+        assert!(why.contains("throwaway reviewer worktree"), "{why}");
+        let _ = std::fs::remove_dir_all(&plain);
         let _ = std::fs::remove_dir_all(&base);
     }
 

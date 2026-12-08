@@ -61,7 +61,7 @@ OpenRouter panel with an advisory judge, and the T-hub telemetry client.
    that ENDED the run: a re-ask that read and then died (no final answer, non-zero exit, timeout) is classified like a
    primary turn and named `read-insist attempt N after a zero-tool primary; K tool calls`, its stream is the summary's
    events file, its salvaged text replaces the placeholder as the reply, and the member wall is the total of the attempts.
-   The answer is the text after the last tool call, so an interim note is never taken for it.
+   The answer is the text after the last tool call (vibe: after its last completed read), so an interim note is never taken for it.
 3. **C3 commits only through `c3 finish`.** `git add`/`commit` happen in that one place, the coordinator's call (reviewers and workers never commit); every other command writes files and leaves them uncommitted.
 4. **Keys.** C3 reads a credential from the environment only for the `http` engine, never prints, stores, commits or
    transmits it anywhere but to that provider, redacts every error string, and refuses an API key where a subscription

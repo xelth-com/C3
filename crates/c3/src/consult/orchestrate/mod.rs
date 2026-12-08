@@ -1278,7 +1278,14 @@ pub fn run(o: Options) -> i32 {
     let cfg = telemetry::Config {
         telemetry: o.telemetry,
     };
-    let real = telemetry::is_enabled(&cfg) && !o.dry_run;
+    // (0.2.16, F02-7) a query that runs no consultation (`--status` / `--wait`, a `--kick`) refreshes
+    // nothing, and neither does any run inside a C3 child or a throwaway reviewer worktree: the
+    // priors cache under the codex home is the coordinator's
+    let query_only = o.status || o.wait || o.kick || !o.member.is_empty();
+    let real = telemetry::is_enabled(&cfg)
+        && !o.dry_run
+        && !query_only
+        && crate::engines::child_or_reviewer_worktree().is_none();
     let bg = if real {
         Some(crate::router::refresh_priors_in_background())
     } else {
@@ -1818,7 +1825,14 @@ fn build_context(
                 openai_base_url.clone(),
                 utc_now,
             )
-            .with_coordinator_lab(&crate::panel::plan::coordinator_lab(&coordinator));
+            .with_coordinator_lab(&crate::panel::plan::coordinator_lab_in(
+                &coordinator,
+                if roster.exists {
+                    &roster.entries[..]
+                } else {
+                    &[]
+                },
+            ));
             if !engine_exe_engine.is_empty() {
                 walk_ctx.seed_engine_launcher(&engine_exe_engine, &engine_exe_launcher);
             }

@@ -31,6 +31,11 @@ fn c3_exe() -> String {
 
 /// Run `c3 init`. Returns the process exit code.
 pub fn run(args: InitArgs) -> i32 {
+    // (0.2.16, F02-1) `c3 init` writes the project folder and its files: refused inside a reviewer
+    // or worker child or a throwaway reviewer worktree
+    if let Some(code) = super::refuse_in_child("c3 init") {
+        return code;
+    }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let repo_root = providers::resolve_repo_root(&cwd);
     let collab_root = providers::resolve_collab_root(&repo_root, ".collab");

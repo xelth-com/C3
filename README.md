@@ -272,7 +272,10 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
 - **Verdict**: the newest observed window of an endpoint (its ledgers, the machine-wide health
   records - which now carry `quota` - and, for the built-in `openai` endpoint while the
   machine-wide health is on, the codex home's newest rollout) or a fresh vendor-read window
-  (z.ai, MiniMax, Kimi, muse, agy, Grok): at 98 % or more with its reset ahead
+  (z.ai, MiniMax, Kimi, muse, agy, Grok; the source judges every entry it reads, with or without a
+  `plan` - a native zcode, mcode, kimi, muse or grok entry, or an endpoint entry on api.z.ai,
+  api.minimax.io or api.kimi.ai - grouped by source and key variable such as `zai@ZAI_API_KEY` or
+  `muse@local`, so a spent key makes it unavailable like its keyed sibling): at 98 % or more with its reset ahead
   the endpoint is `unavailable (5-hour window 99 % used, resets <iso>)` like a usage limit with a
   known reset (roster walk, `--require`, panel, `--short`, a real run refused); at 80 % or more the
   verdict says `available (low quota: 5-hour window 84 % until 18:32)`. `c3 providers` has a QUOTA
@@ -314,7 +317,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   coordinator's lab, see the next item); on every other purpose it is one routed pick
   (`--panel-seed` reproduces it). `c3 providers` and `c3 router explain` show both states.
 - **The coordinator's own lab is not seated by itself**: the coordinator's lab comes from the model
-  in `CODEX_CONSULT_COORDINATOR`, else the provider it names, else the detected host (Claude Code
+  in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the lab of its roster entries when they agree), else the detected host (Claude Code
   anthropic, Antigravity google, Codex CLI openai, and so on). Panel draws (`--panel-all` included),
   the routed bare default and the standing partner skip reviewers of that lab unless `--require`,
   `--provider` or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab
@@ -832,7 +835,16 @@ both reports this (`c3 doctor`) and repairs it in place.
   read-only reviewer on the `claude` engine cannot change the tree it reviews and a worker's patch
   holds only its own change. The CLI holds the same line: `c3 consult`, `c3 work`, `c3 finish`,
   `c3 fail` and `c3 manifest` refuse inside a reviewer or worker child, and anywhere inside a
-  throwaway reviewer worktree.
+  throwaway reviewer worktree. So do every form of `c3 snapshot`, `c3 init`, `c3 update --apply`,
+  `c3 index build` / `rebuild` / `embed` and the status moves and ratings of `c3 findings` (`--list`,
+  `--stats`, the update check report and `c3 index query` / `stats` / `peers` still read). The hook,
+  `c3 doctor --fix` and `c3 branches --set` / `--clear` / `--close` / `--default` keep their hands off
+  for a child of any role, and for a working directory inside a throwaway reviewer worktree (recognised
+  by C3's full name, `c3-kimi-wt-` plus 32 hex digits, and a `.git` file) even when the mark was dropped.
+  The mark is an environment variable: a child with a shell (a `c3 work` worker, a codex reviewer in
+  workspace-write) can unset `C3_CHILD` or claim `C3_CHILD_ROLE=maintenance`, and the worktree rule ends
+  when it changes directory to the main checkout. The guard stops accidental recursion and read-only
+  reviewers; it is not a sandbox.
 - **Switch (default ON).** `C3_REPO_MODELS=off`, or `"repo_models": false` in
   `<codex home>/c3/config.json`, turns the automatic hook refresh off (`c3 doctor --fix` is always
   explicit).

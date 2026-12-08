@@ -117,8 +117,10 @@ pub fn run(args: DoctorArgs) -> i32 {
     // `--fix`: apply the automatic repairs first, then report what is LEFT (so the exit code and
     // the remaining findings reflect the post-fix state). Inside a child C3 started (`C3_CHILD`)
     // the repair does nothing and says so (F04-4): a reviewer is read-only, a worker's patch holds
-    // only its own change.
-    let in_child = crate::engines::in_c3_child();
+    // only its own change. (0.2.16, F02-2) Every child role, and a working directory inside a
+    // throwaway reviewer worktree with the mark dropped.
+    let hands_off = crate::engines::child_or_reviewer_worktree();
+    let in_child = hands_off.is_some();
     // (0.2.5, S1) First the project folder: an existing `.eck/` moves to `.c3/` once, a legacy
     // `<collab>/.c3/` cache moves into it (no stubs - doctor reports, `c3 init` provisions).
     let (state_moves, state_problem) = if args.fix && !in_child {
@@ -184,6 +186,9 @@ pub fn run(args: DoctorArgs) -> i32 {
     // (0.2.16, W2b-4 / W1-7) which host this session is read as, and whether that was a guess:
     // diagnostic context, never a finding
     let host = c3_core::host::coordinator_host_detection();
+    // (0.2.16, Muse F02-5) the bridge's test mode changes what C3 does (quota from the cache only,
+    // loopback http endpoints allowed): named, never a finding
+    let test_mode = c3_core::test_hooks::mode_on();
     // a repair that could not be made is a finding of its own (an AGENTS.md one has no scan line)
     let clean = report.is_clean()
         && repair.problems.iter().all(|p| p.old == NOT_READ)
@@ -294,13 +299,20 @@ pub fn run(args: DoctorArgs) -> i32 {
                 "ambiguous": host.ambiguous(),
                 "override_ignored": host.override_ignored,
             },
+            "test_mode": test_mode,
         });
         println!("{obj}");
     } else {
         if repair.skipped_in_child {
             println!(
-                "[i] --fix {}: C3_CHILD is set, nothing was repaired",
-                crate::setup::repo_models::SKIPPED_IN_CHILD
+                "[i] --fix {}: {}, nothing was repaired",
+                crate::setup::repo_models::SKIPPED_IN_CHILD,
+                hands_off.as_deref().unwrap_or("C3_CHILD is set")
+            );
+        }
+        if test_mode {
+            println!(
+                "[warn] CODEX_CONSULT_TEST_MODE is set: quota is read from the cache only and loopback http endpoints are allowed - unset it outside tests"
             );
         }
         println!(

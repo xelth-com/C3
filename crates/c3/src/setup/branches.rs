@@ -1267,7 +1267,8 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 /// `rev-parse --show-toplevel` included - goes through [`run_registered`], so the hook's deadline
 /// stops it ([`ScanChildren`]).
 pub fn hook_line() -> Option<String> {
-    if !enabled() || crate::engines::in_c3_child() {
+    // (0.2.16, F02-2) a throwaway reviewer worktree counts as a child even with the mark dropped
+    if !enabled() || crate::engines::child_or_reviewer_worktree().is_some() {
         return None;
     }
     let cwd = std::env::current_dir().ok()?;
@@ -1386,16 +1387,19 @@ fn unset_config(repo: &Path, key: &str) -> Result<(), String> {
 
 /// (0.2.5 R2, F13-4) `--set` / `--clear` / `--default` inside a child C3 started (`C3_CHILD`): a reviewer is
 /// read-only and a worker's change is measured against its scope, so neither edits a branch's
-/// recorded state. The listing stays available.
-const REFUSED_IN_CHILD: &str =
-    "refused inside a C3 child (C3_CHILD is set): a reviewer or worker C3 started does not edit branch states or the default branch; nothing written";
+/// recorded state. The listing stays available. (0.2.16, F02-2) Every child role, and a working
+/// directory inside a throwaway reviewer worktree with the mark dropped
+/// ([`crate::engines::child_or_reviewer_worktree`]); the reason is named.
+fn refused_in_child(why: &str) -> String {
+    format!("refused inside a C3 child ({why}): a reviewer or worker C3 started does not edit branch states or the default branch; nothing written")
+}
 
-/// `Err` inside a C3 child ([`REFUSED_IN_CHILD`]).
+/// `Err` inside a C3 child ([`refused_in_child`]).
 fn refuse_in_child() -> Result<(), String> {
-    if crate::engines::in_c3_child() {
-        return Err(REFUSED_IN_CHILD.to_string());
+    match crate::engines::child_or_reviewer_worktree() {
+        Some(why) => Err(refused_in_child(&why)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Re-read the description right before a write and refuse when it is no longer what was read:
@@ -1542,9 +1546,10 @@ pub fn record_unknown(
         .collect())
 }
 
-/// How `--close` refuses inside a C3 child.
-const CLOSE_REFUSED_IN_CHILD: &str =
-    "refused inside a C3 child (C3_CHILD is set): a reviewer or worker C3 started does not remove branches or worktrees; nothing removed";
+/// How `--close` refuses inside a C3 child (or a throwaway reviewer worktree), `why` naming which.
+fn close_refused_in_child(why: &str) -> String {
+    format!("refused inside a C3 child ({why}): a reviewer or worker C3 started does not remove branches or worktrees; nothing removed")
+}
 
 /// What [`close_branch`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1629,8 +1634,9 @@ fn is_within(inner: &Path, outer: &Path) -> bool {
 /// `git branch -d`. Anything else is refused with the reason; nothing is ever forced. Refused inside
 /// a C3 child.
 pub fn close_branch(repo: &Path, branch: &str) -> Result<Closed, String> {
-    if crate::engines::in_c3_child() {
-        return Err(CLOSE_REFUSED_IN_CHILD.to_string());
+    // (0.2.16, F02-2) every child role, and a throwaway reviewer worktree with the mark dropped
+    if let Some(why) = crate::engines::child_or_reviewer_worktree() {
+        return Err(close_refused_in_child(&why));
     }
     check_branch_name(repo, branch)?;
     if !branch_exists(repo, branch) {

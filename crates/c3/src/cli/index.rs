@@ -201,6 +201,17 @@ pub fn run(args: IndexArgs) -> i32 {
 }
 
 fn run_inner(args: IndexArgs) -> i32 {
+    // (0.2.16, F02-1) the writing actions (`build`, `rebuild`, `embed`) are refused inside a
+    // reviewer or worker child or a throwaway reviewer worktree; `query`, `stats` and `peers` read
+    // (a query opens the store read-only and never builds it)
+    if matches!(
+        args.action,
+        Action::Build(_) | Action::Rebuild(_) | Action::Embed(_)
+    ) {
+        if let Some(code) = super::refuse_in_child("c3 index") {
+            return code;
+        }
+    }
     match args.action {
         Action::Build(a) => build(a, false),
         Action::Rebuild(a) => build(a, true),

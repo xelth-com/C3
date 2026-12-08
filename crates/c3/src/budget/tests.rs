@@ -1532,3 +1532,125 @@ fn a_rejected_key_is_found_until_a_good_read_comes_after_it() {
     std::env::remove_var("CODEX_HOME");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A claude endpoint entry on `host` whose token is in `env_key`, with `plan` (`""`: none).
+fn endpoint_entry(provider: &str, host: &str, env_key: &str, plan: &str) -> RosterEntry {
+    RosterEntry {
+        provider: provider.into(),
+        engine: "claude".into(),
+        model: "glm-5.3".into(),
+        auth: "endpoint".into(),
+        plan: plan.into(),
+        endpoint: Some(c3_core::claude::ClaudeEndpoint {
+            base_url: format!("https://{host}/api/anthropic"),
+            canonical: format!("https://{host}/api/anthropic"),
+            host_name: host.into(),
+            env_key: env_key.into(),
+            timeout_ms: 3_000_000,
+            plan: plan.into(),
+        }),
+        ..Default::default()
+    }
+}
+
+/// (0.2.16, F02-1; Muse's RC3) An entry without a plan whose quota a live source reads is judged by
+/// that source's windows: it is grouped by the source and the credential it reads with, so a cached
+/// z.ai window at 100 % makes a plan-less api.z.ai entry (and the plan-less native zcode entry on the
+/// same key) unavailable, while an entry on another key, or one no source reads, is not touched.
+#[test]
+fn a_plan_less_entry_is_judged_by_the_live_window_of_its_credential() {
+    let _g = ENV_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!("c3-budget-planless-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::env::set_var("CODEX_HOME", &dir);
+    let native = |engine: &str| RosterEntry {
+        provider: engine.into(),
+        engine: engine.into(),
+        model: "m".into(),
+        ..Default::default()
+    };
+    let keyed = endpoint_entry("ZAI-keyed", "api.z.ai", "ZAI_API_KEY", "zai");
+    let planless = endpoint_entry("ZAI-claude", "api.z.ai", "ZAI_API_KEY", "");
+    let other_key = endpoint_entry("ZAI-other", "api.z.ai", "ZAI_OTHER_KEY", "");
+    let zcode = native("zcode");
+    let unread = endpoint_entry("router", "openrouter.ai", "OPENROUTER_API_KEY", "");
+    assert_eq!(budget_key(&keyed), "zai");
+    assert_eq!(budget_key(&planless), "zai@ZAI_API_KEY");
+    assert_eq!(budget_key(&zcode), "zai@ZAI_API_KEY");
+    assert_eq!(budget_key(&other_key), "zai@ZAI_OTHER_KEY");
+    assert_eq!(budget_key(&native("kimi")), "kimi@KIMI_API_KEY");
+    assert_eq!(budget_key(&native("mcode")), "minimax@MINIMAX_API_KEY");
+    assert_eq!(budget_key(&native("muse")), "muse@local");
+    assert_eq!(budget_key(&native("grok")), "grok@local");
+    assert_eq!(budget_key(&unread), "");
+    // the codex account and agy keep their own keys
+    let openai = RosterEntry {
+        provider: "openai".into(),
+        model: "gpt-6".into(),
+        ..Default::default()
+    };
+    assert_eq!(budget_key(&openai), "openai-account");
+    assert_eq!(budget_key(&native("agy")), "agy-gemini");
+
+    // the z.ai 5-hour window at 100 %, read a minute ago, resetting in two hours
+    let now = Utc::now();
+    let reset_ms = (now + chrono::Duration::hours(2)).timestamp_millis();
+    let body = format!(
+        r#"{{"data":{{"limits":[{{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":100,"nextResetTime":{reset_ms}}}]}},"success":true}}"#
+    );
+    let cache = cache_path("zai", "zai@ZAI_API_KEY").unwrap();
+    write_cache(Some(&cache), now - chrono::Duration::minutes(1), &body);
+    let roster = c3_core::roster::Roster {
+        exists: true,
+        entries: vec![
+            keyed.clone(),
+            planless.clone(),
+            other_key.clone(),
+            zcode.clone(),
+            unread.clone(),
+        ],
+        ..Default::default()
+    };
+    let w = entry_windows(&roster, &planless, now, false);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(w[0].plan, "zai@ZAI_API_KEY");
+    assert!((w[0].used_ratio - 1.0).abs() < 1e-9);
+    assert!(live_window_block(&w, now).is_some());
+    assert!(live_window_block(&entry_windows(&roster, &zcode, now, false), now).is_some());
+    assert!(entry_windows(&roster, &other_key, now, false).is_empty());
+    assert!(entry_windows(&roster, &unread, now, false).is_empty());
+    // the draw multiplier sees the same window
+    let mults = multipliers_for(&roster.entries, now, false);
+    assert!(mults.get("zai@ZAI_API_KEY").copied().unwrap_or(1.0) < 1.0);
+
+    // the providers verdict: the plan-less reviewer is unavailable until the reset
+    let ctx = crate::providers::Ctx::for_consult(
+        c3_core::config::scan_config_text("", ""),
+        vec![],
+        roster.clone(),
+        String::new(),
+        String::new(),
+        now,
+    );
+    let id = ctx.entry_identity(&planless, "claude", "");
+    let v = ctx.budget_verdict(
+        c3_core::verdict::PreflightVerdict::available(),
+        &planless,
+        &id,
+    );
+    assert_eq!(v.state, "unavailable", "{v:?}");
+    assert_eq!(v.kind, "quota");
+    assert!(
+        v.reason.starts_with("5-hour window 100 % used, resets "),
+        "{}",
+        v.reason
+    );
+    let v = ctx.budget_verdict(
+        c3_core::verdict::PreflightVerdict::available(),
+        &other_key,
+        &ctx.entry_identity(&other_key, "claude", ""),
+    );
+    assert_eq!(v.state, "available");
+    std::env::remove_var("CODEX_HOME");
+    let _ = std::fs::remove_dir_all(&dir);
+}

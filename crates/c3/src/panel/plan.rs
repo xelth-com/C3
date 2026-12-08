@@ -211,11 +211,19 @@ pub fn host_lab(host: &str) -> &'static str {
     }
 }
 
-/// (0.2.16) The coordinator's lab: the lab of the model `CODEX_CONSULT_COORDINATOR` names (the
-/// prefix table), else of the provider it names (`anthropic`, `zai`, `openai-sol` by its first
-/// token), else - the variable unset, or naming nothing the table knows - the lab of the detected
-/// host ([`host_lab`]). `""` when none is known (the rule is then off).
+/// (0.2.16) The coordinator's lab without a roster to look its label up in: [`coordinator_lab_in`]
+/// with no entries.
 pub fn coordinator_lab(c: &c3_core::ledger::Coordinator) -> String {
+    coordinator_lab_in(c, &[])
+}
+
+/// (0.2.16) The coordinator's lab: the lab of the model `CODEX_CONSULT_COORDINATOR` names (the
+/// prefix table), else of the provider it names (`anthropic`, `openai-sol` by its first token),
+/// else (F02-2) of the roster `entries` that provider label names (`zai` -> its entries' lab, as the
+/// panel seats them, [`member_lab`]) when they all agree, else - the variable unset, or naming
+/// nothing known - the lab of the detected host ([`host_lab`]). `""` when none is known (the rule
+/// is then off).
+pub fn coordinator_lab_in(c: &c3_core::ledger::Coordinator, entries: &[RosterEntry]) -> String {
     if c.source == "explicit" {
         if let Some(lab) = c.model.as_deref().map(model_lab).filter(|l| !l.is_empty()) {
             return lab;
@@ -230,9 +238,42 @@ pub fn coordinator_lab(c: &c3_core::ledger::Coordinator) -> String {
             if !lab.is_empty() {
                 return lab;
             }
+            let lab = roster_label_lab(p, entries);
+            if !lab.is_empty() {
+                return lab;
+            }
         }
     }
     host_lab(&c.host).to_string()
+}
+
+/// (0.2.16, F02-2) The lab of the roster entries a provider `label` names (any case), as the panel
+/// seats them ([`member_lab`] on the entry's own model): that lab when every such entry has the
+/// same known one (declared, or by the vendor table / endpoint host), `""` when no entry carries
+/// the label, their labs differ, or one has no known lab (a lineage of its own).
+fn roster_label_lab(label: &str, entries: &[RosterEntry]) -> String {
+    let label = label.trim();
+    if label.is_empty() {
+        return String::new();
+    }
+    let mut found = String::new();
+    for e in entries
+        .iter()
+        .filter(|e| e.provider.eq_ignore_ascii_case(label))
+    {
+        let engine = if e.engine.is_empty() {
+            "codex"
+        } else {
+            e.engine.as_str()
+        };
+        let lineage = format_reviewer_lineage(&e.provider, &e.model, engine);
+        let (lab, source) = member_lab(e, &e.model, &lineage);
+        if lab.is_empty() || source == LabSource::Singleton || (!found.is_empty() && found != lab) {
+            return String::new();
+        }
+        found = lab;
+    }
+    found
 }
 
 /// Whether the coordinator-lab rule is in force: always, except in the plugin-compat run
@@ -1645,6 +1686,76 @@ mod tests {
         }
     }
 
+    /// (0.2.16, F02-2) A coordinator named by a bare provider label that is neither a model id nor a
+    /// lab name (`zai`, a custom roster label) takes the lab of the roster entries carrying that
+    /// label when they agree; an unknown label, entries of two labs, or an entry of no known lab
+    /// leave it to the host. The skip line names the lab found this way.
+    #[test]
+    fn a_bare_coordinator_label_takes_the_lab_of_its_roster_entries() {
+        let declared = RosterEntry {
+            lab: "Moonshot".into(),
+            ..entry(6, "myplan", "mystery-2")
+        };
+        let entries = vec![
+            entry(1, "zai", "glm-5.3"),
+            entry(2, "zai", "glm-5.4-air"),
+            entry(3, "mix", "glm-5.3"),
+            entry(4, "mix", "gpt-6"),
+            entry(5, "lonely", "mystery-1"),
+            declared,
+            entry(7, "openai", "gpt-6"),
+        ];
+        let lab = |provider: &str| {
+            coordinator_lab_in(
+                &coord("explicit", Some(provider), None, "claude-code"),
+                &entries,
+            )
+        };
+        assert_eq!(lab("zai"), "zhipu");
+        assert_eq!(lab("ZAI"), "zhipu", "a label is matched in any case");
+        assert_eq!(lab("myplan"), "moonshot", "a declared lab counts");
+        assert_eq!(
+            lab("nobody"),
+            "anthropic",
+            "an unknown label: the host's lab"
+        );
+        assert_eq!(lab("mix"), "anthropic", "two labs: the host's lab");
+        assert_eq!(lab("lonely"), "anthropic", "no known lab: the host's lab");
+        // without a roster the label names nothing: the host's lab, as before
+        assert_eq!(
+            coordinator_lab(&coord("explicit", Some("zai"), None, "claude-code")),
+            "anthropic"
+        );
+        // a named model still decides first
+        assert_eq!(
+            coordinator_lab_in(
+                &coord("explicit", Some("zai"), Some("gpt-6"), "claude-code"),
+                &entries
+            ),
+            "openai"
+        );
+        // an inferred record names no label of its own: the host decides
+        assert_eq!(
+            coordinator_lab_in(&coord("inferred", Some("zai"), None, "grok"), &entries),
+            "xai"
+        );
+        // the skip line names the lab found through the roster
+        let mut ms = vec![
+            member(1, "zai", "glm-5.3", "run"),
+            member(7, "openai", "gpt-6", "run"),
+        ];
+        let note = apply_coordinator_lab_rule(&mut ms, &lab("zai"), &[], "--require");
+        assert_eq!(
+            note.as_deref(),
+            Some("1 reviewer(s) of the coordinator's lab (zhipu) not seated; name one with --require")
+        );
+        assert_eq!(ms[0].state, "skipped");
+        assert_eq!(
+            ms[0].reason,
+            "coordinator's lab (zhipu) - name it with --require"
+        );
+    }
+
     /// (0.2.16) The rule keeps the coordinator's lab out of a draw: every `run` member of it that
     /// no requirement names becomes skipped with the coordinator-lab reason, and the one line says
     /// how many; a required one stays.
@@ -1756,6 +1867,44 @@ mod tests {
             assert_eq!(seated.len(), 2, "{source}: {seated:?}");
             let one = r.members.iter().find(|m| m.position == 1).unwrap();
             assert_eq!(one.state, "skipped");
+        }
+    }
+
+    /// (0.2.16, RC5) When the coordinator-lab rule leaves a framing or decision panel below two
+    /// seats, the panel-floor warning still fires beside the rule's own line.
+    #[test]
+    fn the_panel_floor_warning_still_fires_after_the_coordinator_lab_rule() {
+        for purpose in ["framing", "decision"] {
+            let mut ms = vec![
+                member(1, "anthropic", "opus", "run"),
+                member(2, "zai", "glm-5.3", "run"),
+            ];
+            let note = apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require");
+            assert_eq!(
+                note.as_deref(),
+                Some("1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require")
+            );
+            let r = select_panel_routing(&PanelRoutingInput {
+                members: &ms,
+                size: default_size(purpose),
+                size_source: "purpose",
+                order: "roster",
+                ratings: &[],
+                purpose,
+                topics: &[],
+                utc_now: chrono::Utc::now(),
+                task: "t",
+                brief_sha: "",
+                nonce: "n",
+                nonce_source: "test",
+                required: &[],
+            });
+            let seated: Vec<i64> = r.picked.iter().map(|p| p.position).collect();
+            assert_eq!(seated, vec![2], "{purpose}");
+            let floor = format!(
+                "panel floor: a {purpose} panel runs 1 member - {purpose} questions should hear at least 2 reviewers (pass -PanelSize to choose the size explicitly)"
+            );
+            assert!(r.warnings.contains(&floor), "{purpose}: {:?}", r.warnings);
         }
     }
 

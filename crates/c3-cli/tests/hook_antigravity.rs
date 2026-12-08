@@ -312,3 +312,35 @@ fn structured_hooks_finish_with_stdin_still_open() {
     }
     let _ = std::fs::remove_dir_all(&work);
 }
+
+#[test]
+fn antigravity_plugin_rule_stays_an_always_on_agents_md() {
+    // Antigravity reads the plugin rule from `rules/AGENTS.md` itself: a flat folder, that exact
+    // name (`agy plugin validate` counts no rule for `AGENTS.MD`, `AGENTS.markdown` or
+    // `rules/<dir>/AGENTS.md`), always on while the plugin is enabled, 24,000 bytes at most.
+    // The `---` block in front is there for Qwen Code (see `host_qwen.rs`); Antigravity keeps
+    // the rule always on with it (`trigger: always_on`, and no `globs` to make it conditional).
+    let plugin = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("plugin");
+    let mut names: Vec<String> = std::fs::read_dir(plugin.join("rules"))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    names.sort();
+    assert_eq!(names, vec!["AGENTS.md".to_string()]);
+
+    let raw = std::fs::read(plugin.join("rules").join("AGENTS.md")).unwrap();
+    assert!(raw.len() <= 24_000, "{} bytes", raw.len());
+    let text = String::from_utf8(raw).unwrap().replace("\r\n", "\n");
+    let rest = text.strip_prefix("---\n").expect("a leading --- block");
+    let end = rest.find("\n---\n").expect("the block closes");
+    let block: Vec<&str> = rest[..end].lines().collect();
+    assert!(block.contains(&"trigger: always_on"), "{block:?}");
+    assert!(!block.iter().any(|l| l.starts_with("globs:")), "{block:?}");
+    let body = &rest[end + "\n---\n".len()..];
+    assert!(body.starts_with("# C3 in Antigravity\n"), "{body}");
+    assert!(body.contains("NotificationTimeoutSeconds"), "{body}");
+}

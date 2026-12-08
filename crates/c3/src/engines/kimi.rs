@@ -94,13 +94,16 @@ pub fn add_resume_note(t: &mut KimiTurn, note: &str) {
     }
 }
 
-/// Whether `dir` is a reviewer's throwaway worktree: named with
-/// [`super::worktree::THROWAWAY_WORKTREE_PREFIX`] and a linked git worktree (its root holds a `.git`
-/// FILE, not a directory) - never the checkout the operator works in.
+/// Whether `dir` is a reviewer's throwaway worktree: named exactly as C3 names one
+/// ([`crate::setup::branches::is_throwaway_name`]: [`super::worktree::THROWAWAY_WORKTREE_PREFIX`]
+/// and 32 hex digits), compared without regard to ASCII case (a Windows path keeps the name in any
+/// case), and a linked git worktree (its root holds a `.git` FILE - not a directory, not a link) -
+/// never the checkout the operator works in, nor an operator's worktree that merely starts with the
+/// prefix (0.2.16, F02-4).
 pub(crate) fn is_throwaway_worktree(dir: &Path) -> bool {
     dir.file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with(super::worktree::THROWAWAY_WORKTREE_PREFIX))
+        .is_some_and(|n| crate::setup::branches::is_throwaway_name(&n.to_ascii_lowercase()))
         && std::fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_file())
 }
 
@@ -1074,6 +1077,36 @@ mod tests {
             !is_throwaway_worktree(&other),
             "an operator's own linked worktree is not a throwaway"
         );
+        // (0.2.16, F02-4) the full name shape, ASCII case ignored: a worktree that merely starts
+        // with the prefix is not one, the same name in upper case is
+        for (name, expected) in [
+            (
+                format!("{}notes", super::super::worktree::THROWAWAY_WORKTREE_PREFIX),
+                false,
+            ),
+            (
+                format!(
+                    "{}{}",
+                    super::super::worktree::THROWAWAY_WORKTREE_PREFIX,
+                    "a".repeat(31)
+                ),
+                false,
+            ),
+            (
+                format!(
+                    "{}{}",
+                    super::super::worktree::THROWAWAY_WORKTREE_PREFIX,
+                    "a".repeat(33)
+                ),
+                false,
+            ),
+            (format!("C3-KIMI-WT-{}", "ABCDEF0123456789".repeat(2)), true),
+        ] {
+            let d = base.join(&name);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join(".git"), "gitdir: x\n").unwrap();
+            assert_eq!(is_throwaway_worktree(&d), expected, "{name}");
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 

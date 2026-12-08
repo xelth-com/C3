@@ -93,7 +93,7 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   (`--model`/`--thinking` are new-session-only flags in Vibe and omitted on resume); files
   `handoffs/<NN>-vibe-<slug>.*`. **Write isolation:** runs in a throwaway git worktree of HEAD,
   read-only by an allow-list: `read_file` is the only tool (no shell), the environment holds system
-  variables, `MISTRAL_API_KEY` and `VIBE_*` only, MCP and web are off and reads stay in the worktree, so a
+  variables, `MISTRAL_API_KEY` and `VIBE_HOME` only, MCP and web are off and reads stay in the worktree, so a
   range named in the brief needs `--diff`; no project plugin loads (no `--trust`). `tree_check` fails any
   worktree or `.collab` modification. Enforces the zero-tool review guard on reviewing purposes plus `read-insist`. Reviewer use only (no `c3 work`).
 - **`mcode`** — MiniMax Code CLI (`mcode exec --model minimax/<id> --output-format stream-json --input -`)

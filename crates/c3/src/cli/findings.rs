@@ -61,7 +61,15 @@ pub struct FindingsArgs {
     pub telemetry: String,
 }
 
-/// Run the findings tool and return the process exit code.
+/// Run the findings tool and return the process exit code. (0.2.16, F02-1) Inside a reviewer or
+/// worker child (or a throwaway reviewer worktree) only the reading forms run - `--list` and
+/// `--stats`, which the tool takes first; a status move (`--id`/`--status`) or a `--rate` writes the
+/// task's records and is refused.
 pub fn run(args: FindingsArgs) -> i32 {
+    if !(args.list || args.stats) {
+        if let Some(code) = super::refuse_in_child("c3 findings") {
+            return code;
+        }
+    }
     crate::findings_tool::run(args)
 }

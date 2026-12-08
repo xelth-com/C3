@@ -193,12 +193,12 @@ pub fn rewrite_agents_md_model(
 
 /// Apply both kinds of fix to a repository. `roster_models` is [`roster_models`]' list (for the
 /// AGENTS.md rule, whose date gate reads the maintain state's catalog dates -
-/// [`crate::maintain::models_state`]). Inside a child C3 started (`C3_CHILD`, F04-4) it does
-/// nothing and says so ([`RepairReport::skipped_in_child`]). Otherwise every file is replaced,
+/// [`crate::maintain::models_state`]). Inside a child C3 started (`C3_CHILD`, F04-4; 0.2.16
+/// F02-2: or in a throwaway reviewer worktree with the mark dropped) it does nothing and says so ([`RepairReport::skipped_in_child`]). Otherwise every file is replaced,
 /// never written through (see the module doc); a repair that cannot be made safely is reported,
 /// never forced. Nothing is written outside `repo_root` and no process is started.
 pub fn refresh_repo_models(repo_root: &Path, roster_models: &[String]) -> RepairReport {
-    if crate::engines::in_c3_child() {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
         return RepairReport {
             skipped_in_child: true,
             ..RepairReport::default()
@@ -958,9 +958,13 @@ pub fn displaced_files(repo_root: &Path) -> Vec<String> {
 /// on the `claude` engine runs this same hook in the repository under review and must stay
 /// read-only, and a worker's edit would land in its patch and could break its scope check. (R2,
 /// F13-2) Nor with `GIT_DIR` set in the environment: git would then take another repository than
-/// the walk up to `.git` finds, so the walk's answer is not trusted.
+/// the walk up to `.git` finds, so the walk's answer is not trusted. (0.2.16, F02-2) Nor in a
+/// throwaway reviewer worktree with the mark dropped (`engines::child_or_reviewer_worktree`).
 pub fn hook_line() -> Option<String> {
-    if !enabled() || crate::engines::in_c3_child() || std::env::var_os("GIT_DIR").is_some() {
+    if !enabled()
+        || crate::engines::child_or_reviewer_worktree().is_some()
+        || std::env::var_os("GIT_DIR").is_some()
+    {
         return None;
     }
     let cwd = std::env::current_dir().ok()?;

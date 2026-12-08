@@ -46,7 +46,9 @@ An Antigravity reviewer can load C3 from a global plugin. A Codex reviewer can l
 - `tools/list` exposes only the read-only inspection tools (`c3_providers`, `c3_status`, `c3_router_explain`, `c3_router_replay`, `c3_findings_list`, `c3_findings_stats`, `c3_scoreboard`, `c3_telemetry_status`, `c3_index_stats`, `c3_index_query`).
 - `tools/call` on any other tool returns an MCP error: `refused inside a C3 child (C3_CHILD is set)`, or `refused inside a C3 child (the working directory is inside a throwaway reviewer worktree)` when the worktree decided.
 
-The mark decides whatever host started the run: inside a C3 child that still carries a Z Code or Grok session's markers the server is as read-only. The CLI is guarded the same way: `c3 consult`, `c3 work`, `c3 finish`, `c3 fail`, `c3 manifest` and `c3 maintain --run` / `--smoke` / `--models` refuse with one line and exit 1 inside a reviewer or worker child (the mark, or a working directory inside a throwaway reviewer worktree); the reading forms (`--status`, `--explain`, `--dry-run`, `--help`, `providers`, `findings --list`, `scoreboard`) still run.
+The mark decides whatever host started the run: inside a C3 child that still carries a Z Code or Grok session's markers the server is as read-only. The CLI is guarded the same way: `c3 consult`, `c3 work`, `c3 finish`, `c3 fail`, `c3 manifest`, `c3 maintain --run` / `--smoke` / `--models`, every form of `c3 snapshot`, `c3 init`, `c3 update --apply`, `c3 index build` / `rebuild` / `embed`, and the status moves and ratings of `c3 findings` refuse with one line and exit 1 inside a reviewer or worker child (the mark, or a working directory inside a throwaway reviewer worktree); the reading forms (`--status`, `--explain`, `--dry-run`, `--help`, `providers`, `findings --list` / `--stats`, `scoreboard`, the `c3 update` check report, `c3 index query` / `stats` / `peers`) still run. A hands-off rule holds for a C3 child of any role, and for a working directory inside a throwaway reviewer worktree even when the mark was dropped: the SessionStart hook prints nothing and starts no maintenance pass, `c3 doctor --fix` repairs nothing, `c3 branches --set` / `--clear` / `--close` / `--default` refuse, and no model or CI refresh and no state-folder move runs. `c3 consult --status` / `--wait` / `--kick` and any run inside a child start no priors refresh and print no first-run notice. A throwaway reviewer worktree is recognised only by C3's full name - `c3-kimi-wt-` plus exactly 32 hex digits, in any letter case - with a `.git` file (not a link). `c3 doctor` prints `[warn] CODEX_CONSULT_TEST_MODE is set: ...` when test mode is on (`--json` carries `"test_mode": true`).
+
+The mark is an environment variable: a child that has a shell (a `c3 work` worker, a Codex reviewer in workspace-write) can unset `C3_CHILD` or claim `C3_CHILD_ROLE=maintenance`, and the worktree rule ends when it changes directory to the main checkout. The guard stops accidental recursion and read-only reviewers that follow their instructions; it is not a sandbox.
 
 ### Grok reviewer isolation
 
@@ -121,7 +123,7 @@ Z Code loads one instruction file name, `AGENTS.md`: the workspace's (searched f
 
 ## Coordinator instructions in Mistral Vibe
 
-Vibe loads `AGENTS.md` from the project root up through the trust chain (and `~/.vibe/AGENTS.md`), so the repository's root `AGENTS.md` carries the C3 coordinator rules. Skills come from `skill_paths`, a trusted project's `.vibe/skills/` and `.agents/skills/`, `~/.vibe/skills/`, `~/.agents/skills/`, and plugins - C3 does not copy `plugin/skills/` or `plugin/templates/` into the repository: install the assembled plugin below (its `c3` namespace loads the shared skills as `c3:consult`, `c3:coordinate`, `c3:setup-providers`, `c3:c3-scout`, `c3:c3-fetch`), or copy the five skill directories into `~/.vibe/skills/` by hand (the skills then load unprefixed). MCP servers come from `mcp.json` in a native plugin, from `[[mcp_servers]]` in `~/.vibe/config.toml`, or from `vibe mcp add c3 --transport stdio --command c3 --arg mcp`. Lifecycle hooks come from `hooks.toml` files (project `.vibe/hooks.toml` when the folder is trusted, then `~/.vibe/hooks.toml`) or from a native plugin's `ai.mistral.vibe/hooks.toml`; the shipped `plugin/.vibe-plugin/hooks.toml` is the `session_start` hook. A reviewer Vibe that C3 launches is a different role from this coordinator host (the `vibe` reviewer engine): it starts no MCP server at all (`VIBE_ENABLE_MCP=false`, no `--trust`), and `c3 mcp` has a second guard - a server whose working directory is inside a throwaway reviewer worktree serves only the ten read-only tools even without `C3_CHILD` (Vibe hands MCP servers a fixed environment, so `C3_CHILD` never arrives there).
+Vibe loads `AGENTS.md` from the project root up through the trust chain (and `~/.vibe/AGENTS.md`), so the repository's root `AGENTS.md` carries the C3 coordinator rules. Skills come from `skill_paths`, a trusted project's `.vibe/skills/` and `.agents/skills/`, `~/.vibe/skills/`, `~/.agents/skills/`, and plugins - C3 does not copy `plugin/skills/` or `plugin/templates/` into the repository: install the assembled plugin below (its `c3` namespace loads the shared skills as `c3:consult`, `c3:coordinate`, `c3:setup-providers`, `c3:c3-scout`, `c3:c3-fetch`), or copy the five skill directories into `~/.vibe/skills/` by hand (the skills then load unprefixed). MCP servers come from `mcp.json` in a native plugin, from `[[mcp_servers]]` in `~/.vibe/config.toml`, or from `vibe mcp add c3 --transport stdio --command c3 --arg mcp`. Lifecycle hooks come from `hooks.toml` files (project `.vibe/hooks.toml` when the folder is trusted, then `~/.vibe/hooks.toml`) or from a native plugin's `ai.mistral.vibe/hooks.toml`; the shipped `plugin/.vibe-plugin/hooks.toml` is the `session_start` hook. A reviewer Vibe that C3 launches is a different role from this coordinator host (the `vibe` reviewer engine): it starts no MCP server at all (`VIBE_ENABLE_MCP=false`, no `--trust`), and a working directory inside a throwaway reviewer worktree is a second guard - `c3 mcp` there serves only the ten read-only tools even without `C3_CHILD` (Vibe hands MCP servers a fixed environment, so `C3_CHILD` never arrives there), the SessionStart hook prints nothing, `c3 doctor --fix` repairs nothing and `c3 branches` edits are refused.
 
 ## Coordinator instructions in MiniMax Code
 
@@ -147,7 +149,7 @@ plugin/
 ├── .antigravity-plugin/plugin.json  # Antigravity plugin manifest
 ├── hooks.json                       # Antigravity SessionStart (`c3 hook --host antigravity`)
 ├── mcp_config.json                  # Antigravity and Z Code MCP server (`c3 mcp`)
-├── rules/AGENTS.md                  # Antigravity host waiting & workflow rule
+├── rules/AGENTS.md                  # Antigravity host waiting & workflow rule (its `paths:` keeps Qwen Code out)
 ├── .kimi-plugin/
 │   ├── plugin.json                  # Kimi skills, MCP, SessionStart hook, system prompt
 │   └── KIMI.md                      # Kimi coordinator and waiting rules
@@ -166,6 +168,8 @@ plugin/
 ```
 
 Kimi's manifest declares `mcpServers` and `hooks` inline; it does not consume Antigravity's `mcp_config.json` or `hooks.json`. Z Code's manifest names the same `./skills` (Z Code discovers `skills/` by itself only when the manifest names no other directory), `./hooks/zcode.json` and Antigravity's `./mcp_config.json`: nothing is duplicated for it, and the other hosts never read `.zcode-plugin/`. Like Kimi's, the Z Code manifest carries no version of its own, so a release has no additional version to bump. Grok's manifest is the same shape (`plugin/.grok-plugin/plugin.json`: `./skills`, `./hooks/grok.json`, `./mcp_config.json`, no version). Grok also discovers `hooks/hooks.json` and a plugin `.mcp.json` by convention; this tree does not add `plugin/.mcp.json` (Claude Code would load it too) and does not edit `hooks/hooks.json`. A plugin component path may not escape the plugin root, so the plugin root stays `plugin/` for every host. Qwen Code discovers the shared `skills/` directories as `c3:consult`, `c3:coordinate`, `c3:setup-providers`, `c3:c3-scout`, and `c3:c3-fetch`, reads `QWEN.md` as extension context, starts the `c3` MCP server from `qwen-extension.json`, and loads `hooks/qwen.json` (an explicit `hooks` path takes precedence over default `hooks/hooks.json` discovery). Vibe's native plugin format wants the components at the plugin root (`plugin.json`, `skills/`, `mcp.json`, `ai.mistral.vibe/hooks.toml`), so `plugin/.vibe-plugin/` ships the three root files and the installer copies the shared `skills/` next to them - nothing is duplicated in this tree. MiniMax Code's manifest (`plugin/.minimax-plugin/plugin.json`) names `c3.mcp.json` and the shared `skills/*` directories, and both resolve against the package root (the directory that holds `.minimax-plugin/`) - which is why `c3.mcp.json` sits at `plugin/`'s root beside `skills/`, and why no other host's manifest names it (`plugin/.mcp.json` is deliberately absent). Its hooks file ships separately as `plugin/hooks/mcode.json` in the user/project `hooks.json` shape - again nothing is duplicated, and `plugin/rules/` stays untouched.
+
+`plugin/rules/` is read by two hosts, and neither lets a manifest move it: Antigravity takes `rules/AGENTS.md` as the plugin rule (flat folder, that exact name, always on), and Qwen Code scans `<extension>/rules/**/*.md` of the linked `plugin/` folder. Qwen Code 0.29.5 accepts only conditional extension rules: a rule without `paths:` is skipped with a warning on every start (``Extension rule c3:rules/AGENTS.md has no `paths:` and was skipped...``), and a rule with `paths:` is injected once a touched file's project-relative path matches one of them. So the Antigravity rule opens with a `---` block of `trigger: always_on` and `paths: ["/qwen-code-skips-this-antigravity-rule"]`: a project-relative path never starts with `/`, so Qwen Code registers the rule, never loads it and prints nothing; Antigravity ignores `paths` (it reads `trigger`, `globs` and `description`) and keeps the rule always on. A new file in `plugin/rules/` needs the same block, or Qwen Code warns again (`crates/c3-cli/tests/host_qwen.rs` checks every file there).
 
 ## Installing for each host
 
@@ -202,6 +206,8 @@ Register the `plugin/` subdirectory of your C3 checkout in `~/.gemini/config/plu
   ]
 }
 ```
+
+The plugin rule is `plugin/rules/AGENTS.md`: always on while the plugin is enabled. Its leading `---` block (`trigger: always_on` and a `paths:` that no file matches) is for Qwen Code, which scans the same folder (see the layout notes above). Antigravity reads only a leading `description` or `summary` from an `AGENTS.md` block and does not strip it, so the model sees those few lines above the rule. `agy plugin validate <C3 checkout>/plugin` counts `rules 1` with or without the block.
 
 ### Kimi Code
 
@@ -268,6 +274,10 @@ Notes:
   it, and `c3 hook --host qwen-code` prints nothing there.
 - Qwen Code also reads the repository's own `AGENTS.md`; the extension's `QWEN.md` adds the
   host-specific waiting rule on top, in every project.
+- Qwen Code also scans the extension's `rules/` folder, where `plugin/rules/AGENTS.md` is
+  Antigravity's rule. Its `paths:` can never match a project file, so Qwen Code neither loads it
+  nor prints the ``has no `paths:` and was skipped`` warning (0.29.5 skips extension rules
+  without `paths:` with that warning on every start).
 
 ### Z Code
 
@@ -351,7 +361,7 @@ command = "c3 hook --host vibe"
 timeout = 20.0
 ```
 
-A Vibe reviewer that C3 launches is the separate `vibe` reviewer engine: it starts no MCP server (`VIBE_ENABLE_MCP=false`) and never loads a project-scope plugin (it runs without `--trust`); `c3 mcp` still refuses write tools in a throwaway reviewer worktree even when `C3_CHILD` did not arrive (Vibe passes MCP servers a fixed environment).
+A Vibe reviewer that C3 launches is the separate `vibe` reviewer engine: it starts no MCP server (`VIBE_ENABLE_MCP=false`) and never loads a project-scope plugin (it runs without `--trust`); `c3 mcp` still refuses write tools in a throwaway reviewer worktree even when `C3_CHILD` did not arrive (Vibe passes MCP servers a fixed environment), and the same worktree rule silences the hook and `c3 doctor --fix` and refuses `c3 branches` edits.
 
 ### MiniMax Code
 

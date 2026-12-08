@@ -2004,7 +2004,10 @@ pub fn run_report() -> i32 {
 /// `None`. Errors are silent; nothing to say prints nothing. Never spawns under
 /// `CODEX_CONSULT_TEST_MODE` unless `C3_MAINTAIN_TEST_ALLOW_SPAWN=1`.
 pub fn hook_line(now: DateTime<Utc>) -> Option<String> {
-    if !enabled() {
+    // (0.2.16, F02-2) inside any C3 child, or in a throwaway reviewer worktree with the mark dropped
+    // (a JSON hook enters the event's `cwd` before it gets here), the report stays for the
+    // coordinator and no detached pass is started
+    if !enabled() || crate::engines::child_or_reviewer_worktree().is_some() {
         return None;
     }
     let dir = state_dir()?;

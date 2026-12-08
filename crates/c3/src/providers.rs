@@ -362,13 +362,14 @@ fn label_with_notes(label: &str, notes: &str) -> String {
     }
 }
 
-/// (0.2.16) The coordinator's lab for this process ([`crate::panel::plan::coordinator_lab`] of the
-/// coordinator record `CODEX_CONSULT_COORDINATOR` and the host give); `""` when the value does not
-/// parse (the consult itself refuses it) or no lab is known.
+/// (0.2.16) The coordinator's lab for this process ([`crate::panel::plan::coordinator_lab_in`] of
+/// the coordinator record `CODEX_CONSULT_COORDINATOR` and the host give, a bare provider label
+/// looked up in the roster); `""` when the value does not parse (the consult itself refuses it) or
+/// no lab is known.
 fn providers_coordinator_lab(roster: &Roster) -> String {
     let entries = roster.exists.then_some(roster.entries.as_slice());
     crate::consult::orchestrate::resolve_coordinator(entries)
-        .map(|c| crate::panel::plan::coordinator_lab(&c))
+        .map(|c| crate::panel::plan::coordinator_lab_in(&c, entries.unwrap_or(&[])))
         .unwrap_or_default()
 }
 

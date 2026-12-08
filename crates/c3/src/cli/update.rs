@@ -23,6 +23,11 @@ pub struct UpdateArgs {
 pub fn run(args: UpdateArgs) -> i32 {
     let now = Utc::now();
     if args.apply {
+        // (0.2.16, F02-1) installing is refused inside a reviewer or worker child (or a throwaway
+        // reviewer worktree); the check report stays
+        if let Some(code) = super::refuse_in_child("c3 update --apply") {
+            return code;
+        }
         update::run_apply(now)
     } else {
         update::run_check_report(now)

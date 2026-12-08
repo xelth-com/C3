@@ -3,7 +3,7 @@
 //! context), its bounded stdin / cwd / source handling and C3_CHILD guard, the live marker
 //! detection and the child-env scrub (the operator's `ALIBABA_API_KEY` survives), and the
 //! detach waiting notice with the `/compress` wave-boundary hint (Qwen Code compacts with
-//! `/compress`, not `/compact`).
+//! `/compress`, not `/compact`), and the extension's `rules/` folder as Qwen Code reads it.
 //!
 //! The consult tests run against a fake codex `.cmd` launcher (Windows only, as
 //! `compat_wave5.rs`); nothing reaches a real provider or intake. The hook tests run on both
@@ -385,6 +385,107 @@ fn qwen_hook_falls_back_to_the_cli_source_when_the_input_has_none() {
     );
 
     let _ = std::fs::remove_dir_all(&work);
+}
+
+// ------------------------------------------------------------------ extension rules
+
+fn plugin_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("plugin")
+}
+
+/// Qwen Code's `collectMdFiles`: every regular `*.md` file under `dir`, recursively (a symlink
+/// entry is neither a file nor a directory to it).
+fn qwen_rule_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()) {
+        let kind = entry.file_type().unwrap();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if kind.is_dir() {
+            qwen_rule_files(&entry.path(), out);
+        } else if kind.is_file() && name.ends_with(".md") {
+            out.push(entry.path());
+        }
+    }
+}
+
+/// The `paths` of a rule as Qwen Code's `parseRuleFile` reads them: BOM and CR dropped, then a
+/// leading `---` block; `paths` is a YAML list or one string. `None` when there are none.
+fn qwen_rule_paths(raw: &str) -> Option<Vec<String>> {
+    let text = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let rest = text.strip_prefix("---\n")?;
+    let end = rest.find("\n---")?;
+    let lines: Vec<&str> = rest[..end].lines().collect();
+    let unquote = |s: &str| s.trim().trim_matches('"').trim_matches('\'').to_string();
+    let at = lines.iter().position(|l| l.starts_with("paths:"))?;
+    let inline = lines[at]["paths:".len()..].trim();
+    let paths: Vec<String> = if let Some(list) = inline.strip_prefix('[') {
+        list.trim_end_matches(']').split(',').map(unquote).collect()
+    } else if !inline.is_empty() {
+        vec![unquote(inline)]
+    } else {
+        lines[at + 1..]
+            .iter()
+            .map_while(|l| l.trim_start().strip_prefix("- "))
+            .map(unquote)
+            .collect()
+    };
+    let paths: Vec<String> = paths.into_iter().filter(|p| !p.is_empty()).collect();
+    (!paths.is_empty()).then_some(paths)
+}
+
+#[test]
+fn qwen_skips_every_extension_rule_without_a_warning() {
+    // Qwen Code links the whole `plugin/` folder as the extension and reads `<extension>/rules`
+    // itself (no manifest key renames or turns that off). A rule there without `paths:` is
+    // skipped with a warning on every start; a rule with `paths:` is conditional and injected
+    // only when a touched file's project-relative path matches one of them. Those relative paths
+    // never start with `/`, so a pattern that does can never match: the rule (Antigravity's
+    // `rules/AGENTS.md`) is neither warned about nor loaded.
+    let plugin = plugin_dir();
+    let mut files = Vec::new();
+    qwen_rule_files(&plugin.join("rules"), &mut files);
+    assert!(!files.is_empty(), "plugin/rules/ holds Antigravity's rule");
+    for file in &files {
+        let raw = std::fs::read_to_string(file).unwrap();
+        let paths = qwen_rule_paths(&raw)
+            .unwrap_or_else(|| panic!("{}: no `paths:`, Qwen Code warns", file.display()));
+        for p in &paths {
+            assert!(
+                p.starts_with('/') && !p.contains(['*', '?', '{', '[']),
+                "{}: `{p}` could match a project file, Qwen Code would load the rule",
+                file.display()
+            );
+        }
+    }
+
+    // the extension's own context file stays Qwen Code's: Antigravity's text is not copied in
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(plugin.join("qwen-extension.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["contextFileName"], "QWEN.md");
+    let qwen_md = std::fs::read_to_string(plugin.join("QWEN.md")).unwrap();
+    assert!(!qwen_md.contains("C3 in Antigravity"), "{qwen_md}");
+}
+
+#[test]
+fn the_qwen_rule_reader_matches_qwen_code() {
+    assert_eq!(qwen_rule_paths("# no frontmatter\n"), None);
+    assert_eq!(qwen_rule_paths("---\ntrigger: always_on\n---\nx\n"), None);
+    assert_eq!(qwen_rule_paths("---\npaths: []\n---\nx\n"), None);
+    assert_eq!(
+        qwen_rule_paths("\u{feff}---\r\npaths:\r\n  - \"/a\"\r\n  - '/b'\r\n---\r\nx\r\n"),
+        Some(vec!["/a".to_string(), "/b".to_string()])
+    );
+    assert_eq!(
+        qwen_rule_paths("---\npaths: [\"/a\", src/**]\n---\n"),
+        Some(vec!["/a".to_string(), "src/**".to_string()])
+    );
+    assert_eq!(
+        qwen_rule_paths("---\npaths: src/**\n---\n"),
+        Some(vec!["src/**".to_string()])
+    );
 }
 
 // ------------------------------------------------------------------ consult (fake codex, Windows)

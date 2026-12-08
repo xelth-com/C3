@@ -341,3 +341,243 @@ fn the_default_hook_prints_nothing_inside_a_child_and_keeps_the_report() {
     assert_eq!(code, 0);
     assert!(out.contains("CHILD-GUARD-REPORT"), "{out}");
 }
+
+/// `git worktree add --detach` of the fixture's repository at `<base>/<name>`.
+fn add_worktree(f: &Fixture, name: &str) -> PathBuf {
+    let wt = f.base.join(name);
+    git(
+        &f.repo,
+        &["worktree", "add", "--detach", "-q", &wt.to_string_lossy()],
+    );
+    wt
+}
+
+/// A pinned Claude agent definition `c3 doctor --fix` (and the hook) would float to its alias.
+const PINNED_AGENT: &str = "---\nname: opus-worker\nmodel: claude-opus-4-8\n---\nbody\n";
+
+fn pin_agent(dir: &Path) -> PathBuf {
+    let agents = dir.join(".claude").join("agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    let p = agents.join("opus-worker.md");
+    std::fs::write(&p, PINNED_AGENT).unwrap();
+    p
+}
+
+// (0.2.16, F02-1) The other commands that write project state or install refuse inside a reviewer
+// or worker child: a findings move or rating, a snapshot (also into a `.c3/` that already exists),
+// `update --apply`, `init` and the index's writing actions. Their reading forms still run there, and
+// without the mark every one of them runs as before.
+#[test]
+fn every_writing_command_refuses_inside_a_child_and_runs_without_the_mark() {
+    let f = Fixture::new("writers");
+    let writers: &[&[&str]] = &[
+        &[
+            "findings", "--task", "t", "--id", "F01-1", "--status", "rejected", "--note", "x",
+        ],
+        &["findings", "--task", "t", "--rate", "1", "--useful", "yes"],
+        &["snapshot"],
+        &["update", "--apply"],
+        &["init"],
+        &["index", "build"],
+        &["index", "rebuild"],
+        &["index", "embed"],
+    ];
+    // a `.c3/` that is already there: a child may not write into it either
+    std::fs::create_dir_all(f.repo.join(".c3")).unwrap();
+    let before: Vec<_> = std::fs::read_dir(f.repo.join(".c3")).unwrap().collect();
+    assert!(before.is_empty());
+    let offline = [("CODEX_CONSULT_TEST_MODE", "1")];
+    for role in ["worker", "reviewer"] {
+        for args in writers {
+            let got = f.c3(
+                &f.repo,
+                args,
+                &[("C3_CHILD", "1"), ("C3_CHILD_ROLE", role), offline[0]],
+            );
+            assert_refused(args, &got, &format!("C3_CHILD is set, role {role}"));
+        }
+    }
+    assert_eq!(
+        std::fs::read_dir(f.repo.join(".c3")).unwrap().count(),
+        0,
+        "a refused command wrote into .c3/"
+    );
+    assert!(!f.repo.join(".collab").exists());
+    // the reading forms stay
+    for args in [
+        &["findings", "--task", "t", "--list"][..],
+        &["findings", "--task", "t", "--stats"][..],
+        &["update"][..],
+        &["index", "stats"][..],
+        &["index", "query", "anything"][..],
+    ] {
+        let (_c, out, err) = f.c3(&f.repo, args, &[("C3_CHILD", "1"), offline[0]]);
+        assert!(
+            !err.contains(GUARD) && !out.contains(GUARD),
+            "{args:?} was refused: {out}\n{err}"
+        );
+    }
+    // without the mark nothing is refused (the update reads an offline release list in test mode)
+    for args in writers {
+        let (_c, out, err) = f.c3(&f.repo, args, &offline);
+        assert!(
+            !err.contains("refused inside a C3 child")
+                && !out.contains("refused inside a C3 child"),
+            "{args:?}: {out}\n{err}"
+        );
+    }
+    assert!(
+        std::fs::read_dir(f.repo.join(".c3").join("snapshots"))
+            .map(|d| d.count() > 0)
+            .unwrap_or(false),
+        "the snapshot outside a child wrote nothing"
+    );
+}
+
+// (0.2.16, F02-2) Inside a throwaway reviewer worktree the commands that repair, record or report on
+// the repository keep their hands off even with the mark UNSET (Vibe starts its tools with an
+// environment of its own): `branches --set` refuses naming the worktree, `doctor --fix` repairs
+// nothing, the SessionStart hook prints nothing, refreshes nothing and leaves the maintenance report.
+// The same commands in a worktree the operator made by hand work as usual.
+#[test]
+fn hands_off_in_a_throwaway_worktree_with_the_mark_unset() {
+    let f = Fixture::new("handsoff");
+    git(&f.repo, &["branch", "feature"]);
+    let throwaway = add_worktree(&f, "c3-kimi-wt-fedcba9876543210fedcba9876543210");
+    let by_hand = add_worktree(&f, "x");
+    let state_dir = f.home.join("c3").join("maintain");
+    std::fs::create_dir_all(&state_dir).unwrap();
+    let state = state_dir.join("state.json");
+    std::fs::write(
+        &state,
+        r#"{"next_due":"2999-01-01T00:00:00Z","reported":false,"report":"c3: maintain: WORKTREE-REPORT"}"#,
+    )
+    .unwrap();
+    let agent = pin_agent(&throwaway);
+    let set = [
+        "branches", "--set", "feature", "--state", "work", "--note", "t",
+    ];
+    let description = |repo: &Path| {
+        Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(["config", "--get", "branch.feature.description"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    for cwd in [throwaway.clone(), throwaway.join("sub")] {
+        let (code, out, err) = f.c3(&cwd, &set, &[]);
+        assert_eq!(code, 1, "{out}\n{err}");
+        assert!(
+            err.contains("refused inside a C3 child (the working directory is inside the throwaway reviewer worktree"),
+            "{err}"
+        );
+        assert_eq!(
+            description(&f.repo),
+            "",
+            "branches --set wrote the description"
+        );
+
+        let (code, out, err) = f.c3(&cwd, &["doctor", "--fix"], &[]);
+        assert!(code == 0 || code == 1, "{out}\n{err}");
+        assert!(
+            out.contains("nothing was repaired") && out.contains("throwaway reviewer worktree"),
+            "{out}"
+        );
+        assert_eq!(std::fs::read_to_string(&agent).unwrap(), PINNED_AGENT);
+
+        for args in [&["hook"][..], &["hook", "--host", "claude-code"][..]] {
+            let (code, out, err) = f.c3(&cwd, args, &[("C3_MAINTAIN", "on")]);
+            assert_eq!(code, 0, "{args:?}: {err}");
+            assert!(out.trim().is_empty(), "{args:?} printed: {out}");
+        }
+        let (code, out, _err) = f.c3(&cwd, &["hook", "--host", "codex"], &[("C3_MAINTAIN", "on")]);
+        assert_eq!(code, 0);
+        assert_eq!(out.trim(), "{}", "{out}");
+        assert_eq!(std::fs::read_to_string(&agent).unwrap(), PINNED_AGENT);
+        let s = std::fs::read_to_string(&state).unwrap();
+        assert!(
+            s.contains("\"reported\":false"),
+            "the report was taken: {s}"
+        );
+    }
+
+    // the operator's own worktree: the same commands do their work
+    let (code, out, err) = f.c3(&by_hand, &set, &[]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(description(&f.repo).starts_with("c3: work"), "{out}");
+    let hand_agent = pin_agent(&by_hand);
+    let (_code, out, err) = f.c3(&by_hand, &["doctor", "--fix"], &[]);
+    assert!(!out.contains("nothing was repaired"), "{out}\n{err}");
+    assert!(
+        std::fs::read_to_string(&hand_agent)
+            .unwrap()
+            .contains("model: opus"),
+        "{out}"
+    );
+    let (_code, out, _err) = f.c3(&by_hand, &["hook"], &[("C3_MAINTAIN", "on")]);
+    assert!(out.contains("WORKTREE-REPORT"), "{out}");
+}
+
+// (0.2.16, F02-4) A reviewer worktree is recognised by C3's full name - the prefix and 32 hex
+// digits, ASCII case ignored - and a `.git` file: an operator's worktree that merely starts with the
+// prefix is not one, the same C3 name in upper case is.
+#[test]
+fn only_the_full_worktree_name_counts_in_any_case() {
+    let f = Fixture::new("names");
+    let notes = add_worktree(&f, "c3-kimi-wt-notes");
+    assert!(notes.join(".git").is_file());
+    let (code, out, err) = f.c3(&notes, &["fail", "--status", "blocked"], &[]);
+    assert!(!err.contains(GUARD), "{err}");
+    assert_eq!(code, 0, "{out}\n{err}");
+
+    let upper = add_worktree(&f, "C3-KIMI-WT-0123456789ABCDEF0123456789ABCDEF");
+    let args = ["consult", "--task", "t", "--prompt", "x"];
+    let got = f.c3(&upper, &args, &[]);
+    assert_refused(
+        &args,
+        &got,
+        "the working directory is inside the throwaway reviewer worktree",
+    );
+}
+
+// (0.2.16, F02-7) `c3 consult --status` inside a child runs no priors refresh (telemetry left on,
+// a scratch codex home; the priors source is an address that fails at once, so a refresh would only
+// record its attempt). A consultation outside a child does refresh - the control.
+#[test]
+fn a_status_query_in_a_child_refreshes_no_priors() {
+    let f = Fixture::new("priors");
+    let priors = f.home.join("c3").join("priors");
+    // the first-run notice's marker lives in the REAL home (`HOME` / `USERPROFILE`), and any event
+    // send goes to a closed local port: nothing leaves the scratch folder
+    let user_home = f.base.join("userhome");
+    std::fs::create_dir_all(&user_home).unwrap();
+    let user_home = user_home.to_string_lossy().to_string();
+    let telemetry_on = [
+        ("CODEX_CONSULT_TELEMETRY", "on"),
+        ("C3_PRIORS", "https://bad host/priors.json"),
+        ("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T"),
+        ("HOME", user_home.as_str()),
+        ("USERPROFILE", user_home.as_str()),
+    ];
+    let mut child = telemetry_on.to_vec();
+    child.push(("C3_CHILD", "1"));
+    let (_code, out, err) = f.c3(&f.repo, &["consult", "--task", "t", "--status"], &child);
+    assert!(!err.contains(GUARD), "{out}\n{err}");
+    assert!(
+        !priors.exists(),
+        "a status query in a child refreshed the priors: {out}\n{err}"
+    );
+    // the control: a consultation outside a child starts the refresh (its launcher is missing, so
+    // the run itself ends at once)
+    let (_code, out, err) = f.c3(
+        &f.repo,
+        &["consult", "--task", "t", "--prompt", "x"],
+        &telemetry_on,
+    );
+    assert!(
+        priors.join("priors.meta.json").is_file(),
+        "the control run refreshed nothing - the check above proves nothing: {out}\n{err}"
+    );
+}

@@ -11,14 +11,16 @@
 //! (0.2.16) Read-only is an ALLOW list, measured on Vibe 3.2.1: the argv names the only tool
 //! (`--enabled-tools read_file`, `--approval-policy ask`, no `--trust`), and the child gets its
 //! environment from [`vibe_child_env`] (the shared system allow list plus `MISTRAL_API_KEY` and
-//! Vibe's own `VIBE_*` settings - no other vendor's credential) with [`vibe_forced_env`] on top
-//! (MCP, connectors, sub-agents and background processes off, reads outside the worktree denied).
-//! `tree_check` still fails any modification to the worktree or `.collab`.
+//! `VIBE_HOME` - no other vendor's credential, no other inherited `VIBE_*` setting) with
+//! [`vibe_forced_env`] on top (MCP, connectors, sub-agents and background processes off, reads
+//! outside the worktree denied). `tree_check` still fails any modification to the worktree or
+//! `.collab`.
 //!
 //! The stream parser takes only COMMITTED assistant messages of the main session as the answer
 //! (one entry per id, the last version winning), counts as tool calls only the calls that read the
-//! repository, and splits the answer at the first sighting of each tool call, so a late status
-//! update of a known call never clears it.
+//! repository, and splits the answer at the first sighting of the last COMPLETED READ, so a late
+//! status update of a known call never clears it, and neither does a refused call or Vibe's own
+//! bookkeeping after the final message.
 
 use std::path::{Path, PathBuf};
 
@@ -59,25 +61,23 @@ pub struct VibeEngine {
 }
 
 /// The variables a vibe child inherits besides the shared system allow list
-/// ([`c3_core::claude::child_env_name_allowed`]): its own credential.
-pub const VIBE_CHILD_ENV_NAMES: [&str; 1] = ["MISTRAL_API_KEY"];
-/// The prefixes a vibe child inherits besides the shared ones: Vibe's own settings (`VIBE_HOME`,
-/// `VIBE_TOKEN_STORE`, the OIDC settings, config overrides). The host markers among them
-/// (`VIBE_SESSION`, ...) are still scrubbed by [`super::scrub_host_markers`], and the settings
-/// [`vibe_forced_env`] fixes override an inherited value of the same name.
-pub const VIBE_CHILD_ENV_PREFIXES: [&str; 1] = ["VIBE_"];
+/// ([`c3_core::claude::child_env_name_allowed`]): its own credential, and (0.2.16, F02-3) the one
+/// Vibe setting that says where its sign-in lives, `VIBE_HOME`. No other `VIBE_*` variable is
+/// passed: each is a config layer above the user's and the project's (a config tree with plugins,
+/// MCP servers or hooks, a tool list), so an inherited one could widen the reviewer; the settings
+/// [`vibe_forced_env`] fixes are set on top, as before.
+pub const VIBE_CHILD_ENV_NAMES: [&str; 2] = ["MISTRAL_API_KEY", "VIBE_HOME"];
 
 /// (0.2.16) Whether a variable of this process reaches a vibe child: the claude engine's allow
 /// list of system variables (`PATH`, `SystemRoot`, `USERPROFILE`, `APPDATA`, the proxy and CA
-/// settings, ...), [`VIBE_CHILD_ENV_NAMES`], [`VIBE_CHILD_ENV_PREFIXES`], and (test mode only) the
-/// test pass prefix. Everything else - other vendors' API keys, tokens, `GIT_ASKPASS` - stays out.
+/// settings, ...), [`VIBE_CHILD_ENV_NAMES`], and (test mode only) the test pass prefix.
+/// Everything else - other vendors' API keys, tokens, `GIT_ASKPASS`, (F02-3) every other `VIBE_*`
+/// variable - stays out.
 pub fn vibe_child_env_name_allowed(name: &str, pass_prefix: &str) -> bool {
-    let up = name.to_uppercase();
     c3_core::claude::child_env_name_allowed(name, "subscription", pass_prefix)
         || VIBE_CHILD_ENV_NAMES
             .iter()
             .any(|n| n.eq_ignore_ascii_case(name))
-        || VIBE_CHILD_ENV_PREFIXES.iter().any(|p| up.starts_with(p))
 }
 
 /// The WHOLE environment of a vibe child over the parent's variables `vars` (an allow list, like
@@ -539,14 +539,14 @@ pub struct VibeEvents {
     /// completed as a file read, file search or shell command (see `effect_reads`). Denied,
     /// failed, cancelled and skipped calls and Vibe's own bookkeeping are not counted.
     pub tool_calls: usize,
-    /// Every distinct tool call of the main session, whatever its kind or state (the answer is
-    /// split at the last of them).
+    /// Every distinct tool call of the main session, whatever its kind or state.
     pub effects: usize,
     /// Why the stream is malformed (`''` when well-formed).
     pub malformed: String,
     /// The committed assistant text of the main session across the whole stream.
     pub text: String,
-    /// The committed assistant text after the first sighting of the last tool call.
+    /// The committed assistant text after the first sighting of the last COMPLETED READ (all of
+    /// it when there was none); in a cut stream, after a call still in flight too (F02-4).
     pub final_text: String,
     /// The main session's `sessionId` (the first one in the stream; `''` when none).
     pub session: String,
@@ -715,9 +715,17 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
             }
         }
     }
-    let last_effect = items
-        .iter()
-        .rposition(|it| matches!(it, VibeItem::Effect { .. }));
+    // (0.2.16, F02-4) The answer is the committed text after the last COMPLETED READ: a denied,
+    // failed, cancelled or skipped call, or Vibe's own bookkeeping (a todo, a tool discovery), after
+    // the final message read nothing, so it does not void the answer. A call keeps the place it was
+    // first seen at (W2a-5). In a cut stream (a killed turn, its salvage) a call still in flight
+    // splits it too: the text before it was written before its result came.
+    let split_at = items.iter().rposition(|it| match it {
+        VibeItem::Effect { status, kind, name } => {
+            effect_reads(kind, name, status) || (allow_partial_last && !effect_closed(status))
+        }
+        VibeItem::Message { .. } => false,
+    });
     for (at, it) in items.iter().enumerate() {
         match it {
             VibeItem::Effect { status, kind, name } => {
@@ -728,7 +736,7 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
             }
             VibeItem::Message { text, keep: true } => {
                 r.text.push_str(text);
-                if last_effect.is_none_or(|l| at > l) {
+                if split_at.is_none_or(|l| at > l) {
                     r.final_text.push_str(text);
                 }
             }
@@ -1051,8 +1059,8 @@ fn fail(o: &mut VibeTurn, why: &str, class: &str, texts: &[String]) {
 // --------------------------------------------------------------------------- salvage
 
 /// Salvage the final assistant answer of a killed turn: the committed text of the main session
-/// after the last tool call (all of it when there was none), read by the same pass as a finished
-/// turn ([`read_vibe_events`]).
+/// after the last completed read or the call still in flight (all of it when there was none),
+/// read by the same pass as a finished turn ([`read_vibe_events`]).
 pub fn vibe_salvage(events_text: &str) -> Option<String> {
     let e = read_vibe_events(events_text, true);
     let chosen = if e.effects > 0 { e.final_text } else { e.text };
@@ -1258,6 +1266,62 @@ mod tests {
         assert_eq!(e.final_text, "The answer is 42.");
     }
 
+    // (0.2.16, F02-4; Muse's RC2) only a COMPLETED READ splits the answer: the final message
+    // followed by Vibe's bookkeeping (a todo), a denied shell call and a cancelled read is kept,
+    // and the draft before the read is not. A call still in flight splits a cut stream only.
+    #[test]
+    fn a_trailing_call_that_reads_nothing_does_not_void_the_answer() {
+        const TRAILING: &str = include_str!("fixtures/vibe_trailing_effect.events.jsonl");
+        let e = read_vibe_events(TRAILING, false);
+        assert!(e.malformed.is_empty(), "{}", e.malformed);
+        assert_eq!(e.effects, 4);
+        assert_eq!(e.tool_calls, 1);
+        assert_eq!(
+            e.text,
+            r#"I will read the file first. {"verdict":"ADVISE"}"#
+        );
+        assert_eq!(e.final_text, r#"{"verdict":"ADVISE"}"#);
+        let t = vibe_turn_outcome(&e, None, 0, "", "");
+        assert!(t.ok, "{}", t.outcome);
+        assert_eq!(t.reply, r#"{"verdict":"ADVISE"}"#);
+        assert!(t.structured);
+        assert_eq!(
+            vibe_salvage(TRAILING).as_deref(),
+            Some(r#"{"verdict":"ADVISE"}"#)
+        );
+
+        // no completed read at all: every committed message is the answer
+        let refused = [
+            msg("m0", SID, "looks fine", ""),
+            effect("e1", "c1", "shell", "file_system.bash", "failed"),
+            effect("e2", "c2", "todo", "todo", "completed"),
+        ]
+        .join("\n");
+        let t = vibe_turn_outcome(&read_vibe_events(&refused, false), None, 0, "", "");
+        assert!(t.ok, "{}", t.outcome);
+        assert_eq!(t.reply, "looks fine");
+
+        // a read with nothing after it still has no answer
+        let unanswered = [
+            msg("m0", SID, "I will read it. ", ""),
+            effect("e1", "c1", "file_read", "read_file", "completed"),
+            effect("e2", "c2", "todo", "todo", "completed"),
+        ]
+        .join("\n");
+        let t = vibe_turn_outcome(&read_vibe_events(&unanswered, false), None, 0, "", "");
+        assert!(!t.ok);
+        assert!(t.outcome.contains("produced no answer"), "{}", t.outcome);
+
+        // a killed turn cut while its read was in flight salvages no draft
+        let cut = [
+            msg("m0", SID, "I will read it. ", ""),
+            effect("e1", "c1", "file_read", "read_file", "running"),
+        ]
+        .join("\n");
+        assert_eq!(vibe_salvage(&cut), None);
+        assert_eq!(read_vibe_events(&cut, false).final_text, "I will read it. ");
+    }
+
     // (W2a-6) `cancelled` and `skipped` are terminal: they close the tool call in flight, so a
     // stall cut does not wait on a call that never runs.
     #[test]
@@ -1322,9 +1386,10 @@ mod tests {
     }
 
     // (0.2.16) the vibe child's environment is an allow list: the system variables, its own
-    // credential and Vibe's settings - never another vendor's key, a token or git's askpass.
+    // credential and VIBE_HOME - never another vendor's key, a token, git's askpass or (F02-3,
+    // Muse's RC1) any other inherited VIBE_* setting.
     #[test]
-    fn the_child_env_keeps_only_system_mistral_and_vibe_variables() {
+    fn the_child_env_keeps_only_system_mistral_and_vibe_home() {
         let parent = vars(&[
             "PATH",
             "SystemRoot",
@@ -1332,8 +1397,11 @@ mod tests {
             "APPDATA",
             "HTTPS_PROXY",
             "MISTRAL_API_KEY",
-            "VIBE_HOME",
-            "vibe_token_store",
+            "vibe_home",
+            "VIBE_SOMETHING",
+            "VIBE_TOKEN_STORE",
+            "VIBE_ENABLE_MCP",
+            "VIBE_ACTIVE_MODEL",
             "ZAI_API_KEY",
             "ALIBABA_API_KEY",
             "MINIMAX_API_KEY",
@@ -1355,12 +1423,15 @@ mod tests {
             "USERPROFILE",
             "APPDATA",
             "MISTRAL_API_KEY",
-            "VIBE_HOME",
-            "vibe_token_store",
+            "vibe_home",
         ] {
             assert!(got.contains(&keep), "{keep} missing from {got:?}");
         }
         for drop in [
+            "VIBE_SOMETHING",
+            "VIBE_TOKEN_STORE",
+            "VIBE_ENABLE_MCP",
+            "VIBE_ACTIVE_MODEL",
             "ZAI_API_KEY",
             "ALIBABA_API_KEY",
             "MINIMAX_API_KEY",
@@ -1383,6 +1454,7 @@ mod tests {
         let env = vibe_child_env_from(&parent, "FAKE_VIBE_");
         assert!(names(&env).contains(&"FAKE_VIBE_REPLY"));
         assert!(!names(&env).contains(&"ZAI_API_KEY"));
+        assert!(!names(&env).contains(&"VIBE_SOMETHING"));
     }
 
     // (0.2.16, W2a-8) vibe has no schema flag, so its spec takes the schema in the prompt only - a

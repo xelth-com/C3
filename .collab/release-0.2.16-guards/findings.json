@@ -1,0 +1,555 @@
+{
+    "task_id":  "release-0.2.16-guards",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/findings.rs",
+                                               "line":  65
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/snapshot.rs",
+                                               "line":  52
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  401
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/update.rs",
+                                               "line":  25
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/init.rs",
+                                               "line":  33
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/index.rs",
+                                               "line":  207
+                                           }
+                                       ],
+                         "claim":  "c3 findings --id/--status and --rate, c3 snapshot when .c3 already exists, c3 update --apply, c3 init, and c3 index build/rebuild never call run_refusal, so a reviewer or worker child with C3_CHILD set can still write project state or start an install.",
+                         "trigger":  "C3_CHILD=1 and C3_CHILD_ROLE=worker (or reviewer), in a repo that already has .c3/ for snapshot, then c3 findings --id/--status or --rate, c3 snapshot, c3 update --apply, c3 init, or c3 index build.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/findings.rs:65",
+                                              "observation":  "run() calls findings_tool::run with no child check; findings_tool writes the findings file and ratings."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:401",
+                                              "observation":  "ensure() in a child returns the existing .c3 directory and only errors when that folder is missing, so snapshot can write into it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/update.rs:25",
+                                              "observation":  "run_apply is dispatched with no refuse_in_child; it cargo-installs and can fast-forward C3_SOURCE_CHECKOUT."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/init.rs:33",
+                                              "observation":  "init::run is called with no child guard."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/index.rs:207",
+                                              "observation":  "Build and Rebuild call build() with no child guard."
+                                          }
+                                      ],
+                         "verification":  "With C3_CHILD=1 and an existing .c3/, run c3 findings --task t --id F01-1 --status rejected --note x and c3 snapshot; confirm the findings file and a new snapshot appear.",
+                         "remedy":  "Call run_refusal at the start of findings mutations, snapshot, update --apply, init, and index build/rebuild, leaving the read-only forms (--list, --stats, update without --apply, index query/stats) alone.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review.md",
+                                        "thread":  "01a2566b-eed3-7ac2-8199-4e1e6025b690",
+                                        "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                        "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T17:17:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T18:27:13+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "refuse_in_child at the start of every writing form: findings moves and ratings, snapshot (all forms), update --apply, init, index build/rebuild/embed; reading forms kept. Tests in child_guard.rs (worker and reviewer roles).",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/setup/branches.rs",
+                                               "line":  1394
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/branches.rs",
+                                               "line":  1632
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/doctor.rs",
+                                               "line":  121
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  283
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  2077
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/repo_models.rs",
+                                               "line":  963
+                                           }
+                                       ],
+                         "claim":  "branches --set/--clear/--close/--default, doctor --fix, and c3 hook test only in_c3_child(), so inside a throwaway reviewer worktree with C3_CHILD unset they still write git config or repo files, and the hook can spawn c3 maintain --run as role maintenance with cwd outside the worktree, which run_refusal then allows.",
+                         "trigger":  "cwd inside a directory named c3-kimi-wt- plus 32 hex with a .git file, C3_CHILD unset, then c3 branches --set, c3 doctor --fix, or c3 hook while a maintenance pass is due.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/branches.rs:1394",
+                                              "observation":  "refuse_in_child returns only when in_c3_child() is true; set_state, clear_state, record_unknown, and close_branch use that check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:283",
+                                              "observation":  "Every host path returns early only when in_c3_child() is true; otherwise collect_lines runs repo_models::hook_line and maintain::hook_line."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs:2077",
+                                              "observation":  "spawn_detached_pass starts maintain --run with cwd equal to the codex-home state dir, and detached_environment sets C3_CHILD_ROLE=maintenance."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mod.rs:166",
+                                              "observation":  "run_refusal allows role maintenance when cwd is not a throwaway worktree."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "git worktree .git file",
+                                              "observation":  "A linked worktree shares the main repository config, so branches --set from the worktree writes that config."
+                                          }
+                                      ],
+                         "verification":  "In a throwaway worktree with C3_CHILD unset, run c3 branches --set and c3 hook with a due pass; confirm branch.\u003cname\u003e.description changes or a maintain --run child appears.",
+                         "remedy":  "Replace these in_c3_child() checks with run_refusal(), and do not spawn the detached maintenance pass when run_refusal() is set.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review.md",
+                                        "thread":  "01a2566b-eed3-7ac2-8199-4e1e6025b690",
+                                        "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                        "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T17:17:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T18:27:14+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "New helper engines::child_or_reviewer_worktree() (a child of any role, or cwd inside a throwaway reviewer worktree) at branches (3 sites), doctor --fix, hook (6 sites), repo_models (2), ci_check, state_dir (4), maintain::hook_line; mcp keeps in_c3_child because child_context_from adds the worktree check. Tests: branches --set, doctor --fix and three hooks inside a throwaway worktree with the mark unset.",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "proposed",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mod.rs",
+                                               "line":  166
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/kimi.rs",
+                                               "line":  100
+                                           }
+                                       ],
+                         "claim":  "A child with a shell defeats the environment guard by unsetting C3_CHILD or setting C3_CHILD_ROLE=maintenance. The worktree check does not apply to c3 work or to a codex workspace-write reviewer, because they run in the real checkout, and inside a throwaway worktree it ends as soon as the process cds to the main worktree named by the .git gitdir line.",
+                         "trigger":  "From a c3 work worker or a workspace-write codex shell, run C3_CHILD_ROLE=maintenance c3 consult or c3 manifest. From a throwaway worktree, read .git, cd to the main worktree, and run the same.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mod.rs:161-176",
+                                              "observation":  "Role maintenance with C3_CHILD set returns None from run_refusal_from unless throwaway_worktree_of(cwd) matches. Values 0, false, off, and no clear the mark."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/kimi.rs:100-105",
+                                              "observation":  "is_throwaway_worktree checks only the directory name and that .git is a file. It does not read gitdir or treat the main checkout as inside the guard."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:14-16",
+                                              "observation":  "kimi always, --rev, and some claude purposes get a throwaway worktree; a normal codex workspace-write turn and c3 work do not."
+                                          }
+                                      ],
+                         "verification":  "RC3: from the main worktree, C3_CHILD=1 C3_CHILD_ROLE=maintenance c3 manifest --file ROADMAP.md --action replace_file --content x must be refused and is not today.",
+                         "remedy":  "Do not honor C3_CHILD_ROLE=maintenance unless the process was spawned by C3 with a check the shell cannot rewrite (for example a nonce file created outside the child sandbox). Treat the main worktree resolved from the throwaway .git gitdir as inside the same refusal.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review.md",
+                                        "thread":  "01a2566b-eed3-7ac2-8199-4e1e6025b690",
+                                        "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                        "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T17:17:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T18:27:19+01:00",
+                                             "status":  "proposed",
+                                             "by":  "coordinator",
+                                             "note":  "Valid, not fixed in 0.2.16: the mark is an environment variable, so a child with a shell can drop it or claim role maintenance. Documented as a known limit (CHANGELOG, README, docs/hosts.md, doc comment of run_refusal). The fix needs process lineage; planned with the tree-kill-by-lineage work (TECH_DEBT).",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/kimi.rs",
+                                               "line":  103
+                                           }
+                                       ],
+                         "claim":  "The worktree guard false-positives on any directory whose name starts with c3-kimi-wt- and whose .git entry is a file, and false-negatives on a case difference, because the prefix compare is case-sensitive and is not the 32-hex is_throwaway_name rule.",
+                         "trigger":  "A linked worktree named c3-kimi-wt-notes, or the same C3 worktree renamed to C3-KIMI-WT- plus 32 hex on Windows, then any guarded c3 command.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/kimi.rs:100-105",
+                                              "observation":  "Match is starts_with(THROWAWAY_WORKTREE_PREFIX) and symlink_metadata(.git).is_file(). No temp-directory test and no hex-length test."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/branches.rs:865",
+                                              "observation":  "is_throwaway_name requires the prefix plus exactly 32 lower-case hex digits, and the run guard does not call it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/child_guard.rs:278",
+                                              "observation":  "The integration worktree is created under a scratch folder, not the temp root, and the test expects a refusal, confirming the guard is not limited to temp."
+                                          }
+                                      ],
+                         "verification":  "RC4: c3 consult in c3-kimi-wt-notes must not refuse, and the upper-case name must refuse. Today the notes name refuses and the upper-case name does not.",
+                         "remedy":  "Use is_throwaway_name with an ASCII case-insensitive prefix, and require the .git entry to be a regular gitdir file. Keep the ancestor walk and canonicalize.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review.md",
+                                        "thread":  "01a2566b-eed3-7ac2-8199-4e1e6025b690",
+                                        "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                        "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T17:17:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T18:27:15+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "is_throwaway_worktree requires the full name (prefix + exactly 32 hex, ASCII case-insensitive) and a .git file that is not a link. Tests: c3-kimi-wt-notes is not a reviewer worktree, the upper-case name is.",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/zcode.rs",
+                                               "line":  200
+                                           }
+                                       ],
+                         "claim":  "sweep_provider_leftovers deletes c3-zcode-prov-*.json older than 24 hours in the temp directory and the private folder, including a provider file a turn that is still running still expects Z Code to poll.",
+                         "trigger":  "One zcode turn holds its provider file for more than 24 hours (or the clock jumps forward), and another process starts a zcode turn, which sweeps once.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/zcode.rs:155-207",
+                                              "observation":  "PROVIDER_LEFTOVER_AGE is 24 hours. Files whose mtime is older are remove_file\u0027d. The sweep runs at the start of every process\u0027s first TempZcodeProviderConfig::create, over temp and the private dir. Nothing skips a file another live turn still has."
+                                          }
+                                      ],
+                         "verification":  "Set a c3-zcode-prov-*.json mtime to 25 hours ago, keep it open, and start another zcode provider create in a second process. The file is removed.",
+                         "remedy":  "Skip files newer than the oldest live turn, or record the owning pid beside the file and delete only when that pid is dead. A turn longer than the age should touch the file or be excluded by an open-handle check.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review.md",
+                                        "thread":  "01a2566b-eed3-7ac2-8199-4e1e6025b690",
+                                        "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                        "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T17:17:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T18:27:18+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "A turn is bounded far below 24 h (2400 s + 900 s); only a clock jump can delete a live turn\u0027s file and the cost is one failed turn. Recorded in TECH_DEBT.",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2584
+                                           }
+                                       ],
+                         "claim":  "ensure_private_dir creates parent directories with create_dir_all and never rejects a symlink or junction in those parents, so zcode-prov can be created outside the codex home. The new directory and file still get an owner-only DACL or mode, which should stop another account reading the key; the owner of the redirected parent can replace the directory before Z Code opens the path.",
+                         "trigger":  "CODEX_HOME/c3 is a junction or symlink to a directory another account can rename, then a zcode turn writes the provider file.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:2583-2589",
+                                              "observation":  "The parent is create_dir_all. Only the final directory is passed to private::make_dir, which rejects a link at that final path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:2847-2862",
+                                              "observation":  "CreateFileW passes a protected owner-only DACL and bInheritHandle 0, so the file itself is not left inheritable and is not created world-readable."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "Windows junction follow of CreateDirectoryW",
+                                              "observation":  "Not executed. Intermediate reparse points are assumed to be followed, which is the usual CreateDirectoryW behavior."
+                                          }
+                                      ],
+                         "verification":  "Point CODEX_HOME/c3 at a junction to a second account\u0027s writable directory, create a provider file, and check that the other account cannot read the file and can rename the private directory.",
+                         "remedy":  "Open each path component without following links, the same way the worktree claim does, and refuse a reparse point anywhere under the codex home before creating zcode-prov.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review.md",
+                                        "thread":  "01a2566b-eed3-7ac2-8199-4e1e6025b690",
+                                        "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                        "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T17:17:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T18:27:19+01:00",
+                                             "status":  "proposed",
+                                             "by":  "coordinator",
+                                             "note":  "Valid, deferred: ensure_private_dir checks only the final folder; opening each parent component without following links is recorded in TECH_DEBT. The key file\u0027s own DACL still holds.",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-7",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1281
+                                           }
+                                       ],
+                         "claim":  "c3 consult --status is allowed inside a child and still starts refresh_priors_in_background when telemetry is on, which is the default, writing the user priors cache under the codex home.",
+                         "trigger":  "C3_CHILD=1, CODEX_CONSULT_TELEMETRY unset or on, c3 consult --task t --status.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:1281-1292",
+                                              "observation":  "real is telemetry enabled and not dry_run. Status is not dry_run, so the background priors refresh starts before run_inner returns to detach::query."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/child_guard.rs:97",
+                                              "observation":  "The CLI child-guard fixture sets CODEX_CONSULT_TELEMETRY=off, so this write is not what that test observes."
+                                          }
+                                      ],
+                         "verification":  "With telemetry left on and C3_CHILD=1, run c3 consult --task t --status and see whether \u003ccodex home\u003e/c3/priors is created or updated.",
+                         "remedy":  "Skip refresh_priors_in_background when the invocation is only --status or when run_refusal() is set.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review.md",
+                                        "thread":  "01a2566b-eed3-7ac2-8199-4e1e6025b690",
+                                        "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                        "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T17:17:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "717d8f4c215d301e80384e81953bec492b4736b26d53f4f72760d23d81449b57"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T18:27:17+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "consult --status/--wait/--kick and any run where the helper is true skip the priors refresh and the first-run notice. Test with a control run that does create the priors folder.",
+                                             "evidence":  "",
+                                             "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
+                                             "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "3d6c0ad1-c092-4a9e-935f-22665ef401c1",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T17:10:40+01:00",
+                        "useful":  "yes",
+                        "note":  "Seven findings, six confirmed against the code; four fixed in 0.2.16, two deferred with a record, one wontfix.",
+                        "when":  "2026-12-08T18:27:20+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796750840
+                    }
+                ]
+}

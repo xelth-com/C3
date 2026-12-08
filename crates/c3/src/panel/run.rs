@@ -418,7 +418,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     let coordinator_lab_line = if o.model.is_empty() && plan::coordinator_lab_rule_on() {
         plan::apply_coordinator_lab_rule(
             &mut members,
-            &plan::coordinator_lab(&coordinator),
+            &plan::coordinator_lab_in(&coordinator, &roster.entries),
             &required.positions,
             "--require",
         )
