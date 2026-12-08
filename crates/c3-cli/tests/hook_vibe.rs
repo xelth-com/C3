@@ -389,6 +389,9 @@ fn the_plugin_wires_vibe_over_the_shared_skills_without_duplicating_them() {
     assert_eq!(mcp["mcpServers"]["c3"]["type"], "stdio");
     assert_eq!(mcp["mcpServers"]["c3"]["command"], "c3");
     assert_eq!(mcp["mcpServers"]["c3"]["args"], json!(["mcp"]));
+    // Vibe injects VIBE_SESSION only into host shell commands, not into stdio MCP server
+    // processes, so the server names its coordinator host explicitly.
+    assert_eq!(mcp["mcpServers"]["c3"]["env"]["C3_HOST"], "vibe");
 
     // the shared skills are referenced, never duplicated: one skills tree, no copy under
     // .vibe-plugin

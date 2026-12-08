@@ -1,0 +1,390 @@
+{
+    "task_id":  "vibe-host-diff",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/.vibe-plugin/mcp.json",
+                                               "line":  1
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  230
+                                           }
+                                       ],
+                         "claim":  "plugin/.vibe-plugin/mcp.json does not set env.C3_HOST = \"vibe\" (unlike Codex\u0027s config in docs/hosts.md), so if Vibe only injects VIBE_SESSION into host shell commands and not stdio MCP server processes, c3 tools invoked through c3 mcp will detect coordinator.host as \"unknown\" and emit the default Claude waiting notice and /compact hint instead of Vibe\u0027s.",
+                         "trigger":  "Invoking c3_consult or c3_panel through the c3 stdio MCP server launched by Vibe\u0027s mcp.json when Vibe does not forward VIBE_SESSION to MCP child processes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/.vibe-plugin/mcp.json:1-10",
+                                              "observation":  "Declares command \"c3\" and args [\"mcp\"] with no \"env\" block."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:230-232",
+                                              "observation":  "Vibe host detection relies solely on non-empty VIBE_SESSION when C3_HOST is unset."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/vibe-host-diff/handoffs/01-vibe-diff-review.md:38",
+                                              "observation":  "States VIBE_SESSION_ENV = {\"VIBE_SESSION\": \"1\"} is injected into every host shell command; MCP child env inheritance is not shown."
+                                          }
+                                      ],
+                         "verification":  "Inspect the environment inherited by c3 mcp (or check coordinator.host from a dry-run/consult via Vibe MCP) inside a live Vibe 3.2.1 session.",
+                         "remedy":  "Verify in a live Vibe session whether c3 mcp inherits VIBE_SESSION=1; if not (and mcp.schema.json permits env), add \"env\": {\"C3_HOST\": \"vibe\"} to plugin/.vibe-plugin/mcp.json or document setting C3_HOST=vibe.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-gemini-diff.md",
+                                        "thread":  "b66aa4a9-8353-42b2-81cd-3c5732245ff2",
+                                        "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                        "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T03:08:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T03:29:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed: plugin/.vibe-plugin/mcp.json now sets env.C3_HOST=vibe; hook_vibe.rs asserts it; vibe 3.2.1 source shows VIBE_SESSION_ENV is injected only into shell-command envs (core/utils/shell.py, app_server/_runtime.py:2836), not MCP stdio servers",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "1f69b88d2c1b413b157fd8f82905d622c6749a41c3938f4fb0b7eb15466f511a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  93
+                                           }
+                                       ],
+                         "claim":  "plugin/skills/coordinate/SKILL.md lists only VIBE_SESSION / VIBE_APP_SERVER_BIN / VIBE_INVOCATION_BIN under the coordinator record scrub summary, omitting VIBE_APP_SERVER_CMD, VIBE_APP_SERVER_CWD, and VIBE_SETUP_ENTRYPOINT that HOST_MARKER_NAMES removes.",
+                         "trigger":  "Reading plugin/skills/coordinate/SKILL.md for the complete list of scrubbed Vibe environment variables.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:93-94",
+                                              "observation":  "Names VIBE_SESSION / VIBE_APP_SERVER_BIN / VIBE_INVOCATION_BIN."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:97-102",
+                                              "observation":  "HOST_MARKER_NAMES includes VIBE_SESSION, VIBE_APP_SERVER_BIN, VIBE_APP_SERVER_CMD, VIBE_APP_SERVER_CWD, VIBE_INVOCATION_BIN, and VIBE_SETUP_ENTRYPOINT."
+                                          }
+                                      ],
+                         "verification":  "Compare plugin/skills/coordinate/SKILL.md:93-94 against crates/c3-core/src/host.rs:97-102 while confirming SKILL.md stays \u003c= 24000 bytes.",
+                         "remedy":  "Optionally write VIBE_SESSION / VIBE_APP_SERVER_* / VIBE_INVOCATION_BIN / VIBE_SETUP_ENTRYPOINT if byte budget permits, or leave as-is since docs/hosts.md:31 documents the full list.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-gemini-diff.md",
+                                        "thread":  "b66aa4a9-8353-42b2-81cd-3c5732245ff2",
+                                        "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                        "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T03:08:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T03:29:29+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "SKILL.md stays within Antigravity\u0027s 24,000-byte load limit (23,994 bytes); the full six-name list is documented in docs/hosts.md",
+                                             "evidence":  "",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "1f69b88d2c1b413b157fd8f82905d622c6749a41c3938f4fb0b7eb15466f511a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/compat_wave5.rs",
+                                               "line":  837
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  899
+                                           }
+                                       ],
+                         "claim":  "VIBE_SETUP_ENTRYPOINT is scrubbed by HOST_MARKER_NAMES and covered in host::tests::markers_and_kept and scrub_markers.rs, but is omitted from the integration test vibe_markers_record_host_and_scrub_only_session_identity in compat_wave5.rs and from vibe_not_hints in host.rs.",
+                         "trigger":  "Auditing end-to-end test coverage of every individual Vibe marker in child_env_scrubbed and host detection negative cases.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/compat_wave5.rs:802-848",
+                                              "observation":  "Seeds and asserts VIBE_SESSION, VIBE_APP_SERVER_BIN/CMD/CWD, and VIBE_INVOCATION_BIN without VIBE_SETUP_ENTRYPOINT."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:899-910",
+                                              "observation":  "vibe_not_hints checks VIBE_APP_SERVER_* and VIBE_INVOCATION_BIN without VIBE_SETUP_ENTRYPOINT."
+                                          }
+                                      ],
+                         "verification":  "Check crates/c3-core/src/host.rs:899-910 and crates/c3-cli/tests/compat_wave5.rs:802-848 against HOST_MARKER_NAMES.",
+                         "remedy":  "Add \"VIBE_SETUP_ENTRYPOINT\" to vibe_not_hints in crates/c3-core/src/host.rs and to vibe_markers_record_host_and_scrub_only_session_identity in crates/c3-cli/tests/compat_wave5.rs.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-gemini-diff.md",
+                                        "thread":  "b66aa4a9-8353-42b2-81cd-3c5732245ff2",
+                                        "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                        "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T03:08:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T03:29:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed: VIBE_SETUP_ENTRYPOINT seeded+asserted in compat_wave5 vibe_markers test and in host.rs vibe_not_hints; cargo test -p c3-core -p c3 + compat_wave5 green (re-run after the fix)",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "1f69b88d2c1b413b157fd8f82905d622c6749a41c3938f4fb0b7eb15466f511a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  99
+                                           }
+                                       ],
+                         "claim":  "VIBE_WAITING_RULE is a single non-cfg constant asserting a --detach child \u0027outlives its command and ends with the Vibe app\u0027 on every platform, but on Unix the detached child runs in its own process group and is not killed when the Vibe app exits; the rule injected into every Unix vibe session contradicts the platform-split VIBE_WAITING_NOTICE the same binary prints.",
+                         "trigger":  "`c3 hook --host vibe` on Linux/macOS (or any Unix vibe coordinator reading the injected rule), then a --detach run whose lifetime the coordinator assumes ends with the app.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:99",
+                                              "observation":  "VIBE_WAITING_RULE (no #[cfg]) says \u0027A --detach child outlives its command and ends with the Vibe app\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:109-110",
+                                              "observation":  "The #[cfg(not(windows))] VIBE_WAITING_NOTICE instead says the child \u0027survives this command\u0027s exit (it runs in its own process group)\u0027 and makes no ends-with-app claim."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:1031-1037",
+                                              "observation":  "Unix spawn uses cmd.process_group(0): \u0027a Ctrl-C or a group kill aimed at the foreground never reaches the background\u0027 — an app-exit group kill does not reach the detached child."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/hook/mod.rs:68 (ZCODE_WAITING_RULE)",
+                                              "observation":  "The wording copies the pre-existing Z Code rule\u0027s unconditional \u0027ends with the Z Code app\u0027 claim; the Windows-only Job evidence (brief probe) does not support it on Unix. Whether Vibe on Unix individually kills tracked child PIDs at app exit is unverified."
+                                          }
+                                      ],
+                         "verification":  "On a Unix vibe session run `printf \u0027{}\u0027 | c3 hook --host vibe` and observe the emitted rule still claims \u0027ends with the Vibe app\u0027; optionally confirm actual lifetime with RC3 (detach, quit app, ps the child).",
+                         "remedy":  "Cfg-split VIBE_WAITING_RULE like the notice, or soften the clause to \u0027on Windows it ends with the Vibe app\u0027s kill-on-close Job; on Unix it keeps running in its own process group\u0027 (and apply the same fix to the copied ZCODE_WAITING_RULE wording).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-alibaba-diff.md",
+                                        "thread":  "54f8eea9-a7fc-4b85-8d74-21a149056456",
+                                        "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                        "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T03:16:55+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T03:29:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed: VIBE_WAITING_RULE is now cfg-split (Windows: ends with the app\u0027s kill-on-close Job; Unix: own process group); hook/mod.rs test asserts the platform wording; cargo test -p c3 hook:: green",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "1f69b88d2c1b413b157fd8f82905d622c6749a41c3938f4fb0b7eb15466f511a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  211
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  13
+                                           }
+                                       ],
+                         "claim":  "The coordinate skill\u0027s per-host intro paragraphs (lines 13-21) and \u0027Worker-tier contract\u0027 section (lines 211-223) name Codex, Antigravity, Kimi, Qwen, Muse and Z Code but no Vibe (or Grok) paragraph, so a Vibe coordinator gets waiting means (line 64) but no worker-tier guidance in the skill itself.",
+                         "trigger":  "A Vibe coordinator reads the coordinate skill to decide how to run workers; the hook\u0027s waiting rule covers waiting but not worker tiers.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:13-21,64,211-223",
+                                              "observation":  "Vibe appears only in the host list (line 11) and the \u0027In Vibe\u0027 waiting bullet (line 64); the worker-tier section has no Vibe entry. Grok is equally absent — a pre-existing pattern, not a regression of this diff."
+                                          }
+                                      ],
+                         "verification":  "Read the \u0027Worker-tier contract\u0027 section and confirm no Vibe/Grok paragraph; compare with the \u0027In Vibe\u0027 waiting bullet that was added.",
+                         "remedy":  "Add one line per host, e.g. \u0027In Vibe (and Grok): workers are `c3 work` or the host\u0027s subagents; the named Claude Code tiers do not exist there.\u0027, keeping the file under 24000 bytes (RC1).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-alibaba-diff.md",
+                                        "thread":  "54f8eea9-a7fc-4b85-8d74-21a149056456",
+                                        "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                        "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T03:16:55+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "d5bf204679939bdede2e0071110018282d7a89848fa8e449731af973ea3ec6a0"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T03:29:30+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed: \u0027In Vibe\u0027 worker-tier line added to plugin/skills/coordinate/SKILL.md; file is 23,994 bytes \u003c= 24,000",
+                                             "base_commit":  "c19b44b5c0b097f7545009527bcd75ad6007ede7",
+                                             "tree_sha256":  "1f69b88d2c1b413b157fd8f82905d622c6749a41c3938f4fb0b7eb15466f511a"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "9b6b4ea2-619f-42ff-9daa-09ab8178973a",
+                        "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-hydrogen-high",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T03:05:09+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-08T03:29:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796696992
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "1812c746-3c76-4042-a3d4-ea1394b86d62",
+                        "lineage":  "alibaba-claude :: qwen4-max [claude]",
+                        "provider":  "alibaba-claude",
+                        "model":  "qwen4-max",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T03:05:10+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-08T03:29:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796696992
+                    }
+                ]
+}

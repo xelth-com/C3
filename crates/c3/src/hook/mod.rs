@@ -95,8 +95,12 @@ pub const GROK_WAITING_NOTICE: &str = "waiting rule (Grok): prefer running c3 co
 /// starts a turn in the idle session, so run without `--detach` and end the turn. A `--detach`
 /// child is not such a process. Vibe's `/compact` (and auto-compaction) never re-fires
 /// `session_start` (its sources are `startup` / `resume` / `clear` / `fork`), so the hook cannot
-/// rehydrate after it.
-pub const VIBE_WAITING_RULE: &str = "c3: WAITING RULE (Vibe host). Run c3 consult / c3 work without --detach as a background shell command (background = true) and end your turn - Vibe wakes you when it ends. A --detach child outlives its command and ends with the Vibe app: come back with --status or run --wait as a background command. /compact does not re-run session_start. Do not poll or set cache-warming timers.";
+/// rehydrate after it. The rule is platform-split like the notice: on Windows the child's
+/// kill-on-close Job (app-level) ends it; on Unix it runs in its own process group and survives.
+#[cfg(windows)]
+pub const VIBE_WAITING_RULE: &str = "c3: WAITING RULE (Vibe host). Run c3 consult / c3 work without --detach as a background shell command (background = true) and end your turn - Vibe wakes you when it ends. A --detach child outlives its command and ends with the Vibe app's Job: come back with --status or run --wait as a background command. /compact does not re-run session_start. Do not poll or set cache-warming timers.";
+#[cfg(not(windows))]
+pub const VIBE_WAITING_RULE: &str = "c3: WAITING RULE (Vibe host). Run c3 consult / c3 work without --detach as a background shell command (background = true) and end your turn - Vibe wakes you when it ends. A --detach child survives this command's exit in its own process group: come back with --status or run --wait as a background command. /compact does not re-run session_start. Do not poll or set cache-warming timers.";
 /// (vibe host) The Vibe detach waiting notice printed by `c3 consult --detach` and
 /// `c3 work --detach` when the coordinator host is `vibe`. Measured live on Windows from a Vibe
 /// 3.2.1 shell command: the shell sits in a kill-on-close Job object that forbids breakaway
@@ -1184,6 +1188,14 @@ mod tests {
         assert!(VIBE_WAITING_RULE.contains("background = true"));
         assert!(!VIBE_WAITING_RULE.contains("ScheduleWakeup"));
         assert!(VIBE_WAITING_RULE.chars().count() <= MAX_LINE_CHARS);
+        // (F03-1) the rule is platform-split like the notice: only the Windows build claims the
+        // child ends with the app's Job; the Unix build names its own process group.
+        if cfg!(windows) {
+            assert!(VIBE_WAITING_RULE.contains("ends with the Vibe app"));
+        } else {
+            assert!(VIBE_WAITING_RULE.contains("its own process group"));
+            assert!(!VIBE_WAITING_RULE.contains("Vibe app"));
+        }
     }
 
     // (vibe host) The hook input Vibe sends (`cwd`, `source`, `session_id`, ...) read with the

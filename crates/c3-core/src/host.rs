@@ -901,6 +901,7 @@ mod tests {
             | "VIBE_APP_SERVER_CMD"
             | "VIBE_APP_SERVER_CWD"
             | "VIBE_INVOCATION_BIN"
+            | "VIBE_SETUP_ENTRYPOINT"
             | "VIBE_HOME"
             | "VIBE_TOKEN_STORE"
             | "VIBE_ACTIVE_MODEL"

@@ -4,7 +4,10 @@
     "c3": {
       "type": "stdio",
       "command": "c3",
-      "args": ["mcp"]
+      "args": ["mcp"],
+      "env": {
+        "C3_HOST": "vibe"
+      }
     }
   }
 }

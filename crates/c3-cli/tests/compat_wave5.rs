@@ -809,6 +809,7 @@ fn vibe_markers_record_host_and_scrub_only_session_identity() {
             ("VIBE_APP_SERVER_CMD", "app-server-cmd-marker"),
             ("VIBE_APP_SERVER_CWD", "C:\\app"),
             ("VIBE_INVOCATION_BIN", "invocation-marker"),
+            ("VIBE_SETUP_ENTRYPOINT", "setup-marker"),
             ("VIBE_HOME", "keep-home"),
             ("VIBE_TOKEN_STORE", "keep-token-store"),
             ("VIBE_ACTIVE_MODEL", "keep-model"),
@@ -820,6 +821,7 @@ fn vibe_markers_record_host_and_scrub_only_session_identity() {
     assert_eq!(o.status.code(), Some(0), "{t}");
     assert!(!t.contains("app-server-bin-marker"), "{t}");
     assert!(!t.contains("invocation-marker"), "{t}");
+    assert!(!t.contains("setup-marker"), "{t}");
     assert!(!t.contains("keep-key"), "{t}");
     assert!(!t.contains("keep-home"), "{t}");
     let p = e.repo.join(".collab").join("t").join("sessions.json");
@@ -840,6 +842,7 @@ fn vibe_markers_record_host_and_scrub_only_session_identity() {
         "VIBE_APP_SERVER_CMD",
         "VIBE_APP_SERVER_CWD",
         "VIBE_INVOCATION_BIN",
+        "VIBE_SETUP_ENTRYPOINT",
     ] {
         assert!(
             scrubbed.iter().any(|s| s == name),

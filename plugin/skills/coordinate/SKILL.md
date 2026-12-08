@@ -218,9 +218,11 @@ In Kimi Code: `.kimi-plugin/KIMI.md` and the SessionStart line give the waiting 
 
 In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
 
-In Muse: workers are `c3 work` or the host's own subagents; the named Claude Code tiers below do not exist there.
+In Muse: workers are `c3 work` or the host's own subagents; no Claude Code tiers there.
 
-In Z Code: the repository's `AGENTS.md` and the SessionStart context give the waiting means; workers are `c3 work` or the host's subagents (the Agent tool's worker tiers, where the operator has defined them).
+In Z Code: `AGENTS.md` and the SessionStart context give the waiting means; workers are `c3 work` or subagents (Agent tool tiers, if defined).
+
+In Vibe: the session-start line gives the waiting means; workers are `c3 work` or subagents.
 
 ### In Claude Code
 
