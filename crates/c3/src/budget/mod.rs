@@ -686,8 +686,9 @@ fn grok_unified_log_path() -> Option<PathBuf> {
 
 fn grok_log_windows(plan: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
     // (0.2.16, F02-1) a run in test mode reads no machine state of its own: the log only under an
-    // explicit GROK_HOME (a plan-less grok entry reads it too now, see [`credential_key`]).
-    if !fetch_allowed()
+    // explicit GROK_HOME (a plan-less grok entry reads it too now, see [`credential_key`]). A reading
+    // child reads it: a local file, nothing is asked or written.
+    if !machine_reads_allowed()
         && std::env::var("GROK_HOME")
             .map(|s| s.trim().is_empty())
             .unwrap_or(true)
@@ -1790,12 +1791,12 @@ thread_local! {
     pub(crate) static TEST_FETCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether a live read may reach the vendor. (0.2.16) A run in test mode (`CODEX_CONSULT_TEST_MODE`:
-/// the c3-cli tests, the harnesses) reads the cached windows only - it never sends a test's fake key
-/// to a vendor, nor the machine's real key, nor starts the machine's own `agy` / `muse` usage probe,
-/// nor reads the machine's own Grok log (an explicit `GROK_HOME` only) - unless
-/// `CODEX_CONSULT_TEST_BUDGET_NETWORK=on`. Outside test mode: always.
-fn fetch_allowed() -> bool {
+/// Whether this run may read the machine's own vendor state. (0.2.16) A run in test mode
+/// (`CODEX_CONSULT_TEST_MODE`: the c3-cli tests, the harnesses) reads the cached windows only - it
+/// never sends a test's fake key to a vendor, nor the machine's real key, nor starts the machine's
+/// own `agy` / `muse` usage probe, nor reads the machine's own Grok log (an explicit `GROK_HOME`
+/// only) - unless `CODEX_CONSULT_TEST_BUDGET_NETWORK=on`. Outside test mode: always.
+fn machine_reads_allowed() -> bool {
     #[cfg(test)]
     {
         TEST_FETCH.with(|c| c.get())
@@ -1806,6 +1807,53 @@ fn fetch_allowed() -> bool {
             || c3_core::test_hooks::hook("CODEX_CONSULT_TEST_BUDGET_NETWORK")
                 .is_some_and(|v| v.trim().eq_ignore_ascii_case("on"))
     }
+}
+
+/// (0.2.16, F06-1) Whether this process is a reviewer or worker child C3 started, or runs inside a
+/// throwaway reviewer worktree - the run guard's own condition ([`crate::engines::run_refusal`];
+/// C3's maintenance role outside such a worktree is not, the maintenance pass is C3's own process).
+/// There C3 reads what is cached and asks nobody: no vendor quota read, no cache or failure record
+/// written, no usage or sign-in probe started. Always `false` in c3's own unit tests, which may
+/// themselves run inside a C3 worker.
+pub fn in_reading_child() -> bool {
+    #[cfg(test)]
+    {
+        false
+    }
+    #[cfg(not(test))]
+    {
+        crate::engines::run_refusal().is_some()
+    }
+}
+
+/// Whether a live read may reach the vendor (or start the local usage probe) and write its cache:
+/// the machine's own state may be read ([`machine_reads_allowed`]) and (F06-1) this is no reading
+/// child ([`in_reading_child`]). When it may not, [`live_read`] uses the kept reading and writes
+/// nothing.
+fn fetch_allowed() -> bool {
+    fetch_allowed_from(machine_reads_allowed(), in_reading_child())
+}
+
+/// [`fetch_allowed`] over its two answers.
+fn fetch_allowed_from(machine_reads: bool, in_child: bool) -> bool {
+    machine_reads && !in_child
+}
+
+/// (0.2.16, F06-1) A vendor quota URL as this run sends it: in test mode only,
+/// `CODEX_CONSULT_TEST_BUDGET_BASE` (`http://127.0.0.1:<port>`, a test's loopback stub) replaces its
+/// scheme and host and keeps the path. Never honoured outside test mode.
+fn vendor_url(url: &str) -> String {
+    let Some(base) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_BUDGET_BASE")
+        .map(|b| b.trim().trim_end_matches('/').to_string())
+        .filter(|b| !b.is_empty())
+    else {
+        return url.to_string();
+    };
+    let path = url
+        .split_once("://")
+        .and_then(|(_, rest)| rest.find('/').map(|i| &rest[i..]))
+        .unwrap_or("/");
+    format!("{base}{path}")
 }
 
 /// What one live source read: its windows, and (0.2.16) the one-word class of its last failed
@@ -1949,7 +1997,7 @@ fn keyed_get(url: &str, token: &str, headers: &[(&str, &str)]) -> Result<String,
         .redirects(0)
         .build();
     let mut req = agent
-        .get(url)
+        .get(&vendor_url(url))
         .set("Authorization", &format!("Bearer {token}"));
     for (k, v) in headers {
         req = req.set(k, v);

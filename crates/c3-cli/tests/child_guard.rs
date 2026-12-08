@@ -885,3 +885,161 @@ fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
         "the control hook wrote no update cache - the checks above prove nothing: {out}"
     );
 }
+
+/// (0.2.16, F06-1) A loopback stand-in for the z.ai quota host (`CODEX_CONSULT_TEST_BUDGET_BASE`,
+/// test mode only): it answers every request with one 5-hour window at 10 % resetting in two
+/// hours, and counts the requests.
+struct QuotaStub {
+    base: String,
+    hits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl QuotaStub {
+    fn start() -> QuotaStub {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = hits.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut s) = stream else { continue };
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut head = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match s.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => head.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let reset_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() + 2 * 3_600_000)
+                    .unwrap_or(0);
+                let body = format!(
+                    r#"{{"code":200,"msg":"Operation successful","data":{{"limits":[{{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":10,"nextResetTime":{reset_ms}}}]}},"success":true}}"#
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+        QuotaStub { base, hits }
+    }
+
+    fn hits(&self) -> usize {
+        self.hits.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// A stand-in launcher `name` in `dir` that prints `line` whatever it is asked (`--version`,
+/// `login status`) and does nothing else.
+fn fake_launcher(dir: &Path, name: &str, line: &str) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let p = dir.join(format!("{name}.cmd"));
+        std::fs::write(&p, format!("@echo off\r\necho {line}\r\n")).unwrap();
+        p
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\necho '{line}'\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+}
+
+/// One z.ai endpoint reviewer on plan `zai`, protected by a reserve (so a `--dry-run` reads its
+/// windows for the reserve hold even with `--skip-preflight`).
+const ROSTER_ZAI: &str = r#"{"roster_version":1,"reviewers":[{"provider":"ZAI-claude","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://api.z.ai/api/anthropic","env_key":"ZAI_API_KEY"},"plan":"zai","ext":{"reserve_percent":15}}]}"#;
+
+// (0.2.16, F06-1, Grok's RC1 sealed) The reading forms a child runs read what is cached and ask
+// nobody: with vendor reads switched on for the test and a loopback stub as the z.ai quota host,
+// `c3 providers` and a `c3 consult --dry-run` inside a reviewer or worker child make no request and
+// leave no `.cache-*` file (no failure record either). The same two forms without the mark reach
+// the stub and write the cache - the control - and C3's maintenance role still fetches.
+#[test]
+fn a_child_reads_the_cached_quota_and_asks_nobody() {
+    let f = Fixture::new("quota");
+    let stub = QuotaStub::start();
+    let roster = f.base.join("roster.json");
+    std::fs::write(&roster, ROSTER_ZAI).unwrap();
+    let roster = roster.to_string_lossy().into_owned();
+    // stand-in codex and claude launchers, so no run starts the machine's own CLIs (the unmarked
+    // runs ask them for `login status` / `--version`)
+    let codex = fake_launcher(&f.base, "fake-codex", "Logged in using ChatGPT");
+    let codex = codex.to_string_lossy().into_owned();
+    let claude = fake_launcher(&f.base, "fake-claude", "2.1.0 (Claude Code)");
+    let claude = claude.to_string_lossy().into_owned();
+    let cache_dir = f.home.join("c3-budget");
+    let common: Vec<(&str, &str)> = vec![
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_BUDGET_NETWORK", "on"),
+        ("CODEX_CONSULT_TEST_BUDGET_BASE", stub.base.as_str()),
+        ("CODEX_CONSULT_ROSTER", roster.as_str()),
+        ("CODEX_CONSULT_EXE", codex.as_str()),
+        ("CODEX_CONSULT_CLAUDE_EXE", claude.as_str()),
+        ("ZAI_API_KEY", "test-not-a-key"),
+        ("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T"),
+    ];
+    let forms: [&[&str]; 2] = [
+        &["providers"],
+        &[
+            "consult",
+            "--task",
+            "t",
+            "--dry-run",
+            "--skip-preflight",
+            "--prompt",
+            "x",
+            "--provider",
+            "ZAI-claude",
+            "--model",
+            "glm-5.3",
+        ],
+    ];
+    let with = |extra: &[(&'static str, &'static str)]| {
+        let mut all = common.clone();
+        all.extend_from_slice(extra);
+        all
+    };
+    for form in forms {
+        for role in ["reviewer", "worker"] {
+            let (code, out, err) = f.c3(
+                &f.repo,
+                form,
+                &with(&[("C3_CHILD", "1"), ("C3_CHILD_ROLE", role)]),
+            );
+            assert!(!err.contains(GUARD), "{role} {form:?} refused: {err}");
+            assert_eq!(code, 0, "{role} {form:?}: {out}\n{err}");
+            assert_eq!(stub.hits(), 0, "{role} {form:?}: {out}\n{err}");
+            assert!(
+                entries(&cache_dir).is_empty(),
+                "{role} {form:?}: {:?}",
+                entries(&cache_dir)
+            );
+        }
+    }
+    let cache = cache_dir.join(".cache-zai-zai.json");
+    for (who, extra) in [
+        ("unmarked", vec![]),
+        (
+            "maintenance",
+            vec![("C3_CHILD", "1"), ("C3_CHILD_ROLE", "maintenance")],
+        ),
+    ] {
+        for form in forms {
+            let _ = std::fs::remove_dir_all(&cache_dir);
+            let before = stub.hits();
+            let (_code, out, err) = f.c3(&f.repo, form, &with(&extra));
+            assert!(stub.hits() > before, "{who} {form:?}: {out}\n{err}");
+            assert!(cache.is_file(), "{who} {form:?}: {:?}", entries(&cache_dir));
+        }
+    }
+}

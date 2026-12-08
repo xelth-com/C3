@@ -42,8 +42,11 @@ pub fn refuse_in_child(tool: &str) -> Option<i32> {
 /// (0.2.16, F04) What the run guard does with one parsed `c3` command inside a reviewer or worker
 /// child, or inside a throwaway reviewer worktree. The rule is deny by default: a child runs only
 /// the reading forms the MCP server also offers a child ([`crate::mcp::CHILD_READ_ONLY_TOOLS`]) and
-/// a short list of local status reads that write nothing and send nothing; every other form is
-/// refused before it starts. The binary classifies every command (`child_gate` in `c3-cli`, a match
+/// a short list of local status reads; every other form is refused before it starts. (F06-1) In a
+/// child both kinds read what is cached and ask nobody - `c3 providers` as with `--no-network`, a
+/// `--dry-run` preflight with the network off: no vendor quota read, no quota cache or failure
+/// record written, no sign-in probe started ([`crate::budget::in_reading_child`]). The binary
+/// classifies every command (`child_gate` in `c3-cli`, a match
 /// with no catch-all arm, so a new command does not build until it is classified); a command with
 /// both reading and writing forms owns its predicate (`child_gate` next to its `Args`), which the
 /// binary and the command's own check both call.
@@ -51,7 +54,8 @@ pub fn refuse_in_child(tool: &str) -> Option<i32> {
 pub enum ChildGate {
     /// A reading form the MCP server also offers a child: that tool's name.
     Mcp(&'static str),
-    /// A local status read the child MCP set does not offer: it writes nothing and sends nothing.
+    /// A local status read the child MCP set does not offer: in a child it sends nothing and writes
+    /// no state a later run reads (a `--dry-run` reads the cached quota windows only).
     LocalRead,
     /// The command keeps its own hands off inside a child: the hook prints nothing, `doctor`
     /// repairs nothing, the MCP server offers only the reduced tool set.

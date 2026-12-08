@@ -3,7 +3,7 @@
     "findings":  [
                      {
                          "id":  "F02-1",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -93,6 +93,15 @@
                                              "evidence":  "",
                                              "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
                                              "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:08:32+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Grok\u0027s delta reviews (handoffs 04 and 06) re-read the code and report it fixed; child_guard and unit tests pass in the full gates of 69759aa and 963b331.",
+                                             "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                             "tree_sha256":  "524e3a1e31bbc33f4c4e91feee7799073c342f038e3f3a3ede3f00897cc9d1e5"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -103,12 +112,20 @@
                                                      "note":  "findings (except --list/--stats), snapshot, update --apply, init, and index build/rebuild/embed call refuse_in_child before writing. List plus a status move errors in validation before a write.",
                                                      "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
                                                      "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T22:52:42+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "findings writes, snapshot, update, init, and index build/rebuild/embed are Refused in the exhaustive child_gate match and in the writing-form test.",
+                                                     "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                                     "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
                                                  }
                                              ]
                      },
                      {
                          "id":  "F02-2",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -198,6 +215,15 @@
                                              "evidence":  "",
                                              "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
                                              "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:08:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Grok\u0027s delta reviews (handoffs 04 and 06) re-read the code and report it fixed; child_guard and unit tests pass in the full gates of 69759aa and 963b331.",
+                                             "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                             "tree_sha256":  "524e3a1e31bbc33f4c4e91feee7799073c342f038e3f3a3ede3f00897cc9d1e5"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -208,6 +234,14 @@
                                                      "note":  "child_or_reviewer_worktree covers branches, doctor --fix, the hook entries, repo_models, ci_check, state_dir, and maintain::hook_line for every role and for a throwaway cwd with the mark unset. Payload-cwd ordering is a separate residual (finding #3).",
                                                      "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
                                                      "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T22:52:42+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Branch edits are Refused by child_gate. doctor --fix and the hook still use child_or_reviewer_worktree, which includes every role and a throwaway cwd.",
+                                                     "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                                     "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
                                                  }
                                              ]
                      },
@@ -287,12 +321,20 @@
                                                      "note":  "The mark is still an environment variable. run_refusal still exempts role maintenance. Documented in CHANGELOG Known limits, README, docs/hosts.md, and the run_refusal comment. child_or_reviewer_worktree does not exempt that role.",
                                                      "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
                                                      "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T22:52:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "run_refusal still exempts role maintenance and the mark is still an environment variable. CHANGELOG Known limits states that. Not re-filed.",
+                                                     "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                                     "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
                                                  }
                                              ]
                      },
                      {
                          "id":  "F02-4",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -352,6 +394,15 @@
                                              "evidence":  "",
                                              "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
                                              "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:08:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Grok\u0027s delta reviews (handoffs 04 and 06) re-read the code and report it fixed; child_guard and unit tests pass in the full gates of 69759aa and 963b331.",
+                                             "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                             "tree_sha256":  "524e3a1e31bbc33f4c4e91feee7799073c342f038e3f3a3ede3f00897cc9d1e5"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -362,6 +413,14 @@
                                                      "note":  "is_throwaway_worktree now uses is_throwaway_name after ASCII lowercasing and requires a .git regular file, so a prefix-only name fails and an upper-case 32-hex name matches.",
                                                      "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
                                                      "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T22:52:42+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "is_throwaway_worktree lowercases the name, then requires is_throwaway_name (prefix plus 32 hex) and a .git file. This delta does not change that.",
+                                                     "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                                     "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
                                                  }
                                              ]
                      },
@@ -495,12 +554,20 @@
                                                      "note":  "ensure_private_dir still create_dir_all\u0027s parents with no link check. The private directory itself is refused when it is a link, and the file is owner-only. Not listed in CHANGELOG Known limits.",
                                                      "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
                                                      "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T22:52:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "ensure_private_dir still create_dir_all\u0027s parents with no link check. CHANGELOG Known limits now names it. Not re-filed.",
+                                                     "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                                     "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
                                                  }
                                              ]
                      },
                      {
                          "id":  "F02-7",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "note",
                          "locations":  [
                                            {
@@ -555,6 +622,15 @@
                                              "evidence":  "",
                                              "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
                                              "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:08:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Grok\u0027s delta reviews (handoffs 04 and 06) re-read the code and report it fixed; child_guard and unit tests pass in the full gates of 69759aa and 963b331.",
+                                             "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                             "tree_sha256":  "524e3a1e31bbc33f4c4e91feee7799073c342f038e3f3a3ede3f00897cc9d1e5"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -565,12 +641,20 @@
                                                      "note":  "orchestrate::run starts the priors refresh and the first-run notice only for a real run outside a child or throwaway worktree. --status/--wait/--kick/--member are excluded.",
                                                      "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
                                                      "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T22:52:42+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Priors refresh still requires a real non-dry run outside the helper. --status is excluded. The new gate still allows --status.",
+                                                     "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                                     "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
                                                  }
                                              ]
                      },
                      {
                          "id":  "F04-1",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -634,15 +718,31 @@
                                              "evidence":  "",
                                              "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
                                              "tree_sha256":  "30f4a4ffded186bcbd7876b13f263db02652cadbf25f87869c475dfe1cd58b02"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:08:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Grok\u0027s second delta review (handoff 06) re-read the code at 963b331 and reports it fixed; child_guard tests RC1/RC2/budget set pass in the third full gate (1902 passed, 0 failed).",
+                                             "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                             "tree_sha256":  "524e3a1e31bbc33f4c4e91feee7799073c342f038e3f3a3ede3f00897cc9d1e5"
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T22:52:42+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Backfill, flush and forget are refused before the lock, in a child and in a throwaway worktree. The new test checks the findings bytes and the spool.",
+                                                     "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                                     "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
+                                                 }
                                              ]
                      },
                      {
                          "id":  "F04-2",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -701,15 +801,31 @@
                                              "evidence":  "",
                                              "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
                                              "tree_sha256":  "30f4a4ffded186bcbd7876b13f263db02652cadbf25f87869c475dfe1cd58b02"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:08:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Grok\u0027s second delta review (handoff 06) re-read the code at 963b331 and reports it fixed; child_guard tests RC1/RC2/budget set pass in the third full gate (1902 passed, 0 failed).",
+                                             "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                             "tree_sha256":  "524e3a1e31bbc33f4c4e91feee7799073c342f038e3f3a3ede3f00897cc9d1e5"
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T22:52:42+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "budget set is Refused before write_snapshot. budget show still runs. The live quota cache is a different write (finding #1).",
+                                                     "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                                     "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
+                                                 }
                                              ]
                      },
                      {
                          "id":  "F04-3",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -781,6 +897,129 @@
                                              "evidence":  "",
                                              "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
                                              "tree_sha256":  "30f4a4ffded186bcbd7876b13f263db02652cadbf25f87869c475dfe1cd58b02"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:08:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Grok\u0027s second delta review (handoff 06) re-read the code at 963b331 and reports it fixed; child_guard tests RC1/RC2/budget set pass in the third full gate (1902 passed, 0 failed).",
+                                             "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                             "tree_sha256":  "524e3a1e31bbc33f4c4e91feee7799073c342f038e3f3a3ede3f00897cc9d1e5"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T22:52:42+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Event hosts enter the payload cwd before collect_lines, and update::hook_line returns for a child or throwaway worktree. The new test starts in the main checkout.",
+                                                     "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                                     "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/src/main.rs",
+                                               "line":  134
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/consult.rs",
+                                               "line":  391
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/mod.rs",
+                                               "line":  45
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  493
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  2401
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  1890
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  356
+                                           }
+                                       ],
+                         "claim":  "c3 providers without --no-network and c3 consult --dry-run are classified as allowed reads, but both run the live budget preflight with network on. budget::live_read then fetches the vendor quota endpoint and write_cache\u0027s \u003ccodex home\u003e/c3-budget/.cache-\u003csource\u003e-\u003cplan\u003e.json, which later consults read. Dry-run also calls entry_reserve_hold with network true and, unless --skip-preflight, the credential probe. The child MCP server forces no_network on c3_providers; the CLI gate allows the network form. The reading-form test passes --no-network and CODEX_CONSULT_TEST_MODE, and fetch_allowed is false in test mode, so the test cannot observe the write.",
+                         "trigger":  "C3_CHILD=1, C3_CHILD_ROLE=reviewer, CODEX_CONSULT_TEST_MODE unset, a roster entry on kimi, z.ai or MiniMax whose live cache is missing or older than the budget cache window, then c3 providers or c3 consult --task t --dry-run --prompt x --provider \u003cthat\u003e --model \u003cm\u003e.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/src/main.rs:134",
+                                              "observation":  "Commands::Providers(_) is always ChildGate::Mcp, with or without --no-network."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/consult.rs:384-391",
+                                              "observation":  "A --dry-run that passes reads_only is LocalRead. The enum comment at cli/mod.rs:45 says local reads write nothing and send nothing."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:486-493 and crates/c3/src/consult/orchestrate/mod.rs:2366 and :2401",
+                                              "observation":  "Ctx::for_consult sets no_network to false. Dry-run still calls resolve_preflight, which reaches budget_verdict, and calls entry_reserve_hold with network true."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:1837-1890",
+                                              "observation":  "When network is on and the cache is not fresh, live_read calls fetch and write_cache of the response body."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:346-366",
+                                              "observation":  "A child tools/call of c3_providers inserts no_network true before build_argv. The CLI classification does not."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:1804-1808",
+                                              "observation":  "fetch_allowed is false while test mode is on unless CODEX_CONSULT_TEST_BUDGET_NETWORK=on, so the sealed child-guard test cannot take the write path."
+                                          }
+                                      ],
+                         "verification":  "With C3_CHILD=1, C3_CHILD_ROLE=reviewer, CODEX_CONSULT_TEST_MODE unset, and a scratch CODEX_HOME, run c3 providers in a repo whose roster has a kimi, z.ai or MiniMax entry and confirm a new file under \u003cCODEX_HOME\u003e/c3-budget/.cache-*.json.",
+                         "remedy":  "In a child, allow c3 providers only with --no-network, the same force call_tool_with_child already applies, and run consult --dry-run preflight with network off and without the login probe, as router explain already sets no_network on its context.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-grok-delta-review-2.md",
+                                        "thread":  "01a2579c-d636-78a3-a45c-72261a159d21",
+                                        "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                        "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T22:52:42+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                             "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:08:26+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "budget::fetch_allowed() is false in a reading child (run_refusal().is_some()); providers runs as with --no-network, for_consult has the network off, the reserve hold follows, the sign-in probes do not start. Test a_child_reads_the_cached_quota_and_asks_nobody: 0 requests to a loopback quota stub and an empty c3-budget for reviewer and worker; unmarked and maintenance runs fetch and write the cache.",
+                                             "evidence":  "",
+                                             "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
+                                             "tree_sha256":  "524e3a1e31bbc33f4c4e91feee7799073c342f038e3f3a3ede3f00897cc9d1e5"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -834,6 +1073,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1796758417
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "81be9db4-c93c-4fb5-9d68-819d4ea057bb",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T22:43:43+01:00",
+                        "useful":  "yes",
+                        "note":  "Second delta review: confirmed the dispatcher gate (no bypass, no legitimate child broken) and found that two allowed reads still fetched vendor quota and wrote the quota cache.",
+                        "when":  "2026-12-08T23:10:58+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796767858
                     }
                 ]
 }

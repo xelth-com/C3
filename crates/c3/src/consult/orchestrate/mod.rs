@@ -2398,7 +2398,10 @@ fn build_context(
         // it is never re-litigated here.
         if let Some(e) = &roster_entry {
             if e.reserve_percent > 0 {
-                if let Some(note) = crate::budget::entry_reserve_hold(&roster, e, utc_now, true) {
+                // (0.2.16, F06-1) a child's dry run reads the cached windows only
+                let network = !crate::budget::in_reading_child();
+                if let Some(note) = crate::budget::entry_reserve_hold(&roster, e, utc_now, network)
+                {
                     let refusal = format!(
                         "{} is held: {note}; it is kept for acceptance and core-contract; nothing was started. Run with --spend-reserve to spend its reserve, or choose another reviewer (e.g. --provider meta / --provider grok).",
                         c3_core::lineage::format_reviewer_lineage(

@@ -1654,3 +1654,65 @@ fn a_plan_less_entry_is_judged_by_the_live_window_of_its_credential() {
     std::env::remove_var("CODEX_HOME");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// (0.2.16, F06-1) A reviewer or worker child (the run guard's own condition) reads the cached
+/// windows only: no vendor read, no cache written; C3's maintenance role and an unmarked process
+/// may fetch, and test mode still says no on its own.
+#[test]
+fn a_reading_child_never_fetches() {
+    let child = |c3: Option<&str>, role: Option<&str>| {
+        crate::engines::run_refusal_from(
+            c3.map(std::ffi::OsStr::new),
+            role.map(std::ffi::OsStr::new),
+            None,
+        )
+        .is_some()
+    };
+    assert!(!fetch_allowed_from(
+        true,
+        child(Some("1"), Some("reviewer"))
+    ));
+    assert!(!fetch_allowed_from(true, child(Some("1"), Some("worker"))));
+    assert!(fetch_allowed_from(
+        true,
+        child(Some("1"), Some("maintenance"))
+    ));
+    assert!(fetch_allowed_from(true, child(None, None)));
+    assert!(!fetch_allowed_from(false, child(None, None)));
+    // the no-fetch path of a live read writes nothing: no cache, no failure record
+    let cache = scratch_cache("child");
+    let reset = utc("2026-12-08T15:00:00Z");
+    let now = utc("2026-12-08T12:00:00Z");
+    let mut fetched = false;
+    let read = live_read(
+        Some(&cache),
+        now,
+        false,
+        "ZAI_API_KEY",
+        || {
+            fetched = true;
+            Some(Err("auth".to_string()))
+        },
+        parse_used(reset, now),
+    );
+    assert!(!fetched);
+    assert!(read.windows.is_empty() && read.failure.is_empty());
+    assert!(!cache.exists(), "nothing written on the no-fetch path");
+    let _ = std::fs::remove_dir_all(cache.parent().unwrap());
+}
+
+/// (0.2.16, F06-1) In test mode a loopback stub can stand in for a vendor's quota host: the path
+/// is kept, scheme and host are the hook's.
+#[test]
+fn a_test_base_replaces_the_vendor_host_and_keeps_the_path() {
+    let url = "https://api.z.ai/api/monitor/usage/quota/limit";
+    assert_eq!(vendor_url(url), url);
+    let _h = c3_core::test_hooks::set_thread_hook(
+        "CODEX_CONSULT_TEST_BUDGET_BASE",
+        "http://127.0.0.1:4711/",
+    );
+    assert_eq!(
+        vendor_url(url),
+        "http://127.0.0.1:4711/api/monitor/usage/quota/limit"
+    );
+}

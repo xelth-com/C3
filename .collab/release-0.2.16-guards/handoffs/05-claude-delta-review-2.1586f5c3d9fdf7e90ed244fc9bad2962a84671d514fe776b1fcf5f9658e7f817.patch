@@ -1,0 +1,1851 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ae0f0c87..c778a9db 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -12,7 +12,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ ### Fixed
+ 
+ - **Security: the `vibe` reviewer engine is read-only by an allow-list (W2a-1, W2a-2, W1-1).** A turn runs `vibe --prompt-file <p> --output streaming --approval-policy ask --enabled-tools read_file` without `--trust` and without `--auto-approve` (0.2.15 passed `--auto-approve --trust` and disabled three tools, so the shell, web and sub-agent tools stayed on). The child gets an allow-listed environment (system variables, `MISTRAL_API_KEY` and `VIBE_HOME`; no other vendor's key and no other `VIBE_*` variable) with MCP, connectors, sub-agents and background processes switched off (`VIBE_ENABLE_MCP=false`, `VIBE_ENABLE_CONNECTORS=false`, ...) and reads confined to the worktree. Measured on Vibe 3.2.1: shell and write calls are denied, also through `run_typescript`; no MCP server or web connector is offered; `.env` and paths outside the worktree are denied. `vibe` no longer counts as an engine that runs commands, so a range named in the brief needs `--diff`. The stream parser takes only committed assistant messages (W2a-3), counts only completed reads as tool calls (W2a-4), keeps the answer after a late tool update (W2a-5), splits the answer at the last completed read (a refused call or Vibe's own bookkeeping after the final message no longer voids a good reply) and closes `cancelled` / `skipped` calls (W2a-6). The spec is prompt-only (W2a-8). `credential_mechanism` is recorded for vibe, mcode and zcode (W2a-10). Temp prompt files (`codex-consult-prompt-*.txt`) are removed on every exit path (W2a-9).
+-- **Security: a child that C3 started cannot start C3 runs (W1-1, W1-2, W1-5, W1-6, W1-8, F03-5).** Every child carries `C3_CHILD_ROLE` next to `C3_CHILD` (`reviewer`; `worker` for `c3 work`; `maintenance` for C3's own smoke and detached pass; unknown or missing means reviewer). `c3 consult`, `c3 work`, `c3 finish`, `c3 fail`, `c3 manifest`, `c3 maintain --run/--smoke/--models`, every form of `c3 snapshot`, `c3 init`, `c3 update --apply`, `c3 index build/rebuild/embed` and the status moves and ratings of `c3 findings` refuse with one line and exit 1 inside a reviewer or worker child, and anywhere inside a throwaway reviewer worktree; the reading forms (`--status`, `--explain`, `--dry-run`, `--help`, `providers`, `findings --list/--stats`, `scoreboard`, the `c3 update` check report, `c3 index query/stats/peers`) still run. `c3 mcp` serves its ten read-only tools in such a worktree even without `C3_CHILD` (Vibe hands MCP servers a fixed environment, so the mark never arrived and all twenty tools were listed). The default (Claude Code) SessionStart hook prints nothing in a child and leaves the maintenance report for the coordinator. The hands-off rule (the hook prints nothing and starts no maintenance pass, `c3 doctor --fix` repairs nothing, `c3 branches --set/--clear/--close/--default` refuse, no model or CI refresh, no state-folder move) holds for a C3 child of any role or a working directory inside a throwaway reviewer worktree, so a child whose mark was dropped inside such a worktree is covered. A throwaway reviewer worktree is recognised only by C3's full name, `c3-kimi-wt-` plus exactly 32 hex digits in any letter case, with a `.git` file (not a link). `c3 consult --status/--wait/--kick` and any run inside a child no longer start the priors refresh or print the first-run notice. An engine's `extra_env` can no longer put a host marker back or change the mark (zcode's two config-file variables excepted). Windows detach notices state the measured Job breakaway instead of a fixed claim. Task folder names outside the task-id character set show as `<invalid name>` in the SessionStart phrase.
++- **Security: a child that C3 started cannot start C3 runs (W1-1, W1-2, W1-5, W1-6, W1-8, F03-5, F04-1, F04-2, F04-3).** Every child carries `C3_CHILD_ROLE` next to `C3_CHILD` (`reviewer`; `worker` for `c3 work`; `maintenance` for C3's own smoke and detached pass; unknown or missing means reviewer). The rule: in a reviewer or worker child, and anywhere inside a throwaway reviewer worktree, C3 runs only the reading forms it also offers a child over MCP (such as `providers`, `consult --status`, `findings --list/--stats`, `index query/stats`) and a few local status reads (such as `consult --explain/--dry-run`, `budget show`, `branches` without an edit); every other command refuses with one line and exit 1 before it starts, for example `consult`, `finish`, `snapshot`, `fetch`, `telemetry --backfill-ratings`, `budget set` and the `c3 update` check, which writes the update cache. The binary classifies every command in one match without a catch-all, so a new command does not build until it is classified; `c3 hook`, `c3 doctor` and `c3 mcp` keep their own hands off. `c3 mcp` serves its ten read-only tools in such a worktree even without `C3_CHILD` (Vibe hands MCP servers a fixed environment, so the mark never arrived and all twenty tools were listed). The default (Claude Code) SessionStart hook prints nothing in a child and leaves the maintenance report for the coordinator. A host hook that reads an event (Codex, Kimi, Antigravity, Z Code, Grok, Vibe, Qwen Code, MiniMax Code) decides after entering the event's `cwd`, so a hook started in the main checkout for an event inside a throwaway worktree prints `{}` or nothing, and the update check writes no cache for a child. The hands-off rule (the hook prints nothing and starts no maintenance pass, `c3 doctor --fix` repairs nothing, `c3 branches --set/--clear/--close/--default` refuse, no model or CI refresh, no state-folder move) holds for a C3 child of any role or a working directory inside a throwaway reviewer worktree, so a child whose mark was dropped inside such a worktree is covered. A throwaway reviewer worktree is recognised only by C3's full name, `c3-kimi-wt-` plus exactly 32 hex digits in any letter case, with a `.git` file (not a link). `c3 consult --status/--wait/--kick` and any run inside a child no longer start the priors refresh or print the first-run notice. An engine's `extra_env` can no longer put a host marker back or change the mark (zcode's two config-file variables excepted). Windows detach notices state the measured Job breakaway instead of a fixed claim. Task folder names outside the task-id character set show as `<invalid name>` in the SessionStart phrase.
+ - **Security: the Z.ai key is no longer written to the shared temp folder (F02-1, F03-2).** The `zcode` provider file, which carries the value of `ZAI_API_KEY` (Z Code 0.18.3 reads the key only from that file and re-reads it during the run), is created in `<codex home>/c3/zcode-prov`, a folder and file only the current account can open (Windows: owner plus one protected DACL entry; Unix: 0700 / 0600). On Windows a file in `%TEMP%` inherited grants to other vendors' sandbox groups (measured). With a key and no per-user home the turn refuses. Leftovers older than a day are swept from both places once per run. Hook-run records in Z Code's stream are recognised by `hookRunId` / `hookInvocationId` instead of `hookEventName`, so content on a record that only names a hook event is kept (F02-2).
+ - **Host detection and the marker scrub (W1-3, W1-4, W1-7, W1-9, W1-10, W2b-4).** `C3_HOST` is matched in any case, an unknown value is ignored, and it is scrubbed from reviewer children. `GROK_AGENT` (a user setting) is no longer a host hint. The `ZCODE_` sweep spares the operator's `ZCODE_CREDENTIAL_SECRET`, `ZCODE_CREDENTIAL_SECRET_FILE`, `ZCODE_DATA_BASE_DIR` and `ZCODE_AGENT_CA_CERT`. A `__MAVIS_` prefix and two drifted Claude Code names (`CLAUDE_CODE_CHILD_NOTES_DIR`, `CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS`) join the scrub. `c3 doctor` prints which host it reads the session as (`[i] coordinator host: <name>`) and warns when markers of several hosts are set or `C3_HOST` names no known host. It also prints `[warn] CODEX_CONSULT_TEST_MODE is set: quota is read from the cache only and loopback http endpoints are allowed - unset it outside tests` when test mode is on, and `--json` carries `"test_mode": true|false`.
+ - **Live quota windows decide availability (F03-1, F03-4, F02-3, W2b-1, W2b-2, W2b-5, W2b-6, W2a-7).** A fresh vendor-read window (z.ai, MiniMax, Kimi, muse, agy, Grok) judges every reviewer it reads, with or without a `plan` (a native zcode, mcode, kimi, muse or grok entry, or an endpoint entry on api.z.ai, api.minimax.io or api.kimi.ai), grouped by source and key variable (`zai@ZAI_API_KEY`, `muse@local`), so a spent key makes a plan-less reviewer unavailable like its keyed sibling. A window at 98 % or more with its reset ahead makes the reviewer `unavailable (5-hour window 99 % used, resets <iso>)`, as a codex window does; at 80 % it adds `low quota: ...`. In 0.2.15 such a window only lowered the draw weight, so a 100 % z.ai window stayed available and was the default pick. A failed read keeps the last reading (`seen 10m ago, refresh failed: auth`), is not retried for 120 s, and is named in the QUOTA column (`fetch failed: timeout`). A `MINIMAX_API_KEY` the quota endpoint rejected is not a sign-in. An epoch-0 agy reset keeps its percentage. A hung `claude auth status` records a fixed reason only, never CLI output. Model ids starting with `zai-` belong to the zhipu lab. Test runs read cached quota only (`CODEX_CONSULT_TEST_BUDGET_NETWORK=on` re-enables the fetch).
+@@ -20,7 +20,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ 
+ ### Changed
+ 
+-- **The coordinator's own lab is not seated by itself.** The coordinator's lab comes from the model in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the lab of its roster entries when they agree), else the detected host (Claude Code -> anthropic, Antigravity -> google, Codex CLI -> openai, and so on). Panel draws (`--panel-all` included), the routed bare default and the standing partner skip reviewers of that lab unless `--require`, `--provider` or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require`. When only that lab is available the old choice stands and is said (`only reviewers of the coordinator's lab (...) are available; seated anyway`). `c3 router explain` applies the same rule.
++- **The coordinator's own lab is not seated by itself.** The coordinator's lab comes from the model in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the lab of its active roster entries when they agree), else the detected host (Claude Code -> anthropic, Antigravity -> google, Codex CLI -> openai, and so on). Panel draws (`--panel-all` included), the routed bare default and the standing partner skip reviewers of that lab unless `--require`, `--provider` or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require`. When only that lab is available the old choice stands and is said (`only reviewers of the coordinator's lab (...) are available; seated anyway`). `c3 router explain` applies the same rule.
+ - **Skills fit Antigravity's 24,000-byte limit.** `plugin/skills/setup-providers/SKILL.md` went from 27,084 to 14,078 bytes: the per-engine sections 4b-4e moved verbatim to `plugin/skills/setup-providers/engines.md`. `plugin/skills/coordinate/SKILL.md` went from 23,752 to 22,523 bytes (five per-host paragraphs that repeated later sections). The engine section of `plugin/skills/consult/reference.md` moved verbatim to `plugin/skills/consult/engines.md`. A test fails when any plugin skill `.md` file exceeds 24,000 bytes counted with CRLF line endings. Host and engine lists in the manifests, READMEs and `docs/` name all ten hosts and all ten engines.
+ 
+ ### Known limits
+@@ -29,6 +29,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ - A Vibe sign-in that depends on `VIBE_TOKEN_STORE` or Vibe's OIDC variables is not carried into the reviewer child, which inherits `VIBE_HOME` and no other `VIBE_*` variable.
+ - The child mark is an environment variable: a child that has a shell (a `c3 work` worker, a codex reviewer in workspace-write) can unset `C3_CHILD` or claim `C3_CHILD_ROLE=maintenance`, and the worktree rule ends when it changes directory to the main checkout. The guard stops accidental recursion and read-only reviewers; it is not a sandbox.
+ - MiniMax Code 0.8.5 has no mode stricter than `--permission smart`; plugin and MCP tools stay reachable for an `mcode` reviewer through `tool_search` / `mcp_invoke`. The throwaway worktree and the live-tree warning are its protection (F03-3, open).
++- The private folder of the `zcode` provider file is checked for a link, but its parent folders are not (F02-6); the file itself is created owner-only.
+ - A SessionStart hook firing was still never observed live in Kimi, Codex, Qwen, Grok and MiniMax Code (tests use fabricated payloads).
+ 
+ ## [0.2.15] - 2026-12-08
+diff --git a/README.md b/README.md
+index 996447c5..7a7c66d1 100644
+--- a/README.md
++++ b/README.md
+@@ -317,7 +317,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
+   coordinator's lab, see the next item); on every other purpose it is one routed pick
+   (`--panel-seed` reproduces it). `c3 providers` and `c3 router explain` show both states.
+ - **The coordinator's own lab is not seated by itself**: the coordinator's lab comes from the model
+-  in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the lab of its roster entries when they agree), else the detected host (Claude Code
++  in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the lab of its active roster entries when they agree), else the detected host (Claude Code
+   anthropic, Antigravity google, Codex CLI openai, and so on). Panel draws (`--panel-all` included),
+   the routed bare default and the standing partner skip reviewers of that lab unless `--require`,
+   `--provider` or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab
+@@ -833,11 +833,12 @@ both reports this (`c3 doctor`) and repairs it in place.
+   file is not written at all and the line says so). The hook does not do this inside a session C3 itself started:
+   every reviewer, worker and launcher probe, and every child of `c3 update`, gets `C3_CHILD=1` and a `C3_CHILD_ROLE` (`reviewer`, `worker` or `maintenance`), so a
+   read-only reviewer on the `claude` engine cannot change the tree it reviews and a worker's patch
+-  holds only its own change. The CLI holds the same line: `c3 consult`, `c3 work`, `c3 finish`,
+-  `c3 fail` and `c3 manifest` refuse inside a reviewer or worker child, and anywhere inside a
+-  throwaway reviewer worktree. So do every form of `c3 snapshot`, `c3 init`, `c3 update --apply`,
+-  `c3 index build` / `rebuild` / `embed` and the status moves and ratings of `c3 findings` (`--list`,
+-  `--stats`, the update check report and `c3 index query` / `stats` / `peers` still read). The hook,
++  holds only its own change. The CLI holds the same line, deny by default: in a reviewer or worker
++  child, and anywhere inside a throwaway reviewer worktree, C3 runs only the reading forms it also
++  offers a child over MCP (`providers`, `consult --status`, `findings --list`, `index query`, ...)
++  and a few local status reads (`budget show`, `branches` without an edit, ...); every other command
++  refuses with one line and exit 1 before it starts. A host hook decides after entering the event's
++  working directory. The hook,
+   `c3 doctor --fix` and `c3 branches --set` / `--clear` / `--close` / `--default` keep their hands off
+   for a child of any role, and for a working directory inside a throwaway reviewer worktree (recognised
+   by C3's full name, `c3-kimi-wt-` plus 32 hex digits, and a `.git` file) even when the mark was dropped.
+diff --git a/crates/c3-cli/src/main.rs b/crates/c3-cli/src/main.rs
+index a7fda09a..725df024 100644
+--- a/crates/c3-cli/src/main.rs
++++ b/crates/c3-cli/src/main.rs
+@@ -14,6 +14,7 @@
+ 
+ use clap::{Parser, Subcommand};
+ 
++use c3::cli::ChildGate;
+ use c3::providers;
+ 
+ #[derive(Parser)]
+@@ -122,8 +123,54 @@ fn stub(name: &str, milestone: u8) -> i32 {
+     2
+ }
+ 
++/// (0.2.16, F04) The run guard's classification of every command, deny by default: inside a
++/// reviewer or worker child, or inside a throwaway reviewer worktree, C3 runs only the reading
++/// forms it also offers a child over MCP (`c3::mcp::CHILD_READ_ONLY_TOOLS`) and a short list of
++/// local status reads; every other form is refused before the dispatch. No catch-all arm: a new
++/// command does not build until it is classified here. A command with reading and writing forms
++/// answers through its own `child_gate`, which its `run` checks as well.
++fn child_gate(command: &Commands) -> ChildGate {
++    match command {
++        Commands::Providers(_) => ChildGate::Mcp("c3_providers"),
++        Commands::Consult(a) => a.child_gate(),
++        Commands::Panel => ChildGate::Refused("c3 panel"),
++        Commands::Findings(a) => a.child_gate(),
++        Commands::Scoreboard(_) => ChildGate::Mcp("c3_scoreboard"),
++        Commands::Hook(_) => ChildGate::SelfHandled,
++        Commands::Complain(_) => ChildGate::Refused("c3 complain"),
++        Commands::ForgetMe(_) => ChildGate::Refused("c3 forget-me"),
++        Commands::Telemetry(a) => a.child_gate(),
++        Commands::Pack(_) => ChildGate::Refused("c3 pack"),
++        Commands::Explain(_) => ChildGate::Refused("c3 explain"),
++        Commands::Snapshot(_) => ChildGate::Refused("c3 snapshot"),
++        Commands::Index(a) => a.child_gate(),
++        Commands::Router(a) => a.child_gate(),
++        Commands::Mcp => ChildGate::SelfHandled,
++        Commands::Work(a) => a.child_gate(),
++        Commands::Finish(_) => ChildGate::Refused("c3 finish"),
++        Commands::Fail(_) => ChildGate::Refused("c3 fail"),
++        Commands::Manifest(_) => ChildGate::Refused("c3 manifest"),
++        Commands::Init(_) => ChildGate::Refused("c3 init"),
++        Commands::Doctor(_) => ChildGate::SelfHandled,
++        Commands::Branches(a) => a.child_gate(),
++        Commands::Scout(_) => ChildGate::Refused("c3 scout"),
++        Commands::Fetch(_) => ChildGate::Refused("c3 fetch"),
++        Commands::Update(a) => a.child_gate(),
++        Commands::Maintain(a) => a.child_gate(),
++        Commands::Budget(a) => a.child_gate(),
++    }
++}
++
+ fn main() {
+     let cli = Cli::parse();
++    // (0.2.16, F04) deny by default: a writing form inside a reviewer or worker child (or a
++    // throwaway reviewer worktree) is refused here, before anything starts; C3's own maintenance
++    // role passes, as in every command's own check
++    if let Some(ChildGate::Refused(tool)) = cli.command.as_ref().map(child_gate) {
++        if let Some(code) = c3::cli::refuse_in_child(tool) {
++            std::process::exit(code);
++        }
++    }
+     // (wave 8 = plugin wave 30) the built-in openai endpoint's live quota windows: the codex home's
+     // newest rollout, read while the machine-wide health is on (CODEX_CONSULT_HEALTH not none)
+     providers::enable_quota_live_source();
+@@ -173,3 +220,255 @@ fn main() {
+     };
+     std::process::exit(code);
+ }
++
++#[cfg(test)]
++mod child_gate_tests {
++    use super::*;
++    use clap::CommandFactory;
++    use ChildGate::{LocalRead, Mcp, Refused, SelfHandled};
++
++    /// Every command and its forms, with what the run guard does with it inside a child.
++    const FORMS: &[(&[&str], ChildGate)] = &[
++        // the CLI forms of the tools the MCP server offers a child
++        (&["providers"], Mcp("c3_providers")),
++        (
++            &["providers", "--json", "--no-network"],
++            Mcp("c3_providers"),
++        ),
++        (&["consult", "--task", "t", "--status"], Mcp("c3_status")),
++        (
++            &["findings", "--task", "t", "--list"],
++            Mcp("c3_findings_list"),
++        ),
++        (
++            &["findings", "--task", "t", "--stats"],
++            Mcp("c3_findings_stats"),
++        ),
++        (&["scoreboard"], Mcp("c3_scoreboard")),
++        (&["telemetry", "status"], Mcp("c3_telemetry_status")),
++        (&["telemetry", "--status"], Mcp("c3_telemetry_status")),
++        (&["index", "query", "q"], Mcp("c3_index_query")),
++        (&["index", "stats"], Mcp("c3_index_stats")),
++        (
++            &["router", "explain", "--purpose", "diff-review"],
++            Mcp("c3_router_explain"),
++        ),
++        (
++            &["router", "replay", "--task", "t"],
++            Mcp("c3_router_replay"),
++        ),
++        // the local status reads
++        (&["consult", "--explain", "coordinate"], LocalRead),
++        (
++            &["consult", "--task", "t", "--dry-run", "--prompt", "x"],
++            LocalRead,
++        ),
++        (&["work", "--task", "t", "--status"], LocalRead),
++        (&["index", "peers"], LocalRead),
++        (&["maintain"], LocalRead),
++        (&["budget", "show"], LocalRead),
++        (&["branches"], LocalRead),
++        // the commands that keep their own hands off
++        (&["hook"], SelfHandled),
++        (&["hook", "--host", "codex"], SelfHandled),
++        (&["doctor"], SelfHandled),
++        (&["doctor", "--fix"], SelfHandled),
++        (&["mcp"], SelfHandled),
++        // everything else is refused
++        (
++            &["consult", "--task", "t", "--prompt", "x"],
++            Refused("codex-consult"),
++        ),
++        (
++            &["consult", "--task", "t", "--panel", "--brief", "b.md"],
++            Refused("codex-consult"),
++        ),
++        (
++            &["consult", "--task", "t", "--detach", "--prompt", "x"],
++            Refused("codex-consult"),
++        ),
++        (
++            &["consult", "--task", "t", "--status", "--wait"],
++            Refused("codex-consult"),
++        ),
++        (
++            &["consult", "--task", "t", "--wait"],
++            Refused("codex-consult"),
++        ),
++        (
++            &["consult", "--task", "t", "--status", "--prune"],
++            Refused("codex-consult"),
++        ),
++        (
++            &["consult", "--task", "t", "--kick", "--member", "01"],
++            Refused("codex-consult"),
++        ),
++        (&["panel"], Refused("c3 panel")),
++        (
++            &[
++                "findings", "--task", "t", "--id", "F01-1", "--status", "rejected",
++            ],
++            Refused("c3 findings"),
++        ),
++        (
++            &["findings", "--task", "t", "--rate", "1", "--useful", "yes"],
++            Refused("c3 findings"),
++        ),
++        (&["complain", "x"], Refused("c3 complain")),
++        (&["forget-me"], Refused("c3 forget-me")),
++        (
++            &["telemetry", "--backfill-ratings"],
++            Refused("codex-telemetry"),
++        ),
++        (
++            &["telemetry", "--backfill-ratings", "--dry-run"],
++            Refused("codex-telemetry"),
++        ),
++        (&["telemetry", "--flush"], Refused("codex-telemetry")),
++        (&["telemetry", "--forget"], Refused("codex-telemetry")),
++        (&["telemetry"], Refused("codex-telemetry")),
++        (
++            &["pack", "--brief", "b.md", "--out", "p.md"],
++            Refused("c3 pack"),
++        ),
++        (&["explain", "--claim", "c"], Refused("c3 explain")),
++        (&["snapshot"], Refused("c3 snapshot")),
++        (&["index", "build"], Refused("c3 index")),
++        (&["index", "rebuild"], Refused("c3 index")),
++        (&["index", "embed"], Refused("c3 index")),
++        (&["router", "simulate"], Refused("c3 router")),
++        (&["router", "priors", "status"], Refused("c3 router")),
++        (&["router", "priors", "fetch"], Refused("c3 router")),
++        (&["router", "priors", "clear"], Refused("c3 router")),
++        (
++            &["work", "--task", "t", "--brief", "b.md", "--provider", "p"],
++            Refused("c3 work"),
++        ),
++        (
++            &["work", "--task", "t", "--status", "--wait"],
++            Refused("c3 work"),
++        ),
++        (&["work", "--task", "t", "--resume"], Refused("c3 work")),
++        (&["work", "--task", "t", "--kick"], Refused("c3 work")),
++        (
++            &["finish", "--message", "m", "--status", "s"],
++            Refused("c3 finish"),
++        ),
++        (&["fail", "--status", "s"], Refused("c3 fail")),
++        (
++            &[
++                "manifest",
++                "--file",
++                "ROADMAP.md",
++                "--action",
++                "replace_file",
++                "--content",
++                "x",
++            ],
++            Refused("c3 manifest"),
++        ),
++        (&["init"], Refused("c3 init")),
++        (
++            &["branches", "--set", "b", "--state", "work"],
++            Refused("c3 branches"),
++        ),
++        (&["branches", "--clear", "b"], Refused("c3 branches")),
++        (
++            &["branches", "--record-unknown", "--state", "parked"],
++            Refused("c3 branches"),
++        ),
++        (&["branches", "--default", "main"], Refused("c3 branches")),
++        (&["branches", "--close", "b"], Refused("c3 branches")),
++        (&["scout", "../elsewhere"], Refused("c3 scout")),
++        (&["fetch", "*.rs"], Refused("c3 fetch")),
++        (&["update"], Refused("c3 update")),
++        (&["update", "--check"], Refused("c3 update")),
++        (&["update", "--apply"], Refused("c3 update --apply")),
++        (&["maintain", "--run"], Refused("c3 maintain")),
++        (&["maintain", "--run", "--dry-run"], Refused("c3 maintain")),
++        (&["maintain", "--smoke"], Refused("c3 maintain")),
++        (&["maintain", "--models"], Refused("c3 maintain")),
++        (
++            &[
++                "budget",
++                "set",
++                "p",
++                "--used",
++                "10%",
++                "--resets",
++                "2026-12-31",
++            ],
++            Refused("c3 budget set"),
++        ),
++    ];
++
++    fn gate(argv: &[&str]) -> ChildGate {
++        let cli = Cli::try_parse_from(std::iter::once("c3").chain(argv.iter().copied()))
++            .unwrap_or_else(|e| panic!("{argv:?} does not parse: {e}"));
++        child_gate(cli.command.as_ref().expect("a subcommand"))
++    }
++
++    // (0.2.16, F04) Every form of the table is classified as written there, and every subcommand
++    // clap knows is in the table: the match in `child_gate` has no catch-all arm, so a new command
++    // does not build unclassified, and this test fails until its forms are listed here as well.
++    #[test]
++    fn every_command_and_form_is_classified() {
++        for (argv, want) in FORMS {
++            assert_eq!(gate(argv), *want, "{argv:?}");
++        }
++        for sc in Cli::command().get_subcommands() {
++            let name = sc.get_name();
++            assert!(
++                FORMS.iter().any(|(argv, _)| argv[0] == name),
++                "c3 {name} is missing from the table"
++            );
++        }
++    }
++
++    // (0.2.16, F04) The rule ties the CLI to the MCP server: every tool the server offers a child,
++    // run with the argv the server itself builds, is a form the guard lets through under that
++    // tool's name; every form the guard calls an MCP form names a tool the server offers a child;
++    // and the local reads beyond that set are exactly the short list below.
++    #[test]
++    fn the_reading_forms_are_the_child_mcp_tools_and_a_short_list_of_local_reads() {
++        let purpose = c3::consult::prompt::presets::VALID[0];
++        let sample = serde_json::json!({ "task": "t", "purpose": purpose, "query": "q" });
++        for tool in c3::mcp::CHILD_READ_ONLY_TOOLS {
++            let argv =
++                c3::mcp::child_tool_argv(tool, &sample).unwrap_or_else(|e| panic!("{tool}: {e}"));
++            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
++            assert_eq!(gate(&argv), Mcp(tool), "{tool}: {argv:?}");
++        }
++        for (argv, g) in FORMS {
++            if let Mcp(tool) = g {
++                assert!(
++                    c3::mcp::CHILD_READ_ONLY_TOOLS.contains(tool),
++                    "{argv:?} names {tool}, which the MCP server does not offer a child"
++                );
++            }
++        }
++        let local: Vec<String> = FORMS
++            .iter()
++            .filter(|(_, g)| *g == LocalRead)
++            .map(|(argv, _)| argv.join(" "))
++            .collect();
++        assert_eq!(
++            local,
++            [
++                "consult --explain coordinate",
++                "consult --task t --dry-run --prompt x",
++                "work --task t --status",
++                "index peers",
++                "maintain",
++                "budget show",
++                "branches",
++            ]
++        );
++        let self_handled: Vec<&str> = FORMS
++            .iter()
++            .filter(|(_, g)| *g == SelfHandled)
++            .map(|(argv, _)| argv[0])
++            .collect();
++        assert_eq!(self_handled, ["hook", "hook", "doctor", "doctor", "mcp"]);
++    }
++}
+diff --git a/crates/c3-cli/tests/child_guard.rs b/crates/c3-cli/tests/child_guard.rs
+index ad6c06d9..bf20b463 100644
+--- a/crates/c3-cli/tests/child_guard.rs
++++ b/crates/c3-cli/tests/child_guard.rs
+@@ -5,7 +5,9 @@
+ //! one refusal line naming the reason, exit 1, nothing written. The read-only forms still run, C3's
+ //! own maintenance role passes, and a worktree the operator made by hand is no child. The default
+ //! SessionStart hook prints nothing inside a child and leaves the maintenance report to the
+-//! coordinator.
++//! coordinator. (0.2.16, F04) The guard denies by default: the tables below hold every writing form
++//! of the binary's classification and the reading forms a child still runs; a host hook decides
++//! after entering the event's workspace.
+ //!
+ //! Every run clears `C3_CHILD`, `C3_CHILD_ROLE` and the host markers first and sets what it needs,
+ //! so the suite reads the same from a plain shell and from inside a coordinator session. Nothing
+@@ -49,11 +51,14 @@ fn git(repo: &Path, args: &[&str]) -> String {
+     String::from_utf8_lossy(&o.stdout).trim().to_string()
+ }
+ 
+-/// A scratch git repository with one commit, its own codex home (empty) beside it.
++/// A scratch git repository with one commit, its own codex home (empty) and user home beside it.
+ struct Fixture {
+     base: PathBuf,
+     repo: PathBuf,
+     home: PathBuf,
++    /// `HOME` / `USERPROFILE` of every run (the first-run notice's marker and any user-level file
++    /// stay in the scratch folder).
++    user: String,
+ }
+ 
+ impl Fixture {
+@@ -61,8 +66,11 @@ impl Fixture {
+         let base = scratch(tag);
+         let repo = base.join("repo");
+         let home = base.join("codex-home");
++        let user = base.join("user-home");
+         std::fs::create_dir_all(repo.join("sub")).unwrap();
+         std::fs::create_dir_all(&home).unwrap();
++        std::fs::create_dir_all(&user).unwrap();
++        let user = user.to_string_lossy().into_owned();
+         git(&repo, &["init", "-q"]);
+         git(&repo, &["config", "user.email", "t@example.com"]);
+         git(&repo, &["config", "user.name", "Test"]);
+@@ -72,12 +80,28 @@ impl Fixture {
+         std::fs::write(repo.join("b.md"), "# brief\n").unwrap();
+         git(&repo, &["add", "-A"]);
+         git(&repo, &["commit", "-qm", "init"]);
+-        Fixture { base, repo, home }
++        Fixture {
++            base,
++            repo,
++            home,
++            user,
++        }
+     }
+ 
+     /// `c3 <args>` in `cwd` with the child mark, the host markers and the test-mode switches
+     /// cleared, then `envs` set. Returns (exit code, stdout, stderr).
+     fn c3(&self, cwd: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, String) {
++        self.c3_stdin(cwd, args, envs, None)
++    }
++
++    /// [`Fixture::c3`] with `input` on stdin (`None`: stdin closed at once).
++    fn c3_stdin(
++        &self,
++        cwd: &Path,
++        args: &[&str],
++        envs: &[(&str, &str)],
++        input: Option<&[u8]>,
++    ) -> (i32, String, String) {
+         let mut cmd = Command::new(c3_bin());
+         cmd.current_dir(cwd).args(args);
+         for (k, _) in std::env::vars_os() {
+@@ -99,11 +123,28 @@ impl Fixture {
+             .env("C3_CI_CHECK", "off")
+             .env("C3_BRANCH_CHECK", "off")
+             .env("C3_UPDATE_CHECK", "off")
+-            .env("C3_MAINTAIN", "off");
++            .env("C3_MAINTAIN", "off")
++            .env("HOME", &self.user)
++            .env("USERPROFILE", &self.user);
+         for (k, v) in envs {
+             cmd.env(k, v);
+         }
+-        let out = cmd.output().expect("spawn c3");
++        let out = match input {
++            None => cmd.output().expect("spawn c3"),
++            Some(bytes) => {
++                use std::io::Write;
++                let mut child = cmd
++                    .stdin(std::process::Stdio::piped())
++                    .stdout(std::process::Stdio::piped())
++                    .stderr(std::process::Stdio::piped())
++                    .spawn()
++                    .expect("spawn c3");
++                let mut stdin = child.stdin.take().unwrap();
++                stdin.write_all(bytes).unwrap();
++                drop(stdin);
++                child.wait_with_output().expect("wait for c3")
++            }
++        };
+         (
+             out.status.code().unwrap_or(-1),
+             String::from_utf8_lossy(&out.stdout).into_owned(),
+@@ -121,17 +162,41 @@ impl Drop for Fixture {
+ /// The words every refusal of the run guard carries.
+ const GUARD: &str = "does not start C3 runs, commit or edit manifests";
+ 
+-/// The commands (and forms) the guard refuses inside a reviewer or worker child.
+-const REFUSED: &[&[&str]] = &[
++/// (0.2.16, F04) Every writing form of the run guard's table (`child_gate` in `src/main.rs`): inside
++/// a reviewer or worker child, or a throwaway reviewer worktree, each is refused before it starts.
++const WRITING_FORMS: &[&[&str]] = &[
+     &["consult", "--task", "t", "--prompt", "x"],
+     &["consult", "--task", "t", "--panel", "--brief", "b.md"],
+     &["consult", "--task", "t", "--detach", "--prompt", "x"],
+     &["consult", "--task", "t", "--status", "--wait"],
++    &["consult", "--task", "t", "--wait"],
+     &["consult", "--task", "t", "--status", "--prune"],
+     &["consult", "--task", "t", "--kick", "--member", "01"],
++    &["panel"],
++    &[
++        "findings", "--task", "t", "--id", "F01-1", "--status", "rejected", "--note", "x",
++    ],
++    &["findings", "--task", "t", "--rate", "1", "--useful", "yes"],
++    &["complain", "x"],
++    &["forget-me"],
++    &["telemetry", "--backfill-ratings"],
++    &["telemetry", "--backfill-ratings", "--dry-run"],
++    &["telemetry", "--flush"],
++    &["telemetry", "--forget"],
++    &["pack", "--brief", "b.md", "--out", "p.md"],
++    &["explain", "--claim", "c"],
++    &["snapshot"],
++    &["index", "build"],
++    &["index", "rebuild"],
++    &["index", "embed"],
++    &["router", "simulate", "--runs", "1", "--rounds", "1"],
++    &["router", "priors", "status"],
++    &["router", "priors", "fetch"],
++    &["router", "priors", "clear"],
+     &["work", "--task", "t", "--brief", "b.md", "--provider", "p"],
+     &["work", "--task", "t", "--wait"],
+     &["work", "--task", "t", "--resume"],
++    &["work", "--task", "t", "--kick"],
+     &["finish", "--message", "m", "--status", "s", "--allow-empty"],
+     &["fail", "--status", "s"],
+     &[
+@@ -143,9 +208,80 @@ const REFUSED: &[&[&str]] = &[
+         "--content",
+         "x",
+     ],
++    &["init"],
++    &[
++        "branches", "--set", "feature", "--state", "work", "--note", "t",
++    ],
++    &["branches", "--clear", "feature"],
++    &[
++        "branches",
++        "--record-unknown",
++        "--state",
++        "parked",
++        "--note",
++        "t",
++    ],
++    &["branches", "--default", "main"],
++    &["branches", "--close", "feature"],
++    &["scout", "../elsewhere"],
++    &["fetch", "*.txt"],
++    &["update"],
++    &["update", "--apply"],
+     &["maintain", "--run"],
++    &["maintain", "--run", "--dry-run"],
+     &["maintain", "--smoke"],
+     &["maintain", "--models"],
++    &[
++        "budget",
++        "set",
++        "p",
++        "--used",
++        "10%",
++        "--resets",
++        "2026-12-31",
++    ],
++];
++
++/// The writing forms the unmarked run of [`every_writing_form_refuses_and_runs_without_the_mark`]
++/// leaves out: a maintenance pass, smoke or model step would update this machine's engine CLIs and
++/// ask the vendors' model lists, a panel would seat this machine's reviewers, and a detached
++/// consultation would outlive the test.
++fn runs_unmarked_here(args: &[&str]) -> bool {
++    !(args[0] == "maintain" || args.contains(&"--panel") || args.contains(&"--detach"))
++}
++
++/// (0.2.16, F04) The reading forms a child still runs: the CLI forms of the tools the MCP server
++/// offers a child, the short list of local status reads, and `doctor` (it keeps its own hands off).
++const READING_FORMS: &[&[&str]] = &[
++    &["providers", "--no-network"],
++    &["consult", "--task", "t", "--status"],
++    &["consult", "--explain", "coordinate"],
++    &[
++        "consult",
++        "--task",
++        "t",
++        "--dry-run",
++        "--prompt",
++        "x",
++        "--provider",
++        "nope",
++        "--model",
++        "m",
++    ],
++    &["findings", "--task", "t", "--list"],
++    &["findings", "--task", "t", "--stats"],
++    &["scoreboard"],
++    &["telemetry", "status"],
++    &["index", "stats"],
++    &["index", "query", "anything"],
++    &["index", "peers"],
++    &["router", "explain", "--purpose", "diff-review"],
++    &["router", "replay", "--task", "t"],
++    &["work", "--task", "t", "--status"],
++    &["maintain"],
++    &["budget", "show"],
++    &["branches"],
++    &["doctor"],
+ ];
+ 
+ /// Assert one refusal of the guard: exit 1, ONE stderr line naming `reason`, nothing on stdout.
+@@ -162,11 +298,52 @@ fn assert_refused(args: &[&str], got: &(i32, String, String), reason: &str) {
+     assert!(out.trim().is_empty(), "{args:?}: {out}");
+ }
+ 
+-// A reviewer child, a worker child, a child without a role and one with an unknown role: every
+-// command that starts runs, commits or edits manifests refuses at once, and nothing is written.
++/// The switches every run of the writing forms carries, so that a guard that let one through would
++/// still reach nothing: the release check reads an offline list (test mode), events go to a closed
++/// local port.
++const SEALED: &[(&str, &str)] = &[
++    ("CODEX_CONSULT_TEST_MODE", "1"),
++    ("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T"),
++];
++
++/// `envs` after [`SEALED`].
++fn sealed<'a>(envs: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
++    let mut all = SEALED.to_vec();
++    all.extend_from_slice(envs);
++    all
++}
++
++/// Whether a git config key is set in `repo`.
++fn git_config(repo: &Path, key: &str) -> String {
++    Command::new("git")
++        .arg("-C")
++        .arg(repo)
++        .args(["config", "--get", key])
++        .output()
++        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
++        .unwrap_or_default()
++}
++
++/// The entries of `dir` (none when it does not exist).
++fn entries(dir: &Path) -> Vec<String> {
++    std::fs::read_dir(dir)
++        .map(|rd| {
++            rd.flatten()
++                .map(|e| e.file_name().to_string_lossy().into_owned())
++                .collect()
++        })
++        .unwrap_or_default()
++}
++
++// (0.2.16, F04) A reviewer child, a worker child, a child without a role and one with an unknown
++// role: EVERY writing form of the guard's table refuses at once - also into a `.c3/` that is already
++// there - and nothing is written: no project state, no commit, no branch record, nothing under the
++// codex home (no budget snapshot, no update cache, no telemetry, no priors).
+ #[test]
+ fn run_commands_refuse_inside_a_reviewer_or_worker_child() {
+     let f = Fixture::new("refuse");
++    git(&f.repo, &["branch", "feature"]);
++    std::fs::create_dir_all(f.repo.join(".c3")).unwrap();
+     let head = git(&f.repo, &["rev-parse", "HEAD"]);
+     for (role, named) in [
+         (None, "reviewer"),
+@@ -178,55 +355,96 @@ fn run_commands_refuse_inside_a_reviewer_or_worker_child() {
+         if let Some(r) = role {
+             envs.push(("C3_CHILD_ROLE", r));
+         }
+-        for args in REFUSED {
+-            let got = f.c3(&f.repo, args, &envs);
++        for args in WRITING_FORMS {
++            let got = f.c3(&f.repo, args, &sealed(&envs));
+             assert_refused(args, &got, &format!("C3_CHILD is set, role {named}"));
+         }
+     }
+-    assert!(!f.repo.join(".c3").exists(), "a refused command wrote .c3/");
++    assert_eq!(
++        entries(&f.repo.join(".c3")),
++        Vec::<String>::new(),
++        "a refused command wrote into .c3/"
++    );
+     assert!(
+         !f.repo.join(".collab").exists(),
+         "a refused command wrote .collab/"
+     );
++    assert!(!f.repo.join("p.md").exists(), "a refused pack wrote");
+     assert_eq!(
+         git(&f.repo, &["rev-parse", "HEAD"]),
+         head,
+         "a commit was made"
+     );
++    assert_eq!(git_config(&f.repo, "branch.feature.description"), "");
++    assert_eq!(git_config(&f.repo, "c3.defaultBranch"), "");
++    assert_eq!(
++        entries(&f.home),
++        Vec::<String>::new(),
++        "a refused command wrote under the codex home"
++    );
+ }
+ 
+-// The read-only forms still run inside a child: the skills (`--explain`), the detached-run listing
+-// (`--status`), the work listing, the plan of a dry run and the maintenance report.
++// (0.2.16, F04) The same table inside a throwaway reviewer worktree with the mark UNSET refuses
++// naming the worktree and writes nothing; without the mark in an ordinary checkout no form is
++// refused (the forms that would reach this machine's engines or outlive the test are left out of
++// that run, see `runs_unmarked_here`) - and the controls show that they do write there.
+ #[test]
+-fn read_only_forms_run_inside_a_child() {
+-    let f = Fixture::new("readonly");
+-    let child = [("C3_CHILD", "1"), ("C3_CHILD_ROLE", "reviewer")];
+-    let (code, out, err) = f.c3(&f.repo, &["consult", "--explain", "coordinate"], &child);
+-    assert_eq!(code, 0, "{out}\n{err}");
+-    assert!(!out.trim().is_empty());
+-    for args in [
+-        &["consult", "--task", "t", "--status"][..],
+-        &["work", "--task", "t", "--status"][..],
+-        &["maintain"][..],
+-        &[
+-            "consult",
+-            "--task",
+-            "t",
+-            "--dry-run",
+-            "--prompt",
+-            "x",
+-            "--provider",
+-            "nope",
+-            "--model",
+-            "m",
+-        ][..],
+-    ] {
+-        let (_code, out, err) = f.c3(&f.repo, args, &child);
++fn every_writing_form_refuses_and_runs_without_the_mark() {
++    let f = Fixture::new("writers");
++    git(&f.repo, &["branch", "feature"]);
++    let throwaway = add_worktree(&f, "c3-kimi-wt-0123456789abcdef0123456789abcdef");
++    let head = git(&f.repo, &["rev-parse", "HEAD"]);
++    for args in WRITING_FORMS {
++        let got = f.c3(&throwaway, args, &sealed(&[]));
++        assert_refused(
++            args,
++            &got,
++            "the working directory is inside the throwaway reviewer worktree",
++        );
++    }
++    assert!(!throwaway.join(".c3").exists());
++    assert!(!throwaway.join(".collab").exists());
++    assert_eq!(git(&f.repo, &["rev-parse", "HEAD"]), head);
++    assert_eq!(git_config(&f.repo, "branch.feature.description"), "");
++    assert_eq!(entries(&f.home), Vec::<String>::new());
++
++    for args in WRITING_FORMS.iter().filter(|a| runs_unmarked_here(a)) {
++        let (_c, out, err) = f.c3(&f.repo, args, &sealed(&[]));
+         assert!(
+-            !err.contains(GUARD) && !out.contains(GUARD),
+-            "{args:?} was refused: {out}\n{err}"
++            !err.contains("refused inside a C3 child")
++                && !out.contains("refused inside a C3 child"),
++            "{args:?}: {out}\n{err}"
+         );
+     }
++    assert!(
++        !entries(&f.repo.join(".c3").join("snapshots")).is_empty(),
++        "the snapshot outside a child wrote nothing"
++    );
++    assert!(
++        f.home.join("c3-budget").join("p.json").is_file(),
++        "budget set outside a child wrote no snapshot"
++    );
++}
++
++// (0.2.16, F04) The reading forms still run inside a child - the CLI forms of the child MCP tools,
++// the local status reads and `doctor` - and write no project state.
++#[test]
++fn read_only_forms_run_inside_a_child() {
++    let f = Fixture::new("readonly");
++    for role in ["reviewer", "worker"] {
++        let child = [("C3_CHILD", "1"), ("C3_CHILD_ROLE", role)];
++        let (code, out, err) = f.c3(&f.repo, &["consult", "--explain", "coordinate"], &child);
++        assert_eq!(code, 0, "{out}\n{err}");
++        assert!(!out.trim().is_empty());
++        for args in READING_FORMS {
++            let (_code, out, err) = f.c3(&f.repo, args, &sealed(&child));
++            assert!(
++                !err.contains("refused inside a C3 child")
++                    && !out.contains("refused inside a C3 child"),
++                "{args:?} was refused: {out}\n{err}"
++            );
++        }
++    }
+     assert!(!f.repo.join(".c3").exists());
+ }
+ 
+@@ -363,77 +581,6 @@ fn pin_agent(dir: &Path) -> PathBuf {
+     p
+ }
+ 
+-// (0.2.16, F02-1) The other commands that write project state or install refuse inside a reviewer
+-// or worker child: a findings move or rating, a snapshot (also into a `.c3/` that already exists),
+-// `update --apply`, `init` and the index's writing actions. Their reading forms still run there, and
+-// without the mark every one of them runs as before.
+-#[test]
+-fn every_writing_command_refuses_inside_a_child_and_runs_without_the_mark() {
+-    let f = Fixture::new("writers");
+-    let writers: &[&[&str]] = &[
+-        &[
+-            "findings", "--task", "t", "--id", "F01-1", "--status", "rejected", "--note", "x",
+-        ],
+-        &["findings", "--task", "t", "--rate", "1", "--useful", "yes"],
+-        &["snapshot"],
+-        &["update", "--apply"],
+-        &["init"],
+-        &["index", "build"],
+-        &["index", "rebuild"],
+-        &["index", "embed"],
+-    ];
+-    // a `.c3/` that is already there: a child may not write into it either
+-    std::fs::create_dir_all(f.repo.join(".c3")).unwrap();
+-    let before: Vec<_> = std::fs::read_dir(f.repo.join(".c3")).unwrap().collect();
+-    assert!(before.is_empty());
+-    let offline = [("CODEX_CONSULT_TEST_MODE", "1")];
+-    for role in ["worker", "reviewer"] {
+-        for args in writers {
+-            let got = f.c3(
+-                &f.repo,
+-                args,
+-                &[("C3_CHILD", "1"), ("C3_CHILD_ROLE", role), offline[0]],
+-            );
+-            assert_refused(args, &got, &format!("C3_CHILD is set, role {role}"));
+-        }
+-    }
+-    assert_eq!(
+-        std::fs::read_dir(f.repo.join(".c3")).unwrap().count(),
+-        0,
+-        "a refused command wrote into .c3/"
+-    );
+-    assert!(!f.repo.join(".collab").exists());
+-    // the reading forms stay
+-    for args in [
+-        &["findings", "--task", "t", "--list"][..],
+-        &["findings", "--task", "t", "--stats"][..],
+-        &["update"][..],
+-        &["index", "stats"][..],
+-        &["index", "query", "anything"][..],
+-    ] {
+-        let (_c, out, err) = f.c3(&f.repo, args, &[("C3_CHILD", "1"), offline[0]]);
+-        assert!(
+-            !err.contains(GUARD) && !out.contains(GUARD),
+-            "{args:?} was refused: {out}\n{err}"
+-        );
+-    }
+-    // without the mark nothing is refused (the update reads an offline release list in test mode)
+-    for args in writers {
+-        let (_c, out, err) = f.c3(&f.repo, args, &offline);
+-        assert!(
+-            !err.contains("refused inside a C3 child")
+-                && !out.contains("refused inside a C3 child"),
+-            "{args:?}: {out}\n{err}"
+-        );
+-    }
+-    assert!(
+-        std::fs::read_dir(f.repo.join(".c3").join("snapshots"))
+-            .map(|d| d.count() > 0)
+-            .unwrap_or(false),
+-        "the snapshot outside a child wrote nothing"
+-    );
+-}
+-
+ // (0.2.16, F02-2) Inside a throwaway reviewer worktree the commands that repair, record or report on
+ // the repository keep their hands off even with the mark UNSET (Vibe starts its tools with an
+ // environment of its own): `branches --set` refuses naming the worktree, `doctor --fix` repairs
+@@ -581,3 +728,160 @@ fn a_status_query_in_a_child_refreshes_no_priors() {
+         "the control run refreshed nothing - the check above proves nothing: {out}\n{err}"
+     );
+ }
++
++/// A task `t` under `<dir>/.collab/` with one consultation and one rating of it that carries no
++/// `telemetry_sent` - what `c3 telemetry --backfill-ratings` spools and then marks as sent.
++fn unsent_rating(dir: &Path) -> PathBuf {
++    let task = dir.join(".collab").join("t");
++    std::fs::create_dir_all(&task).unwrap();
++    std::fs::write(
++        task.join("sessions.json"),
++        r#"{"task_id":"t","codex":{"consults":[{"n":1,"when":"2026-12-01T10:00:00Z","purpose":"diff-review","consult_id":"c-1","lineage":"openai"}]}}"#,
++    )
++    .unwrap();
++    let findings = task.join("findings.json");
++    std::fs::write(
++        &findings,
++        r#"{"task_id":"t","findings":[],"ratings":[{"n":1,"consult_id":"c-1","useful":"yes","when":"2026-12-01T11:00:00Z"}]}"#,
++    )
++    .unwrap();
++    findings
++}
++
++// (0.2.16, F04-1, Grok's RC1) `c3 telemetry --backfill-ratings` with telemetry on and an unsent
++// rating writes no `telemetry_sent` and spools nothing inside a reviewer or worker child or a
++// throwaway reviewer worktree (mark unset); outside a child the same run marks the rating - the
++// control.
++#[test]
++fn a_backfill_in_a_child_writes_no_telemetry_sent() {
++    let f = Fixture::new("backfill");
++    let throwaway = add_worktree(&f, "c3-kimi-wt-abcdefabcdefabcdefabcdefabcdef01");
++    let in_repo = unsent_rating(&f.repo);
++    let in_worktree = unsent_rating(&throwaway);
++    let before = std::fs::read(&in_repo).unwrap();
++    let telemetry = f.home.join("c3").join("telemetry");
++    let on = [
++        ("CODEX_CONSULT_TELEMETRY", "on"),
++        ("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T"),
++    ];
++    let args = ["telemetry", "--backfill-ratings"];
++    for role in ["worker", "reviewer"] {
++        let mut envs = on.to_vec();
++        envs.extend([("C3_CHILD", "1"), ("C3_CHILD_ROLE", role)]);
++        let got = f.c3(&f.repo, &args, &envs);
++        assert_refused(&args, &got, &format!("C3_CHILD is set, role {role}"));
++        assert_eq!(std::fs::read(&in_repo).unwrap(), before, "{role}");
++    }
++    let got = f.c3(&throwaway, &args, &on);
++    assert_refused(
++        &args,
++        &got,
++        "the working directory is inside the throwaway reviewer worktree",
++    );
++    assert_eq!(std::fs::read(&in_worktree).unwrap(), before);
++    assert!(
++        !telemetry.exists(),
++        "a refused backfill spooled: {:?}",
++        entries(&telemetry)
++    );
++    // the control: outside a child the rating is spooled and marked
++    let (code, out, err) = f.c3(&f.repo, &args, &on);
++    assert_eq!(code, 0, "{out}\n{err}");
++    assert!(
++        std::fs::read_to_string(&in_repo)
++            .unwrap()
++            .contains("\"telemetry_sent\""),
++        "the control backfill marked nothing - the checks above prove nothing: {out}\n{err}"
++    );
++}
++
++// (0.2.16, F04-2) `c3 budget set` inside a reviewer or worker child writes no snapshot under the
++// codex home; `budget show` still runs there; outside a child the snapshot is written.
++#[test]
++fn budget_set_in_a_child_writes_no_snapshot() {
++    let f = Fixture::new("budget");
++    let snapshots = f.home.join("c3-budget");
++    let args = [
++        "budget",
++        "set",
++        "p",
++        "--used",
++        "10%",
++        "--resets",
++        "2026-12-31",
++    ];
++    for role in ["worker", "reviewer"] {
++        let got = f.c3(
++            &f.repo,
++            &args,
++            &[("C3_CHILD", "1"), ("C3_CHILD_ROLE", role)],
++        );
++        assert_refused(&args, &got, &format!("C3_CHILD is set, role {role}"));
++        assert!(!snapshots.exists(), "{role}: {:?}", entries(&snapshots));
++    }
++    let (code, out, err) = f.c3(&f.repo, &["budget", "show"], &[("C3_CHILD", "1")]);
++    assert_eq!(code, 0, "{out}\n{err}");
++    let (code, out, err) = f.c3(&f.repo, &args, &[]);
++    assert_eq!(code, 0, "{out}\n{err}");
++    assert!(snapshots.join("p.json").is_file(), "{out}");
++}
++
++// (0.2.16, F04-3, Grok's RC2) A host hook started in the MAIN checkout with the mark unset, whose
++// event names a throwaway reviewer worktree (or a folder below it) as its `cwd`, decides after
++// entering that workspace: the JSON hosts answer `{}`, the plain-text hosts print nothing, and the
++// update check writes no cache. The same event naming the operator's own worktree gets the
++// coordinator lines and refreshes the cache - the control.
++#[test]
++fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
++    let f = Fixture::new("hookcwd");
++    let throwaway = add_worktree(&f, "c3-kimi-wt-00112233445566778899aabbccddeeff");
++    let by_hand = add_worktree(&f, "y");
++    let cache = f.home.join("c3").join("update-check.json");
++    // the release check on, against an offline list (test mode): a check writes the cache
++    let check_on = [("C3_UPDATE_CHECK", "on"), ("CODEX_CONSULT_TEST_MODE", "1")];
++    let event = |dir: &Path| {
++        serde_json::json!({
++            "hook_event_name": "SessionStart",
++            "session_id": "s",
++            "source": "startup",
++            "cwd": dir.to_string_lossy(),
++        })
++        .to_string()
++    };
++    let hosts = [
++        ("codex", "{}"),
++        ("kimi-code", "{}"),
++        ("antigravity", "{}"),
++        ("zcode", "{}"),
++        ("grok", "{}"),
++        ("vibe", "{}"),
++        ("qwen-code", ""),
++        ("mcode", ""),
++    ];
++    for dir in [throwaway.clone(), throwaway.join("sub")] {
++        let payload = event(&dir);
++        for (host, silent) in hosts {
++            let (code, out, err) = f.c3_stdin(
++                &f.repo,
++                &["hook", "--host", host],
++                &check_on,
++                Some(payload.as_bytes()),
++            );
++            assert_eq!(code, 0, "{host}: {err}");
++            assert_eq!(out.trim(), silent, "{host} printed for {}", dir.display());
++            assert!(!cache.exists(), "{host} wrote the update cache");
++        }
++    }
++    let (code, out, err) = f.c3_stdin(
++        &f.repo,
++        &["hook", "--host", "codex"],
++        &check_on,
++        Some(event(&by_hand).as_bytes()),
++    );
++    assert_eq!(code, 0, "{err}");
++    assert!(out.contains("c3:coordinate"), "{out}");
++    assert!(
++        cache.is_file(),
++        "the control hook wrote no update cache - the checks above prove nothing: {out}"
++    );
++}
+diff --git a/crates/c3/src/cli/branches.rs b/crates/c3/src/cli/branches.rs
+index b9d32d3b..b6e1de7f 100644
+--- a/crates/c3/src/cli/branches.rs
++++ b/crates/c3/src/cli/branches.rs
+@@ -52,8 +52,31 @@ pub struct BranchesArgs {
+     pub close: Option<String>,
+ }
+ 
++impl BranchesArgs {
++    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the listing is a local read;
++    /// `--set`, `--clear`, `--record-unknown`, `--default` and `--close` edit branch states, the
++    /// default branch or remove worktrees and are refused as `c3 branches`. The binary and [`run`]
++    /// both ask it; each edit keeps its own hands-off check as well, which also covers C3's
++    /// maintenance role.
++    pub fn child_gate(&self) -> super::ChildGate {
++        let edits = self.set.is_some()
++            || self.clear.is_some()
++            || self.record_unknown
++            || self.default_branch.is_some()
++            || self.close.is_some();
++        if edits {
++            super::ChildGate::Refused("c3 branches")
++        } else {
++            super::ChildGate::LocalRead
++        }
++    }
++}
++
+ /// Run `c3 branches`. Returns the process exit code.
+ pub fn run(args: BranchesArgs) -> i32 {
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
++    }
+     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+     let repo_root = providers::resolve_repo_root(&cwd);
+ 
+diff --git a/crates/c3/src/cli/budget.rs b/crates/c3/src/cli/budget.rs
+index 26802087..996b5683 100644
+--- a/crates/c3/src/cli/budget.rs
++++ b/crates/c3/src/cli/budget.rs
+@@ -40,7 +40,24 @@ pub struct BudgetSetArgs {
+     pub period_days: Option<i64>,
+ }
+ 
++impl BudgetArgs {
++    /// (0.2.16, F04) This action inside a child ([`super::ChildGate`]): `show` is a local read;
++    /// `set` writes a snapshot later consults route by and is refused as `c3 budget set`. The
++    /// binary and [`run`] both ask it.
++    pub fn child_gate(&self) -> super::ChildGate {
++        match self.action {
++            BudgetAction::Show => super::ChildGate::LocalRead,
++            BudgetAction::Set(_) => super::ChildGate::Refused("c3 budget set"),
++        }
++    }
++}
++
+ pub fn run(args: BudgetArgs) -> i32 {
++    // (0.2.16, F04-2) inside a reviewer or worker child (or a throwaway reviewer worktree) no
++    // snapshot is written
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
++    }
+     match args.action {
+         BudgetAction::Set(a) => run_set(a),
+         BudgetAction::Show => run_show(),
+diff --git a/crates/c3/src/cli/consult.rs b/crates/c3/src/cli/consult.rs
+index 86941cd1..e8520b19 100644
+--- a/crates/c3/src/cli/consult.rs
++++ b/crates/c3/src/cli/consult.rs
+@@ -253,11 +253,10 @@ pub fn run(args: ConsultArgs) -> i32 {
+         return crate::consult::explain::run(name, &crate::consult::explain::other_flags(&raw));
+     }
+     // (0.2.16, W1-2) inside a reviewer or worker child (or a throwaway reviewer worktree) only the
+-    // read-only forms run: a child never starts a consultation or a panel
+-    if !reads_only(&args) {
+-        if let Some(code) = super::refuse_in_child("codex-consult") {
+-            return code;
+-        }
++    // read-only forms run: a child never starts a consultation or a panel. (F04) The same
++    // predicate the binary checks before the dispatch.
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
+     }
+     // Every other form needs -Task (the plugin refuses instead of prompting).
+     if args.task.trim().is_empty() {
+@@ -376,6 +375,25 @@ fn reads_only(a: &ConsultArgs) -> bool {
+     !writes && (a.status || a.dry_run)
+ }
+ 
++impl ConsultArgs {
++    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): `--explain` (it prints a
++    /// skill and runs nothing else) and the plan of a `--dry-run` are local reads, the listing
++    /// `--status` is the MCP server's `c3_status`; everything else - a run, a panel, `--wait`,
++    /// `--prune`, `--kick`/`--member`, `--detach` and the internal forms - is refused as
++    /// `codex-consult`. The binary and [`run`] both ask it.
++    pub fn child_gate(&self) -> super::ChildGate {
++        if self.explain.is_some() {
++            super::ChildGate::LocalRead
++        } else if !reads_only(self) {
++            super::ChildGate::Refused("codex-consult")
++        } else if self.status {
++            super::ChildGate::Mcp("c3_status")
++        } else {
++            super::ChildGate::LocalRead
++        }
++    }
++}
++
+ /// The member spec a panel run handed this process: the `--panel-spec` value, or the contents of
+ /// `--panel-spec-file`. A file that cannot be read (or is empty) yields a value
+ /// `MemberSpec::from_wire` refuses, so the member ends with the usual "-PanelSpec ... could not be
+diff --git a/crates/c3/src/cli/findings.rs b/crates/c3/src/cli/findings.rs
+index b912b66a..c2718bce 100644
+--- a/crates/c3/src/cli/findings.rs
++++ b/crates/c3/src/cli/findings.rs
+@@ -66,10 +66,23 @@ pub struct FindingsArgs {
+ /// `--stats`, which the tool takes first; a status move (`--id`/`--status`) or a `--rate` writes the
+ /// task's records and is refused.
+ pub fn run(args: FindingsArgs) -> i32 {
+-    if !(args.list || args.stats) {
+-        if let Some(code) = super::refuse_in_child("c3 findings") {
+-            return code;
+-        }
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
+     }
+     crate::findings_tool::run(args)
+ }
++
++impl FindingsArgs {
++    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): `--list` and `--stats` are
++    /// the MCP server's `c3_findings_list` / `c3_findings_stats`; a status move or a `--rate` is
++    /// refused as `c3 findings`. The binary and [`run`] both ask it.
++    pub fn child_gate(&self) -> super::ChildGate {
++        if self.list {
++            super::ChildGate::Mcp("c3_findings_list")
++        } else if self.stats {
++            super::ChildGate::Mcp("c3_findings_stats")
++        } else {
++            super::ChildGate::Refused("c3 findings")
++        }
++    }
++}
+diff --git a/crates/c3/src/cli/index.rs b/crates/c3/src/cli/index.rs
+index 18973c62..8026c981 100644
+--- a/crates/c3/src/cli/index.rs
++++ b/crates/c3/src/cli/index.rs
+@@ -23,6 +23,22 @@ pub struct IndexArgs {
+     pub action: Action,
+ }
+ 
++impl IndexArgs {
++    /// (0.2.16, F04) This action inside a child ([`super::ChildGate`]): `query` and `stats` are the
++    /// MCP server's `c3_index_query` / `c3_index_stats`, `peers` a local read; `build`, `rebuild`
++    /// and `embed` write the store and are refused as `c3 index`. The binary and `run` both ask it.
++    pub fn child_gate(&self) -> super::ChildGate {
++        match self.action {
++            Action::Query(_) => super::ChildGate::Mcp("c3_index_query"),
++            Action::Stats(_) => super::ChildGate::Mcp("c3_index_stats"),
++            Action::Peers(_) => super::ChildGate::LocalRead,
++            Action::Build(_) | Action::Rebuild(_) | Action::Embed(_) => {
++                super::ChildGate::Refused("c3 index")
++            }
++        }
++    }
++}
++
+ #[derive(Subcommand, Debug)]
+ pub enum Action {
+     /// Discover, extract and upsert entities and relations (incremental by file hash).
+@@ -203,14 +219,10 @@ pub fn run(args: IndexArgs) -> i32 {
+ fn run_inner(args: IndexArgs) -> i32 {
+     // (0.2.16, F02-1) the writing actions (`build`, `rebuild`, `embed`) are refused inside a
+     // reviewer or worker child or a throwaway reviewer worktree; `query`, `stats` and `peers` read
+-    // (a query opens the store read-only and never builds it)
+-    if matches!(
+-        args.action,
+-        Action::Build(_) | Action::Rebuild(_) | Action::Embed(_)
+-    ) {
+-        if let Some(code) = super::refuse_in_child("c3 index") {
+-            return code;
+-        }
++    // (a query opens the store read-only and never builds it). (F04) The same predicate the binary
++    // checks before the dispatch.
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
+     }
+     match args.action {
+         Action::Build(a) => build(a, false),
+diff --git a/crates/c3/src/cli/maintain.rs b/crates/c3/src/cli/maintain.rs
+index 1b64e520..b25bb428 100644
+--- a/crates/c3/src/cli/maintain.rs
++++ b/crates/c3/src/cli/maintain.rs
+@@ -32,17 +32,29 @@ pub struct MaintainArgs {
+     pub models: bool,
+ }
+ 
++impl MaintainArgs {
++    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the report of the stored
++    /// state (no `--run`, `--smoke` or `--models`) is a local read; a pass, a smoke and a model
++    /// step are refused as `c3 maintain` - with `--dry-run` too, which probes the engines and asks
++    /// the vendors' model lists over the network. The binary and [`run`] both ask it.
++    pub fn child_gate(&self) -> super::ChildGate {
++        if self.run || self.smoke || self.models {
++            super::ChildGate::Refused("c3 maintain")
++        } else {
++            super::ChildGate::LocalRead
++        }
++    }
++}
++
+ /// Run `c3 maintain`. `--run` runs a pass; otherwise it reports the stored state. Exit 0, except 1
+ /// when a pass cannot start (no codex home, or another pass is already running).
+ pub fn run(args: MaintainArgs) -> i32 {
+     // (0.2.16, W1-2) a pass, a smoke or a model step updates engine CLIs, edits the roster and runs
+     // `c3 consult` as a maintenance child: inside a reviewer or worker child (or a throwaway reviewer
+-    // worktree) only the report and the dry runs are left. C3's own detached pass is a maintenance
+-    // child and runs.
+-    if (args.run || args.smoke || args.models) && !args.dry_run {
+-        if let Some(code) = super::refuse_in_child("c3 maintain") {
+-            return code;
+-        }
++    // worktree) only the report is left. C3's own detached pass is a maintenance child and runs.
++    // (F04) The same predicate the binary checks before the dispatch.
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
+     }
+     if args.smoke {
+         maintain::run_smoke_only(args.engines, args.dry_run)
+diff --git a/crates/c3/src/cli/mod.rs b/crates/c3/src/cli/mod.rs
+index 40078cd4..46be633e 100644
+--- a/crates/c3/src/cli/mod.rs
++++ b/crates/c3/src/cli/mod.rs
+@@ -26,14 +26,48 @@ pub mod telemetry;
+ pub mod update;
+ pub mod work;
+ 
+-/// (0.2.16, W1-2) The run guard at the top of `c3 consult`, `c3 work`, `c3 finish`, `c3 fail`,
+-/// `c3 manifest` and `c3 maintain --run`: inside a reviewer or worker child C3 started, or with the
+-/// working directory in a throwaway reviewer worktree ([`crate::engines::run_refusal`]), it prints
+-/// the one refusal line naming the reason on stderr and returns the exit code (1, the code of
+-/// every refusal of these commands); `None` lets the command run. The read-only forms are exempted
+-/// by their callers before they call it.
+-pub(crate) fn refuse_in_child(tool: &str) -> Option<i32> {
++/// (0.2.16, W1-2) The run guard: inside a reviewer or worker child C3 started, or with the working
++/// directory in a throwaway reviewer worktree ([`crate::engines::run_refusal`]; C3's own
++/// maintenance role passes), it prints the one refusal line naming the reason on stderr and returns
++/// the exit code (1, the code of every refusal of these commands); `None` lets the command run.
++/// (0.2.16, F04) The binary calls it before the dispatch for every form [`ChildGate`] calls
++/// writing; the commands keep their own call too (the same line), so a form is refused whichever
++/// layer sees it first. The reading forms are exempted by their callers before they call it.
++pub fn refuse_in_child(tool: &str) -> Option<i32> {
+     let reason = crate::engines::run_refusal()?;
+     eprintln!("{}", crate::engines::run_refusal_line(tool, &reason));
+     Some(1)
+ }
++
++/// (0.2.16, F04) What the run guard does with one parsed `c3` command inside a reviewer or worker
++/// child, or inside a throwaway reviewer worktree. The rule is deny by default: a child runs only
++/// the reading forms the MCP server also offers a child ([`crate::mcp::CHILD_READ_ONLY_TOOLS`]) and
++/// a short list of local status reads that write nothing and send nothing; every other form is
++/// refused before it starts. The binary classifies every command (`child_gate` in `c3-cli`, a match
++/// with no catch-all arm, so a new command does not build until it is classified); a command with
++/// both reading and writing forms owns its predicate (`child_gate` next to its `Args`), which the
++/// binary and the command's own check both call.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum ChildGate {
++    /// A reading form the MCP server also offers a child: that tool's name.
++    Mcp(&'static str),
++    /// A local status read the child MCP set does not offer: it writes nothing and sends nothing.
++    LocalRead,
++    /// The command keeps its own hands off inside a child: the hook prints nothing, `doctor`
++    /// repairs nothing, the MCP server offers only the reduced tool set.
++    SelfHandled,
++    /// Writes, sends or starts something: refused, the refusal line naming this tool.
++    Refused(&'static str),
++}
++
++impl ChildGate {
++    /// Refuse a writing form inside a child ([`refuse_in_child`]): `Some(exit code)` after the
++    /// refusal line; `None` lets the form run (a reading form always, a writing one outside a
++    /// child).
++    pub fn refuse(self) -> Option<i32> {
++        match self {
++            ChildGate::Refused(tool) => refuse_in_child(tool),
++            ChildGate::Mcp(_) | ChildGate::LocalRead | ChildGate::SelfHandled => None,
++        }
++    }
++}
+diff --git a/crates/c3/src/cli/router.rs b/crates/c3/src/cli/router.rs
+index d7560fe6..70e1d8cc 100644
+--- a/crates/c3/src/cli/router.rs
++++ b/crates/c3/src/cli/router.rs
+@@ -14,6 +14,22 @@ pub struct RouterArgs {
+     pub action: RouterAction,
+ }
+ 
++impl RouterArgs {
++    /// (0.2.16, F04) This action inside a child ([`super::ChildGate`]): `explain` and `replay` are
++    /// the MCP server's `c3_router_explain` / `c3_router_replay`; `simulate` (it can write `--out`)
++    /// and `priors` (`fetch` downloads into the cache, `clear` deletes it, `status` is not offered
++    /// to a child) are refused as `c3 router`. The binary and [`run`] both ask it.
++    pub fn child_gate(&self) -> super::ChildGate {
++        match self.action {
++            RouterAction::Explain(_) => super::ChildGate::Mcp("c3_router_explain"),
++            RouterAction::Replay(_) => super::ChildGate::Mcp("c3_router_replay"),
++            RouterAction::Simulate(_) | RouterAction::Priors(_) => {
++                super::ChildGate::Refused("c3 router")
++            }
++        }
++    }
++}
++
+ /// The `c3 router` actions.
+ #[derive(Subcommand, Debug)]
+ pub enum RouterAction {
+@@ -91,6 +107,9 @@ pub struct ExplainArgs {
+ 
+ /// Dispatch `c3 router`.
+ pub fn run(args: RouterArgs) -> i32 {
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
++    }
+     match args.action {
+         RouterAction::Simulate(a) => router::simulate::run(&router::simulate::SimOptions {
+             seed: a.seed,
+diff --git a/crates/c3/src/cli/telemetry.rs b/crates/c3/src/cli/telemetry.rs
+index 24f6e2e8..424164cb 100644
+--- a/crates/c3/src/cli/telemetry.rs
++++ b/crates/c3/src/cli/telemetry.rs
+@@ -205,10 +205,31 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
+     out.exit
+ }
+ 
++impl TelemetryArgs {
++    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the status alone is the MCP
++    /// server's `c3_telemetry_status`; `--backfill-ratings` (it rewrites the tasks' findings.json and
++    /// spools events, its dry run included), `--flush` (sends), `--forget` (asks the intake to
++    /// delete, removes local data) and anything else are refused as `codex-telemetry`. The binary
++    /// and [`run_telemetry`] both ask it.
++    pub fn child_gate(&self) -> super::ChildGate {
++        let status = self.status || matches!(self.action, Some(TelemetryAction::Status));
++        if status && !self.flush && !self.forget && !self.backfill_ratings {
++            super::ChildGate::Mcp("c3_telemetry_status")
++        } else {
++            super::ChildGate::Refused("codex-telemetry")
++        }
++    }
++}
++
+ /// `c3 telemetry`: exactly one form - `--status` / `status` (read-only: it never creates the
+ /// telemetry salt), `--flush`, `--forget` or `--backfill-ratings [--dry-run]`.
+ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
+     const TOOL: &str = "codex-telemetry";
++    // (0.2.16, F04-1) inside a reviewer or worker child (or a throwaway reviewer worktree) only the
++    // status runs: a backfill, a flush or a forget is refused before any lock, write or send
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
++    }
+     let status = args.status || matches!(args.action, Some(TelemetryAction::Status));
+     let forms = [status, args.flush, args.forget, args.backfill_ratings]
+         .iter()
+diff --git a/crates/c3/src/cli/update.rs b/crates/c3/src/cli/update.rs
+index f8f8fe2e..999e9812 100644
+--- a/crates/c3/src/cli/update.rs
++++ b/crates/c3/src/cli/update.rs
+@@ -18,16 +18,30 @@ pub struct UpdateArgs {
+     pub apply: bool,
+ }
+ 
++impl UpdateArgs {
++    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): both are refused - `--apply`
++    /// installs (`c3 update --apply`), and the check (`c3 update`) asks GitHub and writes the
++    /// update cache the SessionStart hook reads; the child MCP set offers neither. The binary and
++    /// [`run`] both ask it.
++    pub fn child_gate(&self) -> super::ChildGate {
++        if self.apply {
++            super::ChildGate::Refused("c3 update --apply")
++        } else {
++            super::ChildGate::Refused("c3 update")
++        }
++    }
++}
++
+ /// Run `c3 update`. `--apply` installs (exit 0/1); otherwise report (exit 0 up to date, 3 an
+ /// update exists, 1 on a fetch failure).
+ pub fn run(args: UpdateArgs) -> i32 {
+     let now = Utc::now();
++    // (0.2.16, F02-1) installing is refused inside a reviewer or worker child (or a throwaway
++    // reviewer worktree); (F04) so is the check, which writes the update cache
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
++    }
+     if args.apply {
+-        // (0.2.16, F02-1) installing is refused inside a reviewer or worker child (or a throwaway
+-        // reviewer worktree); the check report stays
+-        if let Some(code) = super::refuse_in_child("c3 update --apply") {
+-            return code;
+-        }
+         update::run_apply(now)
+     } else {
+         update::run_check_report(now)
+diff --git a/crates/c3/src/cli/work.rs b/crates/c3/src/cli/work.rs
+index b0f018a0..f0ce9d4f 100644
+--- a/crates/c3/src/cli/work.rs
++++ b/crates/c3/src/cli/work.rs
+@@ -92,13 +92,25 @@ pub struct WorkArgs {
+     pub detach_id: String,
+ }
+ 
++impl WorkArgs {
++    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the listing (`--status`
++    /// without `--wait`; the runner takes `--status` before every other flag) is a local read;
++    /// a run, `--wait`, `--resume` and `--kick` are refused as `c3 work`.
++    pub fn child_gate(&self) -> super::ChildGate {
++        if self.status && !self.wait {
++            super::ChildGate::LocalRead
++        } else {
++            super::ChildGate::Refused("c3 work")
++        }
++    }
++}
++
+ pub fn run(args: WorkArgs) -> i32 {
+     // (0.2.16, W1-2) inside a reviewer or worker child (or a throwaway reviewer worktree) only the
+-    // listing runs (`--status` without `--wait`): a child never starts, resumes or kicks a worker
+-    if !(args.status && !args.wait) {
+-        if let Some(code) = super::refuse_in_child("c3 work") {
+-            return code;
+-        }
++    // listing runs (`--status` without `--wait`): a child never starts, resumes or kicks a worker.
++    // (F04) The same predicate the binary checks before the dispatch.
++    if let Some(code) = args.child_gate().refuse() {
++        return code;
+     }
+     let resume_present = args.resume.is_some();
+     let resume_id = args.resume.unwrap_or_default();
+diff --git a/crates/c3/src/hook/mod.rs b/crates/c3/src/hook/mod.rs
+index 022592dc..ef1284c4 100644
+--- a/crates/c3/src/hook/mod.rs
++++ b/crates/c3/src/hook/mod.rs
+@@ -546,16 +546,43 @@ fn message_around_pointer(
+     pointer: &str,
+     source: &str,
+     waiting_rule: &str,
+-) -> Result<String, String> {
+-    if let Some(dir) = cwd {
+-        std::env::set_current_dir(dir)
+-            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+-    }
++) -> Result<String, HookStop> {
++    enter_event_workspace(cwd)?;
+     let mut lines = collect_lines_with_pointer(collab_dir, pointer, source);
+     lines.push(waiting_rule.to_string());
+     Ok(lines.join("\n"))
+ }
+ 
++/// (0.2.16, F04-3) Why a host hook that reads an event prints no message: the event's workspace
++/// is one a child keeps its hands off ([`crate::engines::child_or_reviewer_worktree`]) - the hook
++/// answers as it does inside a child - or the check failed (the reason goes into the one
++/// `c3: hook check failed` line).
++enum HookStop {
++    HandsOff,
++    Failed(String),
++}
++
++impl From<String> for HookStop {
++    fn from(reason: String) -> Self {
++        HookStop::Failed(reason)
++    }
++}
++
++/// (0.2.16, F04-3) Enter the event's workspace, when it names one, and only then decide hands-off:
++/// a hook started in the main checkout whose event names a throwaway reviewer worktree (or a
++/// folder below one) stays as silent as one started inside it. Nothing is printed or written
++/// before this - the hooks check the process's own directory first as well.
++fn enter_event_workspace(dir: Option<&str>) -> Result<(), HookStop> {
++    if let Some(dir) = dir {
++        std::env::set_current_dir(dir)
++            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
++    }
++    if crate::engines::child_or_reviewer_worktree().is_some() {
++        return Err(HookStop::HandsOff);
++    }
++    Ok(())
++}
++
+ fn json_hook_message(
+     collab_dir: &str,
+     explain_command: &str,
+@@ -563,7 +590,7 @@ fn json_hook_message(
+     source: &str,
+     waiting_rule: &str,
+     skill_name: &str,
+-) -> Result<String, String> {
++) -> Result<String, HookStop> {
+     message_around_pointer(
+         collab_dir,
+         cwd,
+@@ -573,26 +600,34 @@ fn json_hook_message(
+     )
+ }
+ 
+-fn hook_stdin_object() -> Result<HookEvent, String> {
++fn hook_stdin_object() -> Result<HookEvent, HookStop> {
+     let obj = read_hook_object()?;
+-    if let Some(dir) = extract_hook_cwd(&obj)? {
+-        std::env::set_current_dir(&dir)
+-            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+-    }
++    let dir = extract_hook_cwd(&obj)?;
++    enter_event_workspace(dir.as_deref())?;
+     Ok(obj)
+ }
+ 
+ fn run_json_hook(
+     format: fn(&str) -> String,
+-    collect: impl FnOnce(&HookEvent) -> Result<String, String>,
++    collect: impl FnOnce(&HookEvent) -> Result<String, HookStop>,
+ ) -> i32 {
+     if crate::engines::child_or_reviewer_worktree().is_some() {
+         println!("{{}}");
+         return 0;
+     }
+-    let message = read_hook_object()
++    let message = match read_hook_object()
++        .map_err(HookStop::from)
+         .and_then(|event| collect(&event))
+-        .unwrap_or_else(|reason| format!("c3: hook check failed - {}", one_line(&reason)));
++    {
++        Ok(message) => message,
++        Err(HookStop::HandsOff) => {
++            println!("{{}}");
++            return 0;
++        }
++        Err(HookStop::Failed(reason)) => {
++            format!("c3: hook check failed - {}", one_line(&reason))
++        }
++    };
+     println!("{}", format(&message));
+     0
+ }
+@@ -640,14 +675,15 @@ fn grok_hook_cwd(event: &HookEvent) -> Result<Option<String>, String> {
+ }
+ 
+ /// `c3 hook --host grok`. Inside a C3 child it prints `{}` and returns. Otherwise it reads
+-/// bounded stdin, enters the workspace, appends the Grok waiting rule (on failure too) and
+-/// prints one `systemMessage` line. Always exits 0.
++/// bounded stdin, enters the workspace (a throwaway reviewer worktree there: `{}` as well, 0.2.16
++/// F04-3), appends the Grok waiting rule (on failure too) and prints one `systemMessage` line.
++/// Always exits 0.
+ fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+     if crate::engines::child_or_reviewer_worktree().is_some() {
+         println!("{{}}");
+         return 0;
+     }
+-    let message = (|| -> Result<String, String> {
++    let message = (|| -> Result<String, HookStop> {
+         let event = read_hook_object()?;
+         let cwd = grok_hook_cwd(&event)?;
+         let source = grok_hook_source(&event).unwrap_or_else(|| cli_source.to_string());
+@@ -661,7 +697,11 @@ fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+     })();
+     let message = match message {
+         Ok(text) => text,
+-        Err(reason) => format!(
++        Err(HookStop::HandsOff) => {
++            println!("{{}}");
++            return 0;
++        }
++        Err(HookStop::Failed(reason)) => format!(
+             "c3: hook check failed - {}\n{GROK_WAITING_RULE}",
+             one_line(&reason)
+         ),
+@@ -695,7 +735,8 @@ fn vibe_hook_source(event: &HookEvent) -> Option<String> {
+ }
+ 
+ /// `c3 hook --host vibe`. Inside a C3 child it prints `{}` and returns. Otherwise it reads
+-/// bounded stdin, enters the event's `cwd`, computes the startup lines with the `c3:coordinate`
++/// bounded stdin, enters the event's `cwd` (a throwaway reviewer worktree there: `{}` as well,
++/// 0.2.16 F04-3), computes the startup lines with the `c3:coordinate`
+ /// skill (the R30 line only for a `compact` `--source` fallback - Vibe itself never sends one),
+ /// appends the Vibe waiting rule (on failure too) and prints one `additional_context` JSON line.
+ /// Always exits 0.
+@@ -704,7 +745,7 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+         println!("{{}}");
+         return 0;
+     }
+-    let message = (|| -> Result<String, String> {
++    let message = (|| -> Result<String, HookStop> {
+         let event = read_hook_object()?;
+         let source = vibe_hook_source(&event).unwrap_or_else(|| cli_source.to_string());
+         message_around_pointer(
+@@ -717,7 +758,11 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+     })();
+     let message = match message {
+         Ok(text) => text,
+-        Err(reason) => format!(
++        Err(HookStop::HandsOff) => {
++            println!("{{}}");
++            return 0;
++        }
++        Err(HookStop::Failed(reason)) => format!(
+             "c3: hook check failed - {}\n{VIBE_WAITING_RULE}",
+             one_line(&reason)
+         ),
+@@ -730,13 +775,14 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+ /// (a plain-text context event, as Claude Code's), so this prints the plain hook lines plus the
+ /// Qwen waiting rule. Reads the hook input JSON (bounded, non-blocking), enters its `cwd`, and
+ /// honours its `source` (the R30 re-hydration line after `/compress`), falling back to the CLI
+-/// `--source` when the input carries none. Inside a C3 child it prints nothing; every failure
+-/// prints one `c3: hook check failed` line and the waiting rule, and it always exits 0.
++/// `--source` when the input carries none. Inside a C3 child - or when the event's `cwd` is a
++/// throwaway reviewer worktree (0.2.16, F04-3) - it prints nothing; every failure prints one
++/// `c3: hook check failed` line and the waiting rule, and it always exits 0.
+ fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+     if crate::engines::child_or_reviewer_worktree().is_some() {
+         return 0;
+     }
+-    let res = (|| -> Result<Vec<String>, String> {
++    let res = (|| -> Result<Vec<String>, HookStop> {
+         let obj = hook_stdin_object()?;
+         let source = extract_hook_source(&obj).unwrap_or_else(|| cli_source.to_string());
+         let mut lines = collect_lines(collab_dir, explain_command, &source, QWEN_COORDINATE_SKILL);
+@@ -749,7 +795,8 @@ fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+                 println!("{l}");
+             }
+         }
+-        Err(reason) => {
++        Err(HookStop::HandsOff) => {}
++        Err(HookStop::Failed(reason)) => {
+             println!("c3: hook check failed - {}", one_line(&reason));
+             println!("{QWEN_WAITING_RULE}");
+         }
+@@ -765,13 +812,14 @@ const MCODE_COORDINATE_SKILL: &str = "c3:coordinate";
+ /// MiniMax Code waiting rule. Reads the hook input JSON (bounded, non-blocking: `hook_event_name`,
+ /// `session_id`, `cwd`, `source`), enters its `cwd`, and honours its `source` (only `compact` adds
+ /// the R30 re-hydration line), falling back to the CLI `--source` when the input carries none.
+-/// Inside a C3 child it prints nothing; every failure prints one `c3: hook check failed` line and
+-/// the waiting rule, and it always exits 0.
++/// Inside a C3 child - or when the event's `cwd` is a throwaway reviewer worktree (0.2.16, F04-3) -
++/// it prints nothing; every failure prints one `c3: hook check failed` line and the waiting rule,
++/// and it always exits 0.
+ fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+     if crate::engines::child_or_reviewer_worktree().is_some() {
+         return 0;
+     }
+-    let res = (|| -> Result<Vec<String>, String> {
++    let res = (|| -> Result<Vec<String>, HookStop> {
+         let obj = hook_stdin_object()?;
+         let source = extract_hook_source(&obj).unwrap_or_else(|| cli_source.to_string());
+         let mut lines = collect_lines(collab_dir, explain_command, &source, MCODE_COORDINATE_SKILL);
+@@ -784,7 +832,8 @@ fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+                 println!("{l}");
+             }
+         }
+-        Err(reason) => {
++        Err(HookStop::HandsOff) => {}
++        Err(HookStop::Failed(reason)) => {
+             println!("c3: hook check failed - {}", one_line(&reason));
+             println!("{MCODE_WAITING_RULE}");
+         }
+diff --git a/crates/c3/src/mcp/mod.rs b/crates/c3/src/mcp/mod.rs
+index 8b981e28..36e6b9dd 100644
+--- a/crates/c3/src/mcp/mod.rs
++++ b/crates/c3/src/mcp/mod.rs
+@@ -95,7 +95,10 @@ fn write_frame<W: Write>(writer: &mut W, v: &Value) -> std::io::Result<()> {
+ /// its working directory inside a throwaway reviewer worktree, see [`ChildContext`]).
+ /// Reason: an `agy` CLI reviewer loads the user's global Antigravity plugins, including C3's own
+ /// MCP server, so write/consultation/finish tools must be hidden and refused there.
+-const CHILD_READ_ONLY_TOOLS: &[&str] = &[
++/// (0.2.16, F04) The same list is the rule of the CLI's run guard: a child runs the CLI form of
++/// each of these tools ([`child_tool_argv`]) plus a short list of local status reads, and nothing
++/// else ([`crate::cli::ChildGate`]).
++pub const CHILD_READ_ONLY_TOOLS: &[&str] = &[
+     "c3_providers",
+     "c3_status",
+     "c3_router_explain",
+@@ -112,6 +115,17 @@ fn is_child_allowed_tool(name: &str) -> bool {
+     CHILD_READ_ONLY_TOOLS.contains(&name)
+ }
+ 
++/// (0.2.16, F04) The `c3` argv (without the program) this server runs for one of the tools it
++/// offers a child, built exactly as a `tools/call` builds it; `Err` for a tool a child is not
++/// offered or for arguments the tool refuses. The binary's tests check that every such argv is a
++/// form its run guard lets through inside a child.
++pub fn child_tool_argv(name: &str, args: &Value) -> Result<Vec<String>, String> {
++    if !is_child_allowed_tool(name) {
++        return Err(format!("{name} is not offered inside a C3 child"));
++    }
++    build_argv(name, args).map(|(argv, _timeout)| argv)
++}
++
+ /// (0.2.16, W1-1) Why this server counts as running inside a child C3 started - and so lists and
+ /// runs only [`CHILD_READ_ONLY_TOOLS`]. The environment alone is not enough: a host may start its
+ /// stdio MCP servers with an environment of its own (Vibe 3.2.1 passes a fixed list of system
+diff --git a/crates/c3/src/panel/plan.rs b/crates/c3/src/panel/plan.rs
+index 15635c20..c998c9d3 100644
+--- a/crates/c3/src/panel/plan.rs
++++ b/crates/c3/src/panel/plan.rs
+@@ -256,11 +256,24 @@ fn roster_label_lab(label: &str, entries: &[RosterEntry]) -> String {
+     if label.is_empty() {
+         return String::new();
+     }
+-    let mut found = String::new();
+-    for e in entries
+-        .iter()
+-        .filter(|e| e.provider.eq_ignore_ascii_case(label))
+-    {
++    // (Kimi F06-1) the ACTIVE entries decide, as on every selecting surface: an entry the operator
++    // retired (`ext.c3.inactive`) must not veto the lab of the ones in use. A label that only
++    // inactive entries carry is still that plan's label, so they are asked when no active one has it
++    let named = |inactive: bool| {
++        agreed_lab(
++            entries
++                .iter()
++                .filter(|e| e.inactive == inactive && e.provider.eq_ignore_ascii_case(label)),
++        )
++    };
++    named(false).or_else(|| named(true)).unwrap_or_default()
++}
++
++/// The lab every entry of `named` has: `None` when `named` is empty, `Some("")` when their labs
++/// differ or one has no known lab (a lineage of its own).
++fn agreed_lab<'a>(named: impl Iterator<Item = &'a RosterEntry>) -> Option<String> {
++    let mut found: Option<String> = None;
++    for e in named {
+         let engine = if e.engine.is_empty() {
+             "codex"
+         } else {
+@@ -268,10 +281,13 @@ fn roster_label_lab(label: &str, entries: &[RosterEntry]) -> String {
+         };
+         let lineage = format_reviewer_lineage(&e.provider, &e.model, engine);
+         let (lab, source) = member_lab(e, &e.model, &lineage);
+-        if lab.is_empty() || source == LabSource::Singleton || (!found.is_empty() && found != lab) {
+-            return String::new();
++        if lab.is_empty()
++            || source == LabSource::Singleton
++            || found.as_ref().is_some_and(|f| *f != lab)
++        {
++            return Some(String::new());
+         }
+-        found = lab;
++        found = Some(lab);
+     }
+     found
+ }
+@@ -1704,6 +1720,17 @@ mod tests {
+             entry(5, "lonely", "mystery-1"),
+             declared,
+             entry(7, "openai", "gpt-6"),
++            // (Kimi F06-1) a retired entry under a label in use, with another lab
++            RosterEntry {
++                lab: "Moonshot".into(),
++                inactive: true,
++                ..entry(8, "zai", "mystery-3")
++            },
++            // a label only a retired entry carries
++            RosterEntry {
++                inactive: true,
++                ..entry(9, "retired", "glm-5.3")
++            },
+         ];
+         let lab = |provider: &str| {
+             coordinator_lab_in(
+@@ -1711,8 +1738,17 @@ mod tests {
+                 &entries,
+             )
+         };
+-        assert_eq!(lab("zai"), "zhipu");
++        assert_eq!(
++            lab("zai"),
++            "zhipu",
++            "the active entries decide; a retired one with another lab does not veto"
++        );
+         assert_eq!(lab("ZAI"), "zhipu", "a label is matched in any case");
++        assert_eq!(
++            lab("retired"),
++            "zhipu",
++            "a label only retired entries carry still names its lab"
++        );
+         assert_eq!(lab("myplan"), "moonshot", "a declared lab counts");
+         assert_eq!(
+             lab("nobody"),
+diff --git a/crates/c3/src/update/mod.rs b/crates/c3/src/update/mod.rs
+index 97a437af..0a7039fb 100644
+--- a/crates/c3/src/update/mod.rs
++++ b/crates/c3/src/update/mod.rs
+@@ -394,8 +394,13 @@ pub fn check_enabled() -> bool {
+ 
+ /// The hook's throttled daily check (item 5, 11b F97-3). Returns the update line to print, or
+ /// `None` (disabled, nothing on record, offer too old, up to date, or any error). Never panics,
+-/// never blocks past the 3 s budget, never writes outside `<codex home>/c3/`.
++/// never blocks past the 3 s budget, never writes outside `<codex home>/c3/`. (0.2.16, F04-3)
++/// Inside a C3 child, or with the working directory in a throwaway reviewer worktree, it neither
++/// fetches nor writes the cache and says nothing, like the hook's other lines.
+ pub fn hook_line(now: DateTime<Utc>) -> Option<String> {
++    if crate::engines::child_or_reviewer_worktree().is_some() {
++        return None;
++    }
+     if !check_enabled() {
+         return None;
+     }
+diff --git a/docs/hosts.md b/docs/hosts.md
+index d746c6b2..116c0c48 100644
+--- a/docs/hosts.md
++++ b/docs/hosts.md
+@@ -46,7 +46,7 @@ An Antigravity reviewer can load C3 from a global plugin. A Codex reviewer can l
+ - `tools/list` exposes only the read-only inspection tools (`c3_providers`, `c3_status`, `c3_router_explain`, `c3_router_replay`, `c3_findings_list`, `c3_findings_stats`, `c3_scoreboard`, `c3_telemetry_status`, `c3_index_stats`, `c3_index_query`).
+ - `tools/call` on any other tool returns an MCP error: `refused inside a C3 child (C3_CHILD is set)`, or `refused inside a C3 child (the working directory is inside a throwaway reviewer worktree)` when the worktree decided.
+ 
+-The mark decides whatever host started the run: inside a C3 child that still carries a Z Code or Grok session's markers the server is as read-only. The CLI is guarded the same way: `c3 consult`, `c3 work`, `c3 finish`, `c3 fail`, `c3 manifest`, `c3 maintain --run` / `--smoke` / `--models`, every form of `c3 snapshot`, `c3 init`, `c3 update --apply`, `c3 index build` / `rebuild` / `embed`, and the status moves and ratings of `c3 findings` refuse with one line and exit 1 inside a reviewer or worker child (the mark, or a working directory inside a throwaway reviewer worktree); the reading forms (`--status`, `--explain`, `--dry-run`, `--help`, `providers`, `findings --list` / `--stats`, `scoreboard`, the `c3 update` check report, `c3 index query` / `stats` / `peers`) still run. A hands-off rule holds for a C3 child of any role, and for a working directory inside a throwaway reviewer worktree even when the mark was dropped: the SessionStart hook prints nothing and starts no maintenance pass, `c3 doctor --fix` repairs nothing, `c3 branches --set` / `--clear` / `--close` / `--default` refuse, and no model or CI refresh and no state-folder move runs. `c3 consult --status` / `--wait` / `--kick` and any run inside a child start no priors refresh and print no first-run notice. A throwaway reviewer worktree is recognised only by C3's full name - `c3-kimi-wt-` plus exactly 32 hex digits, in any letter case - with a `.git` file (not a link). `c3 doctor` prints `[warn] CODEX_CONSULT_TEST_MODE is set: ...` when test mode is on (`--json` carries `"test_mode": true`).
++The mark decides whatever host started the run: inside a C3 child that still carries a Z Code or Grok session's markers the server is as read-only. The CLI follows the same list, deny by default: in a reviewer or worker child (the mark, or a working directory inside a throwaway reviewer worktree) C3 runs only the reading forms it also offers a child over MCP (`providers`, `consult --status`, `findings --list` / `--stats`, `scoreboard`, `router explain` / `replay`, `telemetry status`, `index query` / `stats`) and a few local status reads (`consult --explain` / `--dry-run`, `work --status`, `maintain`, `budget show`, `branches` without an edit, `index peers`); every other command refuses with one line and exit 1 before it starts. A host hook that reads an event decides after entering the event's `cwd`. A hands-off rule holds for a C3 child of any role, and for a working directory inside a throwaway reviewer worktree even when the mark was dropped: the SessionStart hook prints nothing and starts no maintenance pass, `c3 doctor --fix` repairs nothing, `c3 branches --set` / `--clear` / `--close` / `--default` refuse, and no model or CI refresh and no state-folder move runs. `c3 consult --status` / `--wait` / `--kick` and any run inside a child start no priors refresh and print no first-run notice. A throwaway reviewer worktree is recognised only by C3's full name - `c3-kimi-wt-` plus exactly 32 hex digits, in any letter case - with a `.git` file (not a link). `c3 doctor` prints `[warn] CODEX_CONSULT_TEST_MODE is set: ...` when test mode is on (`--json` carries `"test_mode": true`).
+ 
+ The mark is an environment variable: a child that has a shell (a `c3 work` worker, a Codex reviewer in workspace-write) can unset `C3_CHILD` or claim `C3_CHILD_ROLE=maintenance`, and the worktree rule ends when it changes directory to the main checkout. The guard stops accidental recursion and read-only reviewers that follow their instructions; it is not a sandbox.
+ 

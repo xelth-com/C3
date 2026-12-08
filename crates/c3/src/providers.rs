@@ -257,7 +257,9 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
         launcher,
         openai_base_url: std::env::var("OPENAI_BASE_URL").unwrap_or_default(),
         utc_now,
-        no_network: opts.no_network,
+        // (0.2.16, F06-1) a reviewer or worker child reads what is cached and asks nobody: as if
+        // `--no-network` was given (the child MCP server's `c3_providers` forces the same)
+        no_network: opts.no_network || crate::budget::in_reading_child(),
         login_cache: RefCell::new(HashMap::new()),
         engine_launchers: RefCell::new(engine_launchers),
         plan_cache: RefCell::new(HashMap::new()),
@@ -490,7 +492,9 @@ impl Ctx {
             launcher,
             openai_base_url,
             utc_now,
-            no_network: false,
+            // (0.2.16, F06-1) the reading forms a child may run (a `--dry-run`) read the cached
+            // windows only and start no sign-in probe
+            no_network: crate::budget::in_reading_child(),
             login_cache: RefCell::new(HashMap::new()),
             engine_launchers: RefCell::new(HashMap::new()),
             plan_cache: RefCell::new(HashMap::new()),
@@ -3619,7 +3623,21 @@ pub(crate) fn run_with_timeout(
     }
 }
 
+/// (0.2.16, F06-1) The sign-in of a reviewer or worker child ([`crate::budget::in_reading_child`]):
+/// not checked - a child starts no sign-in probe of a vendor CLI and asks no vendor.
+fn child_sign_in_not_checked() -> CredentialResult {
+    CredentialResult::with_detail(
+        State::Unknown,
+        "sign-in not checked",
+        "not checked (inside a C3 child: no sign-in probe)".to_string(),
+    )
+}
+
 pub(crate) fn get_codex_login_status(launcher: &str, timeout_sec: u64) -> CredentialResult {
+    // (0.2.16, F06-1) a child starts no `codex login status`
+    if crate::budget::in_reading_child() {
+        return child_sign_in_not_checked();
+    }
     // (wave 27c, D4) the launcher probe never fails open. C3 scrubs the host markers from the probe
     // CHILD's environment directly, so a simulated start-info scrub failure alone
     // (`CODEX_CONSULT_TEST_PROBE_SCRUB_FAIL`) does NOT stop the probe — it still runs from a clean
@@ -4313,13 +4331,15 @@ pub(crate) fn engine_consult_credential(
     let engine = id.engine.as_str();
     // (0.6.0, wave 29) the claude engine: its auth's checks (`claude auth status`, the API key, the
     // endpoint's token variable)
+    // (0.2.16, F06-1) a child's preflight (a `--dry-run`) starts no `auth status` / `--version`
+    // probe: the `-NoNetwork` form, local checks only
     if engine == "claude" {
         return crate::engines::claude_auth::engine_credential(
             launcher,
             &id.auth,
             id.endpoint.as_ref(),
             health,
-            false,
+            crate::budget::in_reading_child(),
         );
     }
     let spec = match engine_spec(engine) {
@@ -4341,6 +4361,10 @@ pub(crate) fn engine_consult_credential(
     }
     if spec.local_sign_in {
         return local_engine_sign_in(engine);
+    }
+    // (0.2.16, F06-1) a child starts no `agy models`
+    if crate::budget::in_reading_child() {
+        return child_sign_in_not_checked();
     }
     let mut timeout = 45u64;
     if let Some(hook) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_LOGIN_TIMEOUT") {
