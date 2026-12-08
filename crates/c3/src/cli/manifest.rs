@@ -34,6 +34,11 @@ pub struct ManifestArgs {
 
 /// Run `c3 manifest`. Returns the process exit code.
 pub fn run(args: ManifestArgs) -> i32 {
+    // (0.2.16, W1-2) a reviewer or worker child (or a throwaway reviewer worktree) never edits a
+    // manifest
+    if let Some(code) = super::refuse_in_child("c3 manifest") {
+        return code;
+    }
     let action = match Action::parse(&args.action) {
         Some(a) => a,
         None => {

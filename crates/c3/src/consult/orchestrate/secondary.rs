@@ -16,6 +16,43 @@
 
 use super::*;
 
+/// (C3 0.2.16, W2a-9) A turn's temporary prompt file (`<temp>/codex-consult-prompt-<id>.txt`, the
+/// `--prompt-file` of muse and vibe), removed when the guard drops - on every exit path of the
+/// turn, a refusal, an error return or a panic included (like the zcode provider config). It holds
+/// the whole prompt (the brief, the pack): it must not outlive the turn in the system temp folder.
+pub(super) struct TempPromptFile(Option<PathBuf>);
+
+impl TempPromptFile {
+    /// A guard over `path` (`None` = no prompt file), which the caller writes.
+    pub(super) fn guard(path: Option<PathBuf>) -> Self {
+        Self(path)
+    }
+
+    /// When `wanted`, write `text` (UTF-8, no BOM) to a fresh `<temp>/codex-consult-prompt-<id>.txt`
+    /// and guard it; `None` otherwise.
+    pub(super) fn write_fresh(wanted: bool, id: &str, text: &str) -> Self {
+        if !wanted {
+            return Self(None);
+        }
+        let pf = std::env::temp_dir().join(format!("codex-consult-prompt-{id}.txt"));
+        let _ = c3_core::store::write_text_atomic(&pf, text.as_bytes());
+        Self(Some(pf))
+    }
+
+    /// The guarded path (`None` = no prompt file).
+    pub(super) fn path(&self) -> Option<PathBuf> {
+        self.0.clone()
+    }
+}
+
+impl Drop for TempPromptFile {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// The reply schema inlined into a prompt (the plugin's
 /// `[IO.File]::ReadAllText(...).Trim() -replace "\r\n","\n" -replace "\n",$nl` with `$nl` = CRLF).
 fn schema_text_crlf() -> String {
@@ -187,17 +224,14 @@ fn run_codex_secondary(
         on_kill,
     } = args;
     let engine = engine_kind_of(&ctx.engine);
-    // muse takes its prompt through a fresh `--prompt-file` per turn (distinct from the main one).
-    let prompt_file = if ctx.prompt_file.is_some() {
-        let pf = std::env::temp_dir().join(format!(
-            "codex-consult-prompt-{}.txt",
-            uuid::Uuid::new_v4().simple()
-        ));
-        let _ = c3_core::store::write_text_atomic(&pf, prompt_text.as_bytes());
-        Some(pf)
-    } else {
-        None
-    };
+    // muse takes its prompt through a fresh `--prompt-file` per turn (distinct from the main one);
+    // (0.2.16, W2a-9) the guard removes it when the turn returns.
+    let prompt_guard = TempPromptFile::write_fresh(
+        ctx.prompt_file.is_some(),
+        &uuid::Uuid::new_v4().simple().to_string(),
+        prompt_text,
+    );
+    let prompt_file = prompt_guard.path();
     let mut request = Request {
         prompt: prompt_text.to_string(),
         brief_path: None,
@@ -1127,16 +1161,11 @@ fn run_engine_secondary(
     let id = uuid::Uuid::new_v4().simple().to_string();
     let stderr_path =
         std::env::temp_dir().join(format!("codex-consult-{}-stderr-{id}.txt", ctx.file_prefix));
-    let prompt_file = if ctx.prompt_file.is_some() {
-        let pf = std::env::temp_dir().join(format!("codex-consult-prompt-{id}.txt"));
-        let _ = c3_core::store::write_text_atomic(&pf, prompt_text.as_bytes());
-        Some(pf)
-    } else {
-        None
-    };
+    // (0.2.16, W2a-9) the turn's prompt file goes when the guard drops (every exit path)
+    let prompt_guard = TempPromptFile::write_fresh(ctx.prompt_file.is_some(), &id, prompt_text);
     let mut request = make_live_request_engine(ctx, Mode::New);
     request.prompt = prompt_text.to_string();
-    request.prompt_file = prompt_file;
+    request.prompt_file = prompt_guard.path();
     request.timeout_sec = timeout_sec;
     if !new_conversation {
         let lineage = request.lineage();
@@ -2013,5 +2042,59 @@ pub(super) fn build_partial_reply(args: PartialReply) {
         sec.partial_footer = format!(
             "{ended_text}; the thread of the {which} turn is not known - no resume is possible (start again with -Mode new)"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TempPromptFile;
+
+    // (0.2.16, W2a-9) a turn's temp prompt file holds the whole prompt; it is removed when the
+    // turn ends - a normal return, an early return and a panic alike.
+    #[test]
+    fn the_temp_prompt_file_is_removed_on_every_exit_path() {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let path = {
+            let g = TempPromptFile::write_fresh(true, &id, "the brief");
+            let p = g.path().expect("a prompt file");
+            assert!(p
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("codex-consult-prompt-"));
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), "the brief");
+            p
+        };
+        assert!(!path.exists(), "{} survived the turn", path.display());
+
+        // an early return (`?`) drops the guard too
+        fn turn(id: &str) -> Result<std::path::PathBuf, String> {
+            let g = TempPromptFile::write_fresh(true, id, "x");
+            let p = g.path().unwrap();
+            if p.exists() {
+                return Err(p.to_string_lossy().into_owned());
+            }
+            Ok(p)
+        }
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let early = turn(&id).unwrap_err();
+        assert!(!std::path::Path::new(&early).exists());
+
+        // a panic unwinds through the guard
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let p = std::env::temp_dir().join(format!("codex-consult-prompt-{id}.txt"));
+        let p2 = p.clone();
+        let r = std::panic::catch_unwind(move || {
+            std::fs::write(&p2, "x").unwrap();
+            let _g = TempPromptFile::guard(Some(p2));
+            panic!("the turn failed");
+        });
+        assert!(r.is_err());
+        assert!(!p.exists());
+
+        // no prompt file wanted: nothing written, nothing guarded
+        assert!(TempPromptFile::write_fresh(false, "unused", "x")
+            .path()
+            .is_none());
     }
 }

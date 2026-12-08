@@ -65,6 +65,10 @@ pub fn resolve_status(
 
 /// Run `c3 finish`. Returns the process exit code.
 pub fn run(args: FinishArgs) -> i32 {
+    // (0.2.16, W1-2) a reviewer or worker child (or a throwaway reviewer worktree) never commits
+    if let Some(code) = super::refuse_in_child("c3 finish") {
+        return code;
+    }
     let status = match resolve_status(&args.status, &args.status_file) {
         Ok(s) => s,
         Err(e) => {

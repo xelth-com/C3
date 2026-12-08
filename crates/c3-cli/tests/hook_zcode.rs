@@ -740,6 +740,10 @@ exit 0
         let mut env: Vec<(&str, &str)> = ZCODE_SESSION.to_vec();
         env.push(("CLAUDE_PLUGIN_ROOT", "C:\\p"));
         env.push(("FAKE_ENV_NAMES", &names_file));
+        // (0.2.16, W1-7) the coordinator's host override, in another case: read, then kept off
+        // the child; (W1-3) an operator's Z Code setting under the swept prefix reaches it
+        env.push(("C3_HOST", "ZCode"));
+        env.push(("ZCODE_DATA_BASE_DIR", "C:\\zdata"));
         let o = e.consult(&["--reply-name", "zc"], &env);
         assert_eq!(o.status.code(), Some(0), "{}", text(&o));
 
@@ -763,12 +767,17 @@ exit 0
             "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_PROJECT_DIR",
             "CLAUDE_SESSION_ID",
+            "C3_HOST",
         ] {
             assert!(
                 scrubbed.contains(&name),
                 "{name} must be scrubbed: {scrubbed:?}"
             );
         }
+        assert!(
+            !scrubbed.contains(&"ZCODE_DATA_BASE_DIR"),
+            "the operator's Z Code setting is no marker: {scrubbed:?}"
+        );
         assert!(
             !scrubbed.contains(&"ZAI_API_KEY"),
             "the provider's key is the operator's: {scrubbed:?}"
@@ -792,12 +801,17 @@ exit 0
             "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_PROJECT_DIR",
             "CLAUDE_SESSION_ID",
+            "C3_HOST",
         ] {
             assert!(
                 !seen.iter().any(|l| l == name),
                 "the reviewer inherited {name}: {seen:?}"
             );
         }
+        assert!(
+            seen.iter().any(|l| l == "ZCODE_DATA_BASE_DIR"),
+            "the operator's Z Code setting must reach the child"
+        );
         assert!(
             seen.iter().any(|l| l == "ZAI_API_KEY"),
             "the provider's key must reach the child"
@@ -818,6 +832,8 @@ exit 0
         // `C3_HOST` names the host without a marker, wins over one, and lets it go
         for (env, host, source) in [
             (vec![("C3_HOST", "zcode")], "zcode", "inferred"),
+            // (0.2.16, W1-7) in any case, the spaces around it ignored
+            (vec![("C3_HOST", " ZCode ")], "zcode", "inferred"),
             (
                 vec![("C3_HOST", "zcode"), ("ZCODE_SESSION_ID", "z-1")],
                 "zcode",

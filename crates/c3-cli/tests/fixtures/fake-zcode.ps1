@@ -66,6 +66,26 @@ if ($pointer -match 'Your brief is the file (.+?)\. Read it completely') {
 }
 $personalPath = [string]$env:ZCODE_PERSONAL_PROVIDER_CONFIG_FILE
 $personalText = if ($personalPath -and (Test-Path -LiteralPath $personalPath)) { [IO.File]::ReadAllText($personalPath, $u8) } else { '' }
+# (0.2.16) who may open the provider file and its folder: names only, no content
+function Get-AclSummary {
+    param([string]$Path)
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+    try {
+        # the .NET call, not Get-Acl: its module may not load when PSModulePath comes from pwsh 7
+        $acl = (Get-Item -LiteralPath $Path -Force).GetAccessControl()
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+        return [ordered]@{
+            protected = [bool]$acl.AreAccessRulesProtected
+            rules = $rules.Count
+            inherited = @($rules | Where-Object { $_.IsInherited }).Count
+            others = @($rules | Where-Object { $_.IdentityReference.Value -ne $me }).Count
+            owner_is_me = ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $me)
+        }
+    } catch { return [ordered]@{ error = $_.Exception.Message } }
+}
+$personalAcl = Get-AclSummary $personalPath
+$personalDirAcl = if ($personalPath) { Get-AclSummary (Split-Path -Parent $personalPath) } else { $null }
 
 if ($env:FAKE_ZCODE_ARGV_LOG) {
     $envNames = @(Get-ChildItem Env: | ForEach-Object { $_.Name } | Sort-Object)
@@ -82,6 +102,8 @@ if ($env:FAKE_ZCODE_ARGV_LOG) {
         prompt_exists = ($promptFile -ne '') -and (Test-Path -LiteralPath $promptFile -PathType Leaf)
         personal_cfg_path = $personalPath
         personal_cfg_text = $personalText
+        personal_cfg_acl = $personalAcl
+        personal_dir_acl = $personalDirAcl
         git_file = Test-Path -LiteralPath (Join-Path (Get-Location).Path '.git') -PathType Leaf
         env = $envNames
     }

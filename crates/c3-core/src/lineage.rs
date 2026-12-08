@@ -441,9 +441,12 @@ pub fn engine_spec(name: &str) -> Option<EngineSpec> {
         // keyring) or `MISTRAL_API_KEY`. The full assembled prompt rides via `--prompt-file`; the
         // reply is the final assistant message in the NDJSON stream; token usage comes from the
         // per-turn `export.json` written into `--output-dir`; resuming uses `--resume <sessionId>`.
-        // Write tools (`write_file`, `edit`, `ask_user_question`) are disabled via
-        // `--disabled-tools` and every turn runs in a throwaway git worktree of HEAD (`tree_check`
-        // enforces read-only).
+        // (0.2.16) Read-only is an allow list: `--enabled-tools read_file` with
+        // `--approval-policy ask` (a headless run denies every call that needs an approval), no
+        // `--trust` (the reviewed revision's `.vibe/` is ignored), and a child environment with MCP,
+        // connectors, sub-agents and background processes switched off and reads confined to the
+        // worktree; every turn runs in a throwaway git worktree of HEAD (`tree_check` still fails
+        // any change). Prompt-only schema: vibe has no schema flag.
         "vibe" => Some(EngineSpec {
             name: "vibe",
             command: "vibe",
@@ -459,14 +462,16 @@ pub fn engine_spec(name: &str) -> Option<EngineSpec> {
             reply_source: "the final assistant message of the streaming JSON output (type:message, role:assistant)",
             thread_flag: "--resume",
             thread_noun: "session",
-            read_only_note: "write_file, edit, and ask_user_question are disabled via --disabled-tools, and the bridge's throwaway worktree + tree check fails a run that changed the worktree or collab (bash stays enabled for search/inspection and is not confined outside the repository)",
-            sandbox_record: "read-only (headless --disabled-tools write_file/edit/ask_user_question in a throwaway worktree; bash stays enabled for search/inspection; enforcement is the bridge's tree check on the worktree and collab - not checked for submodules or files outside the repository)",
-            tools_line: "Tools: you may read files (`read_file`) and run strictly read-only inspection commands (`git diff`, `rg`, `ls`) inside the repository; do NOT create, edit or delete any file anywhere or run mutating/network commands - the bridge FAILS a review that changes the working tree; any check that needs a mutating or verification command belongs under `## Requested checks`.",
+            read_only_note: "vibe runs in a throwaway worktree of HEAD with --enabled-tools read_file (an allow list: no shell, write, web, sub-agent or MCP tool) and --approval-policy ask, without --trust; reads outside the worktree are denied; any write fails the run",
+            sandbox_record: "read-only (vibe runs in a throwaway worktree of HEAD with --enabled-tools read_file and --approval-policy ask, without --trust; MCP, connectors, sub-agents and background processes off, reads outside the worktree denied; any write fails the run)",
+            tools_line: "Tools: you may read files and list directories of the repository (`read_file`; a directory path lists its entries); you have NO shell, search, write or web tools in this consultation; make NO file changes; a check that needs a command belongs under `## Requested checks`.",
             steps_flag: "--max-turns",
             denial_retry: false,
             has_usage: true,
             prompt_by_file: true,
-            transports: &["native", "prompt-only"],
+            // (0.2.16, W2a-8) prompt-only: vibe has no schema flag and plan_vibe passes none, so a
+            // `native` transport would leave the reviewer without the schema.
+            transports: &["prompt-only"],
             default_mode: "new",
             fork: false,
             auth_modes: &[],
@@ -1041,6 +1046,14 @@ fn resolve_engine_identity(
                 serde_json::Value::String(if api && allow { "apikey" } else { "oauth" }.into()),
             );
         }
+        // (C3 0.2.16, W2a-10) vibe, mcode and zcode: the credential route the child will take, so
+        // the ledger tells plan billing from per-token billing ([`cli_credential_mechanism`]).
+        if engine == "vibe" || engine == "mcode" || engine == "zcode" {
+            pc.insert(
+                "credential_mechanism".into(),
+                serde_json::Value::String(cli_credential_mechanism(engine).into()),
+            );
+        }
         id.provider_config = serde_json::Value::Object(pc);
     }
     // (wave 29, item 6) claude: `credential_mechanism` = the roster's auth, `auth_method` and
@@ -1119,6 +1132,74 @@ fn resolve_engine_identity(
     id
 }
 
+/// Whether the variable `name` is set to a non-blank value (never read further).
+fn env_set(name: &str) -> bool {
+    std::env::var(name)
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+}
+
+/// (C3 0.2.16, W2a-10) The credential route a vibe, mcode or zcode reviewer child takes - the
+/// ledger's `reviewer.provider_config.credential_mechanism` (a name, never a value):
+/// - vibe: [`vibe_credential_mechanism`] over `MISTRAL_API_KEY` and Vibe's own
+///   `auth_mechanism.json` (`$VIBE_HOME`, else `~/.vibe`);
+/// - mcode: `apikey` when `MINIMAX_API_KEY` is set (the adapter references it in the turn's
+///   config), else `login` (the `mcode login` state);
+/// - zcode: `apikey` when `ZAI_API_KEY` is set (the adapter puts it in the turn's provider
+///   config), else `login` (`~/.zcode/v2/credentials.json`);
+/// - any other engine: `unknown`.
+pub fn cli_credential_mechanism(engine: &str) -> &'static str {
+    match engine {
+        "vibe" => {
+            let home = std::env::var("VIBE_HOME")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    let h = if cfg!(windows) {
+                        std::env::var("USERPROFILE").ok().filter(|s| !s.is_empty())
+                    } else {
+                        None
+                    }
+                    .or_else(|| std::env::var("HOME").ok().filter(|s| !s.is_empty()));
+                    h.map(|p| std::path::Path::new(&p).join(".vibe"))
+                });
+            let raw =
+                home.and_then(|h| std::fs::read_to_string(h.join("auth_mechanism.json")).ok());
+            vibe_credential_mechanism(env_set("MISTRAL_API_KEY"), raw.as_deref())
+        }
+        "mcode" if env_set("MINIMAX_API_KEY") => "apikey",
+        "zcode" if env_set("ZAI_API_KEY") => "apikey",
+        "mcode" | "zcode" => "login",
+        _ => "unknown",
+    }
+}
+
+/// The vibe credential route: `apikey` when `MISTRAL_API_KEY` is set (Vibe lets an explicit shell
+/// key win over its stored sign-in, and the key reaches the child), else Vibe's persisted choice in
+/// `auth_mechanism.json` - `oidc` (the browser sign-in) is `oauth`, `api_key` (a key Vibe stored
+/// itself) is `apikey`; a missing, unreadable or unknown record is `unknown`.
+pub fn vibe_credential_mechanism(
+    api_key_set: bool,
+    auth_mechanism_json: Option<&str>,
+) -> &'static str {
+    if api_key_set {
+        return "apikey";
+    }
+    let mechanism = auth_mechanism_json
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|v| {
+            v.get("mechanism")
+                .and_then(|m| m.as_str())
+                .map(|m| m.trim().to_ascii_lowercase())
+        });
+    match mechanism.as_deref() {
+        Some("oidc") => "oauth",
+        Some("api_key") => "apikey",
+        _ => "unknown",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1129,6 +1210,30 @@ mod tests {
         for name in ALL_ENGINE_NAMES {
             let spec = engine_spec(name).unwrap();
             assert_eq!(spec.inline_brief, *name == "grok", "engine {name}");
+        }
+    }
+
+    // (0.2.16, W2a-10) the vibe credential route, from the API-key variable and Vibe's own record.
+    #[test]
+    fn vibe_credential_mechanism_names_the_route() {
+        let oidc = r#"{"version":1,"mechanism":"oidc","source":"explicit"}"#;
+        let key = r#"{"version":1,"mechanism":"api_key","source":"explicit"}"#;
+        assert_eq!(vibe_credential_mechanism(true, Some(oidc)), "apikey");
+        assert_eq!(vibe_credential_mechanism(false, Some(oidc)), "oauth");
+        assert_eq!(vibe_credential_mechanism(false, Some(key)), "apikey");
+        assert_eq!(vibe_credential_mechanism(false, None), "unknown");
+        assert_eq!(
+            vibe_credential_mechanism(false, Some("not json")),
+            "unknown"
+        );
+        assert_eq!(
+            vibe_credential_mechanism(false, Some(r#"{"mechanism":"magic"}"#)),
+            "unknown"
+        );
+        assert_eq!(cli_credential_mechanism("codex"), "unknown");
+        for (engine, var) in [("mcode", "MINIMAX_API_KEY"), ("zcode", "ZAI_API_KEY")] {
+            let want = if env_set(var) { "apikey" } else { "login" };
+            assert_eq!(cli_credential_mechanism(engine), want, "engine {engine}");
         }
     }
 

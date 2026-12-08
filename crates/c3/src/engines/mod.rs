@@ -50,7 +50,16 @@ pub use zcode::ZcodeEngine;
 /// The child is also MARKED: [`C3_CHILD_ENV`] is set to `1`, so a `c3` command that runs inside the
 /// child - the SessionStart hook of a reviewer or worker on the `claude` engine - can tell it was
 /// started by C3 and keep its hands off the repository (see `setup::repo_models::hook_line`).
+/// (0.2.16) The mark names the child's role too ([`C3_CHILD_ROLE_ENV`]): this function marks a
+/// `reviewer` (every probe and review turn); [`scrub_host_markers_as`] marks another role.
 pub fn scrub_host_markers(cmd: &mut std::process::Command) {
+    scrub_host_markers_as(cmd, ChildRole::Reviewer)
+}
+
+/// [`scrub_host_markers`] with the child's role: `C3_CHILD=1` and `C3_CHILD_ROLE=<role>` are set,
+/// replacing whatever the parent had (a role is never inherited from the process that starts the
+/// child).
+pub fn scrub_host_markers_as(cmd: &mut std::process::Command, role: ChildRole) {
     for (k, _) in std::env::vars_os() {
         if let Some(name) = k.to_str() {
             if c3_core::host::is_host_marker(name) || c3_core::test_hooks::is_test_var(name) {
@@ -59,6 +68,117 @@ pub fn scrub_host_markers(cmd: &mut std::process::Command) {
         }
     }
     cmd.env(C3_CHILD_ENV, "1");
+    cmd.env(C3_CHILD_ROLE_ENV, role.as_str());
+}
+
+/// (0.2.16) The variable that names the role of a child C3 started, beside [`C3_CHILD_ENV`]:
+/// `reviewer` (a consultation's reviewer CLI and every launcher probe), `worker` (a `c3 work`
+/// child) or `maintenance` (C3's own maintenance pass and its smoke `c3 consult`). A `C3_CHILD`
+/// without it, or with any other value, counts as `reviewer`.
+pub const C3_CHILD_ROLE_ENV: &str = "C3_CHILD_ROLE";
+
+/// (0.2.16) The role of a child C3 started ([`C3_CHILD_ROLE_ENV`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChildRole {
+    /// A reviewer CLI of a consultation or panel, and every launcher probe.
+    Reviewer,
+    /// The coding CLI of a `c3 work` run.
+    Worker,
+    /// C3's own maintenance: the detached `c3 maintain --run` pass and the smoke's `c3 consult`.
+    Maintenance,
+}
+
+impl ChildRole {
+    /// The value written into [`C3_CHILD_ROLE_ENV`].
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChildRole::Reviewer => "reviewer",
+            ChildRole::Worker => "worker",
+            ChildRole::Maintenance => "maintenance",
+        }
+    }
+
+    /// The role a [`C3_CHILD_ROLE_ENV`] value names (spaces around and the case ignored). Fail-safe:
+    /// a missing, empty or unknown value is [`ChildRole::Reviewer`], the most restricted role.
+    pub fn from_value(v: Option<&std::ffi::OsStr>) -> ChildRole {
+        let s = v.map(|v| v.to_string_lossy().trim().to_ascii_lowercase());
+        match s.as_deref() {
+            Some("worker") => ChildRole::Worker,
+            Some("maintenance") => ChildRole::Maintenance,
+            _ => ChildRole::Reviewer,
+        }
+    }
+}
+
+/// (0.2.16) The role of this process when it runs inside a child C3 started ([`in_c3_child`]);
+/// `None` outside one.
+pub fn child_role() -> Option<ChildRole> {
+    child_role_from(
+        std::env::var_os(C3_CHILD_ENV).as_deref(),
+        std::env::var_os(C3_CHILD_ROLE_ENV).as_deref(),
+    )
+}
+
+/// [`child_role`] over explicit values of [`C3_CHILD_ENV`] and [`C3_CHILD_ROLE_ENV`].
+pub fn child_role_from(
+    c3_child: Option<&std::ffi::OsStr>,
+    role: Option<&std::ffi::OsStr>,
+) -> Option<ChildRole> {
+    c3_child
+        .is_some_and(c3_child_value_marks)
+        .then(|| ChildRole::from_value(role))
+}
+
+/// (0.2.16) The throwaway reviewer worktree `dir` lies in - `dir` itself or one of its ancestors
+/// that [`kimi::is_throwaway_worktree`] recognises (C3's own name prefix AND a linked worktree's
+/// `.git` file) - or `None`. A worktree the operator made by hand has another name and never
+/// counts. Both the path as given and its resolved form are walked (a Windows short `8.3` name of
+/// the worktree directory does not hide it).
+pub fn throwaway_worktree_of(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let walk = |p: &std::path::Path| {
+        p.ancestors()
+            .find(|a| kimi::is_throwaway_worktree(a))
+            .map(std::path::Path::to_path_buf)
+    };
+    walk(dir).or_else(|| std::fs::canonicalize(dir).ok().and_then(|c| walk(&c)))
+}
+
+/// (0.2.16) Why a command that starts C3 runs, commits or edits manifests (`c3 consult`, `c3 work`,
+/// `c3 finish`, `c3 fail`, `c3 manifest`, `c3 maintain --run`) must refuse in this process, or
+/// `None` when it may run. Refused: a child C3 started ([`C3_CHILD_ENV`] set) whose role is not
+/// `maintenance`, and any process whose working directory lies in a throwaway reviewer worktree
+/// ([`throwaway_worktree_of`]) - whatever its environment (a host CLI may start its tools with an
+/// environment of its own that drops `C3_CHILD`).
+pub fn run_refusal() -> Option<String> {
+    run_refusal_from(
+        std::env::var_os(C3_CHILD_ENV).as_deref(),
+        std::env::var_os(C3_CHILD_ROLE_ENV).as_deref(),
+        std::env::current_dir().ok().as_deref(),
+    )
+}
+
+/// [`run_refusal`] over explicit values (the two variables and the working directory).
+pub fn run_refusal_from(
+    c3_child: Option<&std::ffi::OsStr>,
+    role: Option<&std::ffi::OsStr>,
+    cwd: Option<&std::path::Path>,
+) -> Option<String> {
+    if let Some(role) = child_role_from(c3_child, role) {
+        if role != ChildRole::Maintenance {
+            return Some(format!("C3_CHILD is set, role {}", role.as_str()));
+        }
+    }
+    cwd.and_then(throwaway_worktree_of).map(|wt| {
+        format!(
+            "the working directory is inside the throwaway reviewer worktree {}",
+            wt.display()
+        )
+    })
+}
+
+/// (0.2.16) The one refusal line of [`run_refusal`], prefixed with the command's own name.
+pub fn run_refusal_line(tool: &str, reason: &str) -> String {
+    format!("{tool}: refused inside a C3 child ({reason}): a reviewer or worker C3 started does not start C3 runs, commit or edit manifests; nothing was done")
 }
 
 /// The variable C3 sets (to `1`) in the environment of every reviewer CLI, worker CLI and launcher
@@ -123,6 +243,158 @@ mod c3_child_value_tests {
         }
         for v in ["", "  ", "0", "false", "OFF", " no "] {
             assert!(!c3_child_value_marks(OsStr::new(v)), "{v:?} does not");
+        }
+    }
+}
+
+#[cfg(test)]
+mod child_guard_tests {
+    use super::{
+        child_role_from, run_refusal_from, scrub_host_markers, scrub_host_markers_as,
+        throwaway_worktree_of, ChildRole, C3_CHILD_ENV, C3_CHILD_ROLE_ENV,
+    };
+    use std::ffi::OsStr;
+    use std::path::{Path, PathBuf};
+
+    fn scratch(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "c3-child-guard-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A directory that looks like one of C3's throwaway reviewer worktrees (the name prefix and a
+    /// `.git` FILE), or - `git_file` false - the same name with a `.git` directory.
+    fn fake_worktree(base: &Path, name: &str, git_file: bool) -> PathBuf {
+        let wt = base.join(name);
+        std::fs::create_dir_all(wt.join("sub").join("deeper")).unwrap();
+        if git_file {
+            std::fs::write(wt.join(".git"), "gitdir: elsewhere\n").unwrap();
+        } else {
+            std::fs::create_dir_all(wt.join(".git")).unwrap();
+        }
+        wt
+    }
+
+    // (0.2.16, W1-2) The role a child carries: no C3_CHILD (or an explicit off) is no child at all;
+    // a C3_CHILD without a role, with an empty or unknown one, is a reviewer (fail-safe).
+    #[test]
+    fn the_child_role_is_read_fail_safe() {
+        let s = |v: &'static str| Some(OsStr::new(v));
+        assert_eq!(child_role_from(None, s("maintenance")), None);
+        assert_eq!(child_role_from(s("0"), s("worker")), None);
+        assert_eq!(child_role_from(s("1"), None), Some(ChildRole::Reviewer));
+        assert_eq!(child_role_from(s("1"), s("")), Some(ChildRole::Reviewer));
+        assert_eq!(
+            child_role_from(s("1"), s("admin")),
+            Some(ChildRole::Reviewer)
+        );
+        assert_eq!(
+            child_role_from(s("1"), s("worker")),
+            Some(ChildRole::Worker)
+        );
+        assert_eq!(
+            child_role_from(s("1"), s(" Maintenance ")),
+            Some(ChildRole::Maintenance)
+        );
+        for r in [
+            ChildRole::Reviewer,
+            ChildRole::Worker,
+            ChildRole::Maintenance,
+        ] {
+            assert_eq!(ChildRole::from_value(Some(OsStr::new(r.as_str()))), r);
+        }
+    }
+
+    // (0.2.16, W1-2) Who the run guard refuses: a reviewer or worker child (and one with an unknown
+    // role), never the maintenance role or a process outside a child - unless the working directory
+    // lies in a throwaway reviewer worktree, which refuses whatever the environment says.
+    #[test]
+    fn the_run_guard_refuses_children_but_not_maintenance() {
+        let s = |v: &'static str| Some(OsStr::new(v));
+        let plain = scratch("plain");
+        assert_eq!(run_refusal_from(None, None, Some(&plain)), None);
+        assert_eq!(run_refusal_from(s("0"), s("worker"), Some(&plain)), None);
+        assert_eq!(
+            run_refusal_from(s("1"), s("maintenance"), Some(&plain)),
+            None
+        );
+        for (role, named) in [
+            (None, "reviewer"),
+            (s("reviewer"), "reviewer"),
+            (s("worker"), "worker"),
+            (s("other"), "reviewer"),
+        ] {
+            let why = run_refusal_from(s("1"), role, Some(&plain)).expect("refused");
+            assert_eq!(why, format!("C3_CHILD is set, role {named}"));
+        }
+        let base = scratch("wt");
+        let wt = fake_worktree(&base, "c3-kimi-wt-0123456789abcdef0123456789abcdef", true);
+        for cwd in [wt.clone(), wt.join("sub"), wt.join("sub").join("deeper")] {
+            for (c, r) in [(None, None), (s("1"), s("maintenance"))] {
+                let why = run_refusal_from(c, r, Some(&cwd)).expect("refused in the worktree");
+                assert!(why.contains("throwaway reviewer worktree"), "{why}");
+                assert!(why.contains("c3-kimi-wt-"), "{why}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&plain);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // (0.2.16, W1-1) Only C3's own throwaway worktrees count: the prefix AND a `.git` file. A
+    // worktree the operator made by hand (any other name), a directory with the prefix but a `.git`
+    // DIRECTORY (a clone, not a linked worktree), and a parent of a throwaway worktree do not.
+    #[test]
+    fn only_a_throwaway_worktree_or_a_folder_inside_it_counts() {
+        let base = scratch("which");
+        let wt = fake_worktree(&base, "c3-kimi-wt-ffffffffffffffffffffffffffffffff", true);
+        assert_eq!(throwaway_worktree_of(&wt.join("sub")), Some(wt.clone()));
+        let hand = fake_worktree(&base, "x", true);
+        assert_eq!(throwaway_worktree_of(&hand), None);
+        assert_eq!(throwaway_worktree_of(&hand.join("sub")), None);
+        let clone = fake_worktree(&base, "c3-kimi-wt-clone", false);
+        assert_eq!(throwaway_worktree_of(&clone.join("sub")), None);
+        assert_eq!(throwaway_worktree_of(&base), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // (0.2.16, W1-2) The marking of a child command: `C3_CHILD=1` plus its role; the plain function
+    // marks a reviewer.
+    #[test]
+    fn a_marked_command_carries_its_role() {
+        let role_of = |cmd: &std::process::Command| {
+            let mut child = None;
+            let mut role = None;
+            for (k, v) in cmd.get_envs() {
+                if k == OsStr::new(C3_CHILD_ENV) {
+                    child = v.map(|v| v.to_os_string());
+                }
+                if k == OsStr::new(C3_CHILD_ROLE_ENV) {
+                    role = v.map(|v| v.to_string_lossy().into_owned());
+                }
+            }
+            (child, role)
+        };
+        let mut cmd = std::process::Command::new("x");
+        scrub_host_markers(&mut cmd);
+        assert_eq!(
+            role_of(&cmd),
+            (Some("1".into()), Some("reviewer".to_string()))
+        );
+        for r in [ChildRole::Worker, ChildRole::Maintenance] {
+            let mut cmd = std::process::Command::new("x");
+            cmd.env(C3_CHILD_ROLE_ENV, "maintenance");
+            scrub_host_markers_as(&mut cmd, r);
+            assert_eq!(
+                role_of(&cmd),
+                (Some("1".into()), Some(r.as_str().to_string()))
+            );
         }
     }
 }

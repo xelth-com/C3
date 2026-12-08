@@ -1320,6 +1320,59 @@ fn an_event_refused_by_a_living_forget_is_said_dropped() {
     assert!(marker.exists(), "the living owner's marker stays");
 }
 
+// ------------------------------------------------------------------ (0.2.16) the coordinator's lab
+
+/// (0.2.16) The coordinator-lab rule end to end: under Claude Code (`C3_HOST=claude-code`, no
+/// `CODEX_CONSULT_COORDINATOR`) the bare walk of a standing purpose does not seat the Anthropic
+/// entry on its own - it says so in one line and takes the next lab, without probing the Anthropic
+/// one. A host of another lab, and `--provider`, seat it as before.
+#[test]
+fn the_bare_walk_does_not_seat_a_reviewer_of_the_coordinators_lab() {
+    let e = setup("colab");
+    let roster = e.roster(
+        r#"{"roster_version":1,"reviewers":[{"provider":"anthropic","engine":"claude","model":"sonnet","auth":"subscription"},{"provider":"ZAI-claude","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://api.z.ai/api/anthropic","env_key":"W16_FAKE_ZAI_TOKEN"},"plan":"zai"}]}"#,
+    );
+    let brief_rel = ".collab/t/handoffs/01-acceptance.md";
+    std::fs::write(e.repo.join(brief_rel), "# brief\n").unwrap();
+    let run = |host: &str, extra: &[&str]| {
+        let mut args = vec!["--dry-run", "--purpose", "acceptance", "--brief", brief_rel];
+        args.extend_from_slice(extra);
+        let x = e.consult(
+            &args,
+            &[
+                ("CODEX_CONSULT_ROSTER", &roster),
+                ("W16_FAKE_ZAI_TOKEN", "fake-token-w16"),
+                ("C3_HOST", host),
+            ],
+        );
+        (x.status.code(), text(&x))
+    };
+    let (code, t) = run("claude-code", &[]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(
+        t.contains(
+            "1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --provider"
+        ),
+        "{t}"
+    );
+    assert!(
+        t.contains("reviewer    : ZAI-claude :: glm-5.3 [claude]"),
+        "{t}"
+    );
+    // a coordinator of another lab: the rule does not touch the Anthropic entry
+    let (code, t) = run("antigravity", &[]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(!t.contains("coordinator's lab"), "{t}");
+    // --provider names it: seated, the coordinator-is-a-reviewer warning stays as it was
+    let (code, t) = run("claude-code", &["--provider", "anthropic"]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(!t.contains("not seated; name one"), "{t}");
+    assert!(
+        t.contains("reviewer    : anthropic :: sonnet [claude]"),
+        "{t}"
+    );
+}
+
 // ------------------------------------------------------------------ (B1) the reviewed revision
 
 const ACCEPT: &str = r#"{"schema_version":"1","verdict":"ACCEPT","verdict_reason":"r","reply_markdown":"m","findings":[],"prior_findings":[],"unproven":[],"first_run_checklist":[]}"#;

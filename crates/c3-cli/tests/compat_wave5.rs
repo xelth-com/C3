@@ -689,6 +689,9 @@ fn zcode_markers_record_host_and_scrub_only_session_identity() {
             ("CLAUDE_SESSION_ID", "session-marker"),
             ("ZCODE_HTTP_PROXY", "proxy-marker"),
             ("ZAI_API_KEY", "kept-provider-setting"),
+            // (0.2.16, W1-3) the operator's Z Code settings under the swept prefix
+            ("ZCODE_DATA_BASE_DIR", "C:\\kept-zcode-data"),
+            ("ZCODE_CREDENTIAL_SECRET_FILE", "C:\\kept-zcode-secret-file"),
         ],
     );
     let t = text(&o);
@@ -718,6 +721,12 @@ fn zcode_markers_record_host_and_scrub_only_session_identity() {
         !scrubbed.contains(&"ZAI_API_KEY".to_string()),
         "ZAI_API_KEY must not be scrubbed: {scrubbed:?}"
     );
+    for kept in ["ZCODE_DATA_BASE_DIR", "ZCODE_CREDENTIAL_SECRET_FILE"] {
+        assert!(
+            !scrubbed.contains(&kept.to_string()),
+            "{kept} is the operator's setting: {scrubbed:?}"
+        );
+    }
     // names only: no seeded value reaches the console
     assert!(!t.contains("-marker"), "{t}");
 }
@@ -933,11 +942,16 @@ fn mcode_markers_record_host_and_scrub_only_session_identity() {
             ("MINIMAX_DATA_DIR", "keep-data-dir"),
             ("MAVIS_DATA_DIR", "keep-mavis-data-dir"),
             ("MCODE_PROVIDER_API_KEY", "keep-provider-key"),
+            // (0.2.16, W1-9) a parent MiniMax session's internal state, its credential included
+            ("__MAVIS_PARENT_ACCESS_TOKEN", "dummy-parent-token-marker"),
+            ("__MAVIS_RUNTIME_SESSION_ID", "runtime-session-marker"),
         ],
     );
     let t = text(&o);
     assert_eq!(o.status.code(), Some(0), "{t}");
     for leaked in [
+        "dummy-parent-token-marker",
+        "runtime-session-marker",
         "runtime-exe-marker",
         "broker-endpoint-marker",
         "capability-file-marker",
@@ -979,6 +993,8 @@ fn mcode_markers_record_host_and_scrub_only_session_identity() {
         "MCODE_CONFIG_DIR",
         "MCODE_REGION",
         "MCODE_EXTRA_HEADERS",
+        "__MAVIS_PARENT_ACCESS_TOKEN",
+        "__MAVIS_RUNTIME_SESSION_ID",
     ] {
         assert!(
             scrubbed.iter().any(|s| s == name),

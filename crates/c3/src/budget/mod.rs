@@ -13,6 +13,12 @@
 //! The multiplier ([`budget_multiplier`]) gives a plan with lots of headroom (used far below
 //! elapsed) a weight above 1 and a plan burning fast a weight below 1; the most constraining
 //! window governs. `CODEX_CONSULT_BUDGET_ROUTING=off` pins every multiplier to 1.0.
+//!
+//! (0.2.16) A window read from the vendor also judges AVAILABILITY, by the rule the codex windows
+//! follow: fresh, at 98 % or more with its reset ahead, the reviewer is unavailable until that reset
+//! ([`live_window_block`]); at 80 % or more its verdict says `low quota` ([`live_window_low`]). A
+//! failed read keeps the last good reading (marked) instead of dropping it, is remembered for
+//! [`FAILURE_CACHE_SECS`], and is named in the QUOTA column ([`providers_quota_text`]).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -32,6 +38,10 @@ pub const ROUTING_BUDGET_MAX: f64 = 2.0;
 /// Live readings are cached this long (seconds) so providers / explain / consult do not hit the
 /// network on every call.
 const CACHE_SECS: i64 = 300;
+/// (0.2.16, W2b-5 / F02-3) A live read that FAILED (a non-2xx answer, a timeout, a CLI probe that
+/// did not exit cleanly) is not tried again for this long, so `c3 providers`, the reserve hold and a
+/// panel draw do not each pay for it again (a hanging `agy usage` costs 30 s a try).
+const FAILURE_CACHE_SECS: i64 = 120;
 /// The kimi `/usages` GET timeout.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 /// The `agy usage` CLI probe timeout.
@@ -65,6 +75,12 @@ pub struct BudgetWindow {
     /// entirely; a days-old 97 % weekly reading is not stale (it still holds) but not fresh (it
     /// cannot boost).
     pub fresh: bool,
+    /// (0.2.16, F03-4 / F02-3) `""` normally; the one-word class of the refresh that failed
+    /// (`auth` | `quota` | `http-<code>` | `timeout` | `unreachable` | `malformed` | `error`) when
+    /// this reading is the last cached one, kept because the vendor could not be read again. A kept
+    /// reading keeps its real observation time (so it stops being fresh after an hour) and is marked
+    /// `stale` once it is older than [`STALE_DAYS`].
+    pub fetch_failure: String,
 }
 
 /// (0.2.4) A reading observed within this many seconds of `now` is FRESH (may boost a seat); older
@@ -196,6 +212,145 @@ fn long_window_phrase(name: &str) -> (String, &'static str) {
     }
 }
 
+// --------------------------------------------------------------------------- live-window availability
+
+/// (0.2.16, F03-1 / W2b-2) Whether a window was read from the VENDOR (kimi `/usages`, the z.ai and
+/// MiniMax quota endpoints, the muse and agy probes, the Grok credits log) - the windows the
+/// availability rule below judges. The codex windows are left out (the health verdict already
+/// judges the very same reading), and so is a hand-written snapshot.
+fn is_live_source(source: &str) -> bool {
+    source != "snapshot" && !source.starts_with("codex-")
+}
+
+/// A window's used share in percent, rounded to one decimal as the quota texts show it (so `0.98`
+/// is exactly 98 and never 97.9999...).
+fn used_percent(w: &BudgetWindow) -> f64 {
+    (w.used_ratio * 1000.0).round() / 10.0
+}
+
+/// Whether a window's reset is unknown (`agy usage` prints epoch 0 for a window that has not
+/// started: W2b-6).
+fn reset_unknown(w: &BudgetWindow) -> bool {
+    w.resets_at == DateTime::<Utc>::UNIX_EPOCH
+}
+
+/// Whether a live window may judge availability at `now`: read from the vendor, fresh (observed
+/// within [`FRESH_SECS`]) and not stale.
+fn judges_availability(w: &BudgetWindow) -> bool {
+    is_live_source(&w.source) && w.fresh && !w.stale
+}
+
+/// (0.2.16, F03-1 / W2b-2) The live window that makes its reviewer UNAVAILABLE at `now` - the rule
+/// the codex windows already follow ([`c3_core::quota::QUOTA_BLOCK_PERCENT`]): a live, fresh,
+/// non-stale window at 98 % or more whose reset is known and still ahead. Of several, the one with
+/// the latest reset (the codex choice). `None` when no window blocks.
+pub fn live_window_block(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&BudgetWindow> {
+    windows
+        .iter()
+        .filter(|w| {
+            judges_availability(w)
+                && !reset_unknown(w)
+                && w.resets_at > now
+                && used_percent(w) >= c3_core::quota::QUOTA_BLOCK_PERCENT
+        })
+        .max_by_key(|w| w.resets_at)
+}
+
+/// (0.2.16) The live window that adds the `low quota` note at `now`: a live, fresh, non-stale window
+/// at [`c3_core::quota::QUOTA_WARN_PERCENT`] (80 %) or more whose reset is still ahead or unknown -
+/// the fullest one. `None` when none is that full.
+pub fn live_window_low(windows: &[BudgetWindow], now: DateTime<Utc>) -> Option<&BudgetWindow> {
+    windows
+        .iter()
+        .filter(|w| {
+            judges_availability(w)
+                && (reset_unknown(w) || w.resets_at > now)
+                && used_percent(w) >= c3_core::quota::QUOTA_WARN_PERCENT
+        })
+        .max_by(|a, b| {
+            used_percent(a)
+                .partial_cmp(&used_percent(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+}
+
+/// The long name of a window as the codex quota texts write it: `5-hour window`, `weekly window`,
+/// `monthly window`, `daily window`; another hour-based period `<n>-hour window`; else
+/// `<name> window`.
+pub fn window_long_name(w: &BudgetWindow) -> String {
+    match w.name.as_str() {
+        "5h" => "5-hour window".to_string(),
+        "wk" | "week" | "weekly" => "weekly window".to_string(),
+        "mo" | "month" | "monthly" => "monthly window".to_string(),
+        "day" | "daily" => "daily window".to_string(),
+        other => {
+            let secs = w.period_secs.round() as i64;
+            if secs > 0 && secs % 3600 == 0 && secs < 86_400 {
+                format!("{}-hour window", secs / 3600)
+            } else {
+                format!("{other} window")
+            }
+        }
+    }
+}
+
+/// The reset of a window in the codex record's ISO form, local time (`2026-12-10T11:48:49+01:00`).
+pub fn reset_iso(w: &BudgetWindow) -> String {
+    c3_core::health::format_offset_iso(c3_core::quota::to_local(w.resets_at.fixed_offset()))
+}
+
+/// The observation instant of a window, local time, ISO.
+pub fn observed_iso(w: &BudgetWindow) -> String {
+    c3_core::health::format_offset_iso(c3_core::quota::to_local(w.observed_at.fixed_offset()))
+}
+
+/// (0.2.16) A blocking live window as the codex health record's message names it:
+/// `5-hour window 100 % used`.
+pub fn live_block_message(w: &BudgetWindow) -> String {
+    format!(
+        "{} {} % used",
+        window_long_name(w),
+        c3_core::quota::format_percent(used_percent(w))
+    )
+}
+
+/// (0.2.16) The verdict reason of a blocking live window, worded as the codex window's:
+/// `5-hour window 100 % used, resets 2026-12-08T18:11:00+01:00`.
+pub fn live_block_reason(w: &BudgetWindow) -> String {
+    format!("{}, resets {}", live_block_message(w), reset_iso(w))
+}
+
+/// (0.2.16) The `low quota` note of a live window, worded as the codex one:
+/// `low quota: 5-hour window 84 % until 18:32` (no `until` when the reset is unknown).
+pub fn live_low_note(w: &BudgetWindow, now: DateTime<Utc>) -> String {
+    let until = if reset_unknown(w) {
+        String::new()
+    } else {
+        format!(" until {}", format_until(w.resets_at, now))
+    };
+    format!(
+        "low quota: {} {} %{until}",
+        window_long_name(w),
+        c3_core::quota::format_percent(used_percent(w))
+    )
+}
+
+/// (0.2.16, F03-4 / F02-3) The availability note a FAILED quota read adds to a reviewer's verdict:
+/// a rejected key (401 / 403) is a sign-in problem, a 429 is quota. Other failures (a timeout, a
+/// 5xx, a CLI probe that did not exit cleanly) say nothing about the reviewer and add no note - the
+/// QUOTA column names them.
+pub fn fetch_failure_note(failure: &str) -> Option<String> {
+    match failure {
+        "auth" => {
+            Some("quota check: the key was rejected (401/403) - check the sign-in".to_string())
+        }
+        "quota" => {
+            Some("quota check: rate limited (429) - the plan may be out of quota".to_string())
+        }
+        _ => None,
+    }
+}
+
 /// The windows of one plan: the first source that yields any wins. `entries` are the roster
 /// entries of this plan; `network == false` reads cache / snapshot only, never the network.
 pub fn plan_windows(
@@ -204,46 +359,56 @@ pub fn plan_windows(
     now: DateTime<Utc>,
     network: bool,
 ) -> Vec<BudgetWindow> {
+    plan_windows_and_failure(plan, entries, now, network).0
+}
+
+/// [`plan_windows`] and (0.2.16, F02-3) the one-word class of the last FAILED live read of the plan
+/// (`""` when none failed): the QUOTA column names it when no window could be read, and a rejected
+/// key or a 429 is said in the verdict ([`fetch_failure_note`]). A failed source falls through to
+/// the next as before; its windows from the last good read are kept (marked, see
+/// [`BudgetWindow::fetch_failure`]) when it has any.
+pub fn plan_windows_and_failure(
+    plan: &str,
+    entries: &[RosterEntry],
+    now: DateTime<Utc>,
+    network: bool,
+) -> (Vec<BudgetWindow>, String) {
+    let mut failure = String::new();
     // 1. openai: the codex rollouts' account window (account-wide, read from the codex home).
     if entries.iter().any(is_openai_builtin) {
         let w = openai_windows(plan, now);
         if !w.is_empty() {
-            return w;
+            return (w, String::new());
         }
     }
     // 2. kimi: the live `/usages` endpoint (cached).
     if entries.iter().any(is_kimi) {
-        let w = kimi_windows(plan, entries, now, network);
-        if !w.is_empty() {
-            return w;
+        if let Some(w) = take_read(kimi_windows(plan, entries, now, network), &mut failure) {
+            return (w, failure);
         }
     }
     // 3. z.ai: the live quota/limit endpoint (cached).
     if entries.iter().any(is_zai) {
-        let w = zai_windows(plan, entries, now, network);
-        if !w.is_empty() {
-            return w;
+        if let Some(w) = take_read(zai_windows(plan, entries, now, network), &mut failure) {
+            return (w, failure);
         }
     }
     // 4. minimax: the live M Plan `/v1/token_plan/remains` endpoint (cached).
     if entries.iter().any(is_minimax) {
-        let w = minimax_windows(plan, entries, now, network);
-        if !w.is_empty() {
-            return w;
+        if let Some(w) = take_read(minimax_windows(plan, entries, now, network), &mut failure) {
+            return (w, failure);
         }
     }
     // 5. muse: the local `muse usage --json` probe (cached).
     if entries.iter().any(is_muse) {
-        let w = muse_windows(plan, now, network);
-        if !w.is_empty() {
-            return w;
+        if let Some(w) = take_read(muse_windows(plan, now, network), &mut failure) {
+            return (w, failure);
         }
     }
     // 6. agy: the local `agy usage` probe (cached).
     if entries.iter().any(is_agy) {
-        let w = agy_windows(plan, entries, now, network);
-        if !w.is_empty() {
-            return w;
+        if let Some(w) = take_read(agy_windows(plan, entries, now, network), &mut failure) {
+            return (w, failure);
         }
     }
     // 7. grok: the local TUI credits tail (`~/.grok/logs/unified.jsonl`). No network. Only a
@@ -251,11 +416,11 @@ pub fn plan_windows(
     if entries.iter().any(is_grok) {
         let w = grok_log_windows(plan, now);
         if !w.is_empty() {
-            return w;
+            return (w, failure);
         }
     }
     // 8. snapshot: a file the operator writes with `c3 budget set`.
-    snapshot_windows(plan, now)
+    (snapshot_windows(plan, now), failure)
 }
 
 /// The budget group of a roster entry: all built-in openai entries share one ChatGPT account
@@ -323,9 +488,20 @@ pub fn entry_windows(
     now: DateTime<Utc>,
     network: bool,
 ) -> Vec<BudgetWindow> {
+    entry_windows_and_failure(roster, e, now, network).0
+}
+
+/// [`entry_windows`] and (0.2.16) the class of the group's last failed live read
+/// ([`plan_windows_and_failure`]).
+pub fn entry_windows_and_failure(
+    roster: &c3_core::roster::Roster,
+    e: &RosterEntry,
+    now: DateTime<Utc>,
+    network: bool,
+) -> (Vec<BudgetWindow>, String) {
     let key = budget_key(e);
     if key.is_empty() {
-        return Vec::new();
+        return (Vec::new(), String::new());
     }
     let group: Vec<RosterEntry> = roster
         .entries
@@ -338,7 +514,7 @@ pub fn entry_windows(
     } else {
         e.plan.as_str()
     };
-    plan_windows(plan_arg, &group, now, network)
+    plan_windows_and_failure(plan_arg, &group, now, network)
 }
 
 /// (0.2.4, reviewer-protection) Whether `e` is HELD by its protected reserve at `now`, and the note
@@ -550,6 +726,7 @@ fn grok_log_line_window(line: &str, plan: &str, now: DateTime<Utc>) -> Option<Bu
         observed_at,
         stale: (now - observed_at).num_days() > STALE_DAYS,
         fresh: observed_fresh(observed_at, now),
+        fetch_failure: String::new(),
     })
 }
 
@@ -701,6 +878,7 @@ fn windows_from_quota(
             observed_at: win_observed,
             stale: false,
             fresh: observed_fresh(win_observed, now),
+            fetch_failure: String::new(),
         });
     }
     out
@@ -715,56 +893,20 @@ fn kimi_windows(
     entries: &[RosterEntry],
     now: DateTime<Utc>,
     network: bool,
-) -> Vec<BudgetWindow> {
-    let cache = cache_path("kimi", plan);
-    if let Some((fetched_at, body)) = read_cache(cache.as_deref()) {
-        let fresh = (now - fetched_at).num_seconds() < CACHE_SECS;
-        if fresh || !network {
-            // (F07-1) a cached body carries the cache's fetch time as its real observation time.
-            return parse_kimi(&body, plan, fetched_at, now);
-        }
-    } else if !network {
-        return Vec::new();
-    }
-    let env_key = entries
-        .iter()
-        .find_map(|e| {
-            e.endpoint
-                .as_ref()
-                .filter(|ep| ep.host_name.eq_ignore_ascii_case("api.kimi.ai"))
-                .map(|ep| ep.env_key.clone())
-        })
-        .filter(|k| !k.is_empty())
-        .unwrap_or_else(|| KIMI_ENV_KEY_DEFAULT.to_string());
-    let token = std::env::var(&env_key).ok().filter(|v| !v.is_empty());
-    let token = match token {
-        Some(t) => t,
-        None => return Vec::new(),
-    };
-    let body = match kimi_get(&token) {
-        Some(b) => b,
-        None => return Vec::new(),
-    };
-    write_cache(cache.as_deref(), now, &body);
-    parse_kimi(&body, plan, now, now)
-}
-
-/// GET `https://api.kimi.ai/coding/v1/usages` with the bearer token; the body on a 200, else None.
-/// A keyed GET never follows a redirect (`redirects(0)`): a 3xx is treated as no data, so the
-/// `Authorization` header is never replayed to a redirect target.
-fn kimi_get(token: &str) -> Option<String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(HTTP_TIMEOUT)
-        .redirects(0)
-        .build();
-    match agent
-        .get("https://api.kimi.ai/coding/v1/usages")
-        .set("Authorization", &format!("Bearer {token}"))
-        .call()
-    {
-        Ok(resp) if resp.status() < 300 => resp.into_string().ok(),
-        _ => None,
-    }
+) -> LiveRead {
+    let env_key = endpoint_env_key(entries, "api.kimi.ai", KIMI_ENV_KEY_DEFAULT);
+    // (F07-1) a cached body carries the cache's fetch time as its real observation time.
+    live_read(
+        cache_path("kimi", plan).as_deref(),
+        now,
+        network,
+        &env_key,
+        || {
+            let token = env_token(&env_key)?;
+            Some(keyed_get("https://api.kimi.ai/coding/v1/usages", &token, &[]).and_then(json_body))
+        },
+        |body, observed_at| parse_kimi(body, plan, observed_at, now),
+    )
 }
 
 /// Parse the kimi `/usages` body into the 5h and month windows.
@@ -832,6 +974,7 @@ fn kimi_window(
         observed_at,
         stale: false,
         fresh: observed_fresh(observed_at, now),
+        fetch_failure: String::new(),
     })
 }
 
@@ -840,61 +983,42 @@ fn kimi_window(
 /// The z.ai (GLM coding) plan's 5-hour token window. Cached under
 /// `<codex home>/c3-budget/.cache-<plan>.json` for [`CACHE_SECS`]; `network == false` reads the
 /// cache only.
-fn zai_windows(
-    plan: &str,
-    entries: &[RosterEntry],
-    now: DateTime<Utc>,
-    network: bool,
-) -> Vec<BudgetWindow> {
-    let cache = cache_path("zai", plan);
-    if let Some((fetched_at, body)) = read_cache(cache.as_deref()) {
-        let fresh = (now - fetched_at).num_seconds() < CACHE_SECS;
-        if fresh || !network {
-            // (F07-1) a cached body is observed at the cache's fetch time, not now.
-            return parse_zai(&body, plan, fetched_at, now);
-        }
-    } else if !network {
-        return Vec::new();
-    }
-    let env_key = entries
-        .iter()
-        .find_map(|e| {
-            e.endpoint
-                .as_ref()
-                .filter(|ep| ep.host_name.eq_ignore_ascii_case("api.z.ai"))
-                .map(|ep| ep.env_key.clone())
-        })
-        .filter(|k| !k.is_empty())
-        .unwrap_or_else(|| ZAI_ENV_KEY_DEFAULT.to_string());
-    let token = std::env::var(&env_key).ok().filter(|v| !v.is_empty());
-    let token = match token {
-        Some(t) => t,
-        None => return Vec::new(),
-    };
-    let body = match zai_get(&token) {
-        Some(b) => b,
-        None => return Vec::new(),
-    };
-    write_cache(cache.as_deref(), now, &body);
-    parse_zai(&body, plan, now, now)
+fn zai_windows(plan: &str, entries: &[RosterEntry], now: DateTime<Utc>, network: bool) -> LiveRead {
+    let env_key = endpoint_env_key(entries, "api.z.ai", ZAI_ENV_KEY_DEFAULT);
+    // (F07-1) a cached body is observed at the cache's fetch time, not now.
+    live_read(
+        cache_path("zai", plan).as_deref(),
+        now,
+        network,
+        &env_key,
+        || {
+            let token = env_token(&env_key)?;
+            Some(
+                keyed_get(
+                    "https://api.z.ai/api/monitor/usage/quota/limit",
+                    &token,
+                    &[],
+                )
+                .and_then(json_body)
+                .and_then(zai_body_check),
+            )
+        },
+        |body, observed_at| parse_zai(body, plan, observed_at, now),
+    )
 }
 
-/// GET `https://api.z.ai/api/monitor/usage/quota/limit` with the bearer token; the body on a 200,
-/// else None. A keyed GET never follows a redirect (`redirects(0)`): a 3xx is treated as no data, so
-/// the `Authorization` header is never replayed to a redirect target.
-fn zai_get(token: &str) -> Option<String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(HTTP_TIMEOUT)
-        .redirects(0)
-        .build();
-    match agent
-        .get("https://api.z.ai/api/monitor/usage/quota/limit")
-        .set("Authorization", &format!("Bearer {token}"))
-        .call()
-    {
-        Ok(resp) if resp.status() < 300 => resp.into_string().ok(),
-        _ => None,
+/// (0.2.16, F02-3) A z.ai answer that came back 200 but says it failed (`success: false`): its
+/// `code` 401/403 is a rejected key, 429 quota, anything else an error. Never the message text.
+fn zai_body_check(body: String) -> Result<String, String> {
+    let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    if v.get("success").and_then(|s| s.as_bool()) == Some(false) {
+        return Err(match v.get("code").and_then(|c| c.as_i64()) {
+            Some(401) | Some(403) => "auth".to_string(),
+            Some(429) => "quota".to_string(),
+            _ => "error".to_string(),
+        });
     }
+    Ok(body)
 }
 
 /// Parse the z.ai quota/limit body into the 5-hour token window. `data.limits[]` holds a
@@ -950,6 +1074,7 @@ fn zai_window(
         observed_at,
         stale: false,
         fresh: observed_fresh(observed_at, now),
+        fetch_failure: String::new(),
     })
 }
 
@@ -963,55 +1088,43 @@ fn minimax_windows(
     entries: &[RosterEntry],
     now: DateTime<Utc>,
     network: bool,
-) -> Vec<BudgetWindow> {
-    let cache = cache_path("minimax", plan);
-    if let Some((fetched_at, body)) = read_cache(cache.as_deref()) {
-        let fresh = (now - fetched_at).num_seconds() < CACHE_SECS;
-        if fresh || !network {
-            return parse_minimax(&body, plan, fetched_at, now);
-        }
-    } else if !network {
-        return Vec::new();
-    }
-    let env_key = entries
-        .iter()
-        .find_map(|e| {
-            e.endpoint
-                .as_ref()
-                .filter(|ep| ep.host_name.eq_ignore_ascii_case("api.minimax.io"))
-                .map(|ep| ep.env_key.clone())
-        })
-        .filter(|k| !k.is_empty())
-        .unwrap_or_else(|| MINIMAX_ENV_KEY_DEFAULT.to_string());
-    let token = std::env::var(&env_key).ok().filter(|v| !v.is_empty());
-    let token = match token {
-        Some(t) => t,
-        None => return Vec::new(),
-    };
-    let body = match minimax_get(&token) {
-        Some(b) => b,
-        None => return Vec::new(),
-    };
-    write_cache(cache.as_deref(), now, &body);
-    parse_minimax(&body, plan, now, now)
+) -> LiveRead {
+    let env_key = endpoint_env_key(entries, "api.minimax.io", MINIMAX_ENV_KEY_DEFAULT);
+    live_read(
+        cache_path("minimax", plan).as_deref(),
+        now,
+        network,
+        &env_key,
+        || {
+            let token = env_token(&env_key)?;
+            Some(
+                keyed_get(
+                    "https://api.minimax.io/v1/token_plan/remains",
+                    &token,
+                    &[("Content-Type", "application/json")],
+                )
+                .and_then(json_body)
+                .and_then(minimax_body_check),
+            )
+        },
+        |body, observed_at| parse_minimax(body, plan, observed_at, now),
+    )
 }
 
-/// GET `https://api.minimax.io/v1/token_plan/remains` with the bearer token; the body on a 200,
-/// else None. A keyed GET never follows a redirect (`redirects(0)`): a 3xx is treated as no data, so
-/// the `Authorization` header is never replayed to a redirect target.
-fn minimax_get(token: &str) -> Option<String> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(HTTP_TIMEOUT)
-        .redirects(0)
-        .build();
-    match agent
-        .get("https://api.minimax.io/v1/token_plan/remains")
-        .set("Authorization", &format!("Bearer {token}"))
-        .set("Content-Type", "application/json")
-        .call()
+/// (0.2.16, F02-3 / F03-4) A MiniMax answer that came back 200 with a non-zero
+/// `base_resp.status_code`: 1004 is a rejected key, 1002 / 1039 (rate limits) and 1008 (balance)
+/// are quota, anything else an error. A failed answer never replaces the last good cache.
+fn minimax_body_check(body: String) -> Result<String, String> {
+    let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    match v
+        .get("base_resp")
+        .and_then(|b| b.get("status_code"))
+        .and_then(|c| c.as_i64())
     {
-        Ok(resp) if resp.status() < 300 => resp.into_string().ok(),
-        _ => None,
+        None | Some(0) => Ok(body),
+        Some(1004) => Err("auth".to_string()),
+        Some(1002) | Some(1008) | Some(1039) => Err("quota".to_string()),
+        Some(_) => Err("error".to_string()),
     }
 }
 
@@ -1106,6 +1219,7 @@ fn minimax_window(
         observed_at,
         stale: false,
         fresh: observed_fresh(observed_at, now),
+        fetch_failure: String::new(),
     })
 }
 
@@ -1114,39 +1228,34 @@ fn minimax_window(
 /// The Meta Muse Code plan's 5-hour and weekly windows. Cached under
 /// `<codex home>/c3-budget/.cache-<plan>.json` for [`CACHE_SECS`]; `network == false` reads the
 /// cache only (the probe spawns `muse usage --json`, which makes no model turn).
-fn muse_windows(plan: &str, now: DateTime<Utc>, network: bool) -> Vec<BudgetWindow> {
-    let cache = cache_path("muse", plan);
-    if let Some((fetched_at, body)) = read_cache(cache.as_deref()) {
-        let fresh = (now - fetched_at).num_seconds() < CACHE_SECS;
-        if fresh || !network {
-            // (F07-1) a cached body is observed at the cache's fetch time, not now.
-            return parse_muse(&body, plan, fetched_at, now);
-        }
-    } else if !network {
-        return Vec::new();
-    }
-    let body = match muse_get() {
-        Some(b) => b,
-        None => return Vec::new(),
-    };
-    write_cache(cache.as_deref(), now, &body);
-    parse_muse(&body, plan, now, now)
+fn muse_windows(plan: &str, now: DateTime<Utc>, network: bool) -> LiveRead {
+    // (F07-1) a cached body is observed at the cache's fetch time, not now.
+    live_read(
+        cache_path("muse", plan).as_deref(),
+        now,
+        network,
+        "",
+        muse_get,
+        |body, observed_at| parse_muse(body, plan, observed_at, now),
+    )
 }
 
 /// Run `muse usage --json` (the muse launcher resolved as every muse turn resolves it) bounded to
-/// ~10 s and return its stdout on a clean exit; any failure (no launcher, a non-zero exit, a
-/// timeout) yields None.
-fn muse_get() -> Option<String> {
+/// ~10 s: `None` when there is no launcher (nothing was tried), else its stdout on a clean exit or
+/// (0.2.16) the class of the failure - `timeout` (or a start that failed), `error` for a non-zero
+/// exit, `malformed` for output that is not JSON.
+fn muse_get() -> Option<Result<String, String>> {
     let launcher = crate::providers::resolve_engine_launcher("muse", "")
         .ok()
         .flatten()
         .filter(|l| !l.trim().is_empty())?;
-    let (code, out, _err) =
-        crate::providers::run_with_timeout(&launcher, &["usage", "--json"], HTTP_TIMEOUT)?;
-    if code != 0 {
-        return None;
-    }
-    Some(out)
+    Some(
+        match crate::providers::run_with_timeout(&launcher, &["usage", "--json"], HTTP_TIMEOUT) {
+            None => Err("timeout".to_string()),
+            Some((0, out, _err)) => json_body(out),
+            Some(_) => Err("error".to_string()),
+        },
+    )
 }
 
 /// Parse the `muse usage --json` body into the 5-hour and weekly windows. Before the first use in a
@@ -1217,6 +1326,7 @@ fn muse_window(
         observed_at,
         stale: false,
         fresh: observed_fresh(observed_at, now),
+        fetch_failure: String::new(),
     })
 }
 
@@ -1246,41 +1356,36 @@ fn agy_cache_plan(plan: &str) -> String {
 /// The Antigravity (`agy`) plan's 5-hour and weekly windows. Cached under
 /// `<codex home>/c3-budget/.cache-agy-<plan>.json` for [`CACHE_SECS`]; `network == false` reads
 /// the cache only (the probe spawns `agy usage`, bounded to [`AGY_USAGE_TIMEOUT`]).
-fn agy_windows(
-    plan: &str,
-    entries: &[RosterEntry],
-    now: DateTime<Utc>,
-    network: bool,
-) -> Vec<BudgetWindow> {
-    let cache = cache_path("agy", &agy_cache_plan(plan));
+fn agy_windows(plan: &str, entries: &[RosterEntry], now: DateTime<Utc>, network: bool) -> LiveRead {
     let group = entries
         .iter()
         .find(|e| is_agy(e))
         .map(|e| agy_model_group(&e.model))
         .unwrap_or("Gemini Models");
-    if let Some((fetched_at, body)) = read_cache(cache.as_deref()) {
-        let fresh = (now - fetched_at).num_seconds() < CACHE_SECS;
-        if fresh || !network {
-            return parse_agy(&body, plan, group, fetched_at, now);
-        }
-    } else if !network {
-        return Vec::new();
-    }
-    let body = match agy_get() {
-        Some(b) => b,
-        None => return Vec::new(),
-    };
-    write_cache(cache.as_deref(), now, &body);
-    parse_agy(&body, plan, group, now, now)
+    live_read(
+        cache_path("agy", &agy_cache_plan(plan)).as_deref(),
+        now,
+        network,
+        "",
+        agy_get,
+        |body, observed_at| parse_agy(body, plan, group, observed_at, now),
+    )
 }
 
-/// Run `agy usage` bounded to [`AGY_USAGE_TIMEOUT`] with tree kill and host-marker scrubbing.
-fn agy_get() -> Option<String> {
+/// Run `agy usage` bounded to [`AGY_USAGE_TIMEOUT`] with tree kill and host-marker scrubbing:
+/// `None` when there is no launcher (nothing was tried), else its stdout on a clean exit or
+/// (0.2.16, W2b-5) `timeout` / `error` - a failure the cache then remembers for
+/// [`FAILURE_CACHE_SECS`], so the next lookup does not wait 30 s again.
+fn agy_get() -> Option<Result<String, String>> {
     let launcher = crate::providers::resolve_engine_launcher("agy", "")
         .ok()
         .flatten()
         .filter(|l| !l.trim().is_empty())?;
-    crate::bounded::within(AGY_USAGE_TIMEOUT, move || {
+    Some(agy_run(launcher))
+}
+
+fn agy_run(launcher: String) -> Result<String, String> {
+    let ran = crate::bounded::within(AGY_USAGE_TIMEOUT, move || {
         let is_batch = cfg!(windows)
             && Path::new(&launcher)
                 .extension()
@@ -1300,17 +1405,22 @@ fn agy_get() -> Option<String> {
         };
         cmd.stdin(std::process::Stdio::null());
         crate::engines::scrub_host_markers(&mut cmd);
-        let out = crate::bounded::run_registered(cmd).ok()?;
+        let Ok(out) = crate::bounded::run_registered(cmd) else {
+            return Some(Err("error".to_string()));
+        };
         if !out.status.success() {
-            return None;
+            return Some(Err("error".to_string()));
         }
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
-    })
+        Some(Ok(String::from_utf8_lossy(&out.stdout).into_owned()))
+    });
+    // `within` answers `None` only when the deadline passed (the probe's tree was stopped).
+    ran.unwrap_or_else(|| Err("timeout".to_string()))
 }
 
 /// Parse `agy usage` tab-separated lines (`group \t label \t remaining% \t reset_rfc3339`) for
-/// `group`. Epoch 0 (`1970-01-01T00:00:00Z`) denotes an unstarted window (`used_ratio = 0`,
-/// `elapsed_ratio = 0`).
+/// `group`. Epoch 0 (`1970-01-01T00:00:00Z`) means the reset is UNKNOWN (an unstarted window):
+/// (0.2.16, W2b-6) the reported percentage is kept (`used = 100 - remaining`) and only the elapsed
+/// share is 0; such a window never blocks (no reset ahead) and is never held.
 fn parse_agy(
     body: &str,
     plan: &str,
@@ -1349,15 +1459,14 @@ fn parse_agy(
             continue;
         };
         let resets_at = resets_fixed.with_timezone(&Utc);
-        let (used_ratio, elapsed_ratio) = if resets_at == DateTime::<Utc>::UNIX_EPOCH {
-            (0.0, 0.0)
+        let used_ratio = ((100.0 - remaining) / 100.0).clamp(0.0, 1.0);
+        // (W2b-6) epoch 0 is an unknown reset, not a reset already passed: the percentage stands.
+        let elapsed_ratio = if resets_at == DateTime::<Utc>::UNIX_EPOCH {
+            0.0
         } else if resets_at <= now {
             continue;
         } else {
-            (
-                ((100.0 - remaining) / 100.0).clamp(0.0, 1.0),
-                elapsed_ratio(resets_at, period_secs, now),
-            )
+            elapsed_ratio(resets_at, period_secs, now)
         };
         out.push(BudgetWindow {
             plan: plan.to_string(),
@@ -1370,6 +1479,7 @@ fn parse_agy(
             observed_at,
             stale: false,
             fresh: observed_fresh(observed_at, now),
+            fetch_failure: String::new(),
         });
     }
     out.sort_by_key(|w| if w.name == "5h" { 0 } else { 1 });
@@ -1434,6 +1544,7 @@ fn window_from_snapshot(plan: &str, v: &Value, now: DateTime<Utc>) -> Option<Bud
         // A hand-written snapshot is never "fresh" unless it was written within the hour: it may
         // hold / penalize, but it does not boost a seat (F06-4/F07-1).
         fresh: observed_fresh(observed_at, now),
+        fetch_failure: String::new(),
     })
 }
 
@@ -1527,28 +1638,302 @@ fn cache_path(source: &str, plan: &str) -> Option<PathBuf> {
     budget_dir().map(|d| d.join(format!(".cache-{source}-{plan}.json")))
 }
 
-/// Read a live-reading cache file: `{fetched_at, body}`.
-fn read_cache(path: Option<&Path>) -> Option<(DateTime<Utc>, String)> {
-    let path = path?;
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    let fetched_at = v["fetched_at"]
-        .as_str()
-        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())?
-        .with_timezone(&Utc);
-    let body = v["body"].as_str()?.to_string();
-    Some((fetched_at, body))
+/// What a live-reading cache file holds: the last GOOD reading (`fetched_at`, `body`) and, after
+/// it, (0.2.16) the last FAILED refresh (`failed_at`, its one-word class `failure`, and for a keyed
+/// GET the NAME of the env var whose key it sent - never the value).
+#[derive(Debug, Clone, Default)]
+struct CacheState {
+    fetched_at: Option<DateTime<Utc>>,
+    body: Option<String>,
+    failed_at: Option<DateTime<Utc>>,
+    failure: String,
+    key_env: String,
 }
 
-fn write_cache(path: Option<&Path>, now: DateTime<Utc>, body: &str) {
-    let path = match path {
-        Some(p) => p,
-        None => return,
+fn rfc3339_at(v: &Value) -> Option<DateTime<Utc>> {
+    v.as_str()
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|t| t.with_timezone(&Utc))
+}
+
+/// Read a live-reading cache file (missing or unreadable: an empty state).
+fn read_cache_state(path: Option<&Path>) -> CacheState {
+    let Some(v) = path
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+    else {
+        return CacheState::default();
     };
+    let fetched_at = rfc3339_at(&v["fetched_at"]);
+    let body = v["body"].as_str().map(|s| s.to_string());
+    let failed_at = rfc3339_at(&v["failed_at"]);
+    let failure = v["failure"].as_str().unwrap_or("").to_string();
+    CacheState {
+        fetched_at: fetched_at.filter(|_| body.is_some()),
+        body: body.filter(|_| fetched_at.is_some()),
+        failed_at: failed_at.filter(|_| !failure.is_empty()),
+        failure: if failed_at.is_some() {
+            failure
+        } else {
+            String::new()
+        },
+        key_env: v["key_env"].as_str().unwrap_or("").to_string(),
+    }
+}
+
+fn write_cache_value(path: &Path, v: &Value) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let v = json!({ "fetched_at": now.to_rfc3339(), "body": body });
-    let _ = std::fs::write(path, serde_json::to_string(&v).unwrap_or_default());
+    let _ = std::fs::write(path, serde_json::to_string(v).unwrap_or_default());
+}
+
+/// Record a good reading (it clears any recorded failure).
+fn write_cache(path: Option<&Path>, now: DateTime<Utc>, body: &str) {
+    if let Some(path) = path {
+        write_cache_value(
+            path,
+            &json!({ "fetched_at": now.to_rfc3339(), "body": body }),
+        );
+    }
+}
+
+/// (0.2.16) Record a failed refresh, keeping the last good reading of `prev` as it was.
+fn write_cache_failure(
+    path: Option<&Path>,
+    prev: &CacheState,
+    now: DateTime<Utc>,
+    failure: &str,
+    key_env: &str,
+) {
+    let Some(path) = path else {
+        return;
+    };
+    let mut v = json!({ "failed_at": now.to_rfc3339(), "failure": failure });
+    if !key_env.is_empty() {
+        v["key_env"] = json!(key_env);
+    }
+    if let (Some(at), Some(body)) = (prev.fetched_at, prev.body.as_deref()) {
+        v["fetched_at"] = json!(at.to_rfc3339());
+        v["body"] = json!(body);
+    }
+    write_cache_value(path, &v);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// (0.2.16) A unit test reads no vendor and starts no usage probe unless it opts in on its own
+    /// thread: a walk or a verdict now reads the live windows, and the machine running the tests
+    /// may hold real keys and launchers.
+    pub(crate) static TEST_FETCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a live read may reach the vendor. (0.2.16) A run in test mode (`CODEX_CONSULT_TEST_MODE`:
+/// the c3-cli tests, the harnesses) reads the cached windows only - it never sends a test's fake key
+/// to a vendor, nor the machine's real key, nor starts the machine's own `agy` / `muse` usage probe -
+/// unless `CODEX_CONSULT_TEST_BUDGET_NETWORK=on`. Outside test mode: always.
+fn fetch_allowed() -> bool {
+    #[cfg(test)]
+    {
+        TEST_FETCH.with(|c| c.get())
+    }
+    #[cfg(not(test))]
+    {
+        !c3_core::test_hooks::mode_on()
+            || c3_core::test_hooks::hook("CODEX_CONSULT_TEST_BUDGET_NETWORK")
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("on"))
+    }
+}
+
+/// What one live source read: its windows, and (0.2.16) the one-word class of its last failed
+/// refresh (`""` when the last refresh worked, or none was tried).
+struct LiveRead {
+    windows: Vec<BudgetWindow>,
+    failure: String,
+}
+
+/// [`plan_windows_and_failure`]'s step over one live source: the windows when it has any; the
+/// first recorded failure is kept for the caller either way.
+fn take_read(read: LiveRead, failure: &mut String) -> Option<Vec<BudgetWindow>> {
+    if failure.is_empty() {
+        *failure = read.failure;
+    }
+    (!read.windows.is_empty()).then_some(read.windows)
+}
+
+/// (0.2.16, F03-4 / F02-3 / W2b-5) One live source through its cache file:
+/// - a good reading younger than [`CACHE_SECS`] is used as it is (observed at its fetch time);
+/// - `network == false`, or a failure younger than [`FAILURE_CACHE_SECS`]: no new read - the last
+///   good reading is used (with the recorded failure, if any);
+/// - otherwise `fetch` reads the vendor: `None` = nothing could be tried (no key, no launcher - no
+///   windows, as before); `Ok(body)` is cached and parsed; `Err(class)` is recorded (the last good
+///   reading stays in the file) and the last good reading is used, marked with the class.
+///
+/// `parse(body, observed_at)` turns a body into windows. A kept reading keeps its real
+/// observation time and becomes `stale` once older than [`STALE_DAYS`].
+fn live_read(
+    cache: Option<&Path>,
+    now: DateTime<Utc>,
+    network: bool,
+    key_env: &str,
+    fetch: impl FnOnce() -> Option<Result<String, String>>,
+    parse: impl Fn(&str, DateTime<Utc>) -> Vec<BudgetWindow>,
+) -> LiveRead {
+    let network = network && fetch_allowed();
+    let st = read_cache_state(cache);
+    let kept = |st: &CacheState, failure: &str| -> LiveRead {
+        let mut windows = match (st.fetched_at, st.body.as_deref()) {
+            (Some(at), Some(body)) => parse(body, at),
+            _ => Vec::new(),
+        };
+        if !failure.is_empty() {
+            for w in windows.iter_mut() {
+                w.fetch_failure = failure.to_string();
+                if (now - w.observed_at).num_days() > STALE_DAYS {
+                    w.stale = true;
+                }
+            }
+        }
+        LiveRead {
+            windows,
+            failure: failure.to_string(),
+        }
+    };
+    let good_is_fresh = st
+        .fetched_at
+        .is_some_and(|at| (now - at).num_seconds() < CACHE_SECS);
+    // A failure recorded after the good reading still stands until the next good one.
+    let standing_failure = match (st.failed_at, st.fetched_at) {
+        (Some(f), Some(at)) if f < at => "",
+        (Some(_), _) => st.failure.as_str(),
+        _ => "",
+    };
+    if good_is_fresh && standing_failure.is_empty() {
+        return kept(&st, "");
+    }
+    let failure_is_recent = !standing_failure.is_empty()
+        && st
+            .failed_at
+            .is_some_and(|f| (-300..FAILURE_CACHE_SECS).contains(&(now - f).num_seconds()));
+    if !network || failure_is_recent {
+        return kept(&st, standing_failure);
+    }
+    match fetch() {
+        None => LiveRead {
+            windows: Vec::new(),
+            failure: String::new(),
+        },
+        Some(Ok(body)) => {
+            write_cache(cache, now, &body);
+            LiveRead {
+                windows: parse(&body, now),
+                failure: String::new(),
+            }
+        }
+        Some(Err(class)) => {
+            write_cache_failure(cache, &st, now, &class, key_env);
+            kept(&st, &class)
+        }
+    }
+}
+
+/// The env var holding a keyed source's token: the first endpoint entry on `host`'s `env_key`,
+/// else `default`.
+fn endpoint_env_key(entries: &[RosterEntry], host: &str, default: &str) -> String {
+    entries
+        .iter()
+        .find_map(|e| {
+            e.endpoint
+                .as_ref()
+                .filter(|ep| ep.host_name.eq_ignore_ascii_case(host))
+                .map(|ep| ep.env_key.clone())
+        })
+        .filter(|k| !k.is_empty())
+        .unwrap_or_else(|| default.to_string())
+}
+
+/// The token in `env_key`, `None` when unset or empty (then nothing is tried).
+fn env_token(env_key: &str) -> Option<String> {
+    std::env::var(env_key).ok().filter(|v| !v.is_empty())
+}
+
+/// (0.2.16, F02-3) The one-word class of a non-2xx answer: 401 / 403 a rejected key (`auth`), 429
+/// `quota`, anything else `http-<code>` (a 3xx too - a keyed GET never follows a redirect).
+pub(crate) fn status_class(code: u16) -> String {
+    match code {
+        401 | 403 => "auth".to_string(),
+        429 => "quota".to_string(),
+        c => format!("http-{c}"),
+    }
+}
+
+/// A body that must be JSON: `malformed` when it is not.
+fn json_body(body: String) -> Result<String, String> {
+    if serde_json::from_str::<Value>(&body).is_ok() {
+        Ok(body)
+    } else {
+        Err("malformed".to_string())
+    }
+}
+
+/// A keyed GET with the bearer token: the body of a 2xx answer, else the one-word class of the
+/// failure ([`status_class`]; `timeout`, `unreachable` or `error` for a transport failure). A keyed
+/// GET never follows a redirect (`redirects(0)`): a 3xx is a failure, so the `Authorization` header
+/// is never replayed to a redirect target. Never the key, never the answer's text, in the class.
+fn keyed_get(url: &str, token: &str, headers: &[(&str, &str)]) -> Result<String, String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(HTTP_TIMEOUT)
+        .redirects(0)
+        .build();
+    let mut req = agent
+        .get(url)
+        .set("Authorization", &format!("Bearer {token}"));
+    for (k, v) in headers {
+        req = req.set(k, v);
+    }
+    match req.call() {
+        Ok(resp) if resp.status() < 300 => resp.into_string().map_err(|_| "malformed".to_string()),
+        Ok(resp) => Err(status_class(resp.status())),
+        Err(ureq::Error::Status(code, _)) => Err(status_class(code)),
+        Err(ureq::Error::Transport(t)) => Err(match t.kind() {
+            ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed => "unreachable".to_string(),
+            ureq::ErrorKind::Io => {
+                let text = t.to_string().to_ascii_lowercase();
+                if text.contains("timed out") || text.contains("timeout") {
+                    "timeout".to_string()
+                } else {
+                    "unreachable".to_string()
+                }
+            }
+            _ => "error".to_string(),
+        }),
+    }
+}
+
+/// (0.2.16, F03-4) When the last quota read of a `source` (`minimax`, `zai`, `kimi`) that sent the
+/// key in `key_env` was REJECTED (401 / 403, or the vendor's own auth code) and no good read came
+/// after it: the instant it was rejected. Any plan's cache counts - the env var is the same key
+/// whatever the plan. `None` otherwise.
+pub fn env_key_rejected(source: &str, key_env: &str) -> Option<DateTime<Utc>> {
+    let dir = budget_dir()?;
+    let prefix = format!(".cache-{source}-");
+    let mut newest: Option<DateTime<Utc>> = None;
+    for ent in std::fs::read_dir(&dir).ok()?.flatten() {
+        let name = ent.file_name().to_string_lossy().to_string();
+        if !name.starts_with(&prefix) || !name.ends_with(".json") {
+            continue;
+        }
+        let st = read_cache_state(Some(&ent.path()));
+        let after_good = match (st.failed_at, st.fetched_at) {
+            (Some(f), Some(at)) => f >= at,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if st.failure == "auth" && st.key_env == key_env && after_good {
+            newest = newest.max(st.failed_at);
+        }
+    }
+    newest
 }
 
 // --------------------------------------------------------------------------- snapshot set / show
@@ -1686,7 +2071,45 @@ pub fn providers_quota_cell(windows: &[BudgetWindow], now: DateTime<Utc>) -> Str
             s
         })
         .collect();
-    parts.join("; ")
+    let mut cell = parts.join("; ");
+    // (0.2.16, F03-4) the last good reading, kept because the refresh failed: said once, with its age
+    if let Some(w) = windows.iter().find(|w| !w.fetch_failure.is_empty()) {
+        cell.push_str(&format!(
+            " (seen {} ago, refresh failed: {})",
+            short_age(now - w.observed_at),
+            w.fetch_failure
+        ));
+    }
+    cell
+}
+
+/// (0.2.16, F02-3) The QUOTA cell of one budget group: its windows ([`providers_quota_cell`]), else
+/// - when the last live read failed and nothing was kept - `fetch failed: <class>` (one word:
+///   `auth`, `quota`, `timeout`, `http-503` ...), else `None` (the column shows `-`).
+pub fn providers_quota_text(
+    windows: &[BudgetWindow],
+    failure: &str,
+    now: DateTime<Utc>,
+) -> Option<String> {
+    if !windows.is_empty() {
+        Some(providers_quota_cell(windows, now))
+    } else if !failure.is_empty() {
+        Some(format!("fetch failed: {failure}"))
+    } else {
+        None
+    }
+}
+
+/// An age as `12m` / `3h` / `2d`.
+fn short_age(age: chrono::Duration) -> String {
+    let mins = age.num_minutes().max(0);
+    if mins < 60 {
+        format!("{mins}m")
+    } else if mins < 24 * 60 {
+        format!("{}h", mins / 60)
+    } else {
+        format!("{}d", mins / (24 * 60))
+    }
 }
 
 /// `month` -> `mo`, `week` -> `wk`; others unchanged.

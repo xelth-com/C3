@@ -38,6 +38,10 @@ pub struct FailArgs {
 
 /// Run `c3 fail`. Returns the process exit code.
 pub fn run(args: FailArgs) -> i32 {
+    // (0.2.16, W1-2) a reviewer or worker child (or a throwaway reviewer worktree) never marks a task
+    if let Some(code) = super::refuse_in_child("c3 fail") {
+        return code;
+    }
     let status = match resolve_status(&args.status, &args.status_file) {
         Ok(s) => s,
         Err(e) => {

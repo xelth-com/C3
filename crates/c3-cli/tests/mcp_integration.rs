@@ -16,6 +16,14 @@ fn c3_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_c3"))
 }
 
+/// (0.2.16) `c3` without the child mark and role this suite may itself run under (a `c3 work`
+/// worker running the tests carries both); the tests that need the mark set it explicitly.
+fn c3_command() -> Command {
+    let mut cmd = Command::new(c3_bin());
+    cmd.env_remove("C3_CHILD").env_remove("C3_CHILD_ROLE");
+    cmd
+}
+
 /// (0.2.5 R5, F19-5) Hostile `rev` / `diff` values sent through the MCP tool are refused by the
 /// tool itself - with the CLI's own refusal text, before any `c3 consult` (and so any git process)
 /// starts: a value that would be a git option (`--output=<file>` would create that file), `-c`, a
@@ -33,7 +41,7 @@ fn mcp_consult_refuses_hostile_rev_and_diff_before_anything_starts() {
     std::fs::create_dir_all(&work).unwrap();
     let marker = work.join("git-option-honoured.txt");
     let marker_s = marker.to_string_lossy().to_string();
-    let mut child = Command::new(c3_bin())
+    let mut child = c3_command()
         .arg("mcp")
         .current_dir(&work)
         .env("CODEX_CONSULT_TELEMETRY", "off")
@@ -123,10 +131,9 @@ fn mcp_finish_task_lets_an_allowed_secret_file_through() {
     std::fs::write(work.join("cfg.txt"), "password = \"hunter2hunter2\"\n").unwrap();
     let home = work.join("codex-home");
     std::fs::create_dir_all(&home).unwrap();
-    let mut child = Command::new(c3_bin())
+    let mut child = c3_command()
         .arg("mcp")
         .current_dir(&work)
-        .env_remove("C3_CHILD")
         .env("CODEX_HOME", &home)
         .env("C3_CONFIG", "none")
         .env("C3_CI_CHECK", "off")
@@ -175,11 +182,151 @@ fn mcp_finish_task_lets_an_allowed_secret_file_through() {
     let _ = std::fs::remove_dir_all(&work);
 }
 
+/// The variables a stdio MCP server started by Vibe 3.2.1 gets (the MCP SDK's fixed inherited list;
+/// Vibe adds only the server's own `env`, here `C3_HOST`): `C3_CHILD` never arrives.
+fn vibe_server_environment() -> Vec<(String, String)> {
+    let names: &[&str] = if cfg!(windows) {
+        &[
+            "APPDATA",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "LOCALAPPDATA",
+            "PATH",
+            "PATHEXT",
+            "PROCESSOR_ARCHITECTURE",
+            "SYSTEMDRIVE",
+            "SYSTEMROOT",
+            "TEMP",
+            "USERNAME",
+            "USERPROFILE",
+        ]
+    } else {
+        &["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER"]
+    };
+    let mut env: Vec<(String, String)> = names
+        .iter()
+        .filter_map(|n| std::env::var(n).ok().map(|v| (n.to_string(), v)))
+        .collect();
+    env.push(("C3_HOST".into(), "vibe".into()));
+    env
+}
+
+/// `tools/list` of a `c3 mcp` started in `cwd` with exactly `env`, and - `consult` - the reply to a
+/// `c3_consult` call (`Value::Null` without).
+fn mcp_tools_and_consult_reply(
+    cwd: &std::path::Path,
+    env: &[(String, String)],
+    consult: bool,
+) -> (Vec<String>, Value) {
+    let mut cmd = Command::new(c3_bin());
+    cmd.arg("mcp")
+        .current_dir(cwd)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    let mut child = cmd.spawn().expect("spawn c3 mcp");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut rpc = |msg: Value| -> Value {
+        stdin.write_all(msg.to_string().as_bytes()).unwrap();
+        stdin.write_all(b"\n").unwrap();
+        stdin.flush().unwrap();
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        serde_json::from_str(line.trim()).unwrap_or_else(|e| panic!("bad frame {line:?}: {e}"))
+    };
+    let list = rpc(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }));
+    let names: Vec<String> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    let reply = if consult {
+        rpc(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "c3_consult", "arguments": {
+                "task": "t", "purpose": "framing", "brief": "brief.md", "prompt": "p",
+                "reply_name": "r" } } }))
+    } else {
+        Value::Null
+    };
+    drop(stdin);
+    let _ = child.wait();
+    (names, reply)
+}
+
+/// (0.2.16, W1-1) Vibe starts a stdio MCP server with a fixed environment, so `C3_CHILD` never
+/// reaches a `c3 mcp` a Vibe reviewer loads. The server's working directory decides then: in one of
+/// C3's throwaway reviewer worktrees (or a folder below it) it lists only the ten read-only tools and
+/// refuses `c3_consult` naming that reason; in a worktree the operator made by hand it is a
+/// coordinator's server and lists every tool.
+#[test]
+fn mcp_in_a_throwaway_worktree_is_reduced_without_c3_child() {
+    let base = std::env::temp_dir().join(format!(
+        "c3-mcp-wt-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["config", "user.email", "t@example.com"]);
+    git(&repo, &["config", "user.name", "Test"]);
+    git(&repo, &["config", "commit.gpgsign", "false"]);
+    std::fs::write(repo.join("a.txt"), "a\n").unwrap();
+    std::fs::create_dir_all(repo.join("sub")).unwrap();
+    std::fs::write(repo.join("sub").join("b.txt"), "b\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "init"]);
+    let throwaway = base.join("c3-kimi-wt-0123456789abcdef0123456789abcdef");
+    let by_hand = base.join("x");
+    for wt in [&throwaway, &by_hand] {
+        git(
+            &repo,
+            &["worktree", "add", "--detach", "-q", &wt.to_string_lossy()],
+        );
+    }
+    let env = vibe_server_environment();
+    assert!(!env.iter().any(|(k, _)| k.eq_ignore_ascii_case("C3_CHILD")));
+    for cwd in [throwaway.clone(), throwaway.join("sub")] {
+        let (names, reply) = mcp_tools_and_consult_reply(&cwd, &env, true);
+        assert_eq!(names.len(), 10, "{}: {names:?}", cwd.display());
+        for hidden in [
+            "c3_consult",
+            "c3_panel",
+            "c3_finish_task",
+            "c3_fail_task",
+            "c3_manifest_edit",
+        ] {
+            assert!(!names.iter().any(|n| n == hidden), "{hidden}: {names:?}");
+        }
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert_eq!(
+            reply["result"]["content"][0]["text"],
+            "refused inside a C3 child (the working directory is inside a throwaway reviewer worktree)",
+            "{reply}"
+        );
+    }
+    // (no call here: outside a child a c3_consult would start a consultation)
+    let (names, _) = mcp_tools_and_consult_reply(&by_hand, &env, false);
+    assert!(
+        names.len() > 10,
+        "a hand-made worktree is no child: {names:?}"
+    );
+    assert!(names.iter().any(|n| n == "c3_finish_task"), "{names:?}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn mcp_stdio_session() {
-    let bin = c3_bin();
-
-    let mut child = Command::new(&bin)
+    let mut child = c3_command()
         .arg("mcp")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -286,8 +433,7 @@ fn mcp_stdio_session() {
 
 #[test]
 fn mcp_inside_c3_child_restricts_tools_list_and_refuses_mutating_calls() {
-    let bin = c3_bin();
-    let mut child = Command::new(&bin)
+    let mut child = c3_command()
         .arg("mcp")
         .env("C3_CHILD", "1")
         .stdin(Stdio::piped())

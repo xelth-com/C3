@@ -57,3 +57,41 @@ fn codex_marketplace_plugin_registers_shared_skills_and_session_start() {
         .as_u64()
         .is_some_and(|seconds| seconds > 0));
 }
+
+/// Antigravity refuses a skill file over 24,000 bytes, counted as checked out on Windows (CRLF
+/// line endings). Count every `.md` file directly inside each `plugin/skills/<name>/` folder
+/// (`SKILL.md` and the files beside it: `reference.md`, `engines.md`) that way: the bytes of its
+/// LF-normalised text plus one per line. Longer material belongs in another sibling file.
+#[test]
+fn no_skill_markdown_file_exceeds_the_antigravity_size_limit_counted_with_crlf() {
+    const LIMIT: usize = 24_000;
+    let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills");
+    let mut skill_dirs = 0;
+    for entry in std::fs::read_dir(&skills).unwrap_or_else(|e| panic!("{}: {e}", skills.display()))
+    {
+        let dir = entry.unwrap().path();
+        if !dir.join("SKILL.md").is_file() {
+            continue;
+        }
+        skill_dirs += 1;
+        for file in std::fs::read_dir(&dir).unwrap() {
+            let file = file.unwrap().path();
+            if !file.is_file() || file.extension().and_then(|e| e.to_str()) != Some("md") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&file)
+                .unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
+            let lf = text.replace("\r\n", "\n");
+            let crlf_bytes = lf.replace('\n', "\r\n").len();
+            assert!(
+                crlf_bytes <= LIMIT,
+                "{} is {crlf_bytes} bytes with CRLF line endings, over the {LIMIT}-byte limit: move text into a sibling file",
+                file.display()
+            );
+        }
+    }
+    assert!(
+        skill_dirs >= 5,
+        "expected the five shared skills, found {skill_dirs}"
+    );
+}

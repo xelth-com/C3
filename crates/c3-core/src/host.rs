@@ -60,6 +60,11 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "CLAUDE_CODE_MESSAGING_TOKEN",
     "CLAUDE_CODE_SESSION_ATTENDED",
     "CLAUDE_CODE_EXECPATH",
+    // (0.2.16, W1-9) two more a live Claude Code session exports to the commands it runs (read in
+    // a live session on Windows, names only): the session's notes folder for its children and the
+    // starter's folder-settings flag - session runtime state, not the operator's settings.
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
     "CLAUDE_PID",
     "CLAUDE_EFFORT",
     "KIMI_CODE_SESSION_ID",
@@ -68,7 +73,9 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "MUSE_SESSION_ID",
     "MUSE_THREAD_ID",
     "MUSE_TOOL_USE_ID",
-    // (grok host) Grok CLI session identity, plus the names a hook process is given.
+    // (grok host) Grok CLI session identity, plus the names a hook process is given. (0.2.16,
+    // W1-4) `GROK_AGENT` is a user setting (Grok's docs: `export GROK_AGENT="my-custom-agent"`):
+    // still scrubbed, so a reviewer runs Grok's own default agent, but no host hint.
     // Exact names only: there is no `GROK_` prefix scrub, so operator settings
     // (`GROK_HOME`, `GROK_PLUGIN_ROOT`, `GROK_PLUGIN_DATA`, `GROK_SANDBOX`,
     // `GROK_AUTH_PATH`, `GROK_AGENT_DASHBOARD`, skill toggles, `XAI_API_KEY`) survive.
@@ -107,12 +114,14 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     // `__MAVIS_MCODE_TOOLS_EXTRA_HEADERS`, set only for a bedrock lane), the
     // `__MAVIS_RUNTIME_MANAGED` flag a managed child gets, and the `MCODE_*` names its agent
     // runtime derives from them (the broker endpoint and capability file are this host's
-    // messaging endpoint and credential path). Exact names only: there is no `MCODE_` or
-    // `MAVIS_` prefix scrub, so `MINIMAX_API_KEY`, `MINIMAX_DATA_DIR`, `MAVIS_DATA_DIR`,
-    // `MAVIS_REGION`, `MAVIS_BUILD_ENV`, `MCODE_PROVIDER_API_KEY`, `MCODE_API_BASE_URL`,
-    // `MCODE_AUTH_BASE_URL`, `MCODE_CLIENT_ID` and `MCODE_SCOPE` survive. A `mcode exec`
-    // child runs without any of them (measured: a headless run with every name removed starts
-    // its own broker and answers).
+    // messaging endpoint and credential path). (0.2.16, W1-9) Every other `__MAVIS_*` name is
+    // swept by the `__MAVIS_` prefix below (the double underscore marks MiniMax's internal
+    // session and parent-session state); there is no `MCODE_` or `MAVIS_` prefix scrub, so
+    // `MINIMAX_API_KEY`, `MINIMAX_DATA_DIR`, `MAVIS_DATA_DIR`, `MAVIS_REGION`,
+    // `MAVIS_BUILD_ENV`, `MCODE_PROVIDER_API_KEY`, `MCODE_API_BASE_URL`, `MCODE_AUTH_BASE_URL`,
+    // `MCODE_CLIENT_ID` and `MCODE_SCOPE` survive. A `mcode exec` child runs without any of
+    // them (measured: a headless run with every name removed starts its own broker and
+    // answers).
     "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE",
     "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT",
     "__MAVIS_MCODE_TOOLS_BROKER_CAPABILITY_FILE",
@@ -126,6 +135,9 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "MCODE_CONFIG_DIR",
     "MCODE_REGION",
     "MCODE_EXTRA_HEADERS",
+    // (0.2.16, W1-7) The coordinator's own host override: it names the host of THIS session, so a
+    // reviewer or worker child (which may be a coordinator host itself) never inherits it.
+    "C3_HOST",
 ];
 
 /// The wildcard marker prefixes include Codex's sandbox and browser access context (executor,
@@ -146,9 +158,12 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
 /// `VIBE_HOME`, `VIBE_TOKEN_STORE`, every `VIBE_*` config override, `MISTRAL_API_KEY` and
 /// `LOG_LEVEL` survive. MiniMax Code likewise by the exact `__MAVIS_MCODE_TOOLS_*`,
 /// `__MAVIS_RUNTIME_MANAGED` and `MCODE_AUTH_*` / `MCODE_CONFIG_DIR` / `MCODE_REGION` /
-/// `MCODE_EXTRA_HEADERS` names above, never a `MCODE_` or `MAVIS_` prefix, so
-/// `MINIMAX_API_KEY`, `MINIMAX_DATA_DIR`, `MAVIS_DATA_DIR` and `MCODE_PROVIDER_API_KEY`
-/// survive.
+/// `MCODE_EXTRA_HEADERS` names above plus the `__MAVIS_` prefix (MiniMax's internal session and
+/// parent-session state, double underscore - its parent session's access token and auth secret
+/// among them), never a `MCODE_` or `MAVIS_` prefix, so `MINIMAX_API_KEY`, `MINIMAX_DATA_DIR`,
+/// `MAVIS_DATA_DIR` and `MCODE_PROVIDER_API_KEY` survive. (0.2.16, W1-3) The operator's settings
+/// under a swept prefix that a reviewer of that vendor needs are exempt
+/// ([`HOST_MARKER_PREFIX_SETTINGS`]).
 pub const HOST_MARKER_PREFIXES: &[&str] = &[
     "CODEX_SANDBOX",
     // The CLI launcher sets one package-manager flag for its own installation.
@@ -157,6 +172,30 @@ pub const HOST_MARKER_PREFIXES: &[&str] = &[
     "ZCODE_",
     "ANTIGRAVITY_",
     "QWEN_CODE_",
+    "__MAVIS_",
+];
+
+/// (0.2.16, W1-3) Names under a swept prefix ([`HOST_MARKER_PREFIXES`]) that are the operator's
+/// SETTINGS, not a session's identity: a reviewer of that vendor needs them, so the prefix sweep
+/// leaves them in place and they reach every child, the way the operator's API keys do. Each one
+/// was read in the installed CLI (Z Code 0.18.3, `zcode.cjs`) as a value it takes from its own
+/// environment, and none is among the names a live Z Code session exports:
+///
+/// - `ZCODE_CREDENTIAL_SECRET` / `ZCODE_CREDENTIAL_SECRET_FILE`: the secret (or a file holding it)
+///   that decrypts Z Code's credential store where no OS keychain exists - on a headless Linux host
+///   a `zcode` reviewer signed in by OAuth fails "System credential storage is unavailable"
+///   without it;
+/// - `ZCODE_DATA_BASE_DIR`: where Z Code keeps its data, the credential store included;
+/// - `ZCODE_AGENT_CA_CERT`: the CA bundle its HTTPS calls trust.
+///
+/// Checked and NOT exempt: `ZCODE_REMOTE_HTTP_PROXY` (no reader in the CLI; the desktop app hands
+/// it to its runtime, which strips it from every command it runs) and `ANTIGRAVITY_PROJECT_ID`
+/// (Antigravity sets it in its agent's shell to the calling conversation's project - per session).
+pub const HOST_MARKER_PREFIX_SETTINGS: &[&str] = &[
+    "ZCODE_CREDENTIAL_SECRET",
+    "ZCODE_CREDENTIAL_SECRET_FILE",
+    "ZCODE_DATA_BASE_DIR",
+    "ZCODE_AGENT_CA_CERT",
 ];
 
 /// The variable C3 sets (to `1`) in the environment of every process it starts: reviewer and worker
@@ -167,7 +206,8 @@ pub const HOST_MARKER_PREFIXES: &[&str] = &[
 pub const C3_CHILD_ENV: &str = "C3_CHILD";
 
 /// `Test-HostMarkerName`: on Windows env names are case-insensitive, so the plugin uppercases the
-/// name before an ordinal exact/prefix compare against the (uppercase) lists.
+/// name before an ordinal exact/prefix compare against the (uppercase) lists. A name under a swept
+/// prefix that is one of the operator's settings ([`HOST_MARKER_PREFIX_SETTINGS`]) is no marker.
 pub fn is_host_marker(name: &str) -> bool {
     let up = if cfg!(windows) {
         name.to_uppercase()
@@ -175,7 +215,8 @@ pub fn is_host_marker(name: &str) -> bool {
         name.to_string()
     };
     HOST_MARKER_NAMES.iter().any(|n| *n == up)
-        || HOST_MARKER_PREFIXES.iter().any(|p| up.starts_with(p))
+        || (HOST_MARKER_PREFIXES.iter().any(|p| up.starts_with(p))
+            && !HOST_MARKER_PREFIX_SETTINGS.iter().any(|s| *s == up))
 }
 
 /// `Get-HostMarkerNames` over an explicit list of the parent env's variable names: keep the ones
@@ -200,10 +241,61 @@ pub fn host_marker_names() -> Vec<String> {
     host_marker_names_in(&names)
 }
 
+/// Every value `C3_HOST` may name - the hosts this module can detect, plus `unknown` (which forces
+/// "no host").
+pub const HOSTS: &[&str] = &[
+    "claude-code",
+    "antigravity",
+    "kimi-code",
+    "codex",
+    "qwen-code",
+    "muse",
+    "zcode",
+    "grok",
+    "vibe",
+    "mcode",
+    "unknown",
+];
+
+/// (0.2.16, W1-7) The host a `C3_HOST` value names: matched case-insensitively with the spaces
+/// around it ignored, against [`HOSTS`]; `None` for a blank value or one that names no host (such
+/// a value is ignored).
+pub fn host_from_override(value: &str) -> Option<&'static str> {
+    let v = value.trim();
+    HOSTS.iter().copied().find(|h| h.eq_ignore_ascii_case(v))
+}
+
+/// (0.2.16, W2b-4 / W1-7) How the coordinator host was read ([`coordinator_host_detection_from`]),
+/// as data for a caller that can show it (`c3 doctor`). Nothing here prints: a host may treat a
+/// hook's stderr as a failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostDetection {
+    /// The host the bridge acts on - what [`coordinator_host_from`] returns.
+    pub host: &'static str,
+    /// `C3_HOST` named it.
+    pub explicit: bool,
+    /// The hosts whose markers are present, in the detection order (the first one is the host when
+    /// `C3_HOST` names none). More than one means the result is a guess: a session started inside
+    /// another host's terminal inherits that host's markers, and the fixed order cannot tell which
+    /// host is the innermost (a Claude Code started in a Z Code terminal reads as `zcode`).
+    pub markers_seen: Vec<&'static str>,
+    /// `C3_HOST` is set to a non-blank value that names no host: it was ignored.
+    pub override_ignored: bool,
+}
+
+impl HostDetection {
+    /// The result is a guess between several hosts' markers (and `C3_HOST` did not decide).
+    pub fn ambiguous(&self) -> bool {
+        !self.explicit && self.markers_seen.len() > 1
+    }
+}
+
 /// The coordinator host, from an env accessor:
-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|vibe|mcode|unknown`.
+/// 1. `C3_HOST` env, if it names one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|vibe|mcode|unknown`
+///    ([`host_from_override`]: any case, spaces around ignored; another value is ignored).
 /// 2. A Z Code marker (`ZCODE_SESSION_ID` or `ZCODE_PROJECT_DIR` non-empty) -> `zcode`.
-/// 3. A Grok CLI marker (`GROK_SESSION_ID` or `GROK_AGENT` non-empty) -> `grok`.
+/// 3. A Grok CLI marker (`GROK_SESSION_ID` non-empty) -> `grok` (`GROK_AGENT` is a user setting,
+///    no hint - W1-4).
 /// 4. A Vibe marker (`VIBE_SESSION` non-empty) -> `vibe` (every command a Vibe session runs gets
 ///    `VIBE_SESSION=1`; the launcher names `VIBE_APP_SERVER_*` / `VIBE_INVOCATION_BIN` are
 ///    scrubbed but are no hint).
@@ -222,24 +314,30 @@ pub fn host_marker_names() -> Vec<String> {
 ///     `META_API_KEY` / `MODEL_API_KEY` are operator settings, never markers).
 /// 12. Otherwise `unknown`.
 ///
-/// A set-but-empty variable is not a hint (PowerShell truthiness).
+/// A set-but-empty variable is not a hint (PowerShell truthiness). When markers of several hosts
+/// are present the first in this order wins - a guess; [`coordinator_host_detection_from`] reports
+/// which hosts' markers were seen.
 pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
-    if let Some(explicit) = get("C3_HOST") {
-        match explicit.as_str() {
-            "claude-code" => return "claude-code",
-            "antigravity" => return "antigravity",
-            "kimi-code" => return "kimi-code",
-            "codex" => return "codex",
-            "qwen-code" => return "qwen-code",
-            "muse" => return "muse",
-            "zcode" => return "zcode",
-            "grok" => return "grok",
-            "vibe" => return "vibe",
-            "mcode" => return "mcode",
-            "unknown" => return "unknown",
-            _ => {}
-        }
+    coordinator_host_detection_from(get).host
+}
+
+/// [`coordinator_host_from`] with how it was read: whether `C3_HOST` decided, every host whose
+/// markers are present (in the detection order), and whether a `C3_HOST` value was ignored.
+pub fn coordinator_host_detection_from(get: &dyn Fn(&str) -> Option<String>) -> HostDetection {
+    let raw = get("C3_HOST").unwrap_or_default();
+    let explicit = host_from_override(&raw);
+    let markers_seen = hosts_with_markers(get);
+    HostDetection {
+        host: explicit.unwrap_or_else(|| markers_seen.first().copied().unwrap_or("unknown")),
+        explicit: explicit.is_some(),
+        override_ignored: explicit.is_none() && !raw.trim().is_empty(),
+        markers_seen,
     }
+}
+
+/// Every host whose markers `get` shows, in the detection order of [`coordinator_host_from`].
+fn hosts_with_markers(get: &dyn Fn(&str) -> Option<String>) -> Vec<&'static str> {
+    let mut seen = Vec::new();
     let nonempty = |k: &str| get(k).map(|v| !v.is_empty()).unwrap_or(false);
     // (zcode host) Z Code's own markers come BEFORE the other hosts': only Z Code sets them, while
     // `CLAUDECODE` and the `ANTIGRAVITY_*` names can be inherited by a session that runs inside
@@ -248,15 +346,17 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     // id, while a command or a hook gets both; other `ZCODE_*` names are no hint (a user may set
     // one, such as `ZCODE_HTTP_PROXY`, outside any Z Code session).
     if nonempty("ZCODE_SESSION_ID") || nonempty("ZCODE_PROJECT_DIR") {
-        return "zcode";
+        seen.push("zcode");
     }
     // (grok host) After Z Code, before every other host. A Grok session started inside Claude
     // Code, Codex, Kimi, Qwen or Muse inherits those markers; the innermost host is the
     // coordinator. A Grok session started inside Z Code is read as `zcode` unless `C3_HOST=grok`.
     // `GROK_WORKSPACE_ROOT` and the hook names are scrubbed but are not host hints (a hook child
-    // is not the coordinator). `GROK_SANDBOX` alone is not a hint.
-    if nonempty("GROK_SESSION_ID") || nonempty("GROK_AGENT") {
-        return "grok";
+    // is not the coordinator). `GROK_SANDBOX` alone is not a hint, and (0.2.16, W1-4) neither is
+    // `GROK_AGENT`: Grok's docs make it a user setting (`export GROK_AGENT="my-custom-agent"`), so
+    // a profile that exports it read every coordinator as `grok`.
+    if nonempty("GROK_SESSION_ID") {
+        seen.push("grok");
     }
     // (vibe host) After Z Code and Grok, before every other host: a Vibe session started inside
     // another host inherits that host's markers, and the innermost host is the coordinator.
@@ -264,7 +364,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     // background processes, `!` commands); the launcher's `VIBE_APP_SERVER_*` names are
     // scrubbed too but are no hint, and no `VIBE_` prefix exists.
     if nonempty("VIBE_SESSION") {
-        return "vibe";
+        seen.push("vibe");
     }
     // (mcode host) After Z Code, Grok and Vibe, before every other host: a MiniMax Code session
     // started inside another host inherits that host's markers, and the innermost host is the
@@ -272,41 +372,46 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     // `__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT` are the two names its `mcode-tools` launcher always
     // writes into the session process environment, so every process the session starts - shell-tool
     // commands and stdio MCP servers alike - carries them (measured live). The other
-    // `__MAVIS_MCODE_TOOLS_*`, `__MAVIS_RUNTIME_MANAGED` and `MCODE_*` names are scrubbed but are
-    // no hint, and no `MCODE_` / `MAVIS_` prefix exists.
+    // `__MAVIS_*` and `MCODE_*` names are scrubbed but are no hint, and no `MCODE_` / `MAVIS_`
+    // prefix exists (only `__MAVIS_`, with its two underscores).
     if nonempty("__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE")
         || nonempty("__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT")
     {
-        return "mcode";
+        seen.push("mcode");
     }
     let ai = get("AI_AGENT").unwrap_or_default();
     if nonempty("CLAUDECODE")
         || nonempty("CLAUDE_CODE_ENTRYPOINT")
         || ai.to_lowercase().starts_with("claude-code")
     {
-        return "claude-code";
+        seen.push("claude-code");
     }
     if nonempty("ANTIGRAVITY_AGENT") || nonempty("ANTIGRAVITY_CONVERSATION_ID") {
-        return "antigravity";
+        seen.push("antigravity");
     }
     if nonempty("KIMI_CODE_SESSION_ID") || nonempty("KIMI_CODE_WORKSPACE_ID") {
-        return "kimi-code";
+        seen.push("kimi-code");
     }
     if nonempty("CODEX_SESSION_ID") || nonempty("CODEX_TOOL_CALL_ID") {
-        return "codex";
+        seen.push("codex");
     }
     if nonempty("QWEN_CODE_SESSION_ID") || nonempty("QWEN_CODE") {
-        return "qwen-code";
+        seen.push("qwen-code");
     }
     if nonempty("MUSE_SESSION_ID") {
-        return "muse";
+        seen.push("muse");
     }
-    "unknown"
+    seen
 }
 
 /// `Get-CoordinatorHost` reading THIS process's environment.
 pub fn coordinator_host() -> &'static str {
     coordinator_host_from(&|k| std::env::var(k).ok())
+}
+
+/// [`coordinator_host_detection_from`] reading THIS process's environment (for `c3 doctor`).
+pub fn coordinator_host_detection() -> HostDetection {
+    coordinator_host_detection_from(&|k| std::env::var(k).ok())
 }
 
 /// A parsed `CODEX_CONSULT_COORDINATOR` value (`ConvertFrom-ReviewerMatcher`): the provider, the
@@ -817,9 +922,18 @@ mod tests {
             _ => None,
         };
         assert_eq!(coordinator_host_from(&empty_override), "kimi-code");
-        // `C3_HOST` is matched as written: another case or spelling is no override.
+        // (0.2.16, W1-7) `C3_HOST` is matched in any case, the spaces around it ignored; another
+        // spelling is still no override.
         let cased = |k: &str| (k == "C3_HOST").then(|| "ZCode".to_string());
-        assert_eq!(coordinator_host_from(&cased), "unknown");
+        assert_eq!(coordinator_host_from(&cased), "zcode");
+        let padded = |k: &str| (k == "C3_HOST").then(|| "  Claude-Code \t".to_string());
+        assert_eq!(coordinator_host_from(&padded), "claude-code");
+        let misspelt = |k: &str| match k {
+            "C3_HOST" => Some("z-code".to_string()),
+            "CLAUDECODE" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&misspelt), "claude-code");
 
         // 2. (zcode host) A Z Code marker: the session id, or the workspace root alone (what a
         // Z Code plugin's MCP server is given) -> zcode.
@@ -885,8 +999,20 @@ mod tests {
         // and operator settings are not hints.
         let grok_id = |k: &str| (k == "GROK_SESSION_ID").then(|| "g".to_string());
         assert_eq!(coordinator_host_from(&grok_id), "grok");
-        let grok_agent = |k: &str| (k == "GROK_AGENT").then(|| "1".to_string());
-        assert_eq!(coordinator_host_from(&grok_agent), "grok");
+        // (0.2.16, W1-4) `GROK_AGENT` is a user setting (`export GROK_AGENT="my-custom-agent"`),
+        // no hint: alone it names no host, and beside a Claude Code session's markers it does not
+        // turn that coordinator into `grok`.
+        let grok_agent = |k: &str| (k == "GROK_AGENT").then(|| "my-custom-agent".to_string());
+        assert_eq!(coordinator_host_from(&grok_agent), "unknown");
+        let claude_with_grok_agent = |k: &str| match k {
+            "GROK_AGENT" => Some("my-custom-agent".to_string()),
+            "CLAUDECODE" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(
+            coordinator_host_from(&claude_with_grok_agent),
+            "claude-code"
+        );
         let grok_over = |k: &str| match k {
             "CLAUDECODE"
             | "ANTIGRAVITY_AGENT"
@@ -1133,6 +1259,93 @@ mod tests {
     }
 
     #[test]
+    fn host_detection_reports_the_markers_it_chose_between() {
+        // (0.2.16, W2b-4) a Claude Code started from a Z Code terminal inherits `ZCODE_SESSION_ID`:
+        // the fixed order reads it as `zcode`, and the detection says it was a guess between two
+        // hosts' markers - in the detection order - so `c3 doctor` can show it.
+        let nested = |k: &str| match k {
+            "ZCODE_SESSION_ID" => Some("z-1".to_string()),
+            "CLAUDECODE" => Some("1".to_string()),
+            _ => None,
+        };
+        let d = coordinator_host_detection_from(&nested);
+        assert_eq!(d.host, "zcode");
+        assert_eq!(d.host, coordinator_host_from(&nested));
+        assert_eq!(d.markers_seen, vec!["zcode", "claude-code"]);
+        assert!(!d.explicit);
+        assert!(d.ambiguous());
+        assert!(!d.override_ignored);
+        // `C3_HOST` decides: no guess, though both hosts' markers are still reported
+        let decided = |k: &str| match k {
+            "C3_HOST" => Some("claude-code".to_string()),
+            other => nested(other),
+        };
+        let d = coordinator_host_detection_from(&decided);
+        assert_eq!(d.host, "claude-code");
+        assert!(d.explicit);
+        assert!(!d.ambiguous());
+        assert_eq!(d.markers_seen, vec!["zcode", "claude-code"]);
+        // one host's markers: no guess
+        let single = |k: &str| (k == "KIMI_CODE_SESSION_ID").then(|| "k".to_string());
+        let d = coordinator_host_detection_from(&single);
+        assert_eq!(
+            (d.host, d.markers_seen.clone(), d.ambiguous()),
+            ("kimi-code", vec!["kimi-code"], false)
+        );
+        // every host at once: all ten reported, in the detection order
+        let all = |k: &str| match k {
+            "ZCODE_SESSION_ID"
+            | "GROK_SESSION_ID"
+            | "VIBE_SESSION"
+            | "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT"
+            | "CLAUDECODE"
+            | "ANTIGRAVITY_AGENT"
+            | "KIMI_CODE_SESSION_ID"
+            | "CODEX_SESSION_ID"
+            | "QWEN_CODE"
+            | "MUSE_SESSION_ID" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(
+            coordinator_host_detection_from(&all).markers_seen,
+            vec![
+                "zcode",
+                "grok",
+                "vibe",
+                "mcode",
+                "claude-code",
+                "antigravity",
+                "kimi-code",
+                "codex",
+                "qwen-code",
+                "muse"
+            ]
+        );
+        // (W1-7) a `C3_HOST` that names no host is ignored - and said to be
+        let bogus = |k: &str| match k {
+            "C3_HOST" => Some("claude".to_string()),
+            "CLAUDECODE" => Some("1".to_string()),
+            _ => None,
+        };
+        let d = coordinator_host_detection_from(&bogus);
+        assert_eq!(d.host, "claude-code");
+        assert!(d.override_ignored);
+        assert!(!d.explicit);
+        // a blank one is simply not set
+        let blank = |k: &str| (k == "C3_HOST").then(|| "   ".to_string());
+        let d = coordinator_host_detection_from(&blank);
+        assert_eq!(d.host, "unknown");
+        assert!(!d.override_ignored);
+        assert!(d.markers_seen.is_empty());
+        // every value of the table is accepted in any case
+        for h in HOSTS {
+            assert_eq!(host_from_override(&h.to_uppercase()), Some(*h));
+        }
+        assert_eq!(host_from_override("claude"), None);
+        assert_eq!(host_from_override(""), None);
+    }
+
+    #[test]
     fn markers_and_kept() {
         assert!(is_host_marker("CODEX_SESSION_ID"));
         assert!(is_host_marker("CLAUDE_CODE_MESSAGING_TOKEN"));
@@ -1312,9 +1525,49 @@ mod tests {
         ] {
             assert!(!is_host_marker(kept), "{kept} must survive the scrub");
         }
-        // A different prefix is never swept by an exact name.
-        assert!(!is_host_marker("__MAVIS_MCODE_TOOLS"));
+        // (0.2.16, W1-9) the whole `__MAVIS_` family is MiniMax's internal session and
+        // parent-session state (read in `mcode 0.8.5`): swept by its prefix, the parent session's
+        // credentials included - but only with both leading underscores, at the start.
+        for marker in [
+            "__MAVIS_MCODE_TOOLS",
+            "__MAVIS_PARENT_ACCESS_TOKEN",
+            "__MAVIS_PARENT_AUTH_SECRET",
+            "__MAVIS_PARENT_SESSION_ID",
+            "__MAVIS_RUNTIME_SESSION_ID",
+            "__MAVIS_RUNTIME_DAEMON_URL",
+            "__MAVIS_DISABLE_SAFETY",
+        ] {
+            assert!(is_host_marker(marker), "{marker}");
+        }
         assert!(!is_host_marker("MY___MAVIS_MCODE_TOOLS_BROKER_ENDPOINT"));
+        assert!(!is_host_marker("_MAVIS_RUNTIME_SESSION_ID"));
+
+        // (0.2.16, W1-9) the Claude Code names a live session exports beyond the earlier list
+        assert!(is_host_marker("CLAUDE_CODE_CHILD_NOTES_DIR"));
+        assert!(is_host_marker("CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS"));
+        // (0.2.16, W1-7) the coordinator's host override never reaches a child
+        assert!(is_host_marker("C3_HOST"));
+        assert!(!is_host_marker("C3_HOSTNAME"));
+        // (0.2.16, W1-3) the operator's Z Code settings under the swept prefix survive ...
+        for kept in [
+            "ZCODE_CREDENTIAL_SECRET",
+            "ZCODE_CREDENTIAL_SECRET_FILE",
+            "ZCODE_DATA_BASE_DIR",
+            "ZCODE_AGENT_CA_CERT",
+        ] {
+            assert!(!is_host_marker(kept), "{kept} is the operator's setting");
+        }
+        // ... exactly those names: a longer one is swept, and so are the two checked names that
+        // are no settings of the CLI (a desktop-to-runtime name; a per-conversation project)
+        for marker in [
+            "ZCODE_CREDENTIAL_SECRET_FILE_X",
+            "ZCODE_DATA_BASE_DIR2",
+            "ZCODE_REMOTE_HTTP_PROXY",
+            "ZCODE_HTTP_PROXY",
+            "ANTIGRAVITY_PROJECT_ID",
+        ] {
+            assert!(is_host_marker(marker), "{marker}");
+        }
     }
 
     #[test]
@@ -1364,6 +1617,11 @@ mod tests {
             "CLAUDE_PLUGIN_ROOT",
             "CLAUDE_PLUGIN_DATA",
             "PATH",
+            // (0.2.16, W1-3) the operator's Z Code settings under the `ZCODE_` prefix
+            "ZCODE_CREDENTIAL_SECRET",
+            "ZCODE_CREDENTIAL_SECRET_FILE",
+            "ZCODE_DATA_BASE_DIR",
+            "ZCODE_AGENT_CA_CERT",
         ];
         let names: Vec<String> = zcode
             .iter()

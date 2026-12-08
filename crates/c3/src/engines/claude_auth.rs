@@ -335,9 +335,11 @@ pub fn sign_in(
         ));
     }
     if cap.timed_out {
+        // (0.2.16, W2b-1) a fixed text only: what the hung `claude auth status` had printed is its
+        // account (e-mail, organization, projects directory), and this reason is recorded in the
+        // tracked sessions file - never the probe's output or process list.
         return CredentialResult::unknown(format!(
-            "not checked - `claude auth status` did not finish within {t} s{}",
-            in_brackets(&cap.hung)
+            "not checked - `claude auth status` did not finish within {t} s"
         ));
     }
     let out = cap.out.clone();
@@ -952,6 +954,53 @@ mod tests {
             "still running: a.exe 1; printed nothing"
         );
         assert_eq!(hung_note("", "x"), "printed: x");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// (0.2.16, W2b-1) A `claude auth status` that runs into its limit gives a FIXED reason: what it
+    /// had printed (its account: e-mail, projects directory) and its process list never reach the
+    /// verdict, which is recorded in the tracked sessions file.
+    #[test]
+    fn a_hung_auth_status_puts_none_of_its_output_into_the_verdict() {
+        let d = scratch("hung-auth");
+        let launcher = if cfg!(windows) {
+            let p = d.join("claude.cmd");
+            std::fs::write(
+                &p,
+                "@echo {\"loggedIn\":true,\"email\":\"fake-person@example.test\",\"projectsDirectory\":\"C:\\fake-home\\projects\"}\r\n@ping -n 30 127.0.0.1 >nul\r\n",
+            )
+            .unwrap();
+            p
+        } else {
+            let p = d.join("claude");
+            std::fs::write(
+                &p,
+                "#!/bin/sh\necho '{\"loggedIn\":true,\"email\":\"fake-person@example.test\",\"projectsDirectory\":\"/fake-home/projects\"}'\nsleep 30\n",
+            )
+            .unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            p
+        };
+        let r = sign_in(&launcher.to_string_lossy(), 1, "subscription", None);
+        assert_eq!(r.state, State::Unknown);
+        assert_eq!(
+            r.reason,
+            "not checked - `claude auth status` did not finish within 1 s"
+        );
+        for leak in [
+            "fake-person",
+            "example.test",
+            "fake-home",
+            "printed",
+            "running",
+        ] {
+            assert!(!r.reason.contains(leak), "{}", r.reason);
+            assert!(!r.detail.contains(leak), "{}", r.detail);
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

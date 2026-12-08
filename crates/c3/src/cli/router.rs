@@ -292,9 +292,21 @@ fn seat_marks(
             RecordedAvailability::Available => {}
         }
     }
-    let members = crate::panel::run::member_inputs(&selection, now, false);
+    let mut members = crate::panel::run::member_inputs(&selection, now, false);
     let required =
         crate::panel::plan::resolve_required_reviewers(roster, &[], &args.purpose, false, true);
+    // (0.2.16) the same coordinator-lab rule a panel applies, so `router explain` shows what a
+    // panel would really seat
+    if crate::panel::plan::coordinator_lab_rule_on() {
+        if let Ok(c) = crate::consult::orchestrate::resolve_coordinator(Some(&roster.entries[..])) {
+            let _ = crate::panel::plan::apply_coordinator_lab_rule(
+                &mut members,
+                &crate::panel::plan::coordinator_lab(&c),
+                &required.positions,
+                "--require",
+            );
+        }
+    }
     let order = if args.panel_order.trim().is_empty() {
         "routed".to_string()
     } else {

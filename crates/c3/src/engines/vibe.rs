@@ -8,11 +8,18 @@
 //! inside the run's throwaway git worktree ([`super::kimi::is_throwaway_worktree`]), parses the
 //! stream and export, and cleans up the temp export directory on every exit path.
 //!
-//! Headless Vibe disables `write_file`, `edit`, and `ask_user_question` via `--disabled-tools`,
-//! keeping `read_file` and inspection shell commands working inside the throwaway worktree while
-//! `tree_check` fails any modification to the worktree or `.collab`.
+//! (0.2.16) Read-only is an ALLOW list, measured on Vibe 3.2.1: the argv names the only tool
+//! (`--enabled-tools read_file`, `--approval-policy ask`, no `--trust`), and the child gets its
+//! environment from [`vibe_child_env`] (the shared system allow list plus `MISTRAL_API_KEY` and
+//! Vibe's own `VIBE_*` settings - no other vendor's credential) with [`vibe_forced_env`] on top
+//! (MCP, connectors, sub-agents and background processes off, reads outside the worktree denied).
+//! `tree_check` still fails any modification to the worktree or `.collab`.
+//!
+//! The stream parser takes only COMMITTED assistant messages of the main session as the answer
+//! (one entry per id, the last version winning), counts as tool calls only the calls that read the
+//! repository, and splits the answer at the first sighting of each tool call, so a late status
+//! update of a known call never clears it.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use c3_core::engine::{
@@ -51,9 +58,136 @@ pub struct VibeEngine {
     pub on_kill: Option<super::subprocess::KillHook>,
 }
 
+/// The variables a vibe child inherits besides the shared system allow list
+/// ([`c3_core::claude::child_env_name_allowed`]): its own credential.
+pub const VIBE_CHILD_ENV_NAMES: [&str; 1] = ["MISTRAL_API_KEY"];
+/// The prefixes a vibe child inherits besides the shared ones: Vibe's own settings (`VIBE_HOME`,
+/// `VIBE_TOKEN_STORE`, the OIDC settings, config overrides). The host markers among them
+/// (`VIBE_SESSION`, ...) are still scrubbed by [`super::scrub_host_markers`], and the settings
+/// [`vibe_forced_env`] fixes override an inherited value of the same name.
+pub const VIBE_CHILD_ENV_PREFIXES: [&str; 1] = ["VIBE_"];
+
+/// (0.2.16) Whether a variable of this process reaches a vibe child: the claude engine's allow
+/// list of system variables (`PATH`, `SystemRoot`, `USERPROFILE`, `APPDATA`, the proxy and CA
+/// settings, ...), [`VIBE_CHILD_ENV_NAMES`], [`VIBE_CHILD_ENV_PREFIXES`], and (test mode only) the
+/// test pass prefix. Everything else - other vendors' API keys, tokens, `GIT_ASKPASS` - stays out.
+pub fn vibe_child_env_name_allowed(name: &str, pass_prefix: &str) -> bool {
+    let up = name.to_uppercase();
+    c3_core::claude::child_env_name_allowed(name, "subscription", pass_prefix)
+        || VIBE_CHILD_ENV_NAMES
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(name))
+        || VIBE_CHILD_ENV_PREFIXES.iter().any(|p| up.starts_with(p))
+}
+
+/// The WHOLE environment of a vibe child over the parent's variables `vars` (an allow list, like
+/// the claude engine's: the inherited environment is replaced, never scrubbed), marked as a C3
+/// child. No value is ever logged.
+pub fn vibe_child_env_from(vars: &[(String, String)], pass_prefix: &str) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = vars
+        .iter()
+        .filter(|(k, _)| {
+            !k.is_empty()
+                && !k.contains('=')
+                && !k.eq_ignore_ascii_case(super::C3_CHILD_ENV)
+                && vibe_child_env_name_allowed(k, pass_prefix)
+        })
+        .cloned()
+        .collect();
+    env.push((super::C3_CHILD_ENV.to_string(), "1".to_string()));
+    env
+}
+
+/// [`vibe_child_env_from`] over this process's environment (the variables with a Unicode name and
+/// value) and the test pass prefix `CODEX_CONSULT_TEST_CHILD_ENV_PASS` (test mode only).
+pub fn vibe_child_env() -> Vec<(String, String)> {
+    let vars: Vec<(String, String)> = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect();
+    let pass = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_CHILD_ENV_PASS")
+        .map(|v| c3_core::claude::valid_pass_prefix(&v))
+        .unwrap_or_default();
+    vibe_child_env_from(&vars, &pass)
+}
+
+/// (0.2.16) The Vibe settings every reviewer child gets, applied AFTER the host-marker scrub
+/// (`SpawnRequest::extra_env`), so an inherited `VIBE_*` value of the same name never wins. Vibe
+/// reads `VIBE_<SETTING>` as a config layer above the user's and the project's. Measured on Vibe
+/// 3.2.1: `VIBE_ENABLE_MCP=false` stops every MCP server - a user-scope plugin's (`c3 mcp`) and a
+/// project's - and `VIBE_ENABLE_CONNECTORS=false` the built-in web-search connector, both of
+/// which `run_typescript` offers otherwise; sub-agents and background processes go too, a read
+/// outside the worktree is refused, the per-call resolver is never bypassed, and the enabled
+/// tools are [`SubprocessEngine::VIBE_ENABLED_TOOLS`] here as in the argv (whichever layer Vibe
+/// ranks higher).
+pub fn vibe_forced_env() -> Vec<(String, String)> {
+    let tools = serde_json::to_string(&SubprocessEngine::VIBE_ENABLED_TOOLS)
+        .unwrap_or_else(|_| "[]".into());
+    [
+        ("VIBE_ENABLE_MCP", "false"),
+        ("VIBE_ENABLE_CONNECTORS", "false"),
+        ("VIBE_ENABLE_SUBAGENTS", "false"),
+        ("VIBE_ENABLE_BACKGROUND_PROCESSES", "false"),
+        ("VIBE_OUTSIDE_WORKDIR", "deny"),
+        ("VIBE_BYPASS_TOOL_PERMISSIONS", "false"),
+        ("VIBE_ENABLED_TOOLS", tools.as_str()),
+    ]
+    .iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect()
+}
+
+/// (W2a-6) A tool call's terminal states: it ran (`completed`), failed or was denied (`failed`),
+/// or never ran (`cancelled`, `skipped`).
+fn effect_closed(status: &str) -> bool {
+    matches!(status, "completed" | "failed" | "cancelled" | "skipped")
+}
+
+fn effect_status(obj: &Value) -> &str {
+    obj.get("state")
+        .and_then(|s| s.get("status"))
+        .and_then(|s| s.as_str())
+        .unwrap_or("")
+}
+
+/// The effect's tool name (`detail.toolName`, else its `title`; `""` when it names none).
+fn effect_name(obj: &Value) -> &str {
+    obj.get("detail")
+        .and_then(|d| d.get("toolName"))
+        .and_then(|n| n.as_str())
+        .or_else(|| obj.get("title").and_then(|n| n.as_str()))
+        .unwrap_or("")
+}
+
+/// The effect's kind (`detail.kind`: `file_read`, `shell`, `tool`, `todo`, ...; `""` when absent).
+fn effect_kind(obj: &Value) -> &str {
+    obj.get("detail")
+        .and_then(|d| d.get("kind"))
+        .and_then(|k| k.as_str())
+        .unwrap_or("")
+}
+
+/// (W2a-4) Whether an effect is a call that READ the repository: a file read (`read_file`, which
+/// also lists a directory), a file search or a shell command - and only one that COMPLETED. Vibe's
+/// own bookkeeping (tool-function discovery, a todo list, a sub-agent, a scratchpad) and a denied,
+/// failed, cancelled or skipped call read nothing. The tool name decides only where the effect
+/// names no kind (an older Vibe).
+fn effect_reads(kind: &str, name: &str, status: &str) -> bool {
+    if status != "completed" {
+        return false;
+    }
+    if !kind.is_empty() {
+        return matches!(kind, "file_read" | "file_search" | "shell");
+    }
+    let base = name.strip_prefix("file_system.").unwrap_or(name);
+    matches!(
+        base,
+        "read_file" | "grep" | "glob" | "bash" | "powershell" | "git_bash"
+    )
+}
+
 /// One vibe `--output streaming` NDJSON line's effect on the tool calls in flight: an `effect`
-/// line without `completed`/`failed` state opens a tool call (`vibe:<id>`), and `completed` or
-/// `failed` closes it.
+/// line in a non-terminal state opens a tool call (`vibe:<id>`), and a terminal one (`completed`,
+/// `failed`, `cancelled`, `skipped`) closes it.
 pub fn vibe_tool_flight(line: &str) -> ToolFlight {
     let v: Value = match serde_json::from_str(line) {
         Ok(v) => v,
@@ -63,12 +197,8 @@ pub fn vibe_tool_flight(line: &str) -> ToolFlight {
         return ToolFlight::None;
     }
     let id = v.get("toolCallId").and_then(|t| t.as_str()).unwrap_or("");
-    let status = v
-        .get("state")
-        .and_then(|s| s.get("status"))
-        .and_then(|s| s.as_str())
-        .unwrap_or("");
-    if matches!(status, "completed" | "failed") {
+    let status = effect_status(&v);
+    if effect_closed(status) {
         ToolFlight::Close {
             key: if id.is_empty() {
                 String::new()
@@ -78,12 +208,10 @@ pub fn vibe_tool_flight(line: &str) -> ToolFlight {
             fallback_prefix: "vibe:".into(),
         }
     } else {
-        let name = v
-            .get("detail")
-            .and_then(|d| d.get("toolName"))
-            .and_then(|n| n.as_str())
-            .or_else(|| v.get("title").and_then(|n| n.as_str()))
-            .unwrap_or("tool");
+        let name = match effect_name(&v) {
+            "" => "tool",
+            n => n,
+        };
         if id.is_empty() {
             ToolFlight::Open {
                 key: format!("vibe:anon:{name}#"),
@@ -177,6 +305,10 @@ impl VibeEngine {
         let timeout = std::time::Duration::from_secs_f64(turn.request.timeout_sec.max(0.0));
         let is_primary = matches!(turn.kind, TurnKind::Primary);
         let td = |l: &str| vibe_tool_flight(l);
+        // (0.2.16, W2a-1/W1-1) an allow-listed environment, never the coordinator's: no
+        // other vendor's credential, and the forced Vibe settings applied after the marker scrub.
+        let child_env = vibe_child_env();
+        let forced_env = vibe_forced_env();
         let spawn = SpawnRequest {
             launcher: &self.launcher,
             argv: &args,
@@ -197,9 +329,9 @@ impl VibeEngine {
                 a.as_ref()
                     as &dyn Fn(super::subprocess::KillEvent<'_>) -> super::subprocess::KillRecord
             }),
-            env: None,
+            env: Some(child_env.as_slice()),
             crt_quote: true,
-            extra_env: &[],
+            extra_env: &forced_env,
             budget: None,
         };
         let result = run_turn(&spawn);
@@ -403,25 +535,69 @@ fn assistant_content_text(obj: &Value) -> String {
 #[derive(Debug, Clone, Default)]
 pub struct VibeEvents {
     pub records: usize,
-    /// Number of distinct tool calls (`type == "effect"`).
+    /// (W2a-4) The tool calls that READ the repository: distinct calls of the main session that
+    /// completed as a file read, file search or shell command (see `effect_reads`). Denied,
+    /// failed, cancelled and skipped calls and Vibe's own bookkeeping are not counted.
     pub tool_calls: usize,
+    /// Every distinct tool call of the main session, whatever its kind or state (the answer is
+    /// split at the last of them).
+    pub effects: usize,
     /// Why the stream is malformed (`''` when well-formed).
     pub malformed: String,
-    /// Concatenated assistant reply text across the whole stream.
+    /// The committed assistant text of the main session across the whole stream.
     pub text: String,
-    /// Reply text after the last tool-call (`effect`) event.
+    /// The committed assistant text after the first sighting of the last tool call.
     pub final_text: String,
-    /// The `sessionId` seen in the stream (`''` when none).
+    /// The main session's `sessionId` (the first one in the stream; `''` when none).
     pub session: String,
     /// Any in-stream error text.
     pub error: String,
 }
 
-/// Parse one vibe streaming NDJSON output.
-pub fn read_vibe_events(events_text: &str, allow_partial_last: bool) -> VibeEvents {
+/// One entry of the main session, at the place it was FIRST seen.
+#[derive(Debug, Clone)]
+enum VibeItem {
+    /// An assistant message: its latest text, and whether its latest version is settled and kept.
+    Message { text: String, keep: bool },
+    /// A tool call: its latest state, kind and name.
+    Effect {
+        status: String,
+        kind: String,
+        name: String,
+    },
+}
+
+/// (W2a-3) Whether an assistant message entry is kept for the answer: a settled entry Vibe
+/// COMMITTED. An entry that Vibe `discarded` (a retried or abandoned generation) or that is still
+/// generating (`generationStatus` other than `completed`) is not. An entry that carries neither
+/// field (an older Vibe, which does not settle entries) counts as settled.
+fn message_kept(obj: &Value) -> bool {
+    let committed = match obj.get("outcome") {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s == "committed",
+        Some(o) => o.get("type").and_then(|t| t.as_str()) == Some("committed"),
+    };
+    let settled = match obj.get("generationStatus") {
+        None | Some(Value::Null) => true,
+        Some(s) => s.as_str() == Some("completed"),
+    };
+    committed && settled
+}
+
+/// The one pass over a vibe stream that every reader shares ([`read_vibe_events`], the salvage
+/// readers): the record plus the main session's entries in first-seen order. An entry seen again
+/// (the same message `id`; the same effect `id` or `toolCallId`) is updated IN PLACE - the last
+/// version wins and it keeps its place, so a late status update of a tool call neither counts
+/// again nor moves the split of the answer (W2a-5). A message or effect of another session (a
+/// sub-agent's) is not the reviewer's own.
+fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents, Vec<VibeItem>) {
+    use std::collections::{HashMap, VecDeque};
     let mut r = VibeEvents::default();
-    let mut seen_tools: HashSet<String> = HashSet::new();
-    let mut open_anon: usize = 0;
+    let mut items: Vec<VibeItem> = Vec::new();
+    let mut by_key: HashMap<String, usize> = HashMap::new();
+    // effects with neither `id` nor `toolCallId` that are still open (a terminal one closes the
+    // oldest)
+    let mut open_anon: VecDeque<usize> = VecDeque::new();
     let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
     let last_idx = lines.iter().rposition(|l| !l.trim().is_empty());
 
@@ -441,50 +617,84 @@ pub fn read_vibe_events(events_text: &str, allow_partial_last: bool) -> VibeEven
             }
         };
         r.records += 1;
-        if r.session.is_empty() {
-            if let Some(sid) = obj.get("sessionId").and_then(|v| v.as_str()) {
-                if !sid.is_empty() {
-                    r.session = sid.to_string();
-                }
-            }
+        let sid = obj.get("sessionId").and_then(|v| v.as_str()).unwrap_or("");
+        if r.session.is_empty() && !sid.is_empty() {
+            r.session = sid.to_string();
         }
+        let foreign = !sid.is_empty() && sid != r.session;
+        let id = obj.get("id").and_then(|v| v.as_str()).unwrap_or("");
         let ty = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
         match ty {
-            "effect" => {
-                let id = obj.get("toolCallId").and_then(|v| v.as_str()).unwrap_or("");
-                if !id.is_empty() {
-                    if seen_tools.insert(id.to_string()) {
-                        r.tool_calls += 1;
-                    }
-                } else {
-                    let status = obj
-                        .get("state")
-                        .and_then(|s| s.get("status"))
-                        .and_then(|s| s.as_str())
-                        .unwrap_or("");
-                    if matches!(status, "completed" | "failed") {
-                        if open_anon > 0 {
-                            open_anon -= 1;
+            "effect" if !foreign => {
+                let status = effect_status(&obj).to_string();
+                let kind = effect_kind(&obj).to_string();
+                let name = effect_name(&obj).to_string();
+                let call = obj.get("toolCallId").and_then(|v| v.as_str()).unwrap_or("");
+                let keys: Vec<String> = [("effect:", id), ("call:", call)]
+                    .iter()
+                    .filter(|(_, k)| !k.is_empty())
+                    .map(|(p, k)| format!("{p}{k}"))
+                    .collect();
+                let known = keys
+                    .iter()
+                    .find_map(|k| by_key.get(k).copied())
+                    .or_else(|| {
+                        if keys.is_empty() && effect_closed(&status) {
+                            open_anon.pop_front()
                         } else {
-                            r.tool_calls += 1;
+                            None
                         }
-                    } else {
-                        open_anon += 1;
-                        r.tool_calls += 1;
+                    });
+                let at = match known {
+                    Some(at) => {
+                        if let VibeItem::Effect {
+                            status: s,
+                            kind: k,
+                            name: n,
+                        } = &mut items[at]
+                        {
+                            *s = status;
+                            if !kind.is_empty() {
+                                *k = kind;
+                            }
+                            if !name.is_empty() {
+                                *n = name;
+                            }
+                        }
+                        at
+                    }
+                    None => {
+                        let open = !effect_closed(&status);
+                        items.push(VibeItem::Effect { status, kind, name });
+                        let at = items.len() - 1;
+                        if keys.is_empty() && open {
+                            open_anon.push_back(at);
+                        }
+                        at
+                    }
+                };
+                for k in keys {
+                    by_key.entry(k).or_insert(at);
+                }
+            }
+            "message" if !foreign => {
+                if obj.get("role").and_then(|v| v.as_str()) != Some("assistant") {
+                    continue;
+                }
+                let text = assistant_content_text(&obj);
+                let keep = message_kept(&obj);
+                let key = format!("message:{id}");
+                match by_key.get(&key).copied().filter(|_| !id.is_empty()) {
+                    Some(at) => items[at] = VibeItem::Message { text, keep },
+                    None => {
+                        items.push(VibeItem::Message { text, keep });
+                        if !id.is_empty() {
+                            by_key.insert(key, items.len() - 1);
+                        }
                     }
                 }
-                r.final_text.clear();
             }
-            "message" => {
-                let role = obj.get("role").and_then(|v| v.as_str()).unwrap_or("");
-                if role == "assistant" {
-                    let piece = assistant_content_text(&obj);
-                    if !piece.is_empty() {
-                        r.text.push_str(&piece);
-                        r.final_text.push_str(&piece);
-                    }
-                }
-            }
+            "effect" | "message" => {}
             "error" => {
                 if r.error.is_empty() {
                     r.error = obj
@@ -505,7 +715,32 @@ pub fn read_vibe_events(events_text: &str, allow_partial_last: bool) -> VibeEven
             }
         }
     }
-    r
+    let last_effect = items
+        .iter()
+        .rposition(|it| matches!(it, VibeItem::Effect { .. }));
+    for (at, it) in items.iter().enumerate() {
+        match it {
+            VibeItem::Effect { status, kind, name } => {
+                r.effects += 1;
+                if effect_reads(kind, name, status) {
+                    r.tool_calls += 1;
+                }
+            }
+            VibeItem::Message { text, keep: true } => {
+                r.text.push_str(text);
+                if last_effect.is_none_or(|l| at > l) {
+                    r.final_text.push_str(text);
+                }
+            }
+            VibeItem::Message { .. } => {}
+        }
+    }
+    (r, items)
+}
+
+/// Parse one vibe streaming NDJSON output.
+pub fn read_vibe_events(events_text: &str, allow_partial_last: bool) -> VibeEvents {
+    parse_vibe_stream(events_text, allow_partial_last).0
 }
 
 /// Parsed subset of Vibe's per-turn `export.json` (`--output-dir`).
@@ -776,7 +1011,7 @@ pub fn vibe_turn_outcome(
     }
     o.thread = session;
 
-    if events.tool_calls > 0 && events.final_text.trim().is_empty() {
+    if events.effects > 0 && events.final_text.trim().is_empty() {
         fail(
             &mut o,
             "the vibe turn made tool calls but produced no answer after the last one",
@@ -785,7 +1020,7 @@ pub fn vibe_turn_outcome(
         );
         return o;
     }
-    o.reply = if events.tool_calls > 0 {
+    o.reply = if events.effects > 0 {
         events.final_text.clone()
     } else {
         events.text.clone()
@@ -815,36 +1050,12 @@ fn fail(o: &mut VibeTurn, why: &str, class: &str, texts: &[String]) {
 
 // --------------------------------------------------------------------------- salvage
 
-/// Salvage the final assistant answer after the last `effect` event from a killed turn.
+/// Salvage the final assistant answer of a killed turn: the committed text of the main session
+/// after the last tool call (all of it when there was none), read by the same pass as a finished
+/// turn ([`read_vibe_events`]).
 pub fn vibe_salvage(events_text: &str) -> Option<String> {
-    let mut all = String::new();
-    let mut tail = String::new();
-    let mut saw_tool = false;
-    for line in events_text.split(['\r', '\n']) {
-        let t = line.trim();
-        if !t.starts_with('{') {
-            continue;
-        }
-        let obj: Value = match serde_json::from_str(t) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        match obj.get("type").and_then(|v| v.as_str()) {
-            Some("effect") => {
-                saw_tool = true;
-                tail.clear();
-            }
-            Some("message") if obj.get("role").and_then(|v| v.as_str()) == Some("assistant") => {
-                let piece = assistant_content_text(&obj);
-                if !piece.is_empty() {
-                    all.push_str(&piece);
-                    tail.push_str(&piece);
-                }
-            }
-            _ => {}
-        }
-    }
-    let chosen = if saw_tool { tail } else { all };
+    let e = read_vibe_events(events_text, true);
+    let chosen = if e.effects > 0 { e.final_text } else { e.text };
     if chosen.trim().is_empty() {
         None
     } else {
@@ -852,64 +1063,26 @@ pub fn vibe_salvage(events_text: &str) -> Option<String> {
     }
 }
 
-/// Build the structured [`crate::consult::secondary::Salvage`] record (assistant messages and
-/// unique tool calls) for `turn_salvage` on timed-out / killed Vibe consultations.
+/// Build the structured [`crate::consult::secondary::Salvage`] record (the committed assistant
+/// messages of the main session, and every distinct tool call by name in first-seen order) for
+/// `turn_salvage` on timed-out / killed Vibe consultations.
 pub fn vibe_turn_salvage(events_text: &str) -> crate::consult::secondary::Salvage {
     use crate::consult::secondary::{Salvage, SalvageItem};
     let mut out = Salvage::default();
-    let mut seen_ids: HashSet<String> = HashSet::new();
-    let mut open_anon: usize = 0;
-
-    for line in events_text.split(['\r', '\n']) {
-        let t = line.trim();
-        if !t.starts_with('{') {
-            continue;
-        }
-        let obj: Value = match serde_json::from_str(t) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        match obj.get("type").and_then(|v| v.as_str()) {
-            Some("message") if obj.get("role").and_then(|v| v.as_str()) == Some("assistant") => {
-                let piece = assistant_content_text(&obj);
-                if !piece.trim().is_empty() {
-                    out.items.push(SalvageItem {
-                        kind: "message".into(),
-                        text: piece,
-                    });
-                }
+    for it in parse_vibe_stream(events_text, true).1 {
+        match it {
+            VibeItem::Message { text, keep: true } if !text.trim().is_empty() => {
+                out.items.push(SalvageItem {
+                    kind: "message".into(),
+                    text,
+                });
             }
-            Some("effect") => {
-                let id = obj.get("toolCallId").and_then(|v| v.as_str()).unwrap_or("");
-                let name = obj
-                    .get("detail")
-                    .and_then(|d| d.get("toolName"))
-                    .and_then(|n| n.as_str())
-                    .or_else(|| obj.get("title").and_then(|n| n.as_str()))
-                    .unwrap_or("tool");
-                if !id.is_empty() {
-                    if seen_ids.insert(id.to_string()) {
-                        out.tools.push(name.to_string());
-                    }
-                } else {
-                    let status = obj
-                        .get("state")
-                        .and_then(|s| s.get("status"))
-                        .and_then(|s| s.as_str())
-                        .unwrap_or("");
-                    if matches!(status, "completed" | "failed") {
-                        if open_anon > 0 {
-                            open_anon -= 1;
-                        } else {
-                            out.tools.push(name.to_string());
-                        }
-                    } else {
-                        open_anon += 1;
-                        out.tools.push(name.to_string());
-                    }
-                }
-            }
-            _ => {}
+            VibeItem::Effect { name, .. } => out.tools.push(if name.is_empty() {
+                "tool".to_string()
+            } else {
+                name
+            }),
+            VibeItem::Message { .. } => {}
         }
     }
     out
@@ -939,6 +1112,315 @@ mod tests {
     const OK: &str = include_str!("fixtures/vibe_ok.events.jsonl");
     const TOOLS: &str = include_str!("fixtures/vibe_tools.events.jsonl");
     const EXPORT: &str = include_str!("fixtures/vibe_export.json");
+    /// A read-only turn in Vibe 3.2.1's measured stream shape (fields trimmed): tool discovery, a
+    /// discarded assistant draft, a denied write, a denied shell command, one completed read, a
+    /// denied read of `.env`, and the committed answer.
+    const READONLY: &str = include_str!("fixtures/vibe_readonly.events.jsonl");
+    const SID: &str = "a3f84518-286a-6622-fa12-fbb16cafc223";
+
+    fn msg(id: &str, sid: &str, text: &str, extra: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","sessionId":"{sid}","type":"message","role":"assistant","content":[{{"type":"text","text":"{text}"}}]{extra}}}"#
+        )
+    }
+
+    fn effect(id: &str, call: &str, kind: &str, tool: &str, status: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","sessionId":"{SID}","type":"effect","title":"{tool}","detail":{{"toolName":"{tool}","kind":"{kind}"}},"state":{{"status":"{status}"}},"toolCallId":"{call}"}}"#
+        )
+    }
+
+    // (W2a-3) only COMMITTED assistant entries make the answer: a discarded draft and an entry
+    // still generating are not part of it, and a re-emitted entry replaces its earlier version.
+    #[test]
+    fn only_committed_messages_make_the_answer() {
+        let committed = r#","generationStatus":"completed","outcome":{"type":"committed"}"#;
+        let discarded =
+            r#","generationStatus":"completed","outcome":{"type":"discarded","cause":"retry"}"#;
+        let generating = r#","generationStatus":"in_progress""#;
+        let stream = [
+            msg("m0", SID, "draft one. ", discarded),
+            msg("m1", SID, "half", generating),
+            msg("m1", SID, "whole answer", committed),
+            msg("m2", SID, " - abandoned", generating),
+        ]
+        .join("\n");
+        let e = read_vibe_events(&stream, false);
+        assert_eq!(e.text, "whole answer");
+        assert_eq!(e.final_text, "whole answer");
+        let t = vibe_turn_outcome(&e, None, 0, "", "");
+        assert!(t.ok, "{}", t.outcome);
+        assert_eq!(t.reply, "whole answer");
+
+        // a committed entry later re-emitted as discarded is dropped
+        let stream = [
+            msg("m1", SID, "kept", committed),
+            msg("m2", SID, "retracted", committed),
+            msg("m2", SID, "retracted", discarded),
+        ]
+        .join("\n");
+        assert_eq!(read_vibe_events(&stream, false).text, "kept");
+
+        let e = read_vibe_events(READONLY, false);
+        assert_eq!(e.text, "The answer is 42.");
+        assert_eq!(e.final_text, "The answer is 42.");
+    }
+
+    // (W2a-3) a message or tool call of another session (a sub-agent's) is not the reviewer's own.
+    #[test]
+    fn another_sessions_entries_are_not_the_reviewers() {
+        let other = "11111111-2222-3333-4444-555555555555";
+        let stream = [
+            msg("m0", SID, "mine", ""),
+            msg("s0", other, " and the sub-agent's", ""),
+            effect("e9", "c9", "file_read", "read_file", "completed").replace(SID, other),
+        ]
+        .join("\n");
+        let e = read_vibe_events(&stream, false);
+        assert_eq!(e.session, SID);
+        assert_eq!(e.text, "mine");
+        assert_eq!(e.effects, 0);
+        assert_eq!(e.tool_calls, 0);
+    }
+
+    // (W2a-4) only calls that READ the repository count: a denied write, a denied shell command, a
+    // denied read and Vibe's tool discovery do not - so the zero-tool review guard still fires
+    // for a reviewer whose every inspection was refused.
+    #[test]
+    fn only_completed_reads_count_as_tool_calls() {
+        let e = read_vibe_events(READONLY, false);
+        assert!(e.malformed.is_empty(), "{}", e.malformed);
+        assert_eq!(e.effects, 5);
+        assert_eq!(e.tool_calls, 1);
+        let t = vibe_turn_outcome(&e, None, 0, "", "");
+        assert!(t.ok, "{}", t.outcome);
+        assert_eq!(t.tool_calls, 1);
+        assert!(vibe_review_tool_guard("acceptance", t.tool_calls).is_none());
+
+        let refused = [
+            effect(
+                "e0",
+                "tool-discovery-call_1",
+                "tool",
+                "search_tool_functions",
+                "completed",
+            ),
+            effect("e1", "c1", "shell", "file_system.bash", "failed"),
+            effect("e2", "c2", "file_read", "file_system.read_file", "failed"),
+            effect("e3", "c3", "file_write", "file_system.write_file", "failed"),
+            effect("e4", "c4", "todo", "todo", "completed"),
+            effect(
+                "e5",
+                "c5",
+                "file_read",
+                "file_system.read_file",
+                "cancelled",
+            ),
+            msg("m0", SID, "looks fine", ""),
+        ]
+        .join("\n");
+        let e = read_vibe_events(&refused, false);
+        assert_eq!(e.effects, 6);
+        assert_eq!(e.tool_calls, 0);
+        let t = vibe_turn_outcome(&e, None, 0, "", "");
+        assert!(t.ok, "{}", t.outcome);
+        assert_eq!(t.reply, "looks fine");
+        assert!(vibe_review_tool_guard("acceptance", t.tool_calls).is_some());
+    }
+
+    // (W2a-5) a late status update of a tool call already seen keeps its place: it neither counts
+    // again nor clears the answer that followed its first sighting.
+    #[test]
+    fn a_late_effect_update_does_not_clear_the_answer() {
+        let stream = [
+            effect("e1", "c1", "file_read", "read_file", "running"),
+            msg("m1", SID, "final", ""),
+            effect("e1", "c1", "file_read", "read_file", "completed"),
+        ]
+        .join("\n");
+        let e = read_vibe_events(&stream, false);
+        assert_eq!(e.effects, 1);
+        assert_eq!(e.tool_calls, 1);
+        assert_eq!(e.final_text, "final");
+        let t = vibe_turn_outcome(&e, None, 0, "", "");
+        assert!(t.ok, "{}", t.outcome);
+        assert_eq!(t.reply, "final");
+        assert_eq!(vibe_salvage(&stream).as_deref(), Some("final"));
+
+        // the same update keyed by the entry id alone (no toolCallId) is the same call
+        let late = format!(
+            "{READONLY}\n{}",
+            r#"{"id":"effect-3","sessionId":"2a2990c6-9314-eec1-f3af-847f2a546c90","type":"effect","state":{"status":"completed"}}"#
+        );
+        let e = read_vibe_events(&late, false);
+        assert_eq!(e.effects, 5);
+        assert_eq!(e.tool_calls, 1);
+        assert_eq!(e.final_text, "The answer is 42.");
+    }
+
+    // (W2a-6) `cancelled` and `skipped` are terminal: they close the tool call in flight, so a
+    // stall cut does not wait on a call that never runs.
+    #[test]
+    fn cancelled_and_skipped_close_a_tool_flight() {
+        for end in ["completed", "failed", "cancelled", "skipped"] {
+            let mut tc = super::super::subprocess::ToolCalls::default();
+            tc.apply(vibe_tool_flight(&effect(
+                "e1",
+                "call_1",
+                "file_read",
+                "read_file",
+                "running",
+            )));
+            assert_eq!(tc.count(), 1);
+            tc.apply(vibe_tool_flight(&effect(
+                "e1",
+                "call_1",
+                "file_read",
+                "read_file",
+                end,
+            )));
+            assert_eq!(tc.count(), 0, "{end} must close the call");
+        }
+        for open in ["pending", "running", "blocked"] {
+            assert_eq!(
+                vibe_tool_flight(&effect("e1", "c1", "shell", "bash", open)).delta(),
+                1,
+                "{open}"
+            );
+        }
+    }
+
+    // (W2a-4/W2a-5) the salvage of a killed turn reads the same pass: no discarded draft, the
+    // distinct tool calls by name.
+    #[test]
+    fn salvage_uses_committed_messages_and_distinct_calls() {
+        let s = vibe_turn_salvage(READONLY);
+        let texts: Vec<&str> = s.items.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, vec!["The answer is 42."]);
+        assert_eq!(
+            s.tools,
+            vec![
+                "search_tool_functions",
+                "file_system.write_file",
+                "file_system.bash",
+                "file_system.read_file",
+                "file_system.read_file"
+            ]
+        );
+        assert_eq!(vibe_salvage(READONLY).as_deref(), Some("The answer is 42."));
+    }
+
+    fn vars(names: &[&str]) -> Vec<(String, String)> {
+        names
+            .iter()
+            .map(|n| (n.to_string(), "v".to_string()))
+            .collect()
+    }
+
+    fn names(env: &[(String, String)]) -> Vec<&str> {
+        env.iter().map(|(k, _)| k.as_str()).collect()
+    }
+
+    // (0.2.16) the vibe child's environment is an allow list: the system variables, its own
+    // credential and Vibe's settings - never another vendor's key, a token or git's askpass.
+    #[test]
+    fn the_child_env_keeps_only_system_mistral_and_vibe_variables() {
+        let parent = vars(&[
+            "PATH",
+            "SystemRoot",
+            "USERPROFILE",
+            "APPDATA",
+            "HTTPS_PROXY",
+            "MISTRAL_API_KEY",
+            "VIBE_HOME",
+            "vibe_token_store",
+            "ZAI_API_KEY",
+            "ALIBABA_API_KEY",
+            "MINIMAX_API_KEY",
+            "KIMI_API_KEY",
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "XAI_API_KEY",
+            "CLAUDE_CODE_MESSAGING_TOKEN",
+            "GIT_ASKPASS",
+            "GH_TOKEN",
+            "C3_CHILD",
+            "FAKE_VIBE_REPLY",
+        ]);
+        let env = vibe_child_env_from(&parent, "");
+        let got = names(&env);
+        for keep in [
+            "PATH",
+            "SystemRoot",
+            "USERPROFILE",
+            "APPDATA",
+            "MISTRAL_API_KEY",
+            "VIBE_HOME",
+            "vibe_token_store",
+        ] {
+            assert!(got.contains(&keep), "{keep} missing from {got:?}");
+        }
+        for drop in [
+            "ZAI_API_KEY",
+            "ALIBABA_API_KEY",
+            "MINIMAX_API_KEY",
+            "KIMI_API_KEY",
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "XAI_API_KEY",
+            "CLAUDE_CODE_MESSAGING_TOKEN",
+            "GIT_ASKPASS",
+            "GH_TOKEN",
+            "FAKE_VIBE_REPLY",
+        ] {
+            assert!(!got.contains(&drop), "{drop} leaked into {got:?}");
+        }
+        // marked exactly once, with `1` (an inherited value never survives)
+        let marks: Vec<&(String, String)> = env.iter().filter(|(k, _)| k == "C3_CHILD").collect();
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].1, "1");
+        // the test pass prefix (test mode only) lets the fake's knobs through
+        let env = vibe_child_env_from(&parent, "FAKE_VIBE_");
+        assert!(names(&env).contains(&"FAKE_VIBE_REPLY"));
+        assert!(!names(&env).contains(&"ZAI_API_KEY"));
+    }
+
+    // (0.2.16, W2a-8) vibe has no schema flag, so its spec takes the schema in the prompt only - a
+    // `native` transport would reach the reviewer with no schema at all; and its prompt lines no
+    // longer promise a shell.
+    #[test]
+    fn the_vibe_spec_is_prompt_only_and_promises_no_shell() {
+        let spec = c3_core::lineage::engine_spec("vibe").unwrap();
+        assert!(spec.schema_flag.is_empty());
+        assert_eq!(spec.transports, &["prompt-only"]);
+        assert!(!spec.tools_line.contains("git diff"), "{}", spec.tools_line);
+        assert!(spec.tools_line.contains("NO shell"), "{}", spec.tools_line);
+        for text in [spec.read_only_note, spec.sandbox_record] {
+            assert!(!text.contains("bash"), "{text}");
+            assert!(text.contains("--enabled-tools read_file"), "{text}");
+        }
+    }
+
+    // (0.2.16, W1-1/W2a-1) the forced settings: MCP, connectors, sub-agents and background
+    // processes off, reads outside the worktree denied, no bypass, the same tool allow list.
+    #[test]
+    fn the_forced_env_switches_off_mcp_and_everything_but_read_file() {
+        let env = vibe_forced_env();
+        let get = |k: &str| {
+            env.iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.as_str())
+                .unwrap_or("<unset>")
+        };
+        assert_eq!(get("VIBE_ENABLE_MCP"), "false");
+        assert_eq!(get("VIBE_ENABLE_CONNECTORS"), "false");
+        assert_eq!(get("VIBE_ENABLE_SUBAGENTS"), "false");
+        assert_eq!(get("VIBE_ENABLE_BACKGROUND_PROCESSES"), "false");
+        assert_eq!(get("VIBE_OUTSIDE_WORKDIR"), "deny");
+        assert_eq!(get("VIBE_BYPASS_TOOL_PERMISSIONS"), "false");
+        assert_eq!(get("VIBE_ENABLED_TOOLS"), r#"["read_file"]"#);
+        assert!(env.iter().all(|(k, _)| k.starts_with("VIBE_")));
+    }
 
     #[test]
     fn ok_stream_and_export_produce_usable_reply_and_usage() {

@@ -230,7 +230,11 @@ fn shell_command(line: &str, repo_root: &Path) -> Command {
         c
     };
     cmd.current_dir(repo_root)
-        .env(crate::engines::C3_CHILD_ENV, "1");
+        .env(crate::engines::C3_CHILD_ENV, "1")
+        .env(
+            crate::engines::C3_CHILD_ROLE_ENV,
+            crate::engines::ChildRole::Reviewer.as_str(),
+        );
     cmd
 }
 

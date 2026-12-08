@@ -7,7 +7,9 @@
 //! paths through `node`, while passing native binaries or `.cmd` test fakes directly. Model and
 //! effort (`reasoningLevel`) travel through an ephemeral BOM-free `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE`
 //! injected via [`SpawnRequest::extra_env`] AFTER `scrub_host_markers` (because `ZCODE_` is a
-//! host-marker prefix). Every turn runs inside a throwaway git worktree
+//! host-marker prefix). (0.2.16) The file - it carries `ZAI_API_KEY` when one is set - is created
+//! in `<codex home>/c3/zcode-prov`, a folder and a file only this account can open, never in the
+//! shared temp folder. Every turn runs inside a throwaway git worktree
 //! ([`super::kimi::is_throwaway_worktree`]).
 
 use std::collections::HashSet;
@@ -147,25 +149,125 @@ pub fn build_zcode_personal_config_json(
     serde_json::to_string_pretty(&doc).unwrap_or_default()
 }
 
+/// The provider files' name prefix (`c3-zcode-prov-<uuid>.json`), which the leftover sweep matches.
+const PROVIDER_FILE_PREFIX: &str = "c3-zcode-prov-";
+
+/// A leftover provider file older than this is a killed run's and is removed.
+const PROVIDER_LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// (0.2.16) Where the provider file goes: `<codex home>/c3/zcode-prov`, a folder only this account
+/// can open ([`crate::state_dir::ensure_private_dir`]). Up to 0.2.15 it went to the shared temp
+/// folder, where on Windows it inherited the profile's grants to other local accounts (sandbox
+/// groups among them). Z Code takes its key only from this file: its access schema is a strict
+/// `{type, apiKey, apiKeyManagementUrl}` with no environment reference, and it polls the file, so
+/// neither an environment variable nor a pipe can carry the key (`zcode 0.18.3`, read).
+fn provider_config_dir() -> Option<PathBuf> {
+    let home = crate::providers::get_codex_home();
+    (!home.trim().is_empty()).then(|| Path::new(&home).join("c3").join("zcode-prov"))
+}
+
+/// (0.2.16) Remove provider files a killed run left behind - regular files named
+/// `c3-zcode-prov-*.json` older than `max_age` (`now` minus their modification time) - from each of
+/// `dirs`. A run's own file lives for one turn and its `Drop` removes it. Returns how many went.
+fn sweep_provider_leftovers(
+    dirs: &[&Path],
+    max_age: std::time::Duration,
+    now: std::time::SystemTime,
+) -> usize {
+    let mut removed = 0;
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if !name.starts_with(PROVIDER_FILE_PREFIX) || !name.ends_with(".json") {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.is_file() || crate::setup::repo_models::is_link(&meta) {
+                continue;
+            }
+            let old = meta
+                .modified()
+                .ok()
+                .and_then(|m| now.duration_since(m).ok())
+                .is_some_and(|age| age > max_age);
+            if old && std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
+/// [`sweep_provider_leftovers`] once per process, over the old place (the temp folder, up to
+/// 0.2.15) and the private folder.
+fn sweep_provider_leftovers_once(private_dir: Option<&Path>) {
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    SWEPT.call_once(|| {
+        let tmp = std::env::temp_dir();
+        let mut dirs: Vec<&Path> = vec![tmp.as_path()];
+        dirs.extend(private_dir);
+        sweep_provider_leftovers(&dirs, PROVIDER_LEFTOVER_AGE, std::time::SystemTime::now());
+    });
+}
+
 struct TempZcodeProviderConfig(PathBuf);
 
 impl TempZcodeProviderConfig {
+    /// Write the turn's provider file into the private folder ([`provider_config_dir`]). With a
+    /// key and no such folder (no codex home, `HOME` or `USERPROFILE`) it refuses rather than use
+    /// the shared temp folder; without a key the file holds no secret and may go there (still
+    /// readable by this account alone).
     fn create(
         model: &str,
         effort: Option<&str>,
         zai_api_key: Option<&str>,
-    ) -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!(
-            "c3-zcode-prov-{}.json",
+    ) -> Result<Self, String> {
+        let dir = provider_config_dir();
+        sweep_provider_leftovers_once(dir.as_deref());
+        match dir {
+            Some(dir) => Self::create_in(&dir, model, effort, zai_api_key),
+            None if zai_api_key.is_none() => {
+                Self::write_new(&std::env::temp_dir(), model, effort, None)
+            }
+            None => Err(
+                "no per-user folder for the file that carries ZAI_API_KEY (CODEX_HOME, HOME and USERPROFILE are unset); refusing to write it to the shared temp folder"
+                    .into(),
+            ),
+        }
+    }
+
+    /// The provider file in `dir`, made a private folder first.
+    fn create_in(
+        dir: &Path,
+        model: &str,
+        effort: Option<&str>,
+        zai_api_key: Option<&str>,
+    ) -> Result<Self, String> {
+        crate::state_dir::ensure_private_dir(dir)?;
+        Self::write_new(dir, model, effort, zai_api_key)
+    }
+
+    fn write_new(
+        dir: &Path,
+        model: &str,
+        effort: Option<&str>,
+        zai_api_key: Option<&str>,
+    ) -> Result<Self, String> {
+        let path = dir.join(format!(
+            "{PROVIDER_FILE_PREFIX}{}.json",
             uuid::Uuid::new_v4().simple()
         ));
         let json_text = build_zcode_personal_config_json(model, effort, zai_api_key);
-        c3_core::store::write_text_atomic(&path, json_text.as_bytes())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-        }
+        crate::state_dir::create_private_file(&path, json_text.as_bytes())?;
         Ok(Self(path))
     }
 
@@ -178,6 +280,29 @@ impl Drop for TempZcodeProviderConfig {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
+}
+
+/// (0.2.16, F02-2) Whether a `session.updated` payload is a hook-run record
+/// (`hook_run_started|progress|completed|failed|blocked`). Z Code 0.18.3 streams those under the
+/// default line type `session.updated` with the hook's own payload, in which `emitHookEvent`
+/// always sets `hookRunId` and `hookInvocationId` (read in `zcode.cjs`) - that is the record type's
+/// signature. `hookEventName` alone is not: another record may name the hook event beside real
+/// content, and that content is the reviewer's and is kept.
+fn is_hook_run_payload(p: &serde_json::Map<String, Value>) -> bool {
+    p.contains_key("hookRunId")
+        || p.contains_key("hookInvocationId")
+        || p.get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t.starts_with("hook_run_"))
+}
+
+/// The assistant content of a `session.updated` payload: its `content`, unless the record is a
+/// hook run's ([`is_hook_run_payload`]).
+fn session_content(p: &serde_json::Map<String, Value>) -> Option<&str> {
+    if is_hook_run_payload(p) {
+        return None;
+    }
+    p.get("content").and_then(Value::as_str)
 }
 
 fn tool_updated_payload(obj: &Value) -> Option<&Value> {
@@ -292,9 +417,7 @@ impl ZcodeEngine {
             zai_key.as_deref(),
         )
         .map_err(|e| {
-            EngineError::Precheck(format!(
-                "could not write temporary zcode provider config JSON: {e}"
-            ))
+            EngineError::Precheck(format!("could not write the zcode provider config: {e}"))
         })?;
 
         args.insert(0, "--cwd".into());
@@ -589,13 +712,11 @@ pub fn read_zcode_events(events_text: &str, allow_partial_last: bool) -> ZcodeEv
         match ty {
             "session.updated" => {
                 if let Some(p) = obj.get("payload").and_then(|v| v.as_object()) {
-                    // Only capture actual assistant content messages, skipping hook stderr/events.
-                    if p.get("hookEventName").is_none() {
-                        if let Some(c) = p.get("content").and_then(|v| v.as_str()) {
-                            if !c.is_empty() {
-                                r.text.push_str(c);
-                                r.final_text.push_str(c);
-                            }
+                    // Only the assistant's content: hook-run records are skipped by their type.
+                    if let Some(c) = session_content(p) {
+                        if !c.is_empty() {
+                            r.text.push_str(c);
+                            r.final_text.push_str(c);
                         }
                     }
                 }
@@ -865,12 +986,10 @@ pub fn zcode_salvage(events_text: &str) -> Option<String> {
         match ty {
             "session.updated" => {
                 if let Some(p) = obj.get("payload").and_then(|v| v.as_object()) {
-                    if p.get("hookEventName").is_none() {
-                        if let Some(c) = p.get("content").and_then(|v| v.as_str()) {
-                            if !c.is_empty() {
-                                all.push_str(c);
-                                tail.push_str(c);
-                            }
+                    if let Some(c) = session_content(p) {
+                        if !c.is_empty() {
+                            all.push_str(c);
+                            tail.push_str(c);
                         }
                     }
                 }
@@ -925,14 +1044,12 @@ pub fn zcode_turn_salvage(events_text: &str) -> crate::consult::secondary::Salva
         }
         if obj.get("type").and_then(|v| v.as_str()) == Some("session.updated") {
             if let Some(p) = obj.get("payload").and_then(|v| v.as_object()) {
-                if p.get("hookEventName").is_none() {
-                    if let Some(c) = p.get("content").and_then(|v| v.as_str()) {
-                        if !c.trim().is_empty() {
-                            out.items.push(SalvageItem {
-                                kind: "message".into(),
-                                text: c.to_string(),
-                            });
-                        }
+                if let Some(c) = session_content(p) {
+                    if !c.trim().is_empty() {
+                        out.items.push(SalvageItem {
+                            kind: "message".into(),
+                            text: c.to_string(),
+                        });
                     }
                 }
             }
@@ -1025,13 +1142,48 @@ mod tests {
         assert_eq!(args2, vec!["--version"]);
     }
 
+    fn scratch(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let p = std::env::temp_dir().join(format!(
+            "c3-zcode-unit-{tag}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
     #[test]
     fn temp_provider_config_is_bom_free_json_and_removed_on_drop() {
+        // (0.2.16) in the private folder it is given, never the shared temp folder
+        let root = scratch("prov");
+        let dir = root.join("c3").join("zcode-prov");
         let path;
         {
-            let cfg = TempZcodeProviderConfig::create("GLM-5.4", Some("high"), Some("dummy-zai"))
-                .unwrap();
+            let cfg = TempZcodeProviderConfig::create_in(
+                &dir,
+                "GLM-5.4",
+                Some("high"),
+                Some("dummy-zai"),
+            )
+            .unwrap();
             path = cfg.path().to_path_buf();
+            assert_eq!(path.parent(), Some(dir.as_path()));
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            assert!(
+                name.starts_with(PROVIDER_FILE_PREFIX) && name.ends_with(".json"),
+                "{name}"
+            );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let dmode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+                assert_eq!(dmode, 0o700, "folder mode {dmode:o}");
+                let fmode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+                assert_eq!(fmode & 0o077, 0, "file mode {fmode:o}");
+            }
             let bytes = std::fs::read(&path).unwrap();
             assert!(!bytes.starts_with(&[0xEF, 0xBB, 0xBF]), "must be BOM-free");
             let v: Value = serde_json::from_slice(&bytes).unwrap();
@@ -1054,6 +1206,82 @@ mod tests {
             !path.exists(),
             "TempZcodeProviderConfig must delete on Drop"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn leftover_provider_files_older_than_a_day_are_swept_from_both_places() {
+        let old_place = scratch("sweep-tmp");
+        let new_place = scratch("sweep-private");
+        let two_days_ago =
+            std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60);
+        let put = |dir: &Path, name: &str, old: bool| -> PathBuf {
+            let p = dir.join(name);
+            std::fs::write(&p, "{}").unwrap();
+            if old {
+                std::fs::File::options()
+                    .write(true)
+                    .open(&p)
+                    .unwrap()
+                    .set_modified(two_days_ago)
+                    .unwrap();
+            }
+            p
+        };
+        let stale_tmp = put(&old_place, "c3-zcode-prov-aaaa.json", true);
+        let stale_private = put(&new_place, "c3-zcode-prov-bbbb.json", true);
+        let live = put(&new_place, "c3-zcode-prov-cccc.json", false);
+        let foreign = put(&old_place, "other-tool-prov.json", true);
+        let other_ext = put(&old_place, "c3-zcode-prov-dddd.txt", true);
+        let folder = new_place.join("c3-zcode-prov-eeee.json");
+        std::fs::create_dir(&folder).unwrap();
+
+        let removed = sweep_provider_leftovers(
+            &[old_place.as_path(), new_place.as_path()],
+            PROVIDER_LEFTOVER_AGE,
+            std::time::SystemTime::now(),
+        );
+        assert_eq!(removed, 2);
+        assert!(!stale_tmp.exists() && !stale_private.exists());
+        assert!(live.exists(), "a running turn's file stays");
+        assert!(
+            foreign.exists() && other_ext.exists(),
+            "only c3-zcode-prov-*.json"
+        );
+        assert!(folder.is_dir(), "only regular files");
+        // a folder that does not exist is no error
+        assert_eq!(
+            sweep_provider_leftovers(
+                &[old_place.join("missing").as_path()],
+                PROVIDER_LEFTOVER_AGE,
+                std::time::SystemTime::now()
+            ),
+            0
+        );
+        let _ = std::fs::remove_dir_all(&old_place);
+        let _ = std::fs::remove_dir_all(&new_place);
+    }
+
+    /// (0.2.16, F02-2) hook-run records are skipped by their type; a record that only NAMES a
+    /// hook event keeps its content.
+    #[test]
+    fn hook_run_records_are_skipped_by_type_and_content_beside_a_hook_name_is_kept() {
+        let stream = [
+            r#"{"type":"session.updated","sessionId":"sess_h","payload":{"agentName":"main","hookEventName":"Stop","hookIndex":0,"hookCount":1,"hookInvocationId":"hi_1","hookRunId":"hr_1","hookSource":"plugin","startedAt":1,"outcome":"success","stderrPreview":"hook noise","content":"HOOK-NOISE"}}"#,
+            r#"{"type":"session.updated","sessionId":"sess_h","payload":{"type":"hook_run_progress","content":"HOOK-PROGRESS"}}"#,
+            r#"{"type":"session.updated","sessionId":"sess_h","payload":{"hookEventName":"Stop","content":"Answer after the stop hook."}}"#,
+        ]
+        .join("\n");
+        let e = read_zcode_events(&stream, false);
+        assert_eq!(e.text, "Answer after the stop hook.");
+        assert_eq!(e.final_text, "Answer after the stop hook.");
+        assert_eq!(
+            zcode_salvage(&stream).as_deref(),
+            Some("Answer after the stop hook.")
+        );
+        let s = zcode_turn_salvage(&stream);
+        assert_eq!(s.items.len(), 1, "{:?}", s.items.len());
+        assert_eq!(s.items[0].text, "Answer after the stop hook.");
     }
 
     #[test]

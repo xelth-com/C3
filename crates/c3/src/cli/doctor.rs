@@ -181,6 +181,9 @@ pub fn run(args: DoctorArgs) -> i32 {
     let move_lock = (report.state_layout == Layout::LegacyOnly)
         .then(|| crate::state_dir::move_lock_holder(&repo_root))
         .flatten();
+    // (0.2.16, W2b-4 / W1-7) which host this session is read as, and whether that was a guess:
+    // diagnostic context, never a finding
+    let host = c3_core::host::coordinator_host_detection();
     // a repair that could not be made is a finding of its own (an AGENTS.md one has no scan line)
     let clean = report.is_clean()
         && repair.problems.iter().all(|p| p.old == NOT_READ)
@@ -284,6 +287,13 @@ pub fn run(args: DoctorArgs) -> i32 {
                 "path": r.path,
                 "removed": r.removed,
             })).collect::<Vec<_>>(),
+            "coordinator_host": {
+                "host": host.host,
+                "explicit": host.explicit,
+                "markers_seen": host.markers_seen,
+                "ambiguous": host.ambiguous(),
+                "override_ignored": host.override_ignored,
+            },
         });
         println!("{obj}");
     } else {
@@ -291,6 +301,24 @@ pub fn run(args: DoctorArgs) -> i32 {
             println!(
                 "[i] --fix {}: C3_CHILD is set, nothing was repaired",
                 crate::setup::repo_models::SKIPPED_IN_CHILD
+            );
+        }
+        println!(
+            "[i] coordinator host: {}{}",
+            host.host,
+            if host.explicit { " (C3_HOST)" } else { "" }
+        );
+        if host.override_ignored {
+            println!(
+                "[warn] C3_HOST names no host C3 knows ({}); the host was read from the markers",
+                c3_core::host::HOSTS.join("|")
+            );
+        }
+        if host.ambiguous() {
+            println!(
+                "[warn] markers of {} are all set; C3 reads the first ({}) - set C3_HOST if that is not this session's host",
+                host.markers_seen.join(", "),
+                host.host
             );
         }
         for m in &state_moves {

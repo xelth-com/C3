@@ -36,6 +36,7 @@ fn win(name: &str, used: f64, elapsed: f64, stale: bool) -> BudgetWindow {
         // The multiplier tests exercise the boost path, so the default helper window is fresh; the
         // age-floor tests build their own non-fresh windows.
         fresh: true,
+        fetch_failure: String::new(),
     }
 }
 
@@ -443,6 +444,7 @@ fn aged_win(name: &str, used: f64, elapsed: f64, days: i64, now: DateTime<Utc>) 
         observed_at: observed,
         stale: false,
         fresh: observed_fresh(observed, now),
+        fetch_failure: String::new(),
     }
 }
 
@@ -781,14 +783,16 @@ fn agy_cache_plan_isolates_accounts_and_runs_launcher() {
         model: "gemini-4-hydrogen-high".into(),
         ..Default::default()
     };
-    let live = agy_windows("", std::slice::from_ref(&entry), now, true);
+    TEST_FETCH.with(|c| c.set(true));
+    let live = agy_windows("", std::slice::from_ref(&entry), now, true).windows;
+    TEST_FETCH.with(|c| c.set(false));
     assert_eq!(live.len(), 2);
     assert_eq!(live[0].source, "agy-usage");
     assert!(p_personal.is_file(), "cache file should be populated");
 
     // Cache hit with network == false even after removing the launcher override.
     std::env::remove_var("CODEX_CONSULT_AGY_EXE");
-    let cached = agy_windows("", &[entry], now, false);
+    let cached = agy_windows("", &[entry], now, false).windows;
     assert_eq!(cached.len(), 2);
 
     std::env::remove_var("AGY_ACCOUNT");
@@ -1159,4 +1163,372 @@ fn parse_minimax_prefers_general_rejects_error_and_drops_past_resets() {
     assert_eq!(windows.len(), 1);
     assert_eq!(windows[0].name, "week");
     assert!((windows[0].used_ratio - 0.15).abs() < 1e-9);
+}
+
+// ------------------------------------------------------------------ 0.2.16: live windows judge availability
+
+/// A live (vendor-read) window: `used` share, reset `reset_in` from `now`, observed `age` ago.
+fn live_win(
+    name: &str,
+    used: f64,
+    now: DateTime<Utc>,
+    reset_in: chrono::Duration,
+    age: chrono::Duration,
+) -> BudgetWindow {
+    let observed = now - age;
+    BudgetWindow {
+        plan: "p".into(),
+        name: name.into(),
+        used_ratio: used,
+        elapsed_ratio: 0.5,
+        period_secs: period_of(name),
+        resets_at: now + reset_in,
+        source: "zai-quota".into(),
+        observed_at: observed,
+        stale: false,
+        fresh: observed_fresh(observed, now),
+        fetch_failure: String::new(),
+    }
+}
+
+/// (F03-1 / W2b-2) The codex rule over a live window: fresh, 98 % or more, reset ahead -> it
+/// blocks; 80 % or more -> low. A codex window, an old reading, a passed or unknown reset never
+/// block.
+#[test]
+fn a_fresh_live_window_at_98_percent_blocks_until_its_reset() {
+    let now = utc("2026-12-08T12:00:00Z");
+    let h = chrono::Duration::hours;
+    let m = chrono::Duration::minutes;
+    let full = live_win("5h", 0.98, now, h(2), m(3));
+    assert!(live_window_block(std::slice::from_ref(&full), now).is_some());
+    // 97.9 % is low, not out
+    let almost = live_win("5h", 0.979, now, h(2), m(3));
+    assert!(live_window_block(std::slice::from_ref(&almost), now).is_none());
+    assert!(live_window_low(std::slice::from_ref(&almost), now).is_some());
+    // 79 % is neither
+    let fine = live_win("5h", 0.79, now, h(2), m(3));
+    assert!(live_window_low(std::slice::from_ref(&fine), now).is_none());
+    // a codex window is judged by the health verdict, a snapshot is not live
+    for source in ["codex-rollout", "codex-rollout-8d", "snapshot"] {
+        let mut w = full.clone();
+        w.source = source.into();
+        assert!(live_window_block(&[w], now).is_none(), "{source}");
+    }
+    // an old reading (not fresh), a stale one, a passed reset: no block
+    let old = live_win("5h", 1.0, now, h(2), h(2));
+    assert!(live_window_block(&[old], now).is_none());
+    let mut stale = full.clone();
+    stale.stale = true;
+    assert!(live_window_block(&[stale], now).is_none());
+    let passed = live_win("5h", 1.0, now, -m(1), m(3));
+    assert!(live_window_block(&[passed], now).is_none());
+    // (W2b-6) an unknown reset never blocks, but it is still low
+    let mut unknown = live_win("week", 0.99, now, h(2), m(3));
+    unknown.resets_at = DateTime::<Utc>::UNIX_EPOCH;
+    assert!(live_window_block(std::slice::from_ref(&unknown), now).is_none());
+    assert_eq!(
+        live_low_note(
+            live_window_low(std::slice::from_ref(&unknown), now).unwrap(),
+            now
+        ),
+        "low quota: weekly window 99 %"
+    );
+    // of two blocking windows, the later reset
+    let wk = live_win("week", 1.0, now, h(48), m(3));
+    let b = [full.clone(), wk.clone()];
+    assert_eq!(live_window_block(&b, now).unwrap().name, "week");
+}
+
+/// The block reason and refusal pieces are worded as the codex window's.
+#[test]
+fn a_live_block_is_worded_as_the_codex_window() {
+    let now = utc("2026-12-08T12:00:00Z");
+    let w = live_win(
+        "5h",
+        0.995,
+        now,
+        chrono::Duration::hours(2),
+        chrono::Duration::minutes(1),
+    );
+    assert_eq!(live_block_message(&w), "5-hour window 99.5 % used");
+    let reason = live_block_reason(&w);
+    assert!(
+        reason.starts_with("5-hour window 99.5 % used, resets 2026-12-08T"),
+        "{reason}"
+    );
+    assert_eq!(
+        reason,
+        format!("5-hour window 99.5 % used, resets {}", reset_iso(&w))
+    );
+    let mut other = w.clone();
+    other.name = "tokens".into();
+    other.period_secs = 0.0;
+    assert_eq!(window_long_name(&other), "tokens window");
+    other.period_secs = 3.0 * 3600.0;
+    assert_eq!(window_long_name(&other), "3-hour window");
+    other.name = "mo".into();
+    assert_eq!(window_long_name(&other), "monthly window");
+}
+
+/// (W2b-6) `agy usage`'s epoch-0 reset is unknown, not passed: the reported percentage stands.
+#[test]
+fn an_agy_window_with_an_unknown_reset_keeps_its_percentage() {
+    let now = utc("2026-12-06T18:15:00Z");
+    let body = "Claude and GPT models\tWeekly Limit Remaining\t10%\t1970-01-01T00:00:00Z\n";
+    let w = parse_agy(body, "", "Claude and GPT models", now, now);
+    assert_eq!(w.len(), 1);
+    assert!((w[0].used_ratio - 0.9).abs() < 1e-9, "{w:?}");
+    assert_eq!(w[0].elapsed_ratio, 0.0);
+    assert!(live_window_block(&w, now).is_none());
+    assert!(live_window_low(&w, now).is_some());
+    assert_eq!(providers_quota_cell(&w, now), "wk 90%");
+}
+
+#[test]
+fn a_failed_read_is_classed_in_one_word() {
+    assert_eq!(status_class(401), "auth");
+    assert_eq!(status_class(403), "auth");
+    assert_eq!(status_class(429), "quota");
+    assert_eq!(status_class(503), "http-503");
+    assert_eq!(status_class(302), "http-302");
+    assert_eq!(json_body("{}".into()), Ok("{}".to_string()));
+    assert_eq!(json_body("<html>".into()), Err("malformed".to_string()));
+    // a 200 that says it failed
+    let zai = |code: i64| json!({"success": false, "code": code, "msg": "x"}).to_string();
+    assert_eq!(zai_body_check(zai(401)), Err("auth".to_string()));
+    assert_eq!(zai_body_check(zai(429)), Err("quota".to_string()));
+    assert_eq!(zai_body_check(zai(500)), Err("error".to_string()));
+    let ok = json!({"success": true, "data": {}}).to_string();
+    assert_eq!(zai_body_check(ok.clone()), Ok(ok));
+    let mm = |code: i64| json!({"base_resp": {"status_code": code, "status_msg": "x"}}).to_string();
+    assert_eq!(minimax_body_check(mm(1004)), Err("auth".to_string()));
+    assert_eq!(minimax_body_check(mm(1002)), Err("quota".to_string()));
+    assert_eq!(minimax_body_check(mm(2013)), Err("error".to_string()));
+    assert!(minimax_body_check(mm(0)).is_ok());
+    assert_eq!(fetch_failure_note("timeout"), None);
+    assert!(fetch_failure_note("auth").unwrap().contains("401/403"));
+    assert!(fetch_failure_note("quota").unwrap().contains("429"));
+}
+
+fn scratch_cache(tag: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let d = std::env::temp_dir().join(format!(
+        "c3-budget-live-{tag}-{}-{nanos}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&d).unwrap();
+    d.join(".cache-zai-p.json")
+}
+
+/// The test parse: the body is the used share of one 5-hour window resetting at `reset`.
+fn parse_used(
+    reset: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> impl Fn(&str, DateTime<Utc>) -> Vec<BudgetWindow> {
+    move |body: &str, at: DateTime<Utc>| {
+        vec![BudgetWindow {
+            plan: "p".into(),
+            name: "5h".into(),
+            used_ratio: body.trim().parse().unwrap_or(0.0),
+            elapsed_ratio: 0.5,
+            period_secs: 18_000.0,
+            resets_at: reset,
+            source: "zai-quota".into(),
+            observed_at: at,
+            stale: false,
+            fresh: observed_fresh(at, now),
+            fetch_failure: String::new(),
+        }]
+    }
+}
+
+/// (F03-4 / W2b-5) A failed refresh keeps the last good reading, marked with the failure's class
+/// and its real age, and is not tried again within FAILURE_CACHE_SECS; a fetch that could not be
+/// tried (no key) gives nothing, as before.
+#[test]
+fn a_failed_refresh_keeps_the_last_reading_and_is_not_retried_at_once() {
+    TEST_FETCH.with(|c| c.set(true));
+    let cache = scratch_cache("keep");
+    let t0 = utc("2026-12-08T12:00:00Z");
+    let reset = t0 + chrono::Duration::hours(3);
+    let calls = std::cell::Cell::new(0);
+    // a good read is cached
+    let r = live_read(
+        Some(&cache),
+        t0,
+        true,
+        "ZAI_API_KEY",
+        || {
+            calls.set(calls.get() + 1);
+            Some(Ok("0.5".to_string()))
+        },
+        parse_used(reset, t0),
+    );
+    assert_eq!(
+        (r.windows.len(), r.failure.as_str(), calls.get()),
+        (1, "", 1)
+    );
+    // within CACHE_SECS: no fetch
+    let t1 = t0 + chrono::Duration::seconds(60);
+    let r = live_read(
+        Some(&cache),
+        t1,
+        true,
+        "ZAI_API_KEY",
+        || {
+            calls.set(calls.get() + 1);
+            Some(Ok("0.6".to_string()))
+        },
+        parse_used(reset, t1),
+    );
+    assert_eq!(calls.get(), 1);
+    assert!((r.windows[0].used_ratio - 0.5).abs() < 1e-9);
+    // after CACHE_SECS the refresh fails with a 401: the old reading stays, marked
+    let t2 = t0 + chrono::Duration::seconds(600);
+    let r = live_read(
+        Some(&cache),
+        t2,
+        true,
+        "ZAI_API_KEY",
+        || {
+            calls.set(calls.get() + 1);
+            Some(Err("auth".to_string()))
+        },
+        parse_used(reset, t2),
+    );
+    assert_eq!(calls.get(), 2);
+    assert_eq!(r.failure, "auth");
+    assert_eq!(r.windows.len(), 1);
+    assert_eq!(r.windows[0].fetch_failure, "auth");
+    assert_eq!(
+        r.windows[0].observed_at, t0,
+        "the kept reading keeps its real time"
+    );
+    let cell = providers_quota_cell(&r.windows, t2);
+    assert!(
+        cell.ends_with(" (seen 10m ago, refresh failed: auth)"),
+        "{cell}"
+    );
+    // the failure is remembered: no new try within FAILURE_CACHE_SECS
+    let t3 = t2 + chrono::Duration::seconds(60);
+    let r = live_read(
+        Some(&cache),
+        t3,
+        true,
+        "ZAI_API_KEY",
+        || {
+            calls.set(calls.get() + 1);
+            Some(Ok("0.7".to_string()))
+        },
+        parse_used(reset, t3),
+    );
+    assert_eq!(calls.get(), 2);
+    assert_eq!(r.failure, "auth");
+    // after it: tried again, and a good read clears the failure
+    let t4 = t2 + chrono::Duration::seconds(FAILURE_CACHE_SECS + 1);
+    let r = live_read(
+        Some(&cache),
+        t4,
+        true,
+        "ZAI_API_KEY",
+        || {
+            calls.set(calls.get() + 1);
+            Some(Ok("0.7".to_string()))
+        },
+        parse_used(reset, t4),
+    );
+    assert_eq!(calls.get(), 3);
+    assert_eq!(r.failure, "");
+    assert!((r.windows[0].used_ratio - 0.7).abs() < 1e-9);
+    assert!(r.windows[0].fetch_failure.is_empty());
+    // no key / no launcher: nothing tried, nothing kept from it
+    let t5 = t4 + chrono::Duration::seconds(CACHE_SECS + 1);
+    let r = live_read(
+        Some(&cache),
+        t5,
+        true,
+        "ZAI_API_KEY",
+        || None,
+        parse_used(reset, t5),
+    );
+    assert!(r.windows.is_empty() && r.failure.is_empty());
+    TEST_FETCH.with(|c| c.set(false));
+    let _ = std::fs::remove_dir_all(cache.parent().unwrap());
+}
+
+/// (F02-3) A failed first read (nothing to keep) is named in the QUOTA column instead of nothing.
+#[test]
+fn a_failed_read_with_nothing_kept_is_named_in_the_quota_column() {
+    TEST_FETCH.with(|c| c.set(true));
+    let cache = scratch_cache("none");
+    let t0 = utc("2026-12-08T12:00:00Z");
+    let r = live_read(
+        Some(&cache),
+        t0,
+        true,
+        "",
+        || Some(Err("timeout".to_string())),
+        parse_used(t0, t0),
+    );
+    assert!(r.windows.is_empty());
+    assert_eq!(r.failure, "timeout");
+    assert_eq!(
+        providers_quota_text(&r.windows, &r.failure, t0).as_deref(),
+        Some("fetch failed: timeout")
+    );
+    assert_eq!(providers_quota_text(&[], "", t0), None);
+    // without the network the recorded failure is still said
+    let r = live_read(
+        Some(&cache),
+        t0 + chrono::Duration::hours(1),
+        false,
+        "",
+        || unreachable!(),
+        parse_used(t0, t0),
+    );
+    assert_eq!(r.failure, "timeout");
+    TEST_FETCH.with(|c| c.set(false));
+    let _ = std::fs::remove_dir_all(cache.parent().unwrap());
+}
+
+/// (F03-4) A rejected MINIMAX_API_KEY is found in any plan's minimax cache, only while no good read
+/// came after it, and only for the env var that was sent.
+#[test]
+fn a_rejected_key_is_found_until_a_good_read_comes_after_it() {
+    let _g = ENV_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!("c3-budget-rejected-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::env::set_var("CODEX_HOME", &dir);
+    assert_eq!(env_key_rejected("minimax", "MINIMAX_API_KEY"), None);
+    let t0 = utc("2026-12-08T12:00:00Z");
+    let cache = cache_path("minimax", "mplan").unwrap();
+    write_cache(Some(&cache), t0, "{}");
+    let st = read_cache_state(Some(&cache));
+    let t1 = t0 + chrono::Duration::minutes(10);
+    write_cache_failure(Some(&cache), &st, t1, "auth", "MINIMAX_API_KEY");
+    assert_eq!(env_key_rejected("minimax", "MINIMAX_API_KEY"), Some(t1));
+    assert_eq!(env_key_rejected("minimax", "OTHER_KEY"), None);
+    assert_eq!(env_key_rejected("zai", "MINIMAX_API_KEY"), None);
+    // the good reading survived the failure record
+    let st = read_cache_state(Some(&cache));
+    assert_eq!(st.fetched_at, Some(t0));
+    assert_eq!(st.body.as_deref(), Some("{}"));
+    // a later good read clears it
+    write_cache(Some(&cache), t1 + chrono::Duration::minutes(5), "{}");
+    assert_eq!(env_key_rejected("minimax", "MINIMAX_API_KEY"), None);
+    // a timeout is no rejection
+    let st = read_cache_state(Some(&cache));
+    write_cache_failure(
+        Some(&cache),
+        &st,
+        t1 + chrono::Duration::minutes(9),
+        "timeout",
+        "MINIMAX_API_KEY",
+    );
+    assert_eq!(env_key_rejected("minimax", "MINIMAX_API_KEY"), None);
+    std::env::remove_var("CODEX_HOME");
+    let _ = std::fs::remove_dir_all(&dir);
 }

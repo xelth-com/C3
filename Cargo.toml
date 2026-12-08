@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/c3-core", "crates/c3", "crates/c3-cli"]
 
 [workspace.package]
-version = "0.2.15"
+version = "0.2.16"
 edition = "2021"
 authors = ["xelth-com"]
 license = "MIT"
@@ -66,7 +66,7 @@ cap-fs-ext = "4.0.3"
 # file a person may edit by hand at the same time (`crate::contain::publish_exchange`) -
 # `ReplaceFileW` and `renameat2(RENAME_EXCHANGE)` / `renamex_np(RENAME_SWAP)`. Both are already in the
 # lock file at these versions as cap-std's own platform layer, so no new crate is pulled in.
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem"] }
 rustix = { version = "1.1.5", features = ["fs"] }
 # surrealdb + tokio: the derived context index (milestone 8), behind the `index-surreal`
 # feature (opt-in; absent from the default build). `kv-surrealkv` is the embedded

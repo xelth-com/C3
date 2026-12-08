@@ -252,6 +252,13 @@ pub fn run(args: ConsultArgs) -> i32 {
         let raw: Vec<String> = std::env::args().skip(2).collect();
         return crate::consult::explain::run(name, &crate::consult::explain::other_flags(&raw));
     }
+    // (0.2.16, W1-2) inside a reviewer or worker child (or a throwaway reviewer worktree) only the
+    // read-only forms run: a child never starts a consultation or a panel
+    if !reads_only(&args) {
+        if let Some(code) = super::refuse_in_child("codex-consult") {
+            return code;
+        }
+    }
     // Every other form needs -Task (the plugin refuses instead of prompting).
     if args.task.trim().is_empty() {
         eprintln!("codex-consult: -Task <id> is required (a slug: the task directory <CollabDir>/<id>/); the one form without it is -Explain coordinate|consult|providers.");
@@ -352,6 +359,23 @@ pub fn run(args: ConsultArgs) -> i32 {
     crate::consult::run(opts)
 }
 
+/// (0.2.16, W1-2) Whether this `c3 consult` only reads, so the run guard lets it through inside a
+/// child: `--status` (the listing) or `--dry-run` (the plan: no engine turn, nothing written) -
+/// never together with `--wait` (refused inside a child like the MCP server's `c3_status` wait),
+/// `--prune` (deletes files), `--kick` / `--member` (stops a member), `--detach` or an internal
+/// form (`--detach-id`, `--panel-spec`, `--panel-spec-file` run a consultation).
+fn reads_only(a: &ConsultArgs) -> bool {
+    let writes = a.wait
+        || a.prune
+        || a.kick
+        || !a.member.is_empty()
+        || a.detach
+        || !a.detach_id.is_empty()
+        || !a.panel_spec.is_empty()
+        || !a.panel_spec_file.is_empty();
+    !writes && (a.status || a.dry_run)
+}
+
 /// The member spec a panel run handed this process: the `--panel-spec` value, or the contents of
 /// `--panel-spec-file`. A file that cannot be read (or is empty) yields a value
 /// `MemberSpec::from_wire` refuses, so the member ends with the usual "-PanelSpec ... could not be
@@ -367,6 +391,79 @@ fn member_spec_arg(inline: &str, file: &str) -> String {
             "!the member spec file could not be read: {}",
             c3_core::one_line(&e.to_string())
         ),
+    }
+}
+
+#[cfg(test)]
+mod reads_only_tests {
+    use super::{reads_only, ConsultArgs};
+
+    // (0.2.16, W1-2) The forms a child may still run: the listing and the plan, nothing that waits,
+    // deletes, stops, detaches or is internal.
+    #[test]
+    fn only_the_listing_and_the_plan_read_only() {
+        let base = || ConsultArgs {
+            task: "t".into(),
+            ..Default::default()
+        };
+        assert!(!reads_only(&base()));
+        assert!(reads_only(&ConsultArgs {
+            status: true,
+            ..base()
+        }));
+        assert!(reads_only(&ConsultArgs {
+            dry_run: true,
+            panel: true,
+            ..base()
+        }));
+        for a in [
+            ConsultArgs {
+                status: true,
+                wait: true,
+                ..base()
+            },
+            ConsultArgs {
+                status: true,
+                prune: true,
+                ..base()
+            },
+            ConsultArgs {
+                status: true,
+                kick: true,
+                ..base()
+            },
+            ConsultArgs {
+                status: true,
+                member: "02".into(),
+                ..base()
+            },
+            ConsultArgs {
+                dry_run: true,
+                detach: true,
+                ..base()
+            },
+            ConsultArgs {
+                dry_run: true,
+                detach_id: "x".into(),
+                ..base()
+            },
+            ConsultArgs {
+                dry_run: true,
+                panel_spec: "x".into(),
+                ..base()
+            },
+            ConsultArgs {
+                status: true,
+                panel_spec_file: "x".into(),
+                ..base()
+            },
+            ConsultArgs {
+                wait: true,
+                ..base()
+            },
+        ] {
+            assert!(!reads_only(&a), "{a:?}");
+        }
     }
 }
 

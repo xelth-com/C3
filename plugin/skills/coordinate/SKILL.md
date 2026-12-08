@@ -8,17 +8,7 @@ disable-model-invocation: false
 
 # Coordinate (c3)
 
-This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Vibe, MiniMax Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
-
-In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
-
-In Kimi Code: the plugin rule (`.kimi-plugin/KIMI.md`) and SessionStart context give the waiting means. Start reviews with `c3 consult --detach`; use `--status` for one-off checks or a bounded `--wait` as a background Bash task, whose completion Kimi reports automatically. Do not poll in a loop or schedule cache-warming timers. `/compact` is available, but Kimi has no compact-source SessionStart event: resume from the recorded detach id and status command instead of relying on compact-specific hook rehydration.
-
-In Qwen Code: the extension context (`QWEN.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
-
-In Muse: there is no SessionStart hook; `AGENTS.md` and this skill give the waiting means (see *In Muse* under *Wait without blocking* below); workers are `c3 work` or the host's subagents.
-
-In Z Code: the repository's `AGENTS.md` (the only instruction file Z Code reads) and the SessionStart context give the waiting means. Run a consultation, a panel or a `c3 work` directly - without `--detach` - as a background command (the Bash tool's `run_in_background`) and end your turn; Z Code calls you back when it exits. A `--detach` child outlives its command and ends with the Z Code app: come back with `--status`, or run `--wait` as a background command. Do not poll in a loop or set cache-warming timers. `/compact` is available and the SessionStart hook fires on its `compact` source too.
+This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe, MiniMax Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
 
 ### In Codex CLI
 
@@ -56,9 +46,9 @@ cycle are under *Wait without blocking* below.)
   - *Running work:* a worker or subagent that has not reported; a detached consultation or panel (`c3 consult --task <task> --wait` in the background - its exit is the signal - or read `--status`); a long shell job (a suite, a build); a window you gave another session, until it says it is done; an operator step with a named end; a cooldown with a named end (a provider's `retry_after`, a quota window). Idle is only: none of these, and nothing can be done without the operator.
   - **In Antigravity:** the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
   - **In Codex CLI**, follow the [shell waiting instructions](#in-codex-cli) for the detached run.
-  - **In Kimi Code:** start `c3 consult --detach` in Bash and let it return. For a completion signal, run `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` with Bash `run_in_background=true` (bounded below the task timeout); Kimi notifies when the background task completes. `--status` is for one-off checks only, never a polling loop or cache-warming timer.
+  - **In Kimi Code:** start `c3 consult --detach` in Bash and let it return. For a completion signal, run `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` with Bash `run_in_background=true` (bounded below the task timeout); Kimi notifies when the background task completes. `--status` is for one-off checks only, never a polling loop or cache-warming timer. `/compact` is available.
   - **In Qwen Code:** run the consultation, panel or `c3 work` as a background task (`run_shell_command` with `is_background: true`); a `<task-notification>` wakes you when it exits — that is the real signal. Before ending the turn, arm a fallback `loop_wakeup` (`delaySeconds` 1800, a `/loop` prompt naming what to check); at the wake do one small read (`c3 consult --task <task> --status`) and re-arm only while work runs. Do not poll in a tight loop. A `--detach` child survives the command's exit (verified live on Windows; its own process group on Unix) but sends no task-notification: arm the `loop_wakeup` and read `--status` at each wake. Compaction is `/compress`; the R30 hint names it and the hook re-hydrates on the `compact` source.
-  - **In Muse:** run `c3 consult` / `c3 work` without `--detach` as a background shell command — Muse delivers its completion, then end the turn. A `--detach` run survives the command that starts it (it ends with the Muse session's Job; the bridge prints a note), but nothing delivers it — track it with `c3 consult --task <task> --wait --id <id>` in a background command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
+  - **In Muse:** there is no SessionStart hook; `AGENTS.md` and this skill give the waiting means. Run `c3 consult` / `c3 work` without `--detach` as a background shell command — Muse delivers its completion, then end the turn. A `--detach` run survives the command that starts it (it ends with the Muse session's Job; the bridge prints a note), but nothing delivers it — track it with `c3 consult --task <task> --wait --id <id>` in a background command or check `--status`. No `ScheduleWakeup`, no `/compact`, no polling loop.
   - **In Z Code:** run `c3 consult` (or `c3 work`) with the Bash tool's `run_in_background` and end the turn; Z Code calls you back when the command exits. A detached run is collected the same way: `c3 consult --task <task> --wait --id <id>` as a background command, or `--status` for a one-off look. A `--detach` child outlives its command and ends with the Z Code app. No `ScheduleWakeup`, no timer, no polling loop. Compaction is `/compact`, and the SessionStart hook fires on its `compact` source too.
   - **In Grok CLI:** background command (`block_until_ms` 0), not `--detach`; no polling
   - **In Vibe:** background shell command (`background = true`), not `--detach`; a `--detach` child outlives its command but is not delivered - `--status` or `--wait` as a background command; no polling
@@ -106,7 +96,8 @@ done, then write what you queued. (The `http` engine never touches the machine �
   session is recognised first, whatever other markers it inherited. Set `CODEX_CONSULT_COORDINATOR` to `<provider> :: <model>`
   (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
-  refusal), an unparseable value is refused. Keep the operator's value
+  refusal), an unparseable value is refused. The value also decides your lab: the draws skip reviewers of
+  that lab unless `--require`, `--provider` or `--model` names one (unset: the host's own lab). Keep the operator's value
   when it is set — do not guess your own.
 
 ## The bridge's own background means
@@ -153,7 +144,7 @@ sleeps, which reads as running). A foreground run prints the `resume_at` time an
 for that time instead of blocking (in Qwen Code use a `loop_wakeup` or a one-shot cron; in Kimi Code use a one-shot reminder, never a recurring cache-warming timer; in Z Code, which has no timer, note the printed command and `resume_at` in the task's state file and run it when you are next called or the operator returns), then run the printed `c3 work --resume ...` command when it fires. Prefer a detached run for new work because a detached run resumes itself when the window reopens (it sleeps until `resume_at`); `c3 work --kick [--id <id>]` forces it now (or resumes a foreground quota run directly). Resumes are capped by `--max-resumes` (default 3); past the cap the run is `quota` with `exhausted: true` and needs a human.
 
 **Quota windows (wave 8).** Before a wave of reviews on a subscription plan, read the QUOTA column of
-`c3 providers` (`5h 96% until 18:32; wk 15% until Oct 20`): a quota window at 98 % or more makes
+`c3 providers` (`5h 96% until 18:32; wk 15% until Oct 20`): a quota window at 98 % or more (a live vendor-read one too: z.ai, MiniMax, Kimi, muse, agy, Grok) makes
 the reviewer out until its reset, like a usage limit - ask the operator whether to wait or to go on
 without that reviewer. Keep review threads small: prefer `--mode new` with a brief that names the
 earlier reply over forking a large thread (a parent rollout over `CODEX_CONSULT_FORK_MAX_KB` is refused,
@@ -221,7 +212,7 @@ In Qwen Code: the extension context (`QWEN.md`) and the session-start line give 
 
 In Muse: workers are `c3 work` or the host's own subagents; no Claude Code tiers there.
 
-In Z Code: `AGENTS.md` and the SessionStart context give the waiting means; workers are `c3 work` or subagents (Agent tool tiers, if defined).
+In Z Code: `AGENTS.md` (the only instruction file Z Code reads) and the SessionStart context give the waiting means; workers are `c3 work` or subagents (Agent tool tiers, if defined).
 
 In Vibe: the session-start line gives the waiting means; workers are `c3 work` or subagents.
 

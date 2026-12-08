@@ -184,9 +184,10 @@ pub fn start_detached(o: &Options, pre: &Prepared, id: &str, rec_dir: &Path) -> 
     }
     // (0.2.5) the operator's waiting rule, where the waiting begins (stderr: stdout keeps the
     // lines callers parse).
+    // (0.2.16, W1-6) with the breakaway the spawn measured, never the host notice's claim
     eprintln!(
         "{}",
-        crate::hook::waiting_notice(c3_core::host::coordinator_host())
+        crate::hook::measured_waiting_notice(c3_core::host::coordinator_host(), breakaway_denied)
     );
     0
 }

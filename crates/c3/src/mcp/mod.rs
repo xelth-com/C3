@@ -91,7 +91,8 @@ fn write_frame<W: Write>(writer: &mut W, v: &Value) -> std::io::Result<()> {
     writer.flush()
 }
 
-/// Read-only MCP tools allowed when `c3 mcp` runs inside a C3 child (`C3_CHILD` set).
+/// Read-only MCP tools allowed when `c3 mcp` runs inside a C3 child (`C3_CHILD` set, or - 0.2.16 -
+/// its working directory inside a throwaway reviewer worktree, see [`ChildContext`]).
 /// Reason: an `agy` CLI reviewer loads the user's global Antigravity plugins, including C3's own
 /// MCP server, so write/consultation/finish tools must be hidden and refused there.
 const CHILD_READ_ONLY_TOOLS: &[&str] = &[
@@ -111,13 +112,55 @@ fn is_child_allowed_tool(name: &str) -> bool {
     CHILD_READ_ONLY_TOOLS.contains(&name)
 }
 
+/// (0.2.16, W1-1) Why this server counts as running inside a child C3 started - and so lists and
+/// runs only [`CHILD_READ_ONLY_TOOLS`]. The environment alone is not enough: a host may start its
+/// stdio MCP servers with an environment of its own (Vibe 3.2.1 passes a fixed list of system
+/// variables, so `C3_CHILD` never arrives), so the server's working directory counts as well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChildContext {
+    /// `C3_CHILD` is set (any role: the server is never C3's own maintenance).
+    Marked,
+    /// The working directory, or an ancestor of it, is one of C3's throwaway reviewer worktrees
+    /// ([`crate::engines::throwaway_worktree_of`]); a worktree the operator made by hand is not.
+    ThrowawayWorktree,
+}
+
+impl ChildContext {
+    /// The reason in the refusal texts.
+    fn reason(self) -> &'static str {
+        match self {
+            ChildContext::Marked => "C3_CHILD is set",
+            ChildContext::ThrowawayWorktree => {
+                "the working directory is inside a throwaway reviewer worktree"
+            }
+        }
+    }
+}
+
+/// [`ChildContext`] of this process: the mark first, then the working directory.
+fn child_context() -> Option<ChildContext> {
+    child_context_from(
+        crate::engines::in_c3_child(),
+        std::env::current_dir().ok().as_deref(),
+    )
+}
+
+/// [`child_context`] over explicit inputs.
+fn child_context_from(marked: bool, cwd: Option<&Path>) -> Option<ChildContext> {
+    if marked {
+        return Some(ChildContext::Marked);
+    }
+    cwd.and_then(crate::engines::throwaway_worktree_of)
+        .map(|_| ChildContext::ThrowawayWorktree)
+}
+
 /// Route one parsed JSON-RPC message. Returns `None` for notifications (no `id`),
 /// which take no response.
 pub fn handle_message(msg: &Value) -> Option<Value> {
-    handle_message_with_child(msg, crate::engines::in_c3_child())
+    handle_message_with_child(msg, child_context())
 }
 
-fn handle_message_with_child(msg: &Value, in_child: bool) -> Option<Value> {
+fn handle_message_with_child(msg: &Value, child: Option<ChildContext>) -> Option<Value> {
     let method = msg
         .get("method")
         .and_then(Value::as_str)
@@ -143,7 +186,10 @@ fn handle_message_with_child(msg: &Value, in_child: bool) -> Option<Value> {
             ))
         }
         "ping" => Some(rpc_result(id, json!({}))),
-        "tools/list" => Some(rpc_result(id, json!({ "tools": tool_defs_for(in_child) }))),
+        "tools/list" => Some(rpc_result(
+            id,
+            json!({ "tools": tool_defs_for(child.is_some()) }),
+        )),
         "tools/call" => {
             let name = params
                 .get("name")
@@ -153,7 +199,7 @@ fn handle_message_with_child(msg: &Value, in_child: bool) -> Option<Value> {
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let (text, is_error) = match call_tool_with_child(name, &args, in_child) {
+            let (text, is_error) = match call_tool_with_child(name, &args, child) {
                 Ok(t) => (t, false),
                 Err(t) => (t, true),
             };
@@ -277,17 +323,21 @@ fn canonicalize_best_effort(path: &Path) -> std::io::Result<PathBuf> {
 // Tool dispatch: build the CLI argv, validate paths, run the child, format.
 // ---------------------------------------------------------------------------
 
-fn call_tool_with_child(name: &str, args: &Value, in_child: bool) -> Result<String, String> {
+fn call_tool_with_child(
+    name: &str,
+    args: &Value,
+    child: Option<ChildContext>,
+) -> Result<String, String> {
     let mut owned_args;
-    let effective_args = if in_child {
+    let effective_args = if let Some(child) = child {
         if !is_child_allowed_tool(name) {
-            return Err("refused inside a C3 child (C3_CHILD is set)".to_string());
+            return Err(format!("refused inside a C3 child ({})", child.reason()));
         }
         if name == "c3_status" && opt_bool(args, "wait") {
-            return Err(
-                "c3_status with wait=true is refused inside a C3 child (C3_CHILD is set)"
-                    .to_string(),
-            );
+            return Err(format!(
+                "c3_status with wait=true is refused inside a C3 child ({})",
+                child.reason()
+            ));
         }
         if name == "c3_providers" {
             owned_args = args.clone();
@@ -1033,7 +1083,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_consult",
-            "description": "Ask one read-only reviewer (a different lab's model, via the Codex engine) to look at a one-page brief and reply with structured findings, recorded as files next to the code (the brief, the reply verbatim, a JSON ledger entry, findings tracked by id). This is the core consultation and MAY TAKE MINUTES — the call blocks until the reviewer finishes (timeout up to one hour). A background panel with detach/status is NOT available yet (milestone 4), so run one reviewer at a time. C3 never commits: this only reads and records. `task` groups the consultation; `purpose` picks the preset (framing/decision/checkpoint/acceptance/diff-review/stuck/chore); `brief` is a repo path C3 reads, never writes; `prompt` is the ask.",
+            "description": "Ask one read-only reviewer (a different lab's model, through the engine its roster entry names: codex, claude, agy, muse, kimi, grok, vibe, mcode, zcode or http) to look at a one-page brief and reply with structured findings, recorded as files next to the code (the brief, the reply verbatim, a JSON ledger entry, findings tracked by id). This is the core consultation and MAY TAKE MINUTES — the call blocks until the reviewer finishes (timeout up to one hour). For several reviewers, or a run in the background, use `c3_panel` (detached by default) and read it with `c3_status`. C3 never commits: this only reads and records. `task` groups the consultation; `purpose` picks the preset (framing/decision/checkpoint/acceptance/diff-review/stuck/chore); `brief` is a repo path C3 reads, never writes; `prompt` is the ask.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1979,7 +2029,8 @@ mod tests {
 
     #[test]
     fn inside_c3_child_lists_only_readonly_tools_and_refuses_others() {
-        let list = handle_message_with_child(&req(1, "tools/list", json!({})), true).unwrap();
+        let marked = Some(ChildContext::Marked);
+        let list = handle_message_with_child(&req(1, "tools/list", json!({})), marked).unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, CHILD_READ_ONLY_TOOLS);
@@ -2003,7 +2054,7 @@ mod tests {
                     "tools/call",
                     json!({ "name": refused_tool, "arguments": {} }),
                 ),
-                true,
+                marked,
             )
             .unwrap();
             assert_eq!(reply["result"]["isError"], true, "{refused_tool}: {reply}");
@@ -2021,7 +2072,7 @@ mod tests {
                 "tools/call",
                 json!({ "name": "c3_status", "arguments": { "task": "t", "wait": true } }),
             ),
-            true,
+            marked,
         )
         .unwrap();
         assert_eq!(wait_reply["result"]["isError"], true);
@@ -2029,5 +2080,77 @@ mod tests {
             wait_reply["result"]["content"][0]["text"],
             "c3_status with wait=true is refused inside a C3 child (C3_CHILD is set)"
         );
+    }
+
+    // (0.2.16, W1-1) The reduced tool set does not depend on the environment alone: a server whose
+    // working directory lies in a throwaway reviewer worktree (or below it) is a child too - and
+    // names that reason - while a worktree the operator made by hand, and no mark, is not.
+    #[test]
+    fn a_server_in_a_throwaway_worktree_is_a_child_without_the_mark() {
+        let base = std::env::temp_dir().join(format!(
+            "c3-mcp-wt-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let wt = base.join("c3-kimi-wt-00000000000000000000000000000000");
+        let hand = base.join("x");
+        for d in [&wt, &hand] {
+            std::fs::create_dir_all(d.join("sub")).unwrap();
+            std::fs::write(d.join(".git"), "gitdir: elsewhere\n").unwrap();
+        }
+        assert_eq!(child_context_from(false, Some(&hand)), None);
+        assert_eq!(child_context_from(false, Some(&hand.join("sub"))), None);
+        assert_eq!(child_context_from(false, None), None);
+        assert_eq!(
+            child_context_from(true, Some(&hand)),
+            Some(ChildContext::Marked)
+        );
+        for cwd in [wt.clone(), wt.join("sub")] {
+            assert_eq!(
+                child_context_from(false, Some(&cwd)),
+                Some(ChildContext::ThrowawayWorktree),
+                "{}",
+                cwd.display()
+            );
+        }
+
+        let ctx = Some(ChildContext::ThrowawayWorktree);
+        let list = handle_message_with_child(&req(1, "tools/list", json!({})), ctx).unwrap();
+        let names: Vec<&str> = list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, CHILD_READ_ONLY_TOOLS);
+        for refused_tool in [
+            "c3_panel",
+            "c3_consult",
+            "c3_finish_task",
+            "c3_manifest_edit",
+        ] {
+            let reply = handle_message_with_child(
+                &req(
+                    2,
+                    "tools/call",
+                    json!({ "name": refused_tool, "arguments": {} }),
+                ),
+                ctx,
+            )
+            .unwrap();
+            assert_eq!(reply["result"]["isError"], true, "{refused_tool}: {reply}");
+            assert_eq!(
+                reply["result"]["content"][0]["text"],
+                "refused inside a C3 child (the working directory is inside a throwaway reviewer worktree)",
+                "{refused_tool}: {reply}"
+            );
+        }
+        // outside a child every tool is listed
+        let list = handle_message_with_child(&req(3, "tools/list", json!({})), None).unwrap();
+        assert!(list["result"]["tools"].as_array().unwrap().len() > CHILD_READ_ONLY_TOOLS.len());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

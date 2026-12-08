@@ -160,6 +160,7 @@ impl Env {
         cmd.current_dir(repo)
             .args(args)
             .env_remove("C3_CHILD")
+            .env_remove("C3_CHILD_ROLE")
             .env_remove("C3_CI_CHECK")
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("CODEX_HOME", &self.home)

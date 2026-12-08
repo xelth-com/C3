@@ -74,7 +74,9 @@ pub struct SpawnRequest<'a> {
     pub crt_quote: bool,
     /// Additional environment variables applied AFTER `scrub_host_markers` (used by `zcode` to pass
     /// ephemeral `ZCODE_*_PROVIDER_CONFIG_FILE` paths while keeping inherited `ZCODE_*` host markers
-    /// scrubbed). Never overrides `C3_CHILD`.
+    /// scrubbed). Never overrides `C3_CHILD` or `C3_CHILD_ROLE`; (0.2.16, F03-5) a pair whose NAME
+    /// is a host marker is dropped unless an engine declared that name as its own configuration
+    /// ([`ENGINE_OWN_MARKER_VARS`]) - see [`extra_env_allowed`].
     pub extra_env: &'a [(String, String)],
     /// (wave 8 = plugin wave 30, T15) The quota budget watch of a codex MAIN turn; `None`: off.
     pub budget: Option<&'a BudgetWatch>,
@@ -599,8 +601,40 @@ pub fn apply_launcher_args_quoted(cmd: &mut Command, launcher: &str, argv: &[Str
     cmd.args(argv);
 }
 
-/// Run one subprocess turn (spawn, feed stdin, capture streams, wait with a timeout kill).
+/// (0.2.16, F03-5) The host-marker NAMES an engine declares as its OWN configuration: the only
+/// marker names a [`SpawnRequest::extra_env`] pair may set after the scrub. Today the `zcode`
+/// engine's two provider configuration files (`engines::zcode` - `ZCODE_` is a marker prefix, so
+/// the scrub removes the coordinator's values and the engine passes its own back).
+pub const ENGINE_OWN_MARKER_VARS: &[&str] = &[
+    "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
+    "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+];
+
+/// (0.2.16, F03-5) Whether a [`SpawnRequest::extra_env`] pair named `name` is applied: never the
+/// child mark ([`super::C3_CHILD_ENV`], [`super::C3_CHILD_ROLE_ENV`]); a host marker
+/// ([`c3_core::host::is_host_marker`]) only when it is listed in [`ENGINE_OWN_MARKER_VARS`]; any
+/// other name, yes. Names compare case-insensitively (Windows variable names).
+pub fn extra_env_allowed(name: &str) -> bool {
+    if name.eq_ignore_ascii_case(super::C3_CHILD_ENV)
+        || name.eq_ignore_ascii_case(super::C3_CHILD_ROLE_ENV)
+    {
+        return false;
+    }
+    !c3_core::host::is_host_marker(name)
+        || ENGINE_OWN_MARKER_VARS
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(name))
+}
+
+/// Run one subprocess turn (spawn, feed stdin, capture streams, wait with a timeout kill). The
+/// child is marked a `reviewer` ([`run_turn_as`] names another role).
 pub fn run_turn(req: &SpawnRequest) -> TurnResult {
+    run_turn_as(req, super::ChildRole::Reviewer)
+}
+
+/// (0.2.16) [`run_turn`] for a child of the given role (`C3_CHILD_ROLE`): `c3 work` starts its
+/// worker as [`super::ChildRole::Worker`].
+pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
     let stdout_file = match File::create(req.events_path) {
         Ok(f) => f,
         Err(e) => return TurnResult::not_started(format!("could not open the events file: {e}")),
@@ -625,9 +659,11 @@ pub fn run_turn(req: &SpawnRequest) -> TurnResult {
         }
     }
     // (wave 27 / 27b) the reviewer CLI never inherits the coordinator's host markers.
-    super::scrub_host_markers(&mut cmd);
+    super::scrub_host_markers_as(&mut cmd, role);
+    // (0.2.16, F03-5) an extra pair never re-adds a marker the scrub removed (only an engine's own
+    // declared configuration names pass) and never touches the child mark.
     for (k, v) in req.extra_env {
-        if !k.eq_ignore_ascii_case(super::C3_CHILD_ENV) {
+        if extra_env_allowed(k) {
             cmd.env(k, v);
         }
     }
@@ -1323,6 +1359,7 @@ fn read_text(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     /// (0.2.5, F03-1 / F02-5) A fake launcher that writes the `C3_CHILD` it sees into `out` (a cmd
     /// stub on Windows, a sh stub elsewhere).
@@ -1412,6 +1449,176 @@ mod tests {
             let seen = std::fs::read_to_string(&out).unwrap_or_default();
             assert_eq!(seen.trim(), "C3_CHILD=[1]", "{label}: {}", r.stderr);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// (0.2.16) A fake launcher that writes `NAME=[value]` for each of `names` into `out`, one per
+    /// line (on Windows an unset variable prints as `NAME=[%NAME%]`).
+    fn names_dump_launcher(dir: &Path, out: &Path, names: &[&str]) -> String {
+        #[cfg(windows)]
+        {
+            let p = dir.join("dump-names.cmd");
+            let mut body = String::from("@echo off\r\n");
+            for (i, n) in names.iter().enumerate() {
+                let redirect = if i == 0 { ">" } else { ">>" };
+                body.push_str(&format!(
+                    "{redirect}\"{}\" echo {n}=[%{n}%]\r\n",
+                    out.display()
+                ));
+            }
+            body.push_str("exit /b 0\r\n");
+            std::fs::write(&p, body).unwrap();
+            p.to_string_lossy().to_string()
+        }
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let p = dir.join("dump-names.sh");
+            let mut body = String::from("#!/bin/sh\ncat >/dev/null\n");
+            for (i, n) in names.iter().enumerate() {
+                let redirect = if i == 0 { ">" } else { ">>" };
+                body.push_str(&format!(
+                    "echo \"{n}=[${n}]\" {redirect} '{}'\n",
+                    out.display()
+                ));
+            }
+            body.push_str("exit 0\n");
+            std::fs::write(&p, body).unwrap();
+            let mut perm = std::fs::metadata(&p).unwrap().permissions();
+            perm.set_mode(0o755);
+            std::fs::set_permissions(&p, perm).unwrap();
+            p.to_string_lossy().to_string()
+        }
+    }
+
+    fn turn_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "c3-turn-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn dump_turn(
+        dir: &Path,
+        launcher: &str,
+        extra_env: &[(String, String)],
+        role: Option<crate::engines::ChildRole>,
+    ) -> TurnResult {
+        let argv: Vec<String> = Vec::new();
+        let req = SpawnRequest {
+            launcher,
+            argv: &argv,
+            cwd: dir,
+            prompt_delivery: PromptDelivery::Stdin,
+            stdin_text: "prompt",
+            events_path: &dir.join("events.jsonl"),
+            stderr_path: &dir.join("stderr.txt"),
+            timeout: Duration::from_secs(60),
+            stall_sec: 0,
+            kick_path: None,
+            tool_flight: None,
+            on_running: None,
+            on_kill: None,
+            env: None,
+            crt_quote: false,
+            extra_env,
+            budget: None,
+        };
+        match role {
+            None => run_turn(&req),
+            Some(r) => run_turn_as(&req, r),
+        }
+    }
+
+    // (0.2.16, W1-2) A turn's child carries its role: `run_turn` marks a reviewer, `run_turn_as`
+    // the role it is given (a `c3 work` worker).
+    #[test]
+    fn a_turn_child_is_marked_with_its_role() {
+        let dir = turn_dir("role");
+        let out = dir.join("seen.txt");
+        let launcher = names_dump_launcher(&dir, &out, &["C3_CHILD", "C3_CHILD_ROLE"]);
+        for (role, want) in [
+            (None, "reviewer"),
+            (Some(crate::engines::ChildRole::Worker), "worker"),
+            (Some(crate::engines::ChildRole::Reviewer), "reviewer"),
+        ] {
+            let _ = std::fs::remove_file(&out);
+            let r = dump_turn(&dir, &launcher, &[], role);
+            assert!(r.started, "{want}: {}", r.stderr);
+            let seen = std::fs::read_to_string(&out).unwrap_or_default();
+            assert!(seen.contains("C3_CHILD=[1]"), "{want}: {seen}");
+            assert!(
+                seen.contains(&format!("C3_CHILD_ROLE=[{want}]")),
+                "{want}: {seen}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // (0.2.16, F03-5) The extra pairs: a host-marker name is dropped unless an engine declared it
+    // as its own configuration (zcode's two provider files pass), the child mark is never changed
+    // (neither C3_CHILD nor its role), any other name passes.
+    #[test]
+    fn extra_env_never_re_adds_a_host_marker_or_changes_the_mark() {
+        for n in ["C3_CHILD", "c3_child", "C3_CHILD_ROLE", "c3_child_role"] {
+            assert!(!extra_env_allowed(n), "{n}");
+        }
+        for n in ["ZCODE_SESSION_ID", "ZCODE_PROJECT_DIR", "CLAUDECODE"] {
+            assert!(
+                c3_core::host::is_host_marker(n),
+                "{n} is expected to be a marker"
+            );
+            assert!(!extra_env_allowed(n), "{n}");
+        }
+        for n in [
+            "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
+            "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+            "C3_TURN_PLAIN",
+        ] {
+            assert!(extra_env_allowed(n), "{n}");
+        }
+
+        let dir = turn_dir("extra");
+        let out = dir.join("seen.txt");
+        let names = [
+            "C3_CHILD",
+            "C3_CHILD_ROLE",
+            "ZCODE_SESSION_ID",
+            "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
+            "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+            "C3_TURN_PLAIN",
+        ];
+        let launcher = names_dump_launcher(&dir, &out, &names);
+        let extra: Vec<(String, String)> = [
+            ("C3_CHILD", "0"),
+            ("C3_CHILD_ROLE", "maintenance"),
+            ("ZCODE_SESSION_ID", "coordinator-session"),
+            ("ZCODE_PERSONAL_PROVIDER_CONFIG_FILE", "personal.json"),
+            ("ZCODE_BUILTIN_PROVIDER_CONFIG_FILE", "builtin.json"),
+            ("C3_TURN_PLAIN", "plain"),
+        ]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let r = dump_turn(&dir, &launcher, &extra, None);
+        assert!(r.started, "{}", r.stderr);
+        let seen = std::fs::read_to_string(&out).unwrap_or_default();
+        for want in [
+            "C3_CHILD=[1]",
+            "C3_CHILD_ROLE=[reviewer]",
+            "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE=[personal.json]",
+            "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE=[builtin.json]",
+            "C3_TURN_PLAIN=[plain]",
+        ] {
+            assert!(seen.lines().any(|l| l.trim() == want), "{want}: {seen}");
+        }
+        assert!(!seen.contains("coordinator-session"), "{seen}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

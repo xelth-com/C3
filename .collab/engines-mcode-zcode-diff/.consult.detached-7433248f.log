@@ -1,0 +1,182 @@
+codex-consult: detached run 7433248f (detach id 7433248f-f1a6-4953-a8d7-0906a598d255) - pid 3720 on LAPTOP-9SGIHQ03, started 2026-12-08T12:39:30+01:00; status file C:\Users\Dmytro\C3\.collab\engines-mcode-zcode-diff\.consult.detached-7433248f.status.json
+Panel fa664dfd: 2 of 24 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id fa664dfd-8b13-49e9-96f6-f54b1f46a9dc)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 openai :: gpt-6.2-astra - skipped: weekly window 98 % used, resets 2026-12-10T11:48:49+01:00
+  #2 openai :: gpt-6.2-sol - skipped: weekly window 98 % used, resets 2026-12-10T11:48:49+01:00
+  #3 zai :: GLM-5.4 [zcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #4 zai :: GLM-5.3-Flash [zcode] - not picked: panel size 2
+  #5 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #6 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 2
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - not picked: panel size 2
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #10 meta :: muse-spark-1.3-contributor [muse] - member, n=1, handoff 02, required
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - member, n=2, handoff 03, required
+  #13 mistral :: mistral-large-4 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - not picked: panel size 2
+  #15 minimax :: MiniMax-M4 [mcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: panel size 2
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: on request only
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+Routing: routed by the ratings - size 2 (-PanelSize); seed f0a8bd74784c (nonce 2026-12-08 from date); exploration 0.2 per slot
+  eligible: #4 zai :: GLM-5.3-Flash [zcode] (lab zhipu by vendor; score 1.125 neutral), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.841 purpose of 9), #8 kimi :: kimi-code/k3.1-pro [kimi] (lab moonshot by vendor; score 1.125 neutral), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.875 purpose of 12; required), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.913 purpose of 18; required), #14 mistral :: deepseek-v4-1-flash-1017 [vibe] (lab deepseek by vendor; score 1.125 neutral), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral)
+  picked  : 1. #10 meta :: muse-spark-1.3-contributor [muse] (required), 2. #12 grok :: grok-4.7 [grok] (required)
+  required: meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok]
+Concurrency: at once - endpoint groups: meta x1, grok x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+Range: 3675f88..ce45631 - the range changes 43 files, 4392 lines (4354 insertions, 38 deletions)
+  panel member 1 of 2 finished: meta :: muse-spark-1.3-contributor [muse] - usable reply (146.4 s)
+  panel member 2 of 2 finished: grok :: grok-4.7 [grok] - usable reply (541.7 s)
+
+=== panel fa664dfd member 1 of 2: meta :: muse-spark-1.3-contributor [muse] (roster #10) ===
+codex-consult: usable reply - meta :: muse-spark-1.3-contributor [muse], mode new, thread 01a25573-e070-7592-bdfe-88f33b86bec4 (source: events), wall 132.1 s
+warning    : muse: warning: rules file at \\?\C:\Users\Dmytro\C3\AGENTS.md exists, but the workspace is untrusted, so it is skipped for this session; restart with --trust-workspace to load project rules
+warning    : muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+verdict    : HOLD - No read-only bypass proven, but the secret-bearing temp file lacks a Windows ACL and the hook filter can drop real content; fix those before accepting the release as-is.
+findings   : 0 blocker, 1 major, 1 minor, 1 note -> F02-1..F02-3 in findings.json
+reply file : C:\Users\Dmytro\C3\.collab\engines-mcode-zcode-diff\handoffs\02-muse-diff-review-meta.md
+reply json : C:\Users\Dmytro\C3\.collab\engines-mcode-zcode-diff\handoffs\02-muse-diff-review-meta.reply.json
+events file: C:\Users\Dmytro\C3\.collab\engines-mcode-zcode-diff\handoffs\02-muse-diff-review-meta.events.jsonl
+
+## Q1 Read-only
+Both engines run every turn with cwd = the run throwaway worktree and refuse otherwise (`is_throwaway_worktree` guard in `mcode.rs:196`, `zcode.rs:268`; `McodeEngine`/`ZcodeEngine` set `cwd: &self.cwd`). Flags: mcode per-turn `--config` locks `tools: [read, grep, glob]`, `builtinTools: []`, askUser/memory/skills/mavis/delegation/webSearch off (`render_mcode_ro_yaml:56`) plus `--cwd`; zcode `--mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill` plus `--cwd`. If a CLI ignores its flag, what remains is the throwaway worktree plus the orchestrator `tree_check` second guard (same pattern as kimi, which has no flag at all). No shell tool is offered by either config; residual risk is a CLI that both ignores its flag and escapes cwd (e.g. `../` writes) up to tree_check.
+
+## Q2 Credentials
+mcode writes no key value: `${MINIMAX_API_KEY}` symbolic interpolation only (`mcode.rs:56-64`); key travels in process env. zcode writes the raw `ZAI_API_KEY` into the temp provider JSON (`apiKey`, `zcode.rs:118-130`) at `%TEMP%/c3-zcode-prov-*.json`, mode `0o600` on Unix only, removed by `Drop` on success/failure/timeout/kill paths (guard outlives the early killed-return). Not seen in argv, events path, stderr error helpers (one-line skips), or ledger scrub names. Finding #1 is the Windows ACL gap; also confirm handoff/ledger redaction of the echoed config path contents (not read here).
+
+## Q3 extra_env vs scrub
+`run_turn` scrubs host markers/test vars then applies `extra_env` except `C3_CHILD` (`subprocess.rs:627-633`); `scrub_host_markers` always sets `C3_CHILD=1` (`engines/mod.rs:53-62`). zcode passes only two `ZCODE_*_CONFIG_FILE` paths (temp file + optional builtin path). Roster model/effort shape file *content*, not env names; `ZAI_API_KEY` value never becomes an env var. `ZCODE_` is itself a host prefix (`host.rs:152-160`), so the mechanism deliberately re-adds that prefix with a benign path value. Edge: `resolve_zcode_builtin_config` re-exports a host-derived `ZCODE_BUILTIN_...` path from the parent env (read before scrub) — a path, not a session id, but technically host-derived.
+
+## Q4 Quota
+`minimax-remains` GETs `https://api.minimax.io/v1/token_plan/remains` with `Bearer`, `redirects(0)`, 10 s timeout; `remaining%` maps to `used=(100-rem)/100`, per-window `start/end` epoch-ms periods, cache 300 s, reset-past windows dropped (`budget/mod.rs:961-1110`). 401/429/5xx/malformed give no window (finding #3). `is_zai` now matches native `zcode` plus `api.z.ai` endpoints; `is_minimax` matches `mcode` plus `api.minimax.io` — one lab sharing one plan, as claimed. The `zai [zcode]` row at 5h 100% `available` and roster-selected is *not* a defect of this commit: only `TOKENS_LIMIT` yields a `5h` window, reserve hold applies to long (>=24 h) windows only, and the 5h window is exempt — same rule that holds `wk 98%` but not `5h 100%`. A full 5h window penalizes routing weight but stays selectable; making it unavailable needs a policy change, not a fix release.
+
+## Q5 Stream parsing
+Session: first non-empty id, whitespace rejected; resume mismatch fails with candidate kept. Tool count: mcode dedupes ids, anon ticks counted (`mcode.rs:466-587`); zcode counts distinct `toolCallId` or anon `started` (`zcode.rs:549-650`). Zero-tool guard fires on primary review purposes only. Exit mapping: mcode 6=timeout/7=capability else message class; zcode non-zero/stale `resultType`/error text. Salvage keeps post-last-tool text on kill. Hook filter over-drops (finding #2).
+
+## Q6 Registration
+`EngineKind::Mcode/Zcode` capabilities, `engine_token`, file prefixes and `plan_*` argv covered in `c3-core/engine.rs`; budget predicates and providers rows added per brief. I did not exhaust every `match engine` in orchestrate/telemetry/work files (no shell/diff), so an unhandled wildcard arm remains unproven — see RC1.
+
+## Q7 Tests
+Unit fixtures cover ok/tools/usage/malformed/resume/salvage/temp-drop/BOM and argv wrapping; CLI suites use fake launchers. Not exercised: CLI ignoring its read-only flag, Windows temp ACL, kill-path file removal under real kill, hook+content lines, 401/429 quota mapping, cross-plan budget sharing, full-5h routing/selection.
+
+## Requested checks
+RC1 (read-only, budget 10 min): `grep -rn 'EngineKind::' crates/c3/src/consult crates/c3/src/telemetry crates/c3/src/maintain crates/c3/src/work | grep -i 'mcode\|zcode\|_ =>'`, confirm no wildcard gives them codex behavior. RC2 (read-only, 10 min): Windows `icacls` on live `c3-zcode-prov-*.json` before Drop. RC3 (read-only, 10 min): feed hook+content fixture through `read_zcode_events`.
+
+### Findings
+
+- **F02-1** [major] `crates/c3/src/engines/zcode.rs:152` - The ephemeral Z.ai provider config writes the raw ZAI_API_KEY value to a temp file, with a restrictive mode set only on Unix; on Windows the file inherits the temp directory ACL until Drop. Trigger: ZAI_API_KEY set in the coordinator environment and a zcode review turn runs on Windows with another local user able to read %TEMP%. Evidence: read-code: build_zcode_personal_config_json embeds zai_api_key as config.access.apiKey; TempZcodeProviderConfig::create writes it to temp_dir and chmods 0o600 only under #[cfg(unix)]. Drop removes the file on every return path (killed branches return while the guard is still live). Verify: Run one zcode turn on Windows with ZAI_API_KEY set, inspect the temp file ACL before Drop with icacls, and confirm only the owner can read it. Remedy: Set a Windows owner-only ACL (or DPAPI/encrypted write) on the temp provider file, or pass the key by descriptor instead of a readable file; add a test asserting non-admin readability fails on Windows.
+- **F02-2** [minor] `crates/c3/src/engines/zcode.rs:593` - The zcode stream reader and salvage skip every session.updated record carrying hookEventName, even if that record also carries assistant content, so a hook-annotated answer chunk is silently dropped from reply, tool-guard and salvage text. Trigger: zcode emits session.updated with both hookEventName and a content/response field on a turn that otherwise succeeds. Evidence: read-code: read_zcode_events only appends content when hookEventName is absent; zcode_salvage and zcode_turn_salvage apply the same skip. A hook stderr/events line is therefore indistinguishable from a content line that happens to carry the marker. Verify: Feed a synthetic stream with a hookEventName line carrying content through read_zcode_events and confirm the content is kept or the drop is documented. Remedy: Filter on hook record type rather than presence of the marker (e.g. skip only when there is no content field, or match the documented hook payload shape), and add a fixture with a hookEventName+content line.
+- **F02-3** [note] `crates/c3/src/budget/mod.rs:1002` - Quota failures are silent: minimax/zai/kimi GET helpers return None on 401/429/5xx/redirect/malformed JSON, leaving no window, so a revoked key or throttled quota endpoint reads as no data and falls through to snapshot rather than an auth/quota failure. Trigger: MINIMAX_API_KEY revoked (401) or quota endpoint 429/5xx during providers/router draw. Evidence: read-code: minimax_get/zai_get/kimi_get use redirects(0) with Bearer header and map every non-2xx to None; parse_minimax returns empty on base_resp.status_code != 0 or unparseable body; plan_windows then tries the next source. Verify: Point the minimax endpoint at a 401 stub and confirm providers names auth failure rather than silently showing a snapshot. Remedy: Distinguish auth (401/403) from no-data: surface an auth-failed window or health note instead of silent fallthrough, keeping the key out of the message.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+No read-only bypass proven, but the secret-bearing temp file lacks a Windows ACL and the hook filter can drop real content; fix those before accepting the release as-is.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- Every match on EngineKind outside c3-core/engine.rs handles Mcode/Zcode explicitly (orchestrate secondary/tree/render, consult args, telemetry classes, maintain engine, work mod) - diff-wide grep not run in this read-only session.
+- Ledger, handoff and events files never carry the Z.ai key or the temp provider file contents - redaction paths not read.
+- Throwaway worktree lifecycle (creation, staging, removal on success/failure/timeout/kill) and tree_check enforcement for mcode/zcode turns - worktree.rs and orchestration not fully read.
+- providers availability verdicts for mcode/zcode (signed-in vs 401 vs quota-full mapping) - providers.rs rows not fully read.
+
+### First-run checklist (observable)
+
+_(none)_
+
+=== panel fa664dfd member 2 of 2: grok :: grok-4.7 [grok] (roster #12) ===
+codex-consult: usable reply - grok :: grok-4.7 [grok], mode new, thread 01a25573-e5d1-7751-9e6f-abe6db380116 (source: events), wall 529.6 s
+verdict    : HOLD - Worktree isolation is real, but a 100% z.ai window stays the default seat and the Z.ai key is written to a temp file a killed process does not delete.
+findings   : 0 blocker, 3 major, 1 minor, 1 note -> F03-1..F03-5 in findings.json
+reply file : C:\Users\Dmytro\C3\.collab\engines-mcode-zcode-diff\handoffs\03-grok-diff-review-grok.md
+reply json : C:\Users\Dmytro\C3\.collab\engines-mcode-zcode-diff\handoffs\03-grok-diff-review-grok.reply.json
+events file: C:\Users\Dmytro\C3\.collab\engines-mcode-zcode-diff\handoffs\03-grok-diff-review-grok.events.jsonl
+
+**Q1.** Every turn kind calls `run_detailed` and refuses to start unless `cwd` is a throwaway worktree (`mcode.rs` 196, `zcode.rs` 268). mcode's allowlist is the `--config` YAML only (`tools: [read, grep, glob]`, builtins and skills off) plus `--no-ptc`. Argv also sends `--permission smart` (`engine.rs` 1598), which names no denylist. zcode's lock is argv `--mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill`, so any tool not named still runs. If the CLI ignores the lock, a worktree write fails the run. A shell write in the live checkout is only a warning (`tree.rs` 145); the reply stays usable. Finding #3.
+
+**Q2.** mcode writes the text `${MINIMAX_API_KEY}`, and the key value is absent from argv. zcode writes the `ZAI_API_KEY` value into `apiKey` in `%TEMP%\c3-zcode-prov-<uuid>.json` (`zcode.rs` 127). The child receives the path only. `Drop` deletes the file when the function returns, including a child timeout. Killing `c3` skips `Drop`, so the file outlives the run. Unix applies mode `0600` after the write; Windows sets no DACL. stderr is stored with no redaction. Finding #2.
+
+**Q3.** `extra_env` is applied after the host-marker scrub and may set any name except `C3_CHILD` (`subprocess.rs` 629). zcode points `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE` at the new file and may copy `ZCODE_BUILTIN_PROVIDER_CONFIG_FILE` from the parent. `ZCODE_SESSION_ID` and `ZCODE_PROJECT_DIR` stay removed; the CLI test checks the session id. Model and effort are JSON strings, not env names. Roster text cannot add a marker. Finding #5.
+
+**Q4.** The remains call is HTTPS, no redirects, key only in the bearer header. 401, 429, 5xx, bad JSON, and a nonzero `base_resp.status_code` produce no windows and drop a stale cache, so the seat is unpenalized. Remaining percent is inverted (98 left becomes 2% used). Resets are epoch milliseconds in UTC, shown in local time. Cache is 300s. `is_zai` matches every `zcode` engine (`budget/mod.rs` 390); `percentage` is the used share. At 100% the verdict stays `available`: the multiplier floors at 0.25, a 5-hour window skips the reserve, and the 98% block is only the codex health path (`providers.rs` 2255 leaves the verdict alone). That is the live default. A window at or above 98% with the reset still ahead should be unavailable until then. Findings #1 and #4. A set `MINIMAX_API_KEY` marks mcode signed in with no probe, so the claude 401 leaves mcode up.
+
+**Q5.** The session id is `sessionId`, then the id on `exec.completed` or `result`. Tool calls are distinct ids, not `toolCallCount` (0 in the tools fixture after a real Grep). The zero-tool guard runs only on a successful primary review turn. The answer is the result text, else text after the last tool. Quota and auth come from `provider_failure_class` on that text; mcode also maps exits 6 and 7, zcode does not. A kill keeps the salvage and a candidate session. Content is dropped only when `hookEventName` is set, and tools are counted first. Fixture lines have no hook field. A hook line that is also the only copy of the answer is unproven.
+
+**Q6.** No wrong wildcard. `plan`, the primary runner, and both secondary runners name `mcode` and `zcode` before `_`. The prompt-via default is stdin, which mcode uses. Maintenance's default is record-only, not a codex update.
+
+**Q7.** The Windows fakes cover the flags, the symbolic mcode config, deletion of the zcode file after a clean return, session scrub, resume, read-insist, and a failing worktree write. They never start the real CLIs, never kill the parent, never write the live tree, and never send 401/429, a full window, or a hook event.
+
+The shell was off, so this is the working tree rather than `git diff 3675f88..ce45631`. `worktree.rs` and most other files in the 43-path range were not read line by line.
+
+## Requested checks
+
+RC1. Directory `C:\Users\Dmytro\C3`, permission workspace-write. Run a zcode consult on a fake that sleeps, kill that `c3`, and read `%TEMP%\c3-zcode-prov-*.json`. Finding #2 holds if `apiKey` is still the `ZAI_API_KEY` value. Budget 3 minutes.
+
+RC2. Same file while the process lives, permission read-only. Run `icacls` on it. Finding #2 holds if anyone other than the user, Administrators, and SYSTEM can read it. Budget 1 minute.
+
+### Findings
+
+- **F03-1** [major] `crates/c3/src/budget/mod.rs:101`, `crates/c3/src/budget/mod.rs:390`, `crates/c3/src/providers.rs:2255` - A native zcode seat whose z.ai 5-hour window is 100% used stays available and can be the roster default. is_zai matches every zcode engine, the quota cell shows used share, and budget_multiplier only floors at 0.25. The 98% block used for openai is not applied to these budget windows, and a 5-hour window is exempt from reserve hold. Trigger: c3 providers with a fresh z.ai TOKENS_LIMIT percentage of 100 and reset still ahead, roster default zai :: GLM-5.4 [zcode]. Evidence: read-code: is_zai is engine == zcode or host api.z.ai. zai_window sets used_ratio to percentage/100.; read-code: The multiplier is clamped to ROUTING_BUDGET_MIN 0.25. reserve_hold applies only to long windows (period >= 24h).; read-code: The QUOTA cell is filled from plan_windows and the comment says the verdict stays available. QUOTA_BLOCK_PERCENT 98 is the codex health path, and budget has no call to window_blocks.; inferred: The brief's live providers row is available with 5h 100% and would select zai [zcode], which matches this code. Verify: With the live roster, run c3 providers and confirm the zai [zcode] verdict stays available while QUOTA reads 5h 100%. Remedy: When any non-stale budget window has used_ratio >= 0.98 and resets_at still ahead, mark that seat unavailable until the reset, including the 5-hour window.
+- **F03-2** [major] `crates/c3/src/engines/zcode.rs:127`, `crates/c3/src/engines/zcode.rs:177` - When ZAI_API_KEY is set, its value is written into apiKey in a temp JSON file. Drop removes it only if run_detailed returns. A killed c3 process leaves c3-zcode-prov-*.json in the user temp directory. On Windows the file never gets an owner-only DACL; on Unix mode 0600 is applied after the bytes are already in the directory. stderr is copied into the failure message with no redaction. Trigger: A zcode turn with ZAI_API_KEY set, then the c3 process is killed, or any local process reads the temp file during the turn. Evidence: read-code: build_zcode_personal_config_json puts the key in config.access.apiKey. The path is passed via extra_env. Drop only calls remove_file. chmod 0600 is cfg(unix) and runs after write_text_atomic.; read-code: The suite asserts the file is gone after a successful return. It does not kill the parent or check the DACL.; inferred: Drop does not run when the process is killed, so the file outlives that run. Verify: RC1 and RC2. Remedy: Create the file with an owner-only ACL before writing the key, record the path for c3 doctor to delete after a crash, and strip apiKey values from stderr before the ledger.
+- **F03-3** [major] `crates/c3-core/src/engine.rs:1598`, `crates/c3/src/consult/orchestrate/tree.rs:145` - If the CLI ignores the tool lock, a shell can still change the live checkout and the run stays usable. mcode's allowlist is only in the side YAML; argv sends --permission smart and does not deny a shell. zcode's argv denylist omits any tool name other than Write, Edit, Bash, TodoWrite, and Skill. Live-tree changes of a worktree reviewer are warnings only. Trigger: The real CLI does not honor --config or --disallowed-tools, and a tool writes a path outside the throwaway worktree. Evidence: read-code: plan_mcode appends --permission smart and --no-ptc. plan_zcode passes one --disallowed-tools list.; read-code: mcode and zcode are not write-disabled, so a worktree change fails. with_live_tree_warnings adds live-tree changes as warnings and does not fail a clean worktree.; read-code: The rogue-write tests write a file in the fake's cwd (the worktree) and expect failure. They do not write the live checkout. Verify: Point a fake at the live repo and write one file there during a consult; the run should be warned and still exit 0. Remedy: Treat a live-checkout change during an mcode or zcode turn as a failed read-only check, and put an explicit tool allowlist on the mcode argv if the CLI accepts one.
+- **F03-4** [minor] `crates/c3/src/budget/mod.rs:991`, `crates/c3/src/providers.rs:3716` - A failed minimax or z.ai quota fetch (401, 429, 5xx) returns no windows and discards a stale cache, so a previously full window stops penalizing the seat. mcode sign-in treats a nonempty MINIMAX_API_KEY as success and never calls the API, so a key the claude route already rejected as 401 still leaves minimax [mcode] signed in. Trigger: token_plan/remains or the z.ai quota URL returns non-200, or MINIMAX_API_KEY is set and invalid. Evidence: read-code: On a stale cache the code fetches; minimax_get returns None unless status < 300; that branch returns an empty Vec.; read-code: get_mcode_sign_in returns ok when MINIMAX_API_KEY is nonempty, before any file or network check. Verify: Point the remains URL at a stub that returns 401 and confirm c3 providers still shows the mcode row available with an empty quota penalty. Remedy: On a failed fetch, keep the last cached body. Surface 401 as an auth mark and 429 as quota, and do not treat a bare env var as a validated sign-in when a recent 401 exists for that key.
+- **F03-5** [note] `crates/c3/src/engines/zcode.rs:307`, `crates/c3/src/engines/subprocess.rs:629` - extra_env can put a host-marker name back. The current zcode caller restores ZCODE_BUILTIN_PROVIDER_CONFIG_FILE from the parent environment. It does not restore ZCODE_SESSION_ID, ZCODE_PROJECT_DIR, or the host's personal config path. The spawn guard blocks only C3_CHILD. Trigger: The parent process has ZCODE_BUILTIN_PROVIDER_CONFIG_FILE set, which a live Z Code session exports. Evidence: read-code: After scrub_host_markers, every extra_env pair is applied except a name equal to C3_CHILD.; read-code: The builtin path is taken from the parent env when set. is_host_marker is true for ZCODE_BUILTIN_PROVIDER_CONFIG_FILE. The personal path is a new temp file.; read-code: The test asserts ZCODE_SESSION_ID is absent and the personal-config name is present. It does not set the builtin variable. Verify: Export ZCODE_BUILTIN_PROVIDER_CONFIG_FILE and ZCODE_SESSION_ID, run the fake zcode consult, and confirm the child env list contains the builtin name and omits the session id. Remedy: Allow extra_env to set only ZCODE_PERSONAL_PROVIDER_CONFIG_FILE and ZCODE_BUILTIN_PROVIDER_CONFIG_FILE, and prefer the launcher-relative builtin file over the parent value.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+Worktree isolation is real, but a 100% z.ai window stays the default seat and the Z.ai key is written to a temp file a killed process does not delete.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- The real mcode 0.8.5 and zcode 0.18.3 binaries honor --config, --no-ptc, --permission smart, and --disallowed-tools. Only fakes were in the tests.
+- A killed c3 process actually leaves the key file, and the Windows DACL of that file. Both are inferred from Drop and the missing chmod.
+- A live zcode stdout line carries hookEventName on an assistant message.
+- The live MiniMax remains body uses remaining percent and epoch milliseconds. The unit test assumes that; no live body was read.
+- Whether the working tree contains commits after ce45631. The shell was disabled, so the range was not diffed.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel fa664dfd: 2 of 24 entries ran (asked 2, started 2, usable 2; wall clock 541.8 s; at once)
+  openai :: gpt-6.2-astra                        skipped  weekly window 98 % used, resets 2026-12-10T11:48:49+01:00
+  openai :: gpt-6.2-sol                          skipped  weekly window 98 % used, resets 2026-12-10T11:48:49+01:00
+  zai :: GLM-5.4 [zcode]                         skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  gemini :: gemini-4-neon-high [agy]             skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  meta :: muse-spark-1.3-contributor [muse]      HOLD     0 blocker, 1 major, 1 minor, 1 note  prior: none  132.1 s  handoffs/02-muse-diff-review-meta.md
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  grok :: grok-4.7 [grok]                        HOLD     0 blocker, 3 major, 1 minor, 1 note  prior: none  529.6 s  handoffs/03-grok-diff-review-grok.md
+  mistral :: mistral-large-4 [vibe]              skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  minimax :: MiniMax-M4 [mcode]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  on request only
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  not picked (panel size 2): zai :: GLM-5.3-Flash [zcode], gemini :: gemini-4-hydrogen-high [agy], kimi :: kimi-code/k3.1-pro [kimi], mistral :: deepseek-v4-1-flash-1017 [vibe], minimax :: MiniMax-M3.1-Flash [mcode], alibaba-claude :: deepseek-v4.1-flash-1017 [claude]

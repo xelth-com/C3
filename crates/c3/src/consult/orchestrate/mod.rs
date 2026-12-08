@@ -832,9 +832,17 @@ fn resolve_preflight(
         .strip_prefix("not checked - `codex login status` was skipped: ")
         .map(|why| format!("a launcher probe was skipped: {why}"));
     let mut v = verdict_with_credential(id, health.as_ref(), cred, false);
-    // (wave 29b, E5) a usage limit on another route of the roster entry's plan refuses the run too
+    // (wave 29b, E5) a usage limit on another route of the roster entry's plan refuses the run too;
+    // (0.2.16, F03-1) so does a live quota window of its budget group at 98 % or more
     if let Some(pc) = plan {
-        if pc.roster.exists && (!pc.entry.plan.is_empty() || !pc.entry.plan_caps.is_empty()) {
+        if pc.roster.exists
+            && (!pc.entry.plan.is_empty()
+                || !pc.entry.plan_caps.is_empty()
+                || !matches!(
+                    crate::budget::budget_key(pc.entry).as_str(),
+                    "" | "openai-account"
+                ))
+        {
             let ctx = providers::Ctx::for_consult(
                 config.clone(),
                 consults,
@@ -1800,6 +1808,8 @@ fn build_context(
                 providers::find_roster_entry(&roster, &identity_provider, &identity_model).cloned();
         } else {
             roster_rule = "walk".into();
+            // (0.2.16) neither the routed bare default nor the standing partner seats a reviewer of
+            // the coordinator's lab on its own (a --model walk names its reviewer: the rule is off).
             let walk_ctx = providers::Ctx::for_consult(
                 config.clone(),
                 providers::read_all_task_consults_health(&collab_root),
@@ -1807,7 +1817,8 @@ fn build_context(
                 launcher.clone(),
                 openai_base_url.clone(),
                 utc_now,
-            );
+            )
+            .with_coordinator_lab(&crate::panel::plan::coordinator_lab(&coordinator));
             if !engine_exe_engine.is_empty() {
                 walk_ctx.seed_engine_launcher(&engine_exe_engine, &engine_exe_launcher);
             }
@@ -1877,6 +1888,9 @@ fn build_context(
                 );
                 if !walk.error.is_empty() {
                     return Err((walk.error, 1));
+                }
+                if !walk.note.is_empty() {
+                    println!("{}", walk.note);
                 }
                 roster_skipped = walk.skipped;
                 walk.entry.expect("an available walk has an entry")
@@ -4318,6 +4332,9 @@ fn run_live(mut ctx: Context) -> i32 {
     let _ = store.write_pending(&pending, &rec);
 
     // muse takes its prompt through `--prompt-file`: write it (UTF-8, no BOM) before launch.
+    // (0.2.16, W2a-9) the guard removes it when this run returns - after the last secondary turn,
+    // and on every refusal, error return or panic in between.
+    let _prompt_guard = secondary::TempPromptFile::guard(ctx.prompt_file.clone());
     if let Some(pf) = &ctx.prompt_file {
         if let Err(e) = c3_core::store::write_text_atomic(pf, ctx.prompt_text.as_bytes()) {
             let _ = std::fs::remove_file(store_pending_path(&store, &pending));

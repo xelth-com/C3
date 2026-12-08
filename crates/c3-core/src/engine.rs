@@ -200,8 +200,8 @@ pub fn capabilities(kind: EngineKind) -> Capabilities {
             prompt_delivery: PromptDelivery::PromptFile,
             schema_transport: vec![SchemaTransport::PromptOnly],
             effort_vocabulary: "vibe",
-            // --disabled-tools write_file --disabled-tools edit --disabled-tools ask_user_question
-            // + throwaway worktree and tree_check enforcement.
+            // (0.2.16) --enabled-tools read_file --approval-policy ask (no --trust) + the child
+            // environment (MCP, connectors, sub-agents off) + throwaway worktree and tree_check.
             sandbox: true,
             file_prefix: "vibe",
         },
@@ -1502,11 +1502,24 @@ impl SubprocessEngine {
         })
     }
 
+    /// (C3 0.2.16) The only tools a Mistral Vibe reviewer turn is given (`--enabled-tools`, an
+    /// allow list: in headless mode Vibe 3.2.1 denies every builtin the list does not name).
+    /// `read_file` reads a file and, given a directory, lists its entries; Vibe 3.2.1 has no
+    /// separate search tool (its search runs through `bash`, which stays denied). No shell,
+    /// write/edit, web, sub-agent, MCP, skill or ask-user tool.
+    pub const VIBE_ENABLED_TOOLS: [&'static str; 1] = ["read_file"];
+
     /// (C3) Build argv for a Mistral Vibe CLI headless reviewer turn:
-    /// `vibe --prompt-file <path> --output streaming --auto-approve --trust` with write tools
-    /// disabled (`write_file`, `edit`, `ask_user_question`). On `Mode::New` only, passes `--model`
-    /// and `--thinking`; on `Mode::Resume`, passes `--resume <thread>`. The runtime engine adapter
-    /// appends `--output-dir <dir>` per turn to collect `export.json` token usage. No fork.
+    /// `vibe --prompt-file <path> --output streaming --approval-policy ask --enabled-tools read_file`.
+    /// (0.2.16) The tools are an allow list ([`Self::VIBE_ENABLED_TOOLS`]); `--approval-policy ask`
+    /// (never `--auto-approve`, which also overrides the operator's `default_approval_policy`)
+    /// keeps Vibe's per-call resolver in force, and a headless run denies every call that would
+    /// need an approval (a read outside the worktree, a sensitive file such as `.env`). There is no
+    /// `--trust`: the reviewed revision's `.vibe/` (config, hooks, tools, plugins) is ignored.
+    /// On `Mode::New` only, passes `--model` and `--thinking`; on `Mode::Resume`, passes
+    /// `--resume <thread>`. The runtime engine adapter appends `--output-dir <dir>` per turn to
+    /// collect `export.json` token usage and gives the child its environment (MCP, connectors,
+    /// sub-agents and background processes off). No fork.
     fn plan_vibe(&self, r: &Request) -> Result<Argv, EngineError> {
         if let Mode::Fork { .. } = r.mode {
             return Err(EngineError::UnsupportedMode {
@@ -1526,15 +1539,13 @@ impl SubprocessEngine {
             prompt_file.to_string_lossy().into_owned(),
             "--output".into(),
             "streaming".into(),
-            "--auto-approve".into(),
-            "--trust".into(),
-            "--disabled-tools".into(),
-            "write_file".into(),
-            "--disabled-tools".into(),
-            "edit".into(),
-            "--disabled-tools".into(),
-            "ask_user_question".into(),
+            "--approval-policy".into(),
+            "ask".into(),
         ];
+        for tool in Self::VIBE_ENABLED_TOOLS {
+            a.push("--enabled-tools".into());
+            a.push(tool.into());
+        }
         match &r.mode {
             Mode::New => {
                 a.push("--model".into());
@@ -2202,8 +2213,8 @@ mod tests {
         assert!(cmd.contains("--output streaming"), "{cmd}");
         assert!(cmd.contains("--model mistral-large-4"), "{cmd}");
         assert!(cmd.contains("--thinking high"), "{cmd}");
-        assert!(cmd.contains("--disabled-tools write_file"), "{cmd}");
-        assert!(cmd.contains("--disabled-tools edit"), "{cmd}");
+        assert!(cmd.contains("--approval-policy ask"), "{cmd}");
+        assert!(cmd.contains("--enabled-tools read_file"), "{cmd}");
 
         r.mode = Mode::Resume {
             thread: "a3f84518-286a-6622-fa12-fbb16cafc223".into(),
@@ -2216,6 +2227,10 @@ mod tests {
         );
         assert!(!resume_cmd.contains("--model "), "{resume_cmd}");
         assert!(!resume_cmd.contains("--thinking "), "{resume_cmd}");
+        assert!(
+            resume_cmd.contains("--approval-policy ask --enabled-tools read_file"),
+            "{resume_cmd}"
+        );
 
         r.mode = Mode::Fork {
             thread: "a3f84518-286a-6622-fa12-fbb16cafc223".into(),
@@ -2231,6 +2246,55 @@ mod tests {
                 mode: "fork",
             }
         );
+    }
+
+    /// (0.2.16, W2a-1/W2a-2) A vibe reviewer turn is read-only by an ALLOW list: exactly one
+    /// `--enabled-tools` per tool of `VIBE_ENABLED_TOOLS` (only `read_file`), the `ask` approval
+    /// policy, and none of the 0.2.15 flags - no `--auto-approve` (it bypassed the per-call
+    /// resolver: shell and MCP calls ran unasked), no `--trust` (it loaded the reviewed revision's
+    /// `.vibe/` hooks and MCP servers), no `--disabled-tools` deny list.
+    #[test]
+    fn vibe_argv_is_an_allow_list_without_trust_or_auto_approve() {
+        assert_eq!(SubprocessEngine::VIBE_ENABLED_TOOLS, ["read_file"]);
+        let mut r = base_request();
+        r.engine = EngineKind::Vibe;
+        r.model = "mistral-large-4".into();
+        r.prompt_file = Some(PathBuf::from("/tmp/vibe-prompt.txt"));
+        for mode in [
+            Mode::New,
+            Mode::Resume {
+                thread: "a3f84518-286a-6622-fa12-fbb16cafc223".into(),
+                lineage: r.lineage(),
+            },
+        ] {
+            r.mode = mode;
+            let argv = subprocess_argv(EngineKind::Vibe, &r);
+            let a = &argv.args;
+            for banned in [
+                "--auto-approve",
+                "--yolo",
+                "--trust",
+                "--disabled-tools",
+                "--smart-approve",
+                "--agent",
+                "--add-dir",
+                "--worktree",
+            ] {
+                assert!(!a.iter().any(|x| x == banned), "{banned} in {a:?}");
+            }
+            let enabled: Vec<&str> = a
+                .windows(2)
+                .filter(|w| w[0] == "--enabled-tools")
+                .map(|w| w[1].as_str())
+                .collect();
+            assert_eq!(enabled, vec!["read_file"], "{a:?}");
+            let policy: Vec<&str> = a
+                .windows(2)
+                .filter(|w| w[0] == "--approval-policy")
+                .map(|w| w[1].as_str())
+                .collect();
+            assert_eq!(policy, vec!["ask"], "{a:?}");
+        }
     }
 
     #[test]

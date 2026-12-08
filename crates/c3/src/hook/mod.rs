@@ -136,9 +136,59 @@ pub const MCODE_WAITING_NOTICE: &str = "waiting rule (MiniMax Code): prefer runn
 
 /// The visible note printed where a detached run begins when the caller's Windows Job object
 /// forbade `CREATE_BREAKAWAY_FROM_JOB`: the child stays in that Job and ends when it closes.
-/// `None` when breakaway succeeded (or there is no Job), so nothing is printed.
+/// `None` when breakaway succeeded (or there is no Job), so nothing is printed. (0.2.16, W1-6) It
+/// names the measurement and both ways the Job may close: a Job that belongs to the launching
+/// command ends the run when that command returns, an app-level Job when the host closes it.
 pub fn breakaway_denied_note(denied: bool) -> Option<&'static str> {
-    denied.then_some("note: this shell's Job object forbids breakaway - the detached run stays in that Job and ends when the Job closes (for example when the host session ends); for long runs prefer a non-detached background command or chain --wait in the same command")
+    denied.then_some("note: job breakaway = denied (measured when this run started): this shell's Job object forbids breakaway - the detached run stays in that Job and ends when the Job closes: when this command returns if the Job belongs to the command, otherwise when the host closes it (for example when the session ends); for long runs prefer a non-detached background command or chain --wait in the same command")
+}
+
+/// (0.2.16, W1-6) The Windows detach notices that state the spawn's Job breakaway: `(host, the
+/// claim in its notice, the text when breakaway succeeded, the text when it was denied)`. The
+/// notice printed where a detached run begins carries the MEASURED outcome
+/// ([`measured_waiting_notice`]), never a claim the spawn contradicted.
+#[cfg(windows)]
+const BREAKAWAY_CLAIMS: &[(&str, &str, &str, &str)] = &[
+    (
+        "qwen-code",
+        "survives this command's exit (Windows Job breakaway succeeds) but sends",
+        "survives this command's exit (job breakaway = yes, measured when it started) but sends",
+        "stays in this shell's Job (job breakaway = denied, measured when it started), ends when that Job closes, and sends",
+    ),
+    (
+        "mcode",
+        "survives this command's exit (measured on Windows: breakaway succeeds and the shell tool's process tree is not killed when the command returns) but is",
+        "survives this command's exit (job breakaway = yes, measured when it started; the shell tool's process tree is not killed when the command returns) but is",
+        "stays in this shell's Job (job breakaway = denied, measured when it started) and ends when that Job closes; it is",
+    ),
+    (
+        "grok",
+        "(Windows: breakaway is denied, and this command's kill-on-close Job stays open after the command returns) but is not that command, so nothing wakes you when it finishes, and it ends when that Job closes:",
+        "(job breakaway = yes, measured when it started: it runs outside this command's kill-on-close Job) but is not that command, so nothing wakes you when it finishes:",
+        "(job breakaway = denied, measured when it started, and this command's kill-on-close Job stays open after the command returns) but is not that command, so nothing wakes you when it finishes, and it ends when that Job closes:",
+    ),
+    (
+        "vibe",
+        "(Windows: breakaway is denied, and this command's kill-on-close Job stays open after the command returns) but is not that background process, so nothing wakes you when it finishes, and it ends when that Job closes:",
+        "(job breakaway = yes, measured when it started: it runs outside this command's kill-on-close Job) but is not that background process, so nothing wakes you when it finishes:",
+        "(job breakaway = denied, measured when it started, and this command's kill-on-close Job stays open after the command returns) but is not that background process, so nothing wakes you when it finishes, and it ends when that Job closes:",
+    ),
+];
+
+/// (0.2.16, W1-6) The waiting notice printed where a detached run begins (`c3 consult --detach`,
+/// `c3 work --detach`), with the Job breakaway the spawn measured (`breakaway_denied`) in place of
+/// the host notice's own claim ([`BREAKAWAY_CLAIMS`]; Windows). A notice that states nothing about
+/// breakaway, and every notice off Windows (no Job, nothing measured), is [`waiting_notice`].
+pub fn measured_waiting_notice(host: &str, breakaway_denied: bool) -> String {
+    let notice = waiting_notice(host);
+    #[cfg(windows)]
+    if let Some((_, claim, yes, denied)) = BREAKAWAY_CLAIMS.iter().find(|c| c.0 == host) {
+        let measured = if breakaway_denied { denied } else { yes };
+        return notice.replacen(claim, measured, 1);
+    }
+    #[cfg(not(windows))]
+    let _ = breakaway_denied;
+    notice.to_string()
 }
 
 /// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
@@ -226,6 +276,13 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
 pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
     match host {
         HookHost::Auto | HookHost::ClaudeCode => {
+            // (0.2.16, W1-5) a reviewer or worker on the claude engine runs this hook too: inside a
+            // C3 child it prints nothing and touches nothing, like every other host's path - no
+            // coordinator pointer, no maintenance report taken from the coordinator, no detached
+            // maintenance pass started while panel members run
+            if crate::engines::in_c3_child() {
+                return 0;
+            }
             for l in collect_lines(
                 collab_dir,
                 explain_command,
@@ -1281,6 +1338,65 @@ mod tests {
         assert!(MCODE_WAITING_RULE.contains("--status"));
         assert!(!MCODE_WAITING_RULE.contains("ScheduleWakeup"));
         assert!(MCODE_WAITING_RULE.chars().count() <= MAX_LINE_CHARS);
+    }
+
+    // (0.2.16, W1-6) The notice printed where a detached run begins states the breakaway the spawn
+    // MEASURED: a Qwen or MiniMax notice never says "breakaway succeeds" when it was denied, a Grok
+    // or Vibe notice never says "breakaway is denied" when it succeeded; the denied note names both
+    // ways the Job may close. Off Windows nothing is measured and the notice is the host's own.
+    #[test]
+    fn the_detach_notice_states_the_measured_breakaway() {
+        let note = breakaway_denied_note(true).unwrap();
+        assert!(note.contains("job breakaway = denied"), "{note}");
+        assert!(
+            note.contains("when this command returns if the Job belongs to the command"),
+            "{note}"
+        );
+        for host in [
+            "qwen-code",
+            "mcode",
+            "grok",
+            "vibe",
+            "claude-code",
+            "codex",
+            "muse",
+            "kimi-code",
+            "zcode",
+            "antigravity",
+        ] {
+            let yes = measured_waiting_notice(host, false);
+            let denied = measured_waiting_notice(host, true);
+            if cfg!(windows) && matches!(host, "qwen-code" | "mcode" | "grok" | "vibe") {
+                assert!(yes.contains("job breakaway = yes"), "{host}: {yes}");
+                assert!(
+                    denied.contains("job breakaway = denied"),
+                    "{host}: {denied}"
+                );
+                for text in [&yes, &denied] {
+                    assert!(!text.contains("breakaway succeeds"), "{host}: {text}");
+                    assert!(!text.contains("breakaway is denied"), "{host}: {text}");
+                }
+                assert!(
+                    denied.contains("ends when that Job closes"),
+                    "{host}: {denied}"
+                );
+                assert!(!yes.contains("ends when that Job closes"), "{host}: {yes}");
+                // the host's guidance around the claim is kept
+                assert!(yes.starts_with("waiting rule ("), "{host}: {yes}");
+                assert!(
+                    denied.to_ascii_lowercase().contains("do not poll"),
+                    "{host}: {denied}"
+                );
+            } else {
+                assert_eq!(yes, waiting_notice(host), "{host}");
+                assert_eq!(denied, waiting_notice(host), "{host}");
+            }
+        }
+        // every claim the table replaces is in its notice exactly once (a reworded notice fails here)
+        #[cfg(windows)]
+        for (host, claim, _, _) in BREAKAWAY_CLAIMS {
+            assert_eq!(waiting_notice(host).matches(claim).count(), 1, "{host}");
+        }
     }
 
     // (vibe host) The hook input Vibe sends (`cwd`, `source`, `session_id`, ...) read with the

@@ -9,6 +9,12 @@
 #   FAKE_VIBE_ERROR=<text>
 #   FAKE_VIBE_EXIT=<n>
 #   FAKE_VIBE_WRITE=<rel>   (writes to cwd to test throwaway worktree drift failure)
+#   FAKE_VIBE_DENIED=1      (a write the approval policy denied: an effect that read nothing)
+#   FAKE_VIBE_DISCARDED=1   (a discarded assistant draft before the committed answer)
+#   FAKE_VIBE_LATE=1        (a late status update of call_1 after the answer)
+# The log records the variable NAMES of the child's environment, and the VALUES of the Vibe
+# settings the bridge forces (VIBE_ENABLE_*, VIBE_OUTSIDE_WORKDIR, VIBE_BYPASS_TOOL_PERMISSIONS,
+# VIBE_ENABLED_TOOLS) and of C3_CHILD - none of them a secret.
 $ErrorActionPreference = 'Stop'
 $u8 = New-Object System.Text.UTF8Encoding($false)
 $raw = [string]$env:FAKE_VIBE_ARGS
@@ -62,6 +68,8 @@ $resume = Get-Flag '--resume'
 
 if ($env:FAKE_VIBE_ARGV_LOG) {
     $envNames = @(Get-ChildItem Env: | ForEach-Object { $_.Name } | Sort-Object)
+    $settings = [ordered]@{}
+    Get-ChildItem Env: | Where-Object { $_.Name -match '^(VIBE_ENABLE_|VIBE_ENABLED_TOOLS$|VIBE_OUTSIDE_WORKDIR$|VIBE_BYPASS_TOOL_PERMISSIONS$|C3_CHILD$)' } | Sort-Object Name | ForEach-Object { $settings[$_.Name] = $_.Value }
     $rec = [ordered]@{
         kind = $kind
         argv = $argv
@@ -74,6 +82,7 @@ if ($env:FAKE_VIBE_ARGV_LOG) {
         resume = $resume
         git_file = Test-Path -LiteralPath (Join-Path (Get-Location).Path '.git') -PathType Leaf
         env = $envNames
+        settings = $settings
     }
     [IO.File]::AppendAllText($env:FAKE_VIBE_ARGV_LOG, (J $rec) + "`n", $u8)
 }
@@ -119,13 +128,48 @@ for ($i = 1; $i -le $tc; $i++) {
         state = @{ status = 'completed' }
     })))
 }
+if ($env:FAKE_VIBE_DENIED -eq '1') {
+    $lines.Add((J ([ordered]@{
+        id = 'effect-denied'
+        sessionId = $sid
+        generationStatus = 'completed'
+        type = 'effect'
+        title = 'file_system.write_file'
+        toolCallId = 'call_denied'
+        detail = [ordered]@{ toolName = 'file_system.write_file'; kind = 'file_write' }
+        state = [ordered]@{ status = 'failed'; decision = 'skip'; error = @{ code = 'tool_denied'; message = 'Tool execution denied by approval policy' } }
+    })))
+}
+if ($env:FAKE_VIBE_DISCARDED -eq '1') {
+    $lines.Add((J ([ordered]@{
+        id = 'assistant-0'
+        sessionId = $sid
+        generationStatus = 'completed'
+        type = 'message'
+        role = 'assistant'
+        content = @(@{ type = 'text'; text = 'DISCARDED DRAFT' })
+        outcome = [ordered]@{ type = 'discarded'; cause = 'retry' }
+    })))
+}
 $lines.Add((J ([ordered]@{
     id = 'assistant-1'
     sessionId = $sid
+    generationStatus = 'completed'
     type = 'message'
     role = 'assistant'
     content = @(@{ type = 'text'; text = $replyText })
+    outcome = @{ type = 'committed' }
 })))
+if ($env:FAKE_VIBE_LATE -eq '1' -and $tc -ge 1) {
+    $lines.Add((J ([ordered]@{
+        id = 'effect-1'
+        sessionId = $sid
+        type = 'effect'
+        toolCallId = 'call_1'
+        detail = @{ toolName = 'file_system.read_file' }
+        state = @{ status = 'completed' }
+    })))
+}
 
 if ($outDir) {
     New-Item -ItemType Directory -Force $outDir | Out-Null

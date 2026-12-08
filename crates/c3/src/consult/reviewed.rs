@@ -180,11 +180,11 @@ pub fn plan_isolation(
 }
 
 /// Whether the engine's reviewer may run commands (and so `git diff` a range a brief names):
-/// codex and vibe (vibe's `bash` tool stays enabled for search/inspection; agy, muse, claude and
-/// grok have no shell in a consultation, kimi is told not to run any, and the http reviewer
-/// receives only a pack).
+/// codex only (agy, muse, claude, grok, mcode and zcode have no shell in a consultation, vibe has
+/// only `read_file` since 0.2.16, kimi is told not to run any, and the http reviewer receives only
+/// a pack).
 pub fn engine_runs_commands(engine: &str) -> bool {
-    matches!(engine, "codex" | "vibe")
+    engine == "codex"
 }
 
 /// Whether one side of a `a..b` match looks like a git revision rather than prose or code (`0..n`,
@@ -2015,6 +2015,10 @@ mod tests {
         assert!(w.contains("pass -Diff main...topic"), "{w}");
         assert!(range_without_shell_warning("grok", "main...topic", &["main...topic"]).is_none());
         assert!(range_without_shell_warning("codex", "", &["main...topic"]).is_none());
+        // (0.2.16) vibe has no shell any more: a named range needs `--diff` there too
+        assert!(!engine_runs_commands("vibe"));
+        let v = range_without_shell_warning("vibe", "", &["Review git diff main...topic"]).unwrap();
+        assert!(v.contains("the vibe reviewer has no shell"), "{v}");
         assert!(range_without_shell_warning("claude", "", &["nothing here"]).is_none());
         assert!(range_without_shell_warning("claude", "", &["", "HEAD~1..HEAD"]).is_some());
     }

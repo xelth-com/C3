@@ -35,6 +35,15 @@ pub struct MaintainArgs {
 /// Run `c3 maintain`. `--run` runs a pass; otherwise it reports the stored state. Exit 0, except 1
 /// when a pass cannot start (no codex home, or another pass is already running).
 pub fn run(args: MaintainArgs) -> i32 {
+    // (0.2.16, W1-2) a pass, a smoke or a model step updates engine CLIs, edits the roster and runs
+    // `c3 consult` as a maintenance child: inside a reviewer or worker child (or a throwaway reviewer
+    // worktree) only the report and the dry runs are left. C3's own detached pass is a maintenance
+    // child and runs.
+    if (args.run || args.smoke || args.models) && !args.dry_run {
+        if let Some(code) = super::refuse_in_child("c3 maintain") {
+            return code;
+        }
+    }
     if args.smoke {
         maintain::run_smoke_only(args.engines, args.dry_run)
     } else if args.run || args.models {

@@ -60,6 +60,7 @@ fn run_c3_env(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String
     cmd.current_dir(repo)
         .args(args)
         .env_remove("C3_CHILD")
+        .env_remove("C3_CHILD_ROLE")
         .env_remove("C3_STATE_MIGRATE")
         .env("C3_CONFIG", "none");
     for (k, v) in envs {
@@ -1058,6 +1059,7 @@ fn spawn_c3(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> std::process::
     cmd.current_dir(repo)
         .args(args)
         .env_remove("C3_CHILD")
+        .env_remove("C3_CHILD_ROLE")
         .env_remove("C3_STATE_MIGRATE")
         .env("C3_CONFIG", "none")
         .stdout(std::process::Stdio::piped())

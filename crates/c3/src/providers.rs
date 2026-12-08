@@ -124,6 +124,13 @@ pub(crate) struct Ctx {
     engine_launchers: RefCell<HashMap<String, String>>,
     /// (wave 1b, E5) `Get-PlanQuota` per plan for this context's roster, consults and clock.
     plan_cache: RefCell<HashMap<String, PlanQuota>>,
+    /// (0.2.16) The coordinator's lab ([`crate::panel::plan::coordinator_lab`]): the roster walk
+    /// (the standing partner, `c3 providers`' "would select") does not seat a reviewer of it on its
+    /// own. `""` (the default, and every test context) switches the rule off.
+    pub(crate) coordinator_lab: String,
+    /// (0.2.16) The live windows (and the last failed read's class) per budget group, read once
+    /// per context ([`Ctx::budget_verdict`]).
+    budget_cache: RefCell<HashMap<String, (Vec<crate::budget::BudgetWindow>, String)>>,
 }
 
 /// Everything [`run_inner`] computes before it prints, so both the printing path and
@@ -241,6 +248,8 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
         if consult_count != 1 { "s" } else { "" }
     );
 
+    // (0.2.16) "would select" follows the coordinator-lab rule of the bare consult walk
+    let coordinator_lab = providers_coordinator_lab(&roster);
     let ctx = Ctx {
         config,
         consults,
@@ -252,6 +261,8 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
         login_cache: RefCell::new(HashMap::new()),
         engine_launchers: RefCell::new(engine_launchers),
         plan_cache: RefCell::new(HashMap::new()),
+        coordinator_lab,
+        budget_cache: RefCell::new(HashMap::new()),
     };
 
     // The single-run walk ("would select") and every entry's availability.
@@ -334,6 +345,31 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
         concentration,
         reply_outcomes,
     })
+}
+
+/// (0.2.16) An available verdict's label with `notes` added inside its parenthesis, as the codex
+/// `low quota` note is (`available (signed in; low quota: ...)`); another label is left alone.
+fn label_with_notes(label: &str, notes: &str) -> String {
+    if let Some(inner) = label
+        .strip_prefix("available (")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        format!("available ({inner}; {notes})")
+    } else if label.is_empty() || label == "available" {
+        format!("available ({notes})")
+    } else {
+        label.to_string()
+    }
+}
+
+/// (0.2.16) The coordinator's lab for this process ([`crate::panel::plan::coordinator_lab`] of the
+/// coordinator record `CODEX_CONSULT_COORDINATOR` and the host give); `""` when the value does not
+/// parse (the consult itself refuses it) or no lab is known.
+fn providers_coordinator_lab(roster: &Roster) -> String {
+    let entries = roster.exists.then_some(roster.entries.as_slice());
+    crate::consult::orchestrate::resolve_coordinator(entries)
+        .map(|c| crate::panel::plan::coordinator_lab(&c))
+        .unwrap_or_default()
 }
 
 fn run_inner(opts: &Options) -> Result<i32, String> {
@@ -431,6 +467,9 @@ pub(crate) struct RosterWalk {
     /// `(provider, model, engine, reason)` in roster order.
     pub skipped: Vec<(String, String, String, String)>,
     pub error: String,
+    /// (0.2.16) The coordinator-lab line to print (`""` when the rule changed nothing): how many
+    /// reviewers of the coordinator's lab the walk passed over, or that only they were available.
+    pub note: String,
 }
 
 impl Ctx {
@@ -454,7 +493,16 @@ impl Ctx {
             login_cache: RefCell::new(HashMap::new()),
             engine_launchers: RefCell::new(HashMap::new()),
             plan_cache: RefCell::new(HashMap::new()),
+            coordinator_lab: String::new(),
+            budget_cache: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// (0.2.16) Set the coordinator's lab the roster walk keeps from seating on its own
+    /// ([`Ctx::coordinator_lab`]).
+    pub(crate) fn with_coordinator_lab(mut self, lab: &str) -> Ctx {
+        self.coordinator_lab = lab.to_string();
+        self
     }
 
     /// The full roster walk (`Select-RosterReviewer`): the first entry whose preflight is
@@ -469,6 +517,11 @@ impl Ctx {
     /// (0.2.4, reviewer-protection) `purpose`/`spend_reserve`: an on-request entry is never seated
     /// by the walk, and a protected entry held by its reserve is skipped on a non-standing purpose
     /// without `--spend-reserve` (the standing purposes acceptance / core-contract are exempt).
+    ///
+    /// (0.2.16) The walk does not seat a reviewer of the coordinator's lab ([`Ctx::coordinator_lab`])
+    /// on its own: such an entry is passed over (a skip record, not probed) unless `model` names the
+    /// reviewer. When nothing else is available, the walk is repeated without the rule (the old
+    /// behaviour) and [`RosterWalk::note`] says so.
     pub(crate) fn walk_full_ctx(
         &self,
         model: &str,
@@ -478,6 +531,57 @@ impl Ctx {
         purpose: &str,
         spend_reserve: bool,
     ) -> RosterWalk {
+        let lab = if model.is_empty() && crate::panel::plan::coordinator_lab_rule_on() {
+            self.coordinator_lab.as_str()
+        } else {
+            ""
+        };
+        let (mut walk, held) = self.walk_pass(
+            model,
+            engine,
+            skip_preflight,
+            context_estimate,
+            purpose,
+            spend_reserve,
+            lab,
+        );
+        if held == 0 {
+            return walk;
+        }
+        if walk.entry.is_some() {
+            walk.note = crate::panel::plan::coordinator_lab_note(held, lab, "--provider");
+            return walk;
+        }
+        // Only reviewers of the coordinator's lab are left: the old walk, said in one line.
+        let (mut old, _) = self.walk_pass(
+            model,
+            engine,
+            skip_preflight,
+            context_estimate,
+            purpose,
+            spend_reserve,
+            "",
+        );
+        if old.entry.is_some() {
+            old.note = crate::panel::plan::coordinator_lab_fallback_note(lab);
+        }
+        old
+    }
+
+    /// One pass of [`Ctx::walk_full_ctx`]; `lab` non-empty passes over the entries of that lab. The
+    /// count is how many it passed over before the walk ended.
+    #[allow(clippy::too_many_arguments)]
+    fn walk_pass(
+        &self,
+        model: &str,
+        engine: &str,
+        skip_preflight: bool,
+        context_estimate: i64,
+        purpose: &str,
+        spend_reserve: bool,
+        lab: &str,
+    ) -> (RosterWalk, usize) {
+        let mut held_by_lab = 0usize;
         let mut skipped: Vec<(String, String, String, String)> = Vec::new();
         let mut listing: Vec<String> = Vec::new();
         let mut considered = 0usize;
@@ -580,21 +684,45 @@ impl Ctx {
                 ));
                 continue;
             }
+            // (0.2.16) a reviewer of the coordinator's lab is not seated by the walk on its own
+            if !lab.is_empty() {
+                let lineage = format_reviewer_lineage(&id.provider, &id.model, entry_engine);
+                if crate::panel::plan::member_lab(e, &id.model, &lineage).0 == lab {
+                    held_by_lab += 1;
+                    let reason = crate::panel::plan::coordinator_lab_reason(lab, "--provider");
+                    skipped.push((
+                        e.provider.clone(),
+                        id.model.clone(),
+                        entry_engine.to_string(),
+                        reason.clone(),
+                    ));
+                    listing.push(format!("#{} {lineage} ({reason})", e.position));
+                    continue;
+                }
+            }
             if skip_preflight {
                 if !id.error.is_empty() {
-                    return RosterWalk {
-                        entry: None,
-                        identity: None,
-                        skipped,
-                        error: id.error,
-                    };
+                    return (
+                        RosterWalk {
+                            entry: None,
+                            identity: None,
+                            skipped,
+                            error: id.error,
+                            note: String::new(),
+                        },
+                        held_by_lab,
+                    );
                 }
-                return RosterWalk {
-                    entry: Some(e.clone()),
-                    identity: Some(id),
-                    skipped,
-                    error: String::new(),
-                };
+                return (
+                    RosterWalk {
+                        entry: Some(e.clone()),
+                        identity: Some(id),
+                        skipped,
+                        error: String::new(),
+                        note: String::new(),
+                    },
+                    held_by_lab,
+                );
             }
             let health = if id.resolved {
                 Some(endpoint_health(
@@ -615,12 +743,16 @@ impl Ctx {
             // (wave 29b, E5) a usage limit on another route of the entry's plan
             let verdict = self.plan_verdict(verdict, e, &id, true);
             if verdict.state == "available" {
-                return RosterWalk {
-                    entry: Some(e.clone()),
-                    identity: Some(id),
-                    skipped,
-                    error: String::new(),
-                };
+                return (
+                    RosterWalk {
+                        entry: Some(e.clone()),
+                        identity: Some(id),
+                        skipped,
+                        error: String::new(),
+                        note: String::new(),
+                    },
+                    held_by_lab,
+                );
             }
             listing.push(format!(
                 "#{} {} ({})",
@@ -652,15 +784,19 @@ impl Ctx {
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
-            return RosterWalk {
-                entry: None,
-                identity: None,
-                skipped,
+            return (
+                RosterWalk {
+                    entry: None,
+                    identity: None,
+                    skipped,
                     error: format!(
-                    "-Model {model}: no entry of the reviewer roster '{}' resolves to that model ({all}); pass -Provider <name> -Model {model} to choose a reviewer outside the roster",
-                    self.roster.path
-                ),
-            };
+                        "-Model {model}: no entry of the reviewer roster '{}' resolves to that model ({all}); pass -Provider <name> -Model {model} to choose a reviewer outside the roster",
+                        self.roster.path
+                    ),
+                    note: String::new(),
+                },
+                held_by_lab,
+            );
         }
         let error = format!(
             "no reviewer of the roster '{}' is available; nothing was started: {} (run {} for the full picture)",
@@ -668,12 +804,16 @@ impl Ctx {
             listing.join("; "),
             c3_core::spelling::providers_cmd()
         );
-        RosterWalk {
-            entry: None,
-            identity: None,
-            skipped,
-            error,
-        }
+        (
+            RosterWalk {
+                entry: None,
+                identity: None,
+                skipped,
+                error,
+                note: String::new(),
+            },
+            held_by_lab,
+        )
     }
 }
 
@@ -1244,6 +1384,8 @@ impl Ctx {
         } else {
             verdict
         };
+        // (0.2.16, F03-1 / W2b-2) the live quota windows of the entry's budget group
+        let verdict = self.budget_verdict(verdict, entry, id);
         if entry.plan.is_empty()
             || !(verdict.state == "available"
                 || (verdict.state == "unknown" && verdict.kind == "unknown"))
@@ -1257,6 +1399,106 @@ impl Ctx {
             ""
         };
         plan_quota_verdict(verdict, &entry.plan, own, &id.provider, &pq, roster_walk)
+    }
+
+    /// (0.2.16) The live windows of a budget group and the class of its last failed read, read
+    /// once per context (`network` = this context's mode).
+    fn budget_windows(
+        &self,
+        key: &str,
+        entry: &RosterEntry,
+    ) -> (Vec<crate::budget::BudgetWindow>, String) {
+        if let Some(c) = self.budget_cache.borrow().get(key) {
+            return c.clone();
+        }
+        let r = crate::budget::entry_windows_and_failure(
+            &self.roster,
+            entry,
+            self.utc_now,
+            !self.no_network,
+        );
+        self.budget_cache
+            .borrow_mut()
+            .insert(key.to_string(), r.clone());
+        r
+    }
+
+    /// The budget group of `entry` whose live windows judge its availability: `None` for none and
+    /// for the codex account (the health verdict judges those windows from the same reading).
+    fn live_budget_key(entry: &RosterEntry) -> Option<String> {
+        let key = crate::budget::budget_key(entry);
+        (!key.is_empty() && key != "openai-account").then_some(key)
+    }
+
+    /// (0.2.16) The reason of the live window that blocks `entry` now, if one does.
+    fn budget_block_reason(&self, entry: &RosterEntry) -> Option<String> {
+        let key = Self::live_budget_key(entry)?;
+        let (windows, _) = self.budget_windows(&key, entry);
+        crate::budget::live_window_block(&windows, self.utc_now)
+            .map(crate::budget::live_block_reason)
+    }
+
+    /// (0.2.16, F03-1 / W2b-2 / F02-3) `verdict` with the live quota windows of `entry`'s budget
+    /// group applied, by the rule the codex windows follow: a fresh live window at 98 % or more
+    /// whose reset is ahead makes an available (or not-checked) reviewer UNAVAILABLE until that
+    /// reset, worded as the codex window (`5-hour window 99 % used, resets <iso>`); at 80 % or more
+    /// an available verdict says `low quota: ...`. A quota read the vendor refused - a rejected key
+    /// or a 429 - is said in an available verdict ([`crate::budget::fetch_failure_note`]).
+    pub(crate) fn budget_verdict(
+        &self,
+        verdict: PreflightVerdict,
+        entry: &RosterEntry,
+        id: &ReviewerIdentity,
+    ) -> PreflightVerdict {
+        if !(verdict.state == "available"
+            || (verdict.state == "unknown" && verdict.kind == "unknown"))
+        {
+            return verdict;
+        }
+        let Some(key) = Self::live_budget_key(entry) else {
+            return verdict;
+        };
+        let (windows, failure) = self.budget_windows(&key, entry);
+        let mut v = verdict;
+        if let Some(w) = crate::budget::live_window_block(&windows, self.utc_now) {
+            let message = crate::budget::live_block_message(w);
+            let iso = crate::budget::reset_iso(w);
+            v.state = "unavailable".into();
+            v.kind = "quota".into();
+            v.hit = Some(c3_core::quota::to_local(w.observed_at.fixed_offset()));
+            v.until = Some(c3_core::quota::to_local(w.resets_at.fixed_offset()));
+            v.reason = crate::budget::live_block_reason(w);
+            v.preflight = format!("unavailable: {}", v.reason);
+            v.refusal = format!(
+                "provider {} is not usable: its {message} (observed at {}) until the window resets at {iso}; nothing was started (pass -SkipPreflight to launch anyway)",
+                id.provider,
+                crate::budget::observed_iso(w)
+            );
+            v.label = format!(
+                "unavailable ({}) - a real run is refused: {}",
+                v.reason, v.refusal
+            );
+            v.quota_warning = String::new();
+            return v;
+        }
+        if v.state != "available" {
+            return v;
+        }
+        let mut notes: Vec<String> = Vec::new();
+        if v.quota_warning.is_empty() {
+            if let Some(w) = crate::budget::live_window_low(&windows, self.utc_now) {
+                let low = crate::budget::live_low_note(w, self.utc_now);
+                v.quota_warning = low.clone();
+                notes.push(low);
+            }
+        }
+        if let Some(n) = crate::budget::fetch_failure_note(&failure) {
+            notes.push(n);
+        }
+        if !notes.is_empty() {
+            v.label = label_with_notes(&v.label, &notes.join("; "));
+        }
+        v
     }
 
     fn preflight(
@@ -1324,7 +1566,24 @@ impl Ctx {
         }
     }
 
+    /// The "would select" walk of `c3 providers`. (0.2.16) It follows the coordinator-lab rule of
+    /// the consult walk: a reviewer of the coordinator's lab is passed over, unless nothing else is
+    /// available.
     fn select_roster_reviewer(&self) -> Walk {
+        let lab = if crate::panel::plan::coordinator_lab_rule_on() {
+            self.coordinator_lab.as_str()
+        } else {
+            ""
+        };
+        let (walk, held) = self.select_pass(lab);
+        if walk.entry.is_none() && held > 0 {
+            return self.select_pass("").0;
+        }
+        walk
+    }
+
+    fn select_pass(&self, lab: &str) -> (Walk, usize) {
+        let mut held = 0usize;
         let mut skipped: Vec<(String, String, String, String)> = Vec::new();
         for e in self.roster.active_entries() {
             let entry_engine = if e.engine.is_empty() {
@@ -1343,6 +1602,19 @@ impl Ctx {
                     format!("refused: {block}"),
                 ));
                 continue;
+            }
+            if !lab.is_empty() {
+                let lineage = format_reviewer_lineage(&id.provider, &id.model, entry_engine);
+                if crate::panel::plan::member_lab(e, &id.model, &lineage).0 == lab {
+                    held += 1;
+                    skipped.push((
+                        e.provider.clone(),
+                        id.model.clone(),
+                        entry_engine.to_string(),
+                        crate::panel::plan::coordinator_lab_reason(lab, "--provider"),
+                    ));
+                    continue;
+                }
             }
             let health = if id.resolved {
                 Some(endpoint_health(
@@ -1363,11 +1635,14 @@ impl Ctx {
             // (wave 29b, E5) a usage limit on another route of the entry's plan
             let verdict = self.plan_verdict(verdict, e, &id, true);
             if verdict.state == "available" {
-                return Walk {
-                    entry: Some(e.clone()),
-                    identity: Some(id),
-                    skipped,
-                };
+                return (
+                    Walk {
+                        entry: Some(e.clone()),
+                        identity: Some(id),
+                        skipped,
+                    },
+                    held,
+                );
             }
             skipped.push((
                 e.provider.clone(),
@@ -1376,11 +1651,14 @@ impl Ctx {
                 verdict.reason.clone(),
             ));
         }
-        Walk {
-            entry: None,
-            identity: None,
-            skipped,
-        }
+        (
+            Walk {
+                entry: None,
+                identity: None,
+                skipped,
+            },
+            held,
+        )
     }
 
     fn roster_availability(&self) -> Vec<AvailabilityRecord> {
@@ -1393,6 +1671,9 @@ impl Ctx {
             fingerprint: String,
             verdict: Option<PreflightVerdict>,
             block: String,
+            /// (0.2.16) out by its budget group's live window - not an endpoint outage, so it does
+            /// not mark its endpoint group (the agy Gemini and Claude/GPT windows are separate).
+            budget_block: bool,
         }
         let mut members: Vec<Member> = Vec::new();
         // (ext.c3.inactive) an inactive entry is not probed and not counted in availability.
@@ -1427,6 +1708,11 @@ impl Ctx {
             } else {
                 None
             };
+            let budget_block = verdict.as_ref().is_some_and(|v| {
+                v.state == "unavailable"
+                    && v.kind == "quota"
+                    && self.budget_block_reason(e).as_deref() == Some(v.reason.as_str())
+            });
             members.push(Member {
                 pos: e.position as i64,
                 provider: e.provider.clone(),
@@ -1436,8 +1722,14 @@ impl Ctx {
                 fingerprint: id.fingerprint.clone(),
                 verdict,
                 block,
+                budget_block,
             });
         }
+        let budget_blocked: Vec<i64> = members
+            .iter()
+            .filter(|m| m.budget_block)
+            .map(|m| m.pos)
+            .collect();
         let group_input: Vec<(i64, String, bool, String)> = members
             .iter()
             .map(|m| (m.pos, m.provider.clone(), m.resolved, m.fingerprint.clone()))
@@ -1464,6 +1756,7 @@ impl Ctx {
             .filter(|r| {
                 r.state == "out"
                     && ["auth", "quota", "quota-unknown-reset"].contains(&r.kind.as_str())
+                    && !budget_blocked.contains(&r.position)
             })
             .map(|r| {
                 (
@@ -1746,9 +2039,11 @@ impl Ctx {
         };
         let v = self.preflight(&probe, health.as_ref(), &engine_launcher, false, true);
         // (wave 29b, E5) a usage limit on another route of the plan of the label's first entry
+        // (0.2.16) and the live quota windows of its budget group (agy and muse have no plan)
         let v = match self.roster.entries.iter().find(|e| e.provider == label) {
             Some(first) if !first.plan.is_empty() => self.plan_verdict(v, first, &probe, true),
-            _ => v,
+            Some(first) => self.budget_verdict(v, first, &probe),
+            None => v,
         };
         let cred_text = v
             .credential
@@ -2223,13 +2518,18 @@ fn print_table(
                     } else {
                         sub.first().map(|e| e.plan.as_str()).unwrap_or("")
                     };
-                    let windows =
-                        crate::budget::plan_windows(plan_arg, &sub, ctx.utc_now, !ctx.no_network);
-                    if !windows.is_empty() {
-                        cells.push((
-                            k.clone(),
-                            crate::budget::providers_quota_cell(&windows, ctx.utc_now),
-                        ));
+                    // (0.2.16, F02-3) a failed live read is named (`fetch failed: auth`), and a
+                    // reading kept from before it says its age, instead of an empty cell
+                    let (windows, failure) = crate::budget::plan_windows_and_failure(
+                        plan_arg,
+                        &sub,
+                        ctx.utc_now,
+                        !ctx.no_network,
+                    );
+                    if let Some(cell) =
+                        crate::budget::providers_quota_text(&windows, &failure, ctx.utc_now)
+                    {
+                        cells.push((k.clone(), cell));
                     }
                 }
                 if cells.is_empty() {
@@ -3710,14 +4010,31 @@ pub(crate) fn parse_mcode_auth(dir: &Path, shown: &str) -> CredentialResult {
     )
 }
 
+/// (0.2.16, F03-4) The sign-in verdict of a set `MINIMAX_API_KEY`: signed in, unless the last
+/// MiniMax quota read that sent this key was rejected (401 / 403 / the vendor's auth code) at
+/// `rejected_at` with no good read since - then the key alone is not a sign-in.
+fn mcode_env_key_sign_in(rejected_at: Option<DateTime<Utc>>) -> CredentialResult {
+    match rejected_at {
+        None => CredentialResult::ok("signed in (env MINIMAX_API_KEY set)".to_string()),
+        Some(at) => CredentialResult::missing(format!(
+            "not signed in: env MINIMAX_API_KEY is set, but the MiniMax quota check rejected it at {} (auth) - fix the key, or unset it to use `mcode login --region global`",
+            format_offset_iso(c3_core::quota::to_local(at.fixed_offset()))
+        )),
+    }
+}
+
 /// `Get-McodeSignIn`: checks `MINIMAX_API_KEY` env var (never its value) or `$MINIMAX_DATA_DIR` /
 /// `~/.minimax` (`auth.json`, `config.yaml` with `minimax_api:`, or non-empty files under `auth/`).
+/// (0.2.16, F03-4) A set key the last quota read rejected is not signed in.
 fn get_mcode_sign_in() -> CredentialResult {
     if std::env::var("MINIMAX_API_KEY")
         .map(|v| !v.trim().is_empty())
         .unwrap_or(false)
     {
-        return CredentialResult::ok("signed in (env MINIMAX_API_KEY set)".to_string());
+        return mcode_env_key_sign_in(crate::budget::env_key_rejected(
+            "minimax",
+            "MINIMAX_API_KEY",
+        ));
     }
     const SHOWN: &str = "~/.minimax";
     let dir = std::env::var("MINIMAX_DATA_DIR")
@@ -4747,6 +5064,241 @@ wire_api = \"responses\"
         let (ctx, _, _) = plan_ctx("mimo", "ZAI");
         let w = ctx.walk_full("", "", false);
         assert_eq!(w.entry.map(|e| e.provider), Some("ZAIB".to_string()));
+    }
+
+    /// A live (vendor-read) window of plan `plan`, `used` share, observed a minute ago, its reset
+    /// `reset_in` ahead.
+    fn live_window(
+        plan: &str,
+        used: f64,
+        now: DateTime<Utc>,
+        reset_in: chrono::Duration,
+    ) -> crate::budget::BudgetWindow {
+        crate::budget::BudgetWindow {
+            plan: plan.into(),
+            name: "5h".into(),
+            used_ratio: used,
+            elapsed_ratio: 0.5,
+            period_secs: 18_000.0,
+            resets_at: now + reset_in,
+            source: "zai-quota".into(),
+            observed_at: now - chrono::Duration::minutes(1),
+            stale: false,
+            fresh: true,
+            fetch_failure: String::new(),
+        }
+    }
+
+    /// Plan `zai` on ZAI (#1) and plan `zai2` on the SAME endpoint label (#2, one endpoint group),
+    /// both anonymous codex routes, with `windows` seeded as the budget groups' live readings (no
+    /// network, no env).
+    fn budget_ctx(windows: &[(&str, Vec<crate::budget::BudgetWindow>, &str)]) -> Ctx {
+        let toml = "model = \"gpt-5.1\"\n\n[model_providers.ZAI]\nbase_url = \"https://api.z.ai/api/v1\"\nwire_api = \"responses\"\n";
+        let anon = |pos: usize, plan: &str| RosterEntry {
+            auth: "none".into(),
+            plan: plan.into(),
+            ..entry(pos, "ZAI", "m")
+        };
+        let ctx = Ctx::for_consult(
+            scan_config_text("", toml),
+            vec![],
+            roster(vec![anon(1, "zai"), anon(2, "zai2")]),
+            String::new(),
+            String::new(),
+            Utc::now(),
+        );
+        for (key, w, failure) in windows {
+            ctx.budget_cache
+                .borrow_mut()
+                .insert(key.to_string(), (w.clone(), failure.to_string()));
+        }
+        ctx
+    }
+
+    /// (0.2.16, F03-1 / W2b-2) A fresh live window at 98 % or more with its reset ahead makes the
+    /// reviewer unavailable until that reset, worded as the codex window; 80 % adds `low quota`;
+    /// a rejected quota key is said in the verdict.
+    #[test]
+    fn a_live_window_at_98_percent_makes_the_reviewer_unavailable() {
+        let now = Utc::now();
+        let ctx = budget_ctx(&[
+            (
+                "zai",
+                vec![live_window("zai", 0.99, now, chrono::Duration::hours(2))],
+                "",
+            ),
+            (
+                "zai2",
+                vec![live_window("zai2", 0.85, now, chrono::Duration::hours(2))],
+                "auth",
+            ),
+        ]);
+        let e1 = ctx.roster.entries[0].clone();
+        let id = ctx.entry_identity(&e1, "codex", "");
+        let mut avail = PreflightVerdict::available();
+        avail.label = "available (declared anonymous in the roster)".into();
+        let v = ctx.budget_verdict(avail.clone(), &e1, &id);
+        assert_eq!(v.state, "unavailable");
+        assert_eq!(v.kind, "quota");
+        assert!(
+            v.reason.starts_with("5-hour window 99 % used, resets "),
+            "{}",
+            v.reason
+        );
+        assert!(v.until.is_some() && v.hit.is_some());
+        assert!(
+            v.refusal.starts_with(
+                "provider ZAI is not usable: its 5-hour window 99 % used (observed at "
+            ) && v
+                .refusal
+                .ends_with("; nothing was started (pass -SkipPreflight to launch anyway)"),
+            "{}",
+            v.refusal
+        );
+        assert_eq!(
+            v.label,
+            format!(
+                "unavailable ({}) - a real run is refused: {}",
+                v.reason, v.refusal
+            )
+        );
+        // a not-checked verdict is judged too; an unavailable one is left as it is
+        let mut unknown = PreflightVerdict::available();
+        unknown.state = "unknown".into();
+        unknown.kind = "unknown".into();
+        assert_eq!(ctx.budget_verdict(unknown, &e1, &id).state, "unavailable");
+        let mut out = PreflightVerdict::available();
+        out.state = "unavailable".into();
+        out.kind = "auth".into();
+        out.reason = "auth failed".into();
+        assert_eq!(ctx.budget_verdict(out, &e1, &id).reason, "auth failed");
+        // 85 %: available, with the low note and the rejected-key note
+        let e2 = ctx.roster.entries[1].clone();
+        let v = ctx.budget_verdict(avail, &e2, &id);
+        assert_eq!(v.state, "available");
+        assert!(
+            v.quota_warning
+                .starts_with("low quota: 5-hour window 85 % until "),
+            "{}",
+            v.quota_warning
+        );
+        assert!(
+            v.label.starts_with(
+                "available (declared anonymous in the roster; low quota: 5-hour window 85 % until "
+            ) && v
+                .label
+                .ends_with("; quota check: the key was rejected (401/403) - check the sign-in)"),
+            "{}",
+            v.label
+        );
+        // the walk skips #1 with that reason and seats #2
+        let w = ctx.walk_full("", "", false);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(2));
+        assert!(w.skipped[0]
+            .3
+            .starts_with("5-hour window 99 % used, resets "));
+    }
+
+    /// (0.2.16) A live-window block is not an endpoint outage: it does not mark the rest of its
+    /// endpoint group out (agy's Gemini and Claude/GPT windows are separate, one endpoint).
+    #[test]
+    fn a_live_window_block_does_not_mark_its_endpoint_group_out() {
+        let now = Utc::now();
+        let ctx = budget_ctx(&[(
+            "zai",
+            vec![live_window("zai", 1.0, now, chrono::Duration::hours(1))],
+            "",
+        )]);
+        let recs = ctx.roster_availability();
+        assert_eq!(recs.len(), 2);
+        assert_eq!(recs[0].state, "out");
+        assert_eq!(recs[0].kind, "quota");
+        assert_eq!(recs[0].group, recs[1].group, "one endpoint group");
+        assert_eq!(recs[1].state, "available", "{:?}", recs[1]);
+    }
+
+    /// (0.2.16) The walk does not seat a reviewer of the coordinator's lab on its own: it passes
+    /// over it (one line says how many), falls back when nothing else is left, and a --model walk
+    /// names its reviewer.
+    #[test]
+    fn the_walk_passes_over_the_coordinators_lab() {
+        let mk = || {
+            Ctx::for_consult(
+                scan_config_text("", ""),
+                vec![],
+                roster(vec![
+                    entry(1, "openai", "gpt-5.1"),
+                    entry(2, "openai", "glm-5.3"),
+                ]),
+                String::new(),
+                String::new(),
+                Utc::now(),
+            )
+        };
+        let w = mk().with_coordinator_lab("openai").walk_full("", "", true);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(2));
+        assert_eq!(
+            w.note,
+            "1 reviewer(s) of the coordinator's lab (openai) not seated; name one with --provider"
+        );
+        assert_eq!(
+            w.skipped[0].3,
+            "coordinator's lab (openai) - name it with --provider"
+        );
+        // the lab behind the seat: nothing passed over, nothing said
+        let w = mk().with_coordinator_lab("zhipu").walk_full("", "", true);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(1));
+        assert!(w.note.is_empty() && w.skipped.is_empty());
+        // only the coordinator's lab: the old walk, said in one line
+        let only = Ctx::for_consult(
+            scan_config_text("", ""),
+            vec![],
+            roster(vec![
+                entry(1, "openai", "gpt-5.1"),
+                entry(2, "openai", "gpt-6"),
+            ]),
+            String::new(),
+            String::new(),
+            Utc::now(),
+        )
+        .with_coordinator_lab("openai");
+        let w = only.walk_full("", "", true);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(1));
+        assert!(
+            w.note
+                .starts_with("only reviewers of the coordinator's lab (openai)"),
+            "{}",
+            w.note
+        );
+        assert!(w.skipped.is_empty());
+        // a --model walk names its reviewer: the rule is off
+        let w = mk()
+            .with_coordinator_lab("openai")
+            .walk_full("gpt-5.1", "", true);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(1));
+        assert!(w.note.is_empty());
+        // no lab (every test context, a host without one): the old walk
+        let w = mk().walk_full("", "", true);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(1));
+    }
+
+    /// (0.2.16, F03-4) A set MINIMAX_API_KEY is not signed in once the quota check rejected it.
+    #[test]
+    fn a_rejected_minimax_key_is_not_a_sign_in() {
+        let ok = mcode_env_key_sign_in(None);
+        assert_eq!(ok.state, State::Ok);
+        assert_eq!(ok.reason, "signed in (env MINIMAX_API_KEY set)");
+        let at = DateTime::parse_from_rfc3339("2026-12-08T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let r = mcode_env_key_sign_in(Some(at));
+        assert_eq!(r.state, State::Missing);
+        assert!(
+            r.reason.starts_with("not signed in: env MINIMAX_API_KEY is set, but the MiniMax quota check rejected it at 2026-12-08T")
+                && r.reason.contains("(auth) - fix the key"),
+            "{}",
+            r.reason
+        );
     }
 
     fn weighted(pos: usize, provider: &str, model: &str, panel: &str, ctx: i64) -> RosterEntry {

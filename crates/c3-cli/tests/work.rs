@@ -1130,7 +1130,8 @@ fn status_exit_codes_for_quota_states() {
 
 // ------------------------------------------------------------------ THE C3_CHILD MARK
 
-/// (0.2.5, F03-1 / F02-5) A launcher that first writes the `C3_CHILD` it sees into `dump` (outside
+/// (0.2.5, F03-1 / F02-5) A launcher that first writes the `C3_CHILD` (and, 0.2.16, the
+/// `C3_CHILD_ROLE`) it sees into `dump` (outside
 /// the repository, so the worker's diff is not touched by it), then emits `stream` (one JSON event
 /// per line) and exits 0.
 fn write_env_dump_launcher(work: &Path, name: &str, dump: &Path, stream: &[&str]) -> PathBuf {
@@ -1138,7 +1139,7 @@ fn write_env_dump_launcher(work: &Path, name: &str, dump: &Path, stream: &[&str]
     {
         let p = work.join(format!("{name}.cmd"));
         let mut body = format!(
-            "@echo off\r\n>\"{}\" echo C3_CHILD=[%C3_CHILD%]\r\n",
+            "@echo off\r\n>\"{}\" echo C3_CHILD=[%C3_CHILD%] C3_CHILD_ROLE=[%C3_CHILD_ROLE%]\r\n",
             dump.display()
         );
         for l in stream {
@@ -1152,7 +1153,7 @@ fn write_env_dump_launcher(work: &Path, name: &str, dump: &Path, stream: &[&str]
     {
         let p = work.join(format!("{name}.sh"));
         let mut body = format!(
-            "#!/bin/sh\ncat >/dev/null\necho \"C3_CHILD=[$C3_CHILD]\" > '{}'\n",
+            "#!/bin/sh\ncat >/dev/null\necho \"C3_CHILD=[$C3_CHILD] C3_CHILD_ROLE=[$C3_CHILD_ROLE]\" > '{}'\n",
             dump.display()
         );
         for l in stream {
@@ -1168,6 +1169,8 @@ fn write_env_dump_launcher(work: &Path, name: &str, dump: &Path, stream: &[&str]
 /// (0.2.5, F03-1 / F02-5) A worker child is marked `C3_CHILD=1` on both launch paths, although the
 /// coordinator's environment has no such variable: the claude engine's allow-listed environment
 /// (the endpoint route replaces the inherited environment) and the codex engine's inherited one.
+/// (0.2.16, W1-2) Both carry `C3_CHILD_ROLE=worker`, whatever role the coordinator's environment
+/// names.
 #[test]
 fn every_worker_child_is_marked_c3_child() {
     let e = setup("c3child");
@@ -1188,12 +1191,13 @@ fn every_worker_child_is_marked_c3_child() {
         &[
             ("CODEX_CONSULT_CLAUDE_EXE", claude_p.as_str()),
             ("C3_CHILD", ""),
+            ("C3_CHILD_ROLE", "maintenance"),
         ],
     );
     let t = text(&out);
     assert_eq!(
         read(&claude_dump).trim(),
-        "C3_CHILD=[1]",
+        "C3_CHILD=[1] C3_CHILD_ROLE=[worker]",
         "claude worker: {t}"
     );
 
@@ -1212,12 +1216,16 @@ fn every_worker_child_is_marked_c3_child() {
     let out = e.work(
         "openai",
         &[],
-        &[("CODEX_CONSULT_EXE", codex_p.as_str()), ("C3_CHILD", "")],
+        &[
+            ("CODEX_CONSULT_EXE", codex_p.as_str()),
+            ("C3_CHILD", ""),
+            ("C3_CHILD_ROLE", "maintenance"),
+        ],
     );
     let t = text(&out);
     assert_eq!(
         read(&codex_dump).trim(),
-        "C3_CHILD=[1]",
+        "C3_CHILD=[1] C3_CHILD_ROLE=[worker]",
         "codex worker: {t}"
     );
 }

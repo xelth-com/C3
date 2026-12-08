@@ -2085,15 +2085,24 @@ fn detached_environment(
     vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
 ) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
     let mark = crate::engines::C3_CHILD_ENV;
-    let is_mark = |k: &std::ffi::OsStr| {
+    // (0.2.16) and its role: the pass is C3's own maintenance (`C3_CHILD_ROLE=maintenance`), the one
+    // role in which `c3 maintain --run` and the smoke's `c3 consult` run inside a child
+    let role = crate::engines::C3_CHILD_ROLE_ENV;
+    let is_name = |k: &std::ffi::OsStr, name: &str| {
         if cfg!(windows) {
-            k.to_string_lossy().eq_ignore_ascii_case(mark)
+            k.to_string_lossy().eq_ignore_ascii_case(name)
         } else {
-            k == mark
+            k == name
         }
     };
-    let mut out: Vec<_> = vars.filter(|(k, _)| !is_mark(k)).collect();
+    let mut out: Vec<_> = vars
+        .filter(|(k, _)| !is_name(k, mark) && !is_name(k, role))
+        .collect();
     out.push((mark.into(), "1".into()));
+    out.push((
+        role.into(),
+        crate::engines::ChildRole::Maintenance.as_str().into(),
+    ));
     out
 }
 
@@ -2607,6 +2616,7 @@ mod tests {
         let vars: Vec<(OsString, OsString)> = vec![
             ("PATH".into(), "p".into()),
             ("C3_CHILD".into(), "0".into()),
+            ("C3_CHILD_ROLE".into(), "worker".into()),
             ("W25_KEEP".into(), "k".into()),
         ];
         let env = detached_environment(vars.into_iter());
@@ -2616,12 +2626,31 @@ mod tests {
             .collect();
         assert_eq!(marks.len(), 1, "{env:?}");
         assert_eq!(marks[0].1, "1");
+        // (0.2.16) the pass is a maintenance child, whatever role the parent had
+        let roles: Vec<_> = env
+            .iter()
+            .filter(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case("C3_CHILD_ROLE"))
+            .collect();
+        assert_eq!(roles.len(), 1, "{env:?}");
+        assert_eq!(roles[0].1, "maintenance");
         assert!(env.iter().any(|(k, v)| k == "W25_KEEP" && v == "k"));
         assert!(env.iter().any(|(k, v)| k == "PATH" && v == "p"));
         if cfg!(windows) {
-            let lower: Vec<(OsString, OsString)> = vec![("c3_child".into(), "x".into())];
+            let lower: Vec<(OsString, OsString)> = vec![
+                ("c3_child".into(), "x".into()),
+                ("c3_child_role".into(), "reviewer".into()),
+            ];
             let env = detached_environment(lower.into_iter());
-            assert_eq!(env, vec![(OsString::from("C3_CHILD"), OsString::from("1"))]);
+            assert_eq!(
+                env,
+                vec![
+                    (OsString::from("C3_CHILD"), OsString::from("1")),
+                    (
+                        OsString::from("C3_CHILD_ROLE"),
+                        OsString::from("maintenance")
+                    )
+                ]
+            );
         }
     }
 
@@ -2644,8 +2673,9 @@ mod tests {
     #[test]
     fn detached_env_probe() {
         println!(
-            "detached-env-probe C3_CHILD=[{}]",
-            std::env::var(crate::engines::C3_CHILD_ENV).unwrap_or_default()
+            "detached-env-probe C3_CHILD=[{}] C3_CHILD_ROLE=[{}]",
+            std::env::var(crate::engines::C3_CHILD_ENV).unwrap_or_default(),
+            std::env::var(crate::engines::C3_CHILD_ROLE_ENV).unwrap_or_default()
         );
     }
 
@@ -2679,7 +2709,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         assert!(
-            text.contains("detached-env-probe C3_CHILD=[1]"),
+            text.contains("detached-env-probe C3_CHILD=[1] C3_CHILD_ROLE=[maintenance]"),
             "the detached child was not marked: {text}"
         );
         let _ = std::fs::remove_dir_all(&dir);

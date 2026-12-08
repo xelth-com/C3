@@ -22,11 +22,12 @@ pub struct HookArgs {
     /// re-hydration line); any other value, or none, prints the startup/resume output unchanged.
     #[arg(long, default_value = "", hide = true)]
     pub source: String,
-    /// Hook protocol. Auto, Claude Code and Qwen Code print plain lines (`qwen-code` reads
-    /// stdin JSON, enters `cwd` and appends the Qwen waiting rule). Antigravity emits
-    /// `injectSteps`. Kimi Code, Codex CLI and Z Code emit SessionStart `additionalContext`.
-    /// Grok CLI emits one top-level `systemMessage`. Mistral Vibe emits one
-    /// `hook_specific_output.additional_context` line.
+    /// Hook protocol. Auto, Claude Code, Qwen Code and MiniMax Code print plain lines
+    /// (`qwen-code` and `mcode` read stdin JSON, enter `cwd` and append their waiting rule).
+    /// Antigravity emits `injectSteps`. Kimi Code, Codex CLI and Z Code emit SessionStart
+    /// `additionalContext`. Grok CLI emits one top-level `systemMessage`. Mistral Vibe emits one
+    /// `hook_specific_output.additional_context` line. Muse has no SessionStart hook, so no value.
+    /// Inside a child C3 started (`C3_CHILD`) every value prints nothing (or `{}`).
     #[arg(long, value_enum, default_value_t = crate::hook::HookHost::Auto)]
     pub host: crate::hook::HookHost,
 }

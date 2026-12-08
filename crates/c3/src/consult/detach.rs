@@ -756,8 +756,12 @@ pub fn start_detached_run(
         eprintln!("{note}");
     }
     // (0.2.5) the operator's waiting rule, once more where the waiting begins (stderr, like the
-    // compaction hint above: stdout keeps the lines the plugin harness pins).
-    eprintln!("{}", crate::hook::waiting_notice(host));
+    // compaction hint above: stdout keeps the lines the plugin harness pins). (0.2.16, W1-6) It
+    // states the breakaway the spawn measured, never the host notice's claim.
+    eprintln!(
+        "{}",
+        crate::hook::measured_waiting_notice(host, breakaway_denied)
+    );
     0
 }
 
@@ -2281,6 +2285,17 @@ fn fmt_num(v: f64) -> String {
 
 // ------------------------------------------------------------------ the hook phrase (Get-DetachedPhrase)
 
+/// (0.2.16, W1-8) A task folder's name as the hook phrase prints it: the name when it is a task id
+/// (`c3_core::task_slug::is_slug`, the rule `--task` is validated by), else `<invalid name>` - a
+/// committed folder named with a line break or other text never reaches a host's context.
+fn phrase_task_name(name: &str) -> String {
+    if c3_core::task_slug::is_slug(name) {
+        name.to_string()
+    } else {
+        "<invalid name>".to_string()
+    }
+}
+
 /// `Get-DetachedPhrase`: the SessionStart hook's one phrase over every task of the collab root.
 pub fn detached_phrase(
     collab_root: &Path,
@@ -2300,7 +2315,9 @@ pub fn detached_phrase(
         if !entry.path().is_dir() {
             continue;
         }
-        let task = entry.file_name().to_string_lossy().to_string();
+        // (0.2.16, W1-8) the folder name is repository text and the phrase goes into every host's
+        // SessionStart context: only a name of the task-id character set is printed as it is
+        let task = phrase_task_name(&entry.file_name().to_string_lossy());
         for run in read_detached_runs(&entry.path()) {
             let j = judge(&run, now);
             let cat = match j.state.as_str() {
@@ -2384,6 +2401,40 @@ pub fn list_lines(task_dir: &Path, task: &str, now: chrono::DateTime<Utc>) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // (0.2.16, W1-8) The SessionStart phrase names a task folder only when its name is a task id;
+    // any other folder name (a space, a non-ASCII letter, a line break on POSIX) is printed as
+    // `<invalid name>`, so repository text never reaches a host's context.
+    #[test]
+    fn the_hook_phrase_prints_only_task_id_names() {
+        let root = std::env::temp_dir().join(format!(
+            "c3-phrase-names-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let mut names = vec!["good-task.1", "bad name", "\u{e9}vil", "-dash"];
+        if cfg!(unix) {
+            names.push("two\nc3: injected line");
+        }
+        for name in &names {
+            let d = root.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            // an unreadable status file: the run counts as died
+            std::fs::write(d.join(".consult.detached-0123abcd.status.json"), "not json").unwrap();
+        }
+        let p = detached_phrase(&root, Utc::now(), 24);
+        assert!(p.contains("good-task.1"), "{p}");
+        assert!(p.contains("<invalid name>"), "{p}");
+        for bad in ["bad name", "\u{e9}vil", "-dash", "injected", "\n"] {
+            assert!(!p.contains(bad), "{bad:?} in {p:?}");
+        }
+        assert_eq!(phrase_task_name("t_1-x.y"), "t_1-x.y");
+        assert_eq!(phrase_task_name(""), "<invalid name>");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn detach_args_round_trip_json() {

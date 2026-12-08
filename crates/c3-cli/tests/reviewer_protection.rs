@@ -99,7 +99,13 @@ impl Fixture {
     fn cmd(&self) -> Command {
         let mut cmd = Command::new(c3_bin());
         for (k, _) in std::env::vars() {
-            if k.starts_with("CODEX_CONSULT_") || k.starts_with("FAKE_") || k.starts_with("C3_") {
+            // (0.2.16) no host marker either: the coordinator-lab rule reads the host, and
+            // these draws must not depend on the coding host the tests run under
+            if k.starts_with("CODEX_CONSULT_")
+                || k.starts_with("FAKE_")
+                || k.starts_with("C3_")
+                || c3_core::host::is_host_marker(&k)
+            {
                 cmd.env_remove(&k);
             }
         }

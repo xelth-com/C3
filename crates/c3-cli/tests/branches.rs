@@ -97,7 +97,8 @@ fn run_c3(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, St
         .args(args)
         .env_remove("CODEX_CONSULT_COORDINATOR")
         .env_remove("C3_BRANCH_CHECK")
-        .env_remove("C3_CHILD");
+        .env_remove("C3_CHILD")
+        .env_remove("C3_CHILD_ROLE");
     for (k, v) in envs {
         cmd.env(k, v);
     }

@@ -909,7 +909,9 @@ fn consult_turn(
     for r in reviewer {
         args.push(r.as_str());
     }
-    env.run(self_exe, &args, turn_env, Some(work))
+    // (0.2.16) a `maintenance` child: the one role in which `c3 consult` runs inside a child C3
+    // started (a reviewer or worker child is refused)
+    env.run_c3(self_exe, &args, turn_env, Some(work))
 }
 
 /// Why a consult turn failed: its `codex-consult: ...` outcome line when it printed one (the first

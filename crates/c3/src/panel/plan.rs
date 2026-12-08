@@ -97,6 +97,16 @@ pub fn model_lab(model: &str) -> String {
                 return Some(*lab);
             }
         }
+        // (0.2.16, W2a-7) the z.ai plan's own ids (`zai-glm-5-3`) are Zhipu's, as the `glm` ids
+        // are - only an id with more after `zai-`: the bare token `zai` is a plan slug and names no
+        // lab (`c3 maintain`'s catalog alias relies on that, see [`lab_named_by`]).
+        if id
+            .strip_prefix("zai")
+            .and_then(|rest| rest.strip_prefix(['-', '_', '.', '/']))
+            .is_some_and(|rest| !rest.is_empty())
+        {
+            return Some("zhipu");
+        }
         let mut chars = id.chars();
         if chars.next() == Some('o') && chars.next().is_some_and(|c| c.is_ascii_digit()) {
             return Some("openai");
@@ -179,6 +189,129 @@ pub fn member_lab(entry: &RosterEntry, model: &str, lineage: &str) -> (String, L
     } else {
         entry_lab(&entry.lab, model, lineage)
     }
+}
+
+// ------------------------------------------------------------------ the coordinator's lab (0.2.16)
+
+/// The lab of a coding host ([`c3_core::host::coordinator_host`]'s ids): the maker of the model the
+/// host runs by default. `""` for an unknown host.
+pub fn host_lab(host: &str) -> &'static str {
+    match host {
+        "claude-code" => "anthropic",
+        "antigravity" => "google",
+        "codex" => "openai",
+        "kimi" | "kimi-code" => "moonshot",
+        "qwen" | "qwen-code" => "alibaba",
+        "muse" => "meta",
+        "zcode" => "zhipu",
+        "grok" => "xai",
+        "vibe" => "mistral",
+        "mcode" => "minimax",
+        _ => "",
+    }
+}
+
+/// (0.2.16) The coordinator's lab: the lab of the model `CODEX_CONSULT_COORDINATOR` names (the
+/// prefix table), else of the provider it names (`anthropic`, `zai`, `openai-sol` by its first
+/// token), else - the variable unset, or naming nothing the table knows - the lab of the detected
+/// host ([`host_lab`]). `""` when none is known (the rule is then off).
+pub fn coordinator_lab(c: &c3_core::ledger::Coordinator) -> String {
+    if c.source == "explicit" {
+        if let Some(lab) = c.model.as_deref().map(model_lab).filter(|l| !l.is_empty()) {
+            return lab;
+        }
+        if let Some(p) = c.provider.as_deref() {
+            let lab = lab_named_by(p);
+            if !lab.is_empty() {
+                return lab;
+            }
+            let first = p.split(['-', '_', '.']).next().unwrap_or("");
+            let lab = lab_named_by(first);
+            if !lab.is_empty() {
+                return lab;
+            }
+        }
+    }
+    host_lab(&c.host).to_string()
+}
+
+/// Whether the coordinator-lab rule is in force: always, except in the plugin-compat run
+/// (`C3_PLUGIN_COMPAT=1`), whose oracle texts are the plugin's draw.
+pub fn coordinator_lab_rule_on() -> bool {
+    !c3_core::spelling::plugin()
+}
+
+/// The skip kind of a member the coordinator-lab rule kept out.
+pub const COORDINATOR_LAB_SKIP: &str = "coordinator-lab";
+
+/// The skip reason of a reviewer of the coordinator's lab: `coordinator's lab (anthropic) - name
+/// it with --require`. `flag` is how it is named on this path (`--require` for a panel,
+/// `--provider` for a single run).
+pub fn coordinator_lab_reason(lab: &str, flag: &str) -> String {
+    format!("coordinator's lab ({lab}) - name it with {flag}")
+}
+
+/// The one line said when the rule kept reviewers out:
+/// `2 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require`.
+pub fn coordinator_lab_note(n: usize, lab: &str, flag: &str) -> String {
+    format!("{n} reviewer(s) of the coordinator's lab ({lab}) not seated; name one with {flag}")
+}
+
+/// The one line said when the rule would have left no candidate and was not applied.
+pub fn coordinator_lab_fallback_note(lab: &str) -> String {
+    format!(
+        "only reviewers of the coordinator's lab ({lab}) are available; seated anyway (the coordinator-lab rule fell back)"
+    )
+}
+
+/// (0.2.16) The coordinator-lab rule over the members a panel draw (or the routed bare default)
+/// seats from: every `run` member of `lab` that is not `required` becomes `skipped` (kind
+/// [`COORDINATOR_LAB_SKIP`], [`coordinator_lab_reason`]), and the line to print is returned. When
+/// that would leave no candidate (no `run` member, and no required member a soft gate held back),
+/// nothing is changed and the fallback line is returned. `None` when the rule changed nothing (no
+/// lab, no member of it). Pure: the caller decides whether the rule is in force.
+pub fn apply_coordinator_lab_rule(
+    members: &mut [MemberInput],
+    lab: &str,
+    required: &[i64],
+    flag: &str,
+) -> Option<String> {
+    if lab.is_empty() {
+        return None;
+    }
+    let is_req = |m: &MemberInput| required.contains(&(m.entry.position as i64));
+    let of_lab = |m: &MemberInput| {
+        let lineage = format_reviewer_lineage(&m.provider, &m.model, &m.engine);
+        member_lab(&m.entry, &m.model, &lineage).0 == lab
+    };
+    let hit: Vec<usize> = members
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.state == "run" && !is_req(m) && of_lab(m))
+        .map(|(i, _)| i)
+        .collect();
+    if hit.is_empty() {
+        return None;
+    }
+    let left = members.iter().enumerate().any(|(i, m)| {
+        if hit.contains(&i) {
+            return false;
+        }
+        m.state == "run"
+            || (is_req(m)
+                && m.state == "skipped"
+                && matches!(m.skip_kind.as_str(), "weighty" | "light" | "request"))
+    });
+    if !left {
+        return Some(coordinator_lab_fallback_note(lab));
+    }
+    for &i in &hit {
+        let m = &mut members[i];
+        m.state = "skipped".into();
+        m.reason = coordinator_lab_reason(lab, flag);
+        m.skip_kind = COORDINATOR_LAB_SKIP.into();
+    }
+    Some(coordinator_lab_note(hit.len(), lab, flag))
 }
 
 // ------------------------------------------------------------------ endpoint groups + concurrency
@@ -1426,6 +1559,204 @@ mod tests {
         assert_eq!(model_lab("muse-spark"), "meta");
         assert_eq!(model_lab("kimi-k2"), "moonshot");
         assert_eq!(model_lab("mystery-1"), "");
+    }
+
+    /// (0.2.16, W2a-7) the z.ai plan's own ids are Zhipu's, as the `glm` ids are - so one seat per
+    /// lab and the coordinator-lab rule treat `zai-glm-5-3` and `glm-5.3` as one lab.
+    #[test]
+    fn a_zai_model_id_is_zhipu_like_glm() {
+        assert_eq!(model_lab("zai-glm-5-3"), "zhipu");
+        assert_eq!(model_lab("ZAI-GLM-5.4"), "zhipu");
+        assert_eq!(model_lab("glm-5.3"), model_lab("zai-glm-5-3"));
+        // the bare plan token names no lab (c3 maintain's catalog alias), and a prefix counts only
+        // at a boundary
+        assert_eq!(lab_named_by("zai"), "");
+        assert_eq!(model_lab("zai-"), "");
+        assert_eq!(model_lab("zaibatsu-1"), "");
+    }
+
+    fn coord(
+        source: &str,
+        provider: Option<&str>,
+        model: Option<&str>,
+        host: &str,
+    ) -> c3_core::ledger::Coordinator {
+        c3_core::ledger::Coordinator {
+            provider: provider.map(|s| s.to_string()),
+            model: model.map(|s| s.to_string()),
+            host: host.into(),
+            source: source.into(),
+            ..Default::default()
+        }
+    }
+
+    /// (0.2.16) The coordinator's lab: the model `CODEX_CONSULT_COORDINATOR` names, else the provider
+    /// it names, else the host's lab; every host id of `coordinator_host_from` has one.
+    #[test]
+    fn the_coordinator_lab_comes_from_the_named_model_then_the_host() {
+        assert_eq!(
+            coordinator_lab(&coord(
+                "explicit",
+                Some("zai"),
+                Some("glm-5.3"),
+                "claude-code"
+            )),
+            "zhipu"
+        );
+        assert_eq!(
+            coordinator_lab(&coord("explicit", Some("anthropic"), None, "codex")),
+            "anthropic"
+        );
+        assert_eq!(
+            coordinator_lab(&coord("explicit", Some("openai-sol"), None, "unknown")),
+            "openai"
+        );
+        // a name the table does not know: the host decides
+        assert_eq!(
+            coordinator_lab(&coord(
+                "explicit",
+                Some("byteplus"),
+                Some("mystery-1"),
+                "grok"
+            )),
+            "xai"
+        );
+        assert_eq!(
+            coordinator_lab(&coord("inferred", None, None, "claude-code")),
+            "anthropic"
+        );
+        assert_eq!(coordinator_lab(&coord("none", None, None, "unknown")), "");
+        for (host, lab) in [
+            ("claude-code", "anthropic"),
+            ("antigravity", "google"),
+            ("codex", "openai"),
+            ("kimi-code", "moonshot"),
+            ("kimi", "moonshot"),
+            ("qwen-code", "alibaba"),
+            ("qwen", "alibaba"),
+            ("muse", "meta"),
+            ("zcode", "zhipu"),
+            ("grok", "xai"),
+            ("vibe", "mistral"),
+            ("mcode", "minimax"),
+            ("unknown", ""),
+        ] {
+            assert_eq!(host_lab(host), lab, "{host}");
+        }
+    }
+
+    /// (0.2.16) The rule keeps the coordinator's lab out of a draw: every `run` member of it that
+    /// no requirement names becomes skipped with the coordinator-lab reason, and the one line says
+    /// how many; a required one stays.
+    #[test]
+    fn the_coordinator_lab_rule_skips_the_labs_members_and_says_so() {
+        let mut ms = vec![
+            member(1, "anthropic", "opus", "run"),
+            member(2, "zai", "glm-5.3", "run"),
+            member(3, "anthropic", "claude-sonnet-5", "run"),
+            member(4, "gemini", "gemini-3-pro", "skipped"),
+        ];
+        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require");
+        assert_eq!(
+            line.as_deref(),
+            Some("2 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require")
+        );
+        assert_eq!(ms[0].state, "skipped");
+        assert_eq!(ms[0].skip_kind, COORDINATOR_LAB_SKIP);
+        assert_eq!(
+            ms[0].reason,
+            "coordinator's lab (anthropic) - name it with --require"
+        );
+        assert_eq!(ms[1].state, "run");
+        assert_eq!(ms[2].state, "skipped");
+        assert_eq!(ms[3].state, "skipped");
+        assert_eq!(ms[3].skip_kind, "");
+
+        // a required member of the lab is seated as before; the other one is not
+        let mut ms = vec![
+            member(1, "anthropic", "opus", "run"),
+            member(2, "zai", "glm-5.3", "run"),
+            member(3, "anthropic", "claude-sonnet-5", "run"),
+        ];
+        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[3], "--require");
+        assert_eq!(
+            line.as_deref(),
+            Some("1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require")
+        );
+        assert_eq!(ms[0].state, "skipped");
+        assert_eq!(ms[2].state, "run");
+
+        // no lab, or no member of it: nothing changes, nothing is said
+        let mut ms = vec![member(1, "zai", "glm-5.3", "run")];
+        assert_eq!(
+            apply_coordinator_lab_rule(&mut ms, "", &[], "--require"),
+            None
+        );
+        assert_eq!(
+            apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require"),
+            None
+        );
+        assert_eq!(ms[0].state, "run");
+    }
+
+    /// (0.2.16) When only the coordinator's lab is left, the rule falls back: the members stay as
+    /// they were and the fallback line says so. A required member a soft gate held back counts as a
+    /// candidate (it rejoins), so then the rule does apply.
+    #[test]
+    fn the_coordinator_lab_rule_falls_back_when_it_would_leave_no_candidate() {
+        let mut ms = vec![
+            member(1, "anthropic", "opus", "run"),
+            member(2, "zai", "glm-5.3", "skipped"),
+        ];
+        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require");
+        assert_eq!(
+            line.as_deref(),
+            Some("only reviewers of the coordinator's lab (anthropic) are available; seated anyway (the coordinator-lab rule fell back)")
+        );
+        assert_eq!(ms[0].state, "run");
+
+        let mut ms = vec![
+            member(1, "anthropic", "opus", "run"),
+            member(2, "zai", "glm-5.3", "skipped"),
+        ];
+        ms[1].skip_kind = "weighty".into();
+        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[2], "--require");
+        assert!(line.unwrap().starts_with("1 reviewer(s)"));
+        assert_eq!(ms[0].state, "skipped");
+    }
+
+    /// (0.2.16) The rule runs before the draw: a panel of a coordinator from Anthropic seats no
+    /// Anthropic reviewer on its own, -PanelAll included.
+    #[test]
+    fn a_panel_after_the_rule_seats_no_reviewer_of_the_coordinators_lab() {
+        for (size, source) in [(2, "purpose"), (0, "-PanelAll")] {
+            let mut ms = vec![
+                member(1, "anthropic", "opus", "run"),
+                member(2, "zai", "glm-5.3", "run"),
+                member(3, "gemini", "gemini-3-pro", "run"),
+            ];
+            apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require").unwrap();
+            let r = select_panel_routing(&PanelRoutingInput {
+                members: &ms,
+                size,
+                size_source: source,
+                order: "roster",
+                ratings: &[],
+                purpose: "diff-review",
+                topics: &[],
+                utc_now: chrono::Utc::now(),
+                task: "t",
+                brief_sha: "",
+                nonce: "n",
+                nonce_source: "test",
+                required: &[],
+            });
+            let seated: Vec<i64> = r.picked.iter().map(|p| p.position).collect();
+            assert!(!seated.contains(&1), "{source}: {seated:?}");
+            assert_eq!(seated.len(), 2, "{source}: {seated:?}");
+            let one = r.members.iter().find(|m| m.position == 1).unwrap();
+            assert_eq!(one.state, "skipped");
+        }
     }
 
     #[test]

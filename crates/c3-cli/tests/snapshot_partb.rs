@@ -58,6 +58,7 @@ fn run_c3(repo: &Path, args: &[&str]) -> (i32, String, String) {
         .current_dir(repo)
         .args(args)
         .env_remove("C3_CHILD")
+        .env_remove("C3_CHILD_ROLE")
         .env_remove("C3_STATE_MIGRATE")
         .env("C3_CONFIG", "none")
         .output()

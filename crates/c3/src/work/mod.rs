@@ -24,7 +24,8 @@ use c3_core::claude::{self, ClaudeWorkArgs, MAX_PROMPT_BYTES};
 use c3_core::roster::{Roster, RosterEntry};
 
 use crate::engines::claude_auth;
-use crate::engines::subprocess::{run_turn, SpawnRequest};
+use crate::engines::subprocess::{run_turn_as, SpawnRequest};
+use crate::engines::ChildRole;
 use crate::providers;
 use chrono::{DateTime, Utc};
 use engines::WorkerEngine;
@@ -793,7 +794,9 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         extra_env: &[],
         budget: None,
     };
-    let result = run_turn(&spawn);
+    // (0.2.16) the worker child is marked `C3_CHILD_ROLE=worker`: inside it `c3 consult`, `c3 work`,
+    // `c3 finish`, `c3 fail` and `c3 manifest` refuse (`engines::run_refusal`).
+    let result = run_turn_as(&spawn, ChildRole::Worker);
 
     // codex names its thread only in the stream: read it back so a resume can continue it.
     let events_text = std::fs::read_to_string(&events_path).unwrap_or_default();
@@ -1545,7 +1548,9 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
         extra_env: &[],
         budget: None,
     };
-    let result = run_turn(&spawn);
+    // (0.2.16) the worker child is marked `C3_CHILD_ROLE=worker`: inside it `c3 consult`, `c3 work`,
+    // `c3 finish`, `c3 fail` and `c3 manifest` refuse (`engines::run_refusal`).
+    let result = run_turn_as(&spawn, ChildRole::Worker);
     // (0.2.4, F91-3) Read the attempt stream STRICTLY: an unreadable attempt file is an artifact
     // error, and the per-attempt temp files are PRESERVED (not deleted) so the bytes are
     // recoverable — never append an empty attempt and then delete its source.

@@ -4,8 +4,8 @@
 the pinned v0.6.1 harnesses through the shim - see `docs/port/harness-shim.md` and
 `docs/port/rc5-verification-2026-10-09.md` when it exists; the changes in `CHANGELOG.md`).
 The full surface runs. The parity port (milestones 1–6) is in the binary —
-`c3 providers`, `c3 consult` (with the `codex`, `agy`, `muse`, `claude`, `grok`, `kimi` and `http`
-engines),
+`c3 providers`, `c3 consult` (with the `codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode` and
+`http` engines),
 `c3 findings` (statuses and ratings), `c3 scoreboard`, `c3 hook`, `c3 telemetry`/`complain`/
 `forget-me`, the reviewer roster and the routed **panel** with detach/status/wait/prune/kick —
 and so are the heavy subsystems after it: **packs and the `http` engine** (milestone 7,
@@ -35,9 +35,10 @@ the Codex CLI, z.ai GLM, Xiaomi MiMo or any Responses-API provider through a
 a throwaway git worktree of HEAD: its sandbox restricts the terminal only), Meta Muse
 through the Muse Code CLI, Claude through Claude Code headless (`claude -p`; the subscription,
 an API key, or a coding plan's Anthropic-compatible endpoint), Grok through the Grok Build
-CLI `grok` (a read-only reviewer on the SuperGrok subscription), and Kimi through the Kimi Code
+CLI `grok` (a read-only reviewer on the SuperGrok subscription), Kimi through the Kimi Code
 CLI `kimi` (its turns run in a throwaway detached git worktree, since the CLI has no read-only
-flag). The bridge never creates, prints,
+flag), Mistral's Vibe CLI `vibe` (the Mistral Vibe Pro plan), MiniMax Code `mcode` (the MiniMax
+M Plan) and Z Code `zcode` (the Z.ai GLM Coding Plan). The bridge never creates, prints,
 stores or commits a key. C3 adds
 one API path for people who will not juggle subscriptions - OpenRouter (or any
 OpenAI-compatible endpoint) through a native `http` engine that reads its key from the
@@ -87,7 +88,7 @@ the repository root, the prompt on stdin. Replies are `handoffs/NN-claudecode-<s
 prefix `claude` stays the coordinator's default brief prefix: `--brief-prefix <slug>`, else
 `CODEX_CONSULT_BRIEF_PREFIX`, else `claude` - the coordinator's briefs are
 `handoffs/<NN>-<prefix>-<slug>.md`; a reply prefix (`codex`, `agy`, `muse`, `claudecode`, `grok`,
-`kimi`, `http`)
+`kimi`, `vibe`, `mcode`, `zcode`, `http`)
 or a value that is not a lowercase slug is refused before anything starts, and the dry run prints
 `brief prefix:`). Launcher: `--engine-exe`,
 `CODEX_CONSULT_CLAUDE_EXE`, `claude.exe` / `claude.cmd` / `claude` on PATH, then
@@ -145,7 +146,7 @@ The endpoint route stays where the plugin's comparison kept it: "**Decided 2026-
 (credits 0.27x, wall 0.46x, structured 12/12 on both routes, blind marks 4.33 vs 4.08) and for
 MiMo (credits 0.17x, wall 1.16x - no faster than codex on that plan, structured 12/12 both, blind
 marks 5.0 vs 3.08).**" (plugin README, "Engines (wave 29)", "Endpoint mode"). Ported in
-`docs/port/wave4-claude.md`; setup text in `plugin/skills/setup-providers/SKILL.md` section 4c.
+`docs/port/wave4-claude.md`; setup text in `plugin/skills/setup-providers/engines.md` section 4c.
 
 ## The `grok` engine (C3 reviewer, xAI Grok Build CLI)
 
@@ -180,7 +181,7 @@ A worker run is a roster model as an ordinary CODING WORKER for low-stakes or te
 reads and edits the repository, runs the test commands it is allowed, and reports. It is NOT
 a consultation — no evidence check, no findings, no rating prompt, no review-ledger entry
 (`c3 consult --status` never lists it). A roster entry opts in with `"roles": ["worker"]` (the
-existing `roles` key) on one of three engines:
+existing `roles` key) on one of three engines (`claude`, `codex`, `muse`):
 
 - **`claude`** — GLM-5.4, GLM-5.3-flash (z.ai), DeepSeek-4.1-flash (byteplus): the engine that
   already drives them for reviews; writes with the Claude Code tools under the `--allow` list.
@@ -270,11 +271,14 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   `Quota (rollout):` line.
 - **Verdict**: the newest observed window of an endpoint (its ledgers, the machine-wide health
   records - which now carry `quota` - and, for the built-in `openai` endpoint while the
-  machine-wide health is on, the codex home's newest rollout): at 98 % or more with its reset ahead
+  machine-wide health is on, the codex home's newest rollout) or a fresh vendor-read window
+  (z.ai, MiniMax, Kimi, muse, agy, Grok): at 98 % or more with its reset ahead
   the endpoint is `unavailable (5-hour window 99 % used, resets <iso>)` like a usage limit with a
   known reset (roster walk, `--require`, panel, `--short`, a real run refused); at 80 % or more the
   verdict says `available (low quota: 5-hour window 84 % until 18:32)`. `c3 providers` has a QUOTA
-  column (`5h 96% until 18:32; wk 15% until Oct 20`) and `--json` rows a `quota` object.
+  column (`5h 96% until 18:32; wk 15% until Oct 20`) and `--json` rows a `quota` object. A vendor
+  read that fails keeps the last reading (`seen 10m ago, refresh failed: auth`), is not retried for
+  120 s and is named in the column (`fetch failed: timeout`).
 - **Plan caps (`ext.c3.plan_caps`, `ext.c3.reset_hint`)**: a roster entry whose plan has a monthly /
   weekly / daily cap may say so under its own `ext` (`"ext": {"c3": {"plan_caps": ["monthly"],
   "reset_hint": "monthly:27T00:00+08:00"}}`; the plugin ignores `ext`). Two instant 429s with no
@@ -306,11 +310,20 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   when named; the hold is waived on `acceptance` and `core-contract` and by `--spend-reserve`.
   `"on_request": true` keeps an entry out of every automatic seat: it runs only when named exactly.
   A consultation without `--provider` goes to the roster's first available entry only on
-  `acceptance` and `core-contract`; on every other purpose it is one routed pick
+  `acceptance` and `core-contract` (that standing partner, like the routed pick, skips reviewers of the
+  coordinator's lab, see the next item); on every other purpose it is one routed pick
   (`--panel-seed` reproduces it). `c3 providers` and `c3 router explain` show both states.
+- **The coordinator's own lab is not seated by itself**: the coordinator's lab comes from the model
+  in `CODEX_CONSULT_COORDINATOR`, else the provider it names, else the detected host (Claude Code
+  anthropic, Antigravity google, Codex CLI openai, and so on). Panel draws (`--panel-all` included),
+  the routed bare default and the standing partner skip reviewers of that lab unless `--require`,
+  `--provider` or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab
+  (anthropic) not seated; name one with --require`. When only that lab is available the old choice
+  stands and is said (`only reviewers of the coordinator's lab (...) are available; seated anyway`).
+  `c3 router explain` applies the same rule.
 - **One seat per lab, and the upper tier on weighty questions**: a panel seats at most ONE roster
   entry per lab - the model's maker, from the entry's `"lab"` (case-folded) or else its model id's
-  prefix, matched only at a boundary (`glm` zhipu, `qwen` alibaba, `deepseek` deepseek, `kimi`/`k3`
+  prefix, matched only at a boundary (`glm` and `zai-<id>` zhipu, `qwen` alibaba, `deepseek` deepseek, `kimi`/`k3`
   moonshot, `mimo` xiaomi, `minimax` minimax, `gemini` google, `muse`/`meta-llama`/`llama` meta,
   `grok` xai, `gpt`/`o<n>` openai, `claude-` anthropic (the aliases `opus`/`sonnet`/`haiku`/`fable`
   only as the whole id), `dola`/`seed` bytedance; a claude endpoint entry without a `lab` takes its
@@ -815,9 +828,11 @@ both reports this (`c3 doctor`) and repairs it in place.
   `<file>.displaced-<UTC time>`, the hook line ends with `ATTENTION: a hand edit of <file> ...`, and
   `c3 doctor` names every such file until it is removed (on a system without an atomic exchange the
   file is not written at all and the line says so). The hook does not do this inside a session C3 itself started:
-  every reviewer, worker and launcher probe, and every child of `c3 update`, gets `C3_CHILD=1`, so a
+  every reviewer, worker and launcher probe, and every child of `c3 update`, gets `C3_CHILD=1` and a `C3_CHILD_ROLE` (`reviewer`, `worker` or `maintenance`), so a
   read-only reviewer on the `claude` engine cannot change the tree it reviews and a worker's patch
-  holds only its own change.
+  holds only its own change. The CLI holds the same line: `c3 consult`, `c3 work`, `c3 finish`,
+  `c3 fail` and `c3 manifest` refuse inside a reviewer or worker child, and anywhere inside a
+  throwaway reviewer worktree.
 - **Switch (default ON).** `C3_REPO_MODELS=off`, or `"repo_models": false` in
   `<codex home>/c3/config.json`, turns the automatic hook refresh off (`c3 doctor --fix` is always
   explicit).

@@ -192,6 +192,8 @@ struct Built {
     /// (wave 27, R13 D3) the coordinator-is-a-reviewer warnings for seated members, printed in the
     /// plan but kept OUT of `warnings` (which becomes every member's `panel_warnings`).
     coordinator_warnings: Vec<String>,
+    /// (0.2.16) the coordinator-lab line (`""` when the rule changed nothing).
+    coordinator_lab_line: String,
     topics: Vec<String>,
     range_line: String,
     range_warning: String,
@@ -409,7 +411,21 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     }
 
     // The seats (`Select-PanelRouting`) — routed by the real ratings, else roster order.
-    let members: Vec<MemberInput> = member_inputs(&selection, utc_now, !ctx.no_network);
+    let mut members: Vec<MemberInput> = member_inputs(&selection, utc_now, !ctx.no_network);
+    // (0.2.16) the draw does not seat a reviewer of the coordinator's lab on its own: only one a
+    // -Require (or the roster's requirement) names, or every one of them a --model names. -PanelAll
+    // does not lift it. Never in the plugin-compat run.
+    let coordinator_lab_line = if o.model.is_empty() && plan::coordinator_lab_rule_on() {
+        plan::apply_coordinator_lab_rule(
+            &mut members,
+            &plan::coordinator_lab(&coordinator),
+            &required.positions,
+            "--require",
+        )
+        .unwrap_or_default()
+    } else {
+        String::new()
+    };
 
     let (size_wanted, size_source) = if o.panel_all {
         (0, "-PanelAll")
@@ -853,6 +869,7 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
         limits_value,
         warnings,
         coordinator_warnings,
+        coordinator_lab_line,
         topics,
         range_line,
         range_warning,
@@ -1091,6 +1108,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
     }
     if !b.topics.is_empty() {
         println!("Topics: {}", b.topics.join(", "));
+    }
+    if !b.coordinator_lab_line.is_empty() {
+        println!("{}", b.coordinator_lab_line);
     }
     for w in &b.warnings {
         println!("WARNING: {w}");
@@ -2741,7 +2761,7 @@ pub(crate) fn route_single_default(
     String,
     bool,
 )> {
-    let selection = ctx.panel_members(
+    let mut selection = ctx.panel_members(
         &o.model,
         &o.engine,
         &o.purpose,
@@ -2750,6 +2770,43 @@ pub(crate) fn route_single_default(
         estimate,
         o.spend_reserve,
     );
+    // (0.2.16) the bare default does not seat a reviewer of the coordinator's lab on its own (the
+    // previous reviewer's continuation included); --model / --provider names one. Applied to the
+    // selection, so the skip list, the continuation and the draw all see it.
+    let lab_line = if o.model.is_empty() && plan::coordinator_lab_rule_on() {
+        let mut probe: Vec<MemberInput> = selection
+            .members
+            .iter()
+            .map(|m| MemberInput {
+                budget_mult: 1.0,
+                entry: m.entry.clone(),
+                provider: m.identity.provider.clone(),
+                model: m.identity.model.clone(),
+                engine: if m.entry.engine.is_empty() {
+                    "codex".into()
+                } else {
+                    m.entry.engine.clone()
+                },
+                state: m.state.clone(),
+                reason: m.reason.clone(),
+                skip_kind: m.skip_kind.clone(),
+            })
+            .collect();
+        let line =
+            plan::apply_coordinator_lab_rule(&mut probe, &ctx.coordinator_lab, &[], "--provider");
+        for (m, p) in selection.members.iter_mut().zip(probe) {
+            m.state = p.state;
+            m.reason = p.reason;
+            m.skip_kind = p.skip_kind;
+        }
+        line
+    } else {
+        None
+    };
+    let with_lab_line = |line: String| match &lab_line {
+        Some(l) => format!("{l}\n{line}"),
+        None => line,
+    };
     // The skip list the ledger's roster walk records (every non-run member, walk tuple form).
     let skipped: Vec<(String, String, String, String)> = selection
         .members
@@ -2786,7 +2843,7 @@ pub(crate) fn route_single_default(
                 "roster: continuing the task's previous reviewer {} (#{pos})",
                 format_reviewer_lineage(&m.identity.provider, &m.identity.model, engine)
             );
-            return Some((m.entry.clone(), skipped, line, true));
+            return Some((m.entry.clone(), skipped, with_lab_line(line), true));
         }
     }
 
@@ -2921,7 +2978,7 @@ pub(crate) fn route_single_default(
     let entry = member_entries
         .into_iter()
         .find(|e| e.position as i64 == picked.position)?;
-    Some((entry, skipped, line, false))
+    Some((entry, skipped, with_lab_line(line), false))
 }
 
 /// The `Range:` dry-run line + a size warning (a diff-review/acceptance panel).

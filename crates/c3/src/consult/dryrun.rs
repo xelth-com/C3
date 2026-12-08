@@ -277,7 +277,7 @@ pub(crate) fn console_lines(ctx: &Context) -> Vec<String> {
         if let Some(s) = &spec {
             if !s.denial_retry {
                 if ctx.engine == "vibe" {
-                    out.push("denial retry: n/a (the vibe engine runs with --auto-approve and write tools disabled - nothing is auto-denied)".into());
+                    out.push("denial retry: n/a (the vibe engine runs with --enabled-tools read_file and --approval-policy ask - a refused call is final, never replayed)".into());
                 } else {
                     out.push(format!(
                         "denial retry: n/a (the {} engine runs with its write, shell and web tools disabled - nothing is auto-denied)",

@@ -58,7 +58,10 @@ fn run_c3_env(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String
     let mut cmd = Command::new(c3_bin());
     // a test run inside a C3 child (a worker running the suite) must not inherit the mark: the
     // tests that need it set it explicitly
-    cmd.current_dir(repo).args(args).env_remove("C3_CHILD");
+    cmd.current_dir(repo)
+        .args(args)
+        .env_remove("C3_CHILD")
+        .env_remove("C3_CHILD_ROLE");
     for (k, v) in envs {
         cmd.env(k, v);
     }

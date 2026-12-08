@@ -708,6 +708,10 @@ fn describe_install_kind(checkout: &Checkout, index_surreal: bool) -> String {
 fn update_command(program: &str) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
     cmd.env(crate::engines::C3_CHILD_ENV, "1");
+    cmd.env(
+        crate::engines::C3_CHILD_ROLE_ENV,
+        crate::engines::ChildRole::Reviewer.as_str(),
+    );
     cmd
 }
 

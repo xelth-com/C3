@@ -93,6 +93,13 @@ pub struct WorkArgs {
 }
 
 pub fn run(args: WorkArgs) -> i32 {
+    // (0.2.16, W1-2) inside a reviewer or worker child (or a throwaway reviewer worktree) only the
+    // listing runs (`--status` without `--wait`): a child never starts, resumes or kicks a worker
+    if !(args.status && !args.wait) {
+        if let Some(code) = super::refuse_in_child("c3 work") {
+            return code;
+        }
+    }
     let resume_present = args.resume.is_some();
     let resume_id = args.resume.unwrap_or_default();
     // --id wins; otherwise the id (or prefix) given to --resume narrows the run.

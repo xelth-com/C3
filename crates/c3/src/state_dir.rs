@@ -2570,6 +2570,434 @@ pub fn migrate_collab_cache(repo_root: &Path, collab_root: &Path) -> Vec<String>
     notes
 }
 
+// ------------------------------------------------------------------------------ private per-user files
+
+/// (0.2.16) Make `dir` a folder only the current account can open, or adopt it when it already is
+/// one of this account's: unix mode `0700`; Windows the current user as owner and a protected DACL
+/// (nothing inherited from the parent) with ONE entry - the current user, full control, inherited
+/// by what is created inside. The parent is created as usual. An existing `dir` that is a link
+/// (symlink, junction, any reparse point) or no folder is refused, and so is one of another
+/// account (unix: `chmod` refused; Windows: another owner) - never re-used. For files that hold a
+/// secret only for the length of a run (the Z.ai key a `zcode` turn reads); the error names the
+/// folder, never what goes into it.
+pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+    if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    private::make_dir(dir)
+        .map_err(|e| format!("cannot make the private folder {}: {e}", dir.display()))
+}
+
+/// (0.2.16) Create `path` - it must not exist yet (exclusive create, so a link planted at the name
+/// is never followed) - readable and writable by the current account alone, and write `bytes`
+/// into it. Unix: mode `0600` from the creating call. Windows: the current user as owner and a
+/// protected DACL with the current user's entry alone, set by the creating call - so the content is
+/// never readable by another account, whatever the folder above grants. A file a write error left
+/// is removed again. The error names the file, never its content.
+pub fn create_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut f =
+        private::create_file(path).map_err(|e| format!("cannot create {}: {e}", path.display()))?;
+    if let Err(e) = f.write_all(bytes).and_then(|()| f.flush()) {
+        drop(f);
+        let _ = std::fs::remove_file(path);
+        return Err(format!("cannot write {}: {e}", path.display()));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+mod private {
+    use std::io;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+    use std::path::Path;
+
+    pub(super) fn make_dir(dir: &Path) -> io::Result<()> {
+        match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                let m = std::fs::symlink_metadata(dir)?;
+                if super::is_link(&m) || !m.is_dir() {
+                    return Err(io::Error::other(
+                        "it exists as a link or as no folder; refusing to use it",
+                    ));
+                }
+            }
+            Err(e) => return Err(e),
+        }
+        // The umask may have cleared bits at creation, and an adopted folder may allow more:
+        // `chmod` puts back exactly 0700 - and only the owner may, so another account's folder
+        // stops here.
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("cannot restrict it to its owner ({e}); is it another account's?"),
+            )
+        })
+    }
+
+    pub(super) fn create_file(path: &Path) -> io::Result<std::fs::File> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+    }
+}
+
+/// The Windows half. `windows-sys` is already a dependency; its `Win32_Security` items are compiled
+/// in for cap-std's platform layer (declared in the workspace manifest since 0.2.16).
+#[cfg(windows)]
+mod private {
+    use std::ffi::c_void;
+    use std::io;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::FromRawHandle;
+    use std::path::Path;
+    use std::ptr::null_mut;
+
+    use windows_sys::Win32::Foundation::{
+        ERROR_ALREADY_EXISTS, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::Security::{
+        AddAccessAllowedAceEx, EqualSid, GetFileSecurityW, GetLengthSid,
+        GetSecurityDescriptorOwner, GetTokenInformation, InitializeAcl,
+        InitializeSecurityDescriptor, SetFileSecurityW, SetSecurityDescriptorControl,
+        SetSecurityDescriptorDacl, SetSecurityDescriptorOwner, TokenUser, ACCESS_ALLOWED_ACE, ACL,
+        ACL_REVISION, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE,
+        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SE_DACL_PROTECTED, TOKEN_USER,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateDirectoryW, CreateFileW, CREATE_NEW, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL,
+    };
+
+    /// `SECURITY_DESCRIPTOR_REVISION` (not in the `windows-sys` features this build enables).
+    const SECURITY_DESCRIPTOR_REVISION: u32 = 1;
+    /// `GetCurrentProcessToken()`: a header-only pseudo-handle, valid for queries since Windows 8;
+    /// nothing to close.
+    const CURRENT_PROCESS_TOKEN: HANDLE = -4isize as HANDLE;
+
+    fn wide(p: &Path) -> Vec<u16> {
+        p.as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    /// The current user's SID, in the buffer `GetTokenInformation(TokenUser)` filled.
+    pub(super) struct UserSid {
+        buf: Vec<u64>,
+    }
+
+    impl UserSid {
+        pub(super) fn current() -> io::Result<Self> {
+            let mut need = 0u32;
+            // SAFETY: a size query - no buffer, length 0 - on the process token pseudo-handle.
+            unsafe {
+                GetTokenInformation(CURRENT_PROCESS_TOKEN, TokenUser, null_mut(), 0, &mut need)
+            };
+            if need == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut buf = vec![0u64; (need as usize).div_ceil(8)];
+            // SAFETY: `buf` holds at least `need` bytes, 8-aligned for the pointer in TOKEN_USER.
+            let ok = unsafe {
+                GetTokenInformation(
+                    CURRENT_PROCESS_TOKEN,
+                    TokenUser,
+                    buf.as_mut_ptr().cast(),
+                    need,
+                    &mut need,
+                )
+            };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(UserSid { buf })
+        }
+
+        pub(super) fn psid(&self) -> PSID {
+            // SAFETY: `buf` starts with the TOKEN_USER the call above wrote; its SID points into
+            // `buf`, which lives as long as `self`.
+            unsafe { (*(self.buf.as_ptr() as *const TOKEN_USER)).User.Sid }
+        }
+    }
+
+    /// An absolute security descriptor: owner the user, a protected DACL with the user's one
+    /// full-control entry (`ace_flags`: inheritance for a folder, none for a file). It points
+    /// into `_acl` and into the [`UserSid`] it was made from, which must outlive its use.
+    struct OwnerOnly {
+        sd: SECURITY_DESCRIPTOR,
+        _acl: Vec<u32>,
+    }
+
+    fn owner_only(user: &UserSid, ace_flags: u32) -> io::Result<OwnerOnly> {
+        let sid = user.psid();
+        // SAFETY: `sid` is a valid SID kept alive by `user`.
+        let sid_len = unsafe { GetLengthSid(sid) } as usize;
+        let acl_len = std::mem::size_of::<ACL>() + std::mem::size_of::<ACCESS_ALLOWED_ACE>()
+            - std::mem::size_of::<u32>()
+            + sid_len;
+        let mut acl = vec![0u32; acl_len.div_ceil(4)];
+        let pacl = acl.as_mut_ptr() as *mut ACL;
+        let mut sd: SECURITY_DESCRIPTOR = Default::default();
+        let psd = &mut sd as *mut SECURITY_DESCRIPTOR as PSECURITY_DESCRIPTOR;
+        // SAFETY: `acl` is DWORD-aligned and as long as the length given; `sid` is valid; `psd`
+        // points at a SECURITY_DESCRIPTOR on this frame. The descriptor stores pointers to the
+        // ACL (heap, moved into the result unchanged) and to the SID (owned by `user`).
+        let ok = unsafe {
+            InitializeAcl(pacl, (acl.len() * 4) as u32, ACL_REVISION) != 0
+                && AddAccessAllowedAceEx(pacl, ACL_REVISION, ace_flags, FILE_ALL_ACCESS, sid) != 0
+                && InitializeSecurityDescriptor(psd, SECURITY_DESCRIPTOR_REVISION) != 0
+                && SetSecurityDescriptorOwner(psd, sid, 0) != 0
+                && SetSecurityDescriptorDacl(psd, 1, pacl, 0) != 0
+                && SetSecurityDescriptorControl(psd, SE_DACL_PROTECTED, SE_DACL_PROTECTED) != 0
+        };
+        if !ok {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(OwnerOnly { sd, _acl: acl })
+    }
+
+    fn attributes(sec: &mut OwnerOnly) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: &mut sec.sd as *mut SECURITY_DESCRIPTOR as *mut c_void,
+            bInheritHandle: 0,
+        }
+    }
+
+    /// The security descriptor of `path` with the parts `info` asks for (self-relative).
+    pub(super) fn security_of(path: &Path, info: u32) -> io::Result<Vec<u64>> {
+        let w = wide(path);
+        let mut need = 0u32;
+        // SAFETY: a size query - no buffer, length 0 - for a NUL-terminated path.
+        unsafe { GetFileSecurityW(w.as_ptr(), info, null_mut(), 0, &mut need) };
+        if need == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut buf = vec![0u64; (need as usize).div_ceil(8)];
+        // SAFETY: `buf` holds at least `need` bytes.
+        let ok =
+            unsafe { GetFileSecurityW(w.as_ptr(), info, buf.as_mut_ptr().cast(), need, &mut need) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(buf)
+    }
+
+    /// Whether the current user owns `path`.
+    pub(super) fn owned_by(path: &Path, user: &UserSid) -> io::Result<bool> {
+        let mut sd = security_of(path, OWNER_SECURITY_INFORMATION)?;
+        let mut owner: PSID = null_mut();
+        let mut defaulted = 0;
+        // SAFETY: `sd` is the self-relative descriptor GetFileSecurityW wrote; `owner` points into
+        // it and is read while `sd` lives.
+        let ok = unsafe {
+            GetSecurityDescriptorOwner(sd.as_mut_ptr().cast(), &mut owner, &mut defaulted)
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: two valid SIDs.
+        Ok(!owner.is_null() && unsafe { EqualSid(owner, user.psid()) } != 0)
+    }
+
+    pub(super) fn make_dir(dir: &Path) -> io::Result<()> {
+        let user = UserSid::current()?;
+        let mut sec = owner_only(&user, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)?;
+        let sa = attributes(&mut sec);
+        let w = wide(dir);
+        // SAFETY: a NUL-terminated path and attributes whose descriptor lives in `sec`.
+        if unsafe { CreateDirectoryW(w.as_ptr(), &sa) } != 0 {
+            return Ok(());
+        }
+        let e = io::Error::last_os_error();
+        if e.raw_os_error() != Some(ERROR_ALREADY_EXISTS as i32) {
+            return Err(e);
+        }
+        let m = std::fs::symlink_metadata(dir)?;
+        if super::is_link(&m) || !m.is_dir() {
+            return Err(io::Error::other(
+                "it exists as a link or as no folder; refusing to use it",
+            ));
+        }
+        if !owned_by(dir, &user)? {
+            return Err(io::Error::other(
+                "it exists and belongs to another account; refusing to use it",
+            ));
+        }
+        // Ours: put the owner-only DACL back (a folder made by hand may inherit more).
+        // SAFETY: as above; the owner always holds WRITE_DAC.
+        let ok = unsafe {
+            SetFileSecurityW(
+                w.as_ptr(),
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                &mut sec.sd as *mut SECURITY_DESCRIPTOR as PSECURITY_DESCRIPTOR,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    pub(super) fn create_file(path: &Path) -> io::Result<std::fs::File> {
+        let user = UserSid::current()?;
+        let mut sec = owner_only(&user, 0)?;
+        let sa = attributes(&mut sec);
+        let w = wide(path);
+        // SAFETY: a NUL-terminated path, attributes whose descriptor lives in `sec`, no template.
+        let h = unsafe {
+            CreateFileW(
+                w.as_ptr(),
+                GENERIC_WRITE,
+                0,
+                &sa,
+                CREATE_NEW,
+                FILE_ATTRIBUTE_NORMAL,
+                null_mut(),
+            )
+        };
+        if h == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: a valid handle this call opened and nobody else owns.
+        Ok(unsafe { std::fs::File::from_raw_handle(h) })
+    }
+
+    /// (tests) One DACL entry: its type, whether it names the current user, its access mask and
+    /// its flags.
+    #[cfg(test)]
+    pub(super) type AceSummary = (u8, bool, u32, u8);
+
+    /// (tests) The DACL of `path`: whether it is protected, and its entries.
+    #[cfg(test)]
+    pub(super) fn dacl_of(path: &Path) -> io::Result<(bool, Vec<AceSummary>)> {
+        use windows_sys::Win32::Security::{
+            GetAce, GetSecurityDescriptorControl, GetSecurityDescriptorDacl, ACE_HEADER,
+        };
+        let user = UserSid::current()?;
+        let mut sd = security_of(path, DACL_SECURITY_INFORMATION)?;
+        let psd: PSECURITY_DESCRIPTOR = sd.as_mut_ptr().cast();
+        let (mut control, mut revision) = (0u16, 0u32);
+        let (mut present, mut defaulted) = (0, 0);
+        let mut pacl: *mut ACL = null_mut();
+        // SAFETY: `psd` is the descriptor GetFileSecurityW wrote; every pointer read below points
+        // into it and is read while `sd` lives.
+        unsafe {
+            if GetSecurityDescriptorControl(psd, &mut control, &mut revision) == 0
+                || GetSecurityDescriptorDacl(psd, &mut present, &mut pacl, &mut defaulted) == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if present == 0 || pacl.is_null() {
+                return Err(io::Error::other("no DACL: everyone has access"));
+            }
+            let mut out = Vec::new();
+            for i in 0..u32::from((*pacl).AceCount) {
+                let mut ace: *mut c_void = null_mut();
+                if GetAce(pacl, i, &mut ace) == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                let header = *(ace as *const ACE_HEADER);
+                let allowed = &*(ace as *const ACCESS_ALLOWED_ACE);
+                let sid = &allowed.SidStart as *const u32 as PSID;
+                let is_user = EqualSid(sid, user.psid()) != 0;
+                out.push((header.AceType, is_user, allowed.Mask, header.AceFlags));
+            }
+            Ok((control & SE_DACL_PROTECTED != 0, out))
+        }
+    }
+}
+
+#[cfg(test)]
+mod private_tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let p =
+            std::env::temp_dir().join(format!("c3-private-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn private_dir_and_file_are_the_current_accounts_alone() {
+        let root = scratch("own");
+        let dir = root.join("c3").join("zcode-prov");
+        ensure_private_dir(&dir).unwrap();
+        let file = dir.join("c3-zcode-prov-test.json");
+        create_private_file(&file, b"{\"apiKey\":\"dummy-not-a-key\"}").unwrap();
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            b"{\"apiKey\":\"dummy-not-a-key\"}"
+        );
+        // an existing name is never written through: exclusive create
+        assert!(create_private_file(&file, b"other").is_err());
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            b"{\"apiKey\":\"dummy-not-a-key\"}"
+        );
+        // adopting the folder again is fine and keeps it private
+        ensure_private_dir(&dir).unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dmode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(dmode, 0o700, "folder mode {dmode:o}");
+            let fmode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(fmode & 0o077, 0, "file mode {fmode:o}");
+        }
+        #[cfg(windows)]
+        {
+            const ALLOWED: u8 = 0; // ACCESS_ALLOWED_ACE_TYPE
+            const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
+            let user = private::UserSid::current().unwrap();
+            for (path, flags) in [(&dir, 0x3u8), (&file, 0u8)] {
+                let (protected, aces) = private::dacl_of(path).unwrap();
+                assert!(protected, "{}: the DACL must not inherit", path.display());
+                assert_eq!(
+                    aces,
+                    vec![(ALLOWED, true, FILE_ALL_ACCESS, flags)],
+                    "{}: one entry, the current user's",
+                    path.display()
+                );
+                assert!(
+                    private::owned_by(path, &user).unwrap(),
+                    "{}",
+                    path.display()
+                );
+            }
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_private_dir_that_is_a_file_or_a_link_is_refused() {
+        let root = scratch("refuse");
+        let file = root.join("not-a-folder");
+        std::fs::write(&file, "x").unwrap();
+        assert!(ensure_private_dir(&file).is_err());
+        #[cfg(unix)]
+        {
+            let real = root.join("real");
+            std::fs::create_dir(&real).unwrap();
+            let link = root.join("link");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            assert!(ensure_private_dir(&link).is_err());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
 // ------------------------------------------------------------------------------ ignore files
 
 /// The ignore file that applies in `dir`: [`IGNORE_FILE`] when the directory has one, else

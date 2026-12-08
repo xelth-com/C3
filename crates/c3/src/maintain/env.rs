@@ -77,6 +77,21 @@ pub trait Env {
         self.run(program, args, env, cwd)
     }
 
+    /// (0.2.16) Like [`Env::run`], for C3's OWN executable (the smoke's `c3 consult`): the child is
+    /// marked `C3_CHILD=1` with the role `maintenance` (`C3_CHILD_ROLE`), the one role in which
+    /// `c3 consult` runs inside a child C3 started. Every other command of a pass is a `reviewer`
+    /// child. The default forwards to `run` so the unit-test fakes need not distinguish;
+    /// [`SystemEnv`] overrides it.
+    fn run_c3(
+        &self,
+        program: &str,
+        args: &[&str],
+        env: &[(&str, &str)],
+        cwd: Option<&Path>,
+    ) -> RunResult {
+        self.run(program, args, env, cwd)
+    }
+
     /// A plain HTTPS GET with the given request `headers` under `policy` (redirects, one absolute
     /// deadline, the body cap), returning `(status, body)` or an error. Used for the model-list
     /// endpoints, the public catalogs and pages, and the kimi `latest` marker and installer;
@@ -123,6 +138,16 @@ impl Env for SystemEnv {
         }
         crate::engines::scrub_host_markers(&mut cmd);
         run_command(cmd)
+    }
+
+    fn run_c3(
+        &self,
+        program: &str,
+        args: &[&str],
+        env: &[(&str, &str)],
+        cwd: Option<&Path>,
+    ) -> RunResult {
+        run_command(own_command(program, args, env, cwd))
     }
 
     fn run_clean(
@@ -559,6 +584,27 @@ const MAX_REDIRECTS: u32 = 3;
 /// their own, smaller cap (`web::BODY_CAP`).
 pub const HTTP_BODY_CAP: usize = 8 * 1024 * 1024;
 
+/// (0.2.16) The command of [`Env::run_c3`]: `program` with `args`, the explicit `env` pairs, in
+/// `cwd`, host markers scrubbed and marked a `maintenance` child (`C3_CHILD=1`,
+/// `C3_CHILD_ROLE=maintenance`, replacing any value the pairs or the parent had).
+fn own_command(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    cwd: Option<&Path>,
+) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+    if let Some(d) = cwd {
+        cmd.current_dir(d);
+    }
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    crate::engines::scrub_host_markers_as(&mut cmd, crate::engines::ChildRole::Maintenance);
+    cmd
+}
+
 /// Run a prepared command and capture its output (a spawn failure is `code: None`).
 fn run_command(mut cmd: std::process::Command) -> RunResult {
     match cmd.output() {
@@ -704,6 +750,26 @@ mod tests {
 
     fn no_late() -> String {
         "late".to_string()
+    }
+
+    /// (0.2.16, W1-2) The smoke's `c3 consult` (`run_c3`) is a `maintenance` child - the one role in
+    /// which `c3 consult` runs inside a child - whatever the pairs say; every other command of a pass
+    /// (`run`, `run_clean`) is a `reviewer` child.
+    #[test]
+    fn only_the_own_executable_runs_as_a_maintenance_child() {
+        use super::{Env, SystemEnv};
+        let (prog, args): (&str, Vec<&str>) = if cfg!(windows) {
+            ("cmd", vec!["/C", "echo", "[%C3_CHILD%][%C3_CHILD_ROLE%]"])
+        } else {
+            ("sh", vec!["-c", "echo \"[$C3_CHILD][$C3_CHILD_ROLE]\""])
+        };
+        let forged = [("C3_CHILD_ROLE", "maintenance"), ("C3_CHILD", "0")];
+        let own = SystemEnv.run_c3(prog, &args, &[("C3_CHILD_ROLE", "reviewer")], None);
+        assert_eq!(own.stdout.trim(), "[1][maintenance]", "{own:?}");
+        let plain = SystemEnv.run(prog, &args, &forged, None);
+        assert_eq!(plain.stdout.trim(), "[1][reviewer]", "{plain:?}");
+        let clean = SystemEnv.run_clean(prog, &args, &forged, None);
+        assert_eq!(clean.stdout.trim(), "[1][reviewer]", "{clean:?}");
     }
 
     #[test]

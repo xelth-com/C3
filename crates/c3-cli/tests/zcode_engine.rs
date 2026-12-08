@@ -188,6 +188,31 @@ fn zcode_providers_and_dry_run_work_offline() {
 fn zcode_run_scrubs_markers_injects_config_cleans_up_and_resumes() {
     let e = setup("run");
     let brief = e.brief();
+    // (0.2.16) leftovers a killed run left - in the old place (the temp folder) and in the private
+    // folder - go once they are a day old; a fresh one and another tool's file stay
+    let tmp = e.work.join("tmp");
+    let private_dir = e.home.join("c3").join("zcode-prov");
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::create_dir_all(&private_dir).unwrap();
+    let two_days_ago =
+        std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60);
+    let put = |p: PathBuf, old: bool| -> PathBuf {
+        std::fs::write(&p, "{}").unwrap();
+        if old {
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_modified(two_days_ago)
+                .unwrap();
+        }
+        p
+    };
+    let stale_tmp = put(tmp.join("c3-zcode-prov-0ld0.json"), true);
+    let stale_private = put(private_dir.join("c3-zcode-prov-0ld1.json"), true);
+    let fresh_tmp = put(tmp.join("c3-zcode-prov-n3w0.json"), false);
+    let foreign_tmp = put(tmp.join("someone-else.json"), true);
+    let tmp_s = tmp.to_string_lossy().to_string();
     // Inject a parent host ZCODE_SESSION_ID to prove host-marker scrubbing still runs while
     // ZCODE_PERSONAL_PROVIDER_CONFIG_FILE injected via extra_env survives into the child.
     let o = e.run(
@@ -211,10 +236,20 @@ fn zcode_run_scrubs_markers_injects_config_cleans_up_and_resumes() {
         &[
             ("FAKE_ZCODE_TOOLCALL", "1"),
             ("ZCODE_SESSION_ID", "parent-session-should-scrub"),
+            ("TMP", &tmp_s),
+            ("TEMP", &tmp_s),
         ],
     );
     let t = text(&o);
     assert!(o.status.success(), "{t}");
+    assert!(
+        !stale_tmp.exists() && !stale_private.exists(),
+        "day-old provider files must be swept"
+    );
+    assert!(
+        fresh_tmp.exists() && foreign_tmp.exists(),
+        "a fresh provider file and another tool's file stay"
+    );
 
     let sessions: Value = serde_json::from_str(
         &std::fs::read_to_string(e.repo.join(".collab/t/sessions.json")).unwrap(),
@@ -268,6 +303,27 @@ fn zcode_run_scrubs_markers_injects_config_cleans_up_and_resumes() {
         !cfg_path.is_empty() && !Path::new(cfg_path).exists(),
         "temp zcode provider config must be deleted after turn: {cfg_path}"
     );
+    // (0.2.16) the file that carries ZAI_API_KEY lives in C3's private per-user folder, never in
+    // the shared temp folder, and while the turn ran only this account could open it or its folder
+    let private_dir = e.home.join("c3").join("zcode-prov");
+    assert_eq!(
+        Path::new(cfg_path).parent(),
+        Some(private_dir.as_path()),
+        "{cfg_path}"
+    );
+    assert_ne!(
+        Path::new(cfg_path).parent(),
+        Some(std::env::temp_dir().as_path()),
+        "{cfg_path}"
+    );
+    for key in ["personal_cfg_acl", "personal_dir_acl"] {
+        let acl = &turn_log[key];
+        assert_eq!(acl["protected"], true, "{key}: {acl}");
+        assert_eq!(acl["inherited"], 0, "{key}: {acl}");
+        assert_eq!(acl["others"], 0, "{key}: {acl}");
+        assert_eq!(acl["rules"], 1, "{key}: {acl}");
+        assert_eq!(acl["owner_is_me"], true, "{key}: {acl}");
+    }
 
     let o2 = e.run(
         &[

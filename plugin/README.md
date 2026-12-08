@@ -16,8 +16,9 @@ from the PowerShell plugin to `c3`'s subcommands.
 ## For the agent installing this
 
 - **What it is:** a dependency-free Rust binary (`c3`) that runs `codex exec` for a
-  review (or a routed panel, or a Gemini/Muse/OpenRouter reviewer through the `agy`/`muse`/
-  `http` engines), records the consultation as files (brief, verbatim reply, JSON ledger),
+  review (or a routed panel, or a reviewer on another lab's CLI or an OpenRouter/API model
+  through the `agy`/`muse`/`claude`/`grok`/`kimi`/`vibe`/`mcode`/`zcode`/`http` engines),
+  records the consultation as files (brief, verbatim reply, JSON ledger),
   and manages reviewer identity, availability, structured findings, usefulness ratings,
   packs, a code index and panel routing — plus the thin host layers (SessionStart hooks,
   coordinator rules, shared skills, and MCP where the host uses it).
@@ -114,13 +115,16 @@ The `skills/consult/SKILL.md`, `skills/coordinate/SKILL.md` and
 `skills/setup-providers/SKILL.md` files are the C3 versions of the PowerShell plugin's
 `consult-codex`, `coordinate` and `setup-providers` skills: same rules, every command
 rewritten to `c3 <subcommand> --kebab-case-flag` form. Today's `c3` binary implements the
-full working surface — the routed panel, detach/status/wait/kick, the `agy`/`muse`/`http`
-engines, ratings, the scoreboard, packs, the index and the router — so the skills document
+full working surface — the routed panel, detach/status/wait/kick, the ten
+engines (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `http`),
+ratings, the scoreboard, packs, the index and the router — so the skills document
 those directly; `c3 <subcommand> --help` is the authoritative current flag list, and
-`skills/consult/reference.md` holds the detailed flag/engine/panel reference the short
-skill points at. Native coordinator bundles are provided for Claude Code, Antigravity, Kimi
-Code, Codex CLI, and Qwen Code (`qwen-extension.json` + `hooks/qwen.json` + `QWEN.md`; install
-with `qwen extensions link <checkout>/plugin`); Muse installs the same shared skills directly
+`skills/consult/reference.md` holds the detailed flag/panel reference the short
+skill points at, with the per-engine contracts in `skills/consult/engines.md` (and the per-engine wiring
+sections of `setup-providers` in `skills/setup-providers/engines.md`). Native coordinator bundles are provided for Claude Code, Antigravity, Kimi
+Code, Codex CLI, Qwen Code (`qwen-extension.json` + `hooks/qwen.json` + `QWEN.md`; install
+with `qwen extensions link <checkout>/plugin`), Grok CLI, Mistral Vibe and MiniMax Code (their
+install bullets are above); Muse installs the same shared skills directly
 (`muse skills install`); Z Code installs through its own plugin marketplace (the section "Z Code"
 below). A plain shell retains ledger host detection and the bridge's CLI
 surface — see `docs/hosts.md` in the C3 repository.
@@ -192,8 +196,10 @@ inherits the reviewer restriction. The Claude Code bundle deliberately does not 
 loads the skills, and enabling the plugin should not start a second, unguided surface. To opt in
 there anyway, add a repository-root `.mcp.json`
 (`{"mcpServers":{"c3":{"command":"c3","args":["mcp"]}}}`) — see `docs/port/mcp.md`.
-Every C3-launched reviewer gets `C3_CHILD=1`; in that child the MCP server exposes only its ten
-read-only inspection tools and refuses mutating calls.
+Every C3-launched reviewer gets `C3_CHILD=1` and `C3_CHILD_ROLE` (`reviewer`; `worker` for `c3 work`); in that
+child the MCP server exposes only its ten read-only inspection tools and refuses mutating calls, and
+`c3 consult`, `c3 work`, `c3 finish`, `c3 fail` and `c3 manifest` refuse too. A server whose working directory
+is inside a throwaway reviewer worktree behaves the same without the mark.
 
 ## License
 
