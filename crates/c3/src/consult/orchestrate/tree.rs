@@ -27,7 +27,7 @@ pub(super) fn engine_tree_note(engine: &str) -> String {
             "claude ran with --restricted and read tools only, but managed settings and their hooks still apply".to_string()
         }
         "vibe" => {
-            "vibe ran in a throwaway worktree with --disabled-tools write_file,edit,ask_user_question"
+            "vibe ran in a throwaway worktree with --disabled-tools write_file,edit,ask_user_question (bash stayed enabled; writes outside the worktree are not checked)"
                 .to_string()
         }
         other => format!("{other}'s sandbox does not block writes"),

@@ -431,9 +431,9 @@ pub fn engine_spec(name: &str) -> Option<EngineSpec> {
             reply_source: "the final assistant message of the streaming JSON output (type:message, role:assistant)",
             thread_flag: "--resume",
             thread_noun: "session",
-            read_only_note: "write_file, edit, and ask_user_question are disabled via --disabled-tools, and the bridge's throwaway worktree + tree check fails a run that changed anything",
-            sandbox_record: "read-only (headless --disabled-tools write_file/edit/ask_user_question in a throwaway worktree; the bridge's tree check fails any working-tree or collab change)",
-            tools_line: "Tools: you may read files of the repository (`read_file`) and run read-only inspection commands (`git diff`, `rg`); do NOT create, edit or delete any file and do NOT modify the working tree - the bridge FAILS a review that changes anything.",
+            read_only_note: "write_file, edit, and ask_user_question are disabled via --disabled-tools, and the bridge's throwaway worktree + tree check fails a run that changed the worktree or collab (bash stays enabled for search/inspection and is not confined outside the repository)",
+            sandbox_record: "read-only (headless --disabled-tools write_file/edit/ask_user_question in a throwaway worktree; bash stays enabled for search/inspection; enforcement is the bridge's tree check on the worktree and collab - not checked for submodules or files outside the repository)",
+            tools_line: "Tools: you may read files (`read_file`) and run strictly read-only inspection commands (`git diff`, `rg`, `ls`) inside the repository; do NOT create, edit or delete any file anywhere or run mutating/network commands - the bridge FAILS a review that changes the working tree; any check that needs a mutating or verification command belongs under `## Requested checks`.",
             steps_flag: "--max-turns",
             denial_retry: false,
             has_usage: true,
@@ -1026,9 +1026,9 @@ mod tests {
         }
     }
 
-    // (A1; 0.2.5 R8) the kimi and agy engines review a throwaway worktree of HEAD, no other.
+    // (A1; 0.2.5 R8) the kimi, agy and vibe engines review a throwaway worktree of HEAD, no other.
     #[test]
-    fn worktree_isolated_is_kimi_and_agy() {
+    fn worktree_isolated_engines() {
         for name in ALL_ENGINE_NAMES {
             let spec = engine_spec(name).unwrap();
             assert_eq!(

@@ -1,0 +1,813 @@
+{
+    "task_id":  "engine-vibe",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  7219
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  783
+                                           }
+                                       ],
+                         "claim":  "turn_salvage in the consult orchestrator routes every non-claude engine to read_codex_salvage, so killed, timed-out, or kicked Vibe runs discard Vibe progress and write an empty .partial.md salvage even though vibe_salvage exists.",
+                         "trigger":  "A Vibe consultation times out, hits stall cut, or is kicked after emitting Vibe JSONL events, triggering build_partial_reply -\u003e turn_salvage(\"vibe\", ...).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:7219-7225",
+                                              "observation":  "turn_salvage only dispatches engine == \"claude\" to claude_salvage and delegates all other engines to super::secondary::read_codex_salvage."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/secondary.rs:59-61; crates/c3/src/engines/vibe.rs:783-817",
+                                              "observation":  "read_codex_salvage ignores any JSONL line whose \"type\" is not \"item.started\" or \"item.completed\", whereas Vibe emits \"effect\", \"message\", and \"reasoning\" events parsed by vibe_salvage."
+                                          }
+                                      ],
+                         "verification":  "Run a Vibe consultation with a short timeout (or unit-test turn_salvage(\"vibe\", ...)) after fixing and confirm the generated .partial.md contains salvaged Vibe tool/text progress.",
+                         "remedy":  "Add an engine == \"vibe\" branch in turn_salvage (or dispatch per EngineKind) calling crate::engines::vibe::vibe_salvage(events_text), and cover Vibe partial salvage on timeout/kill with a test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply-gemini.md",
+                                        "thread":  "180ed368-ba1e-4bb7-aad4-178bc03f8a41",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:21:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Added vibe_turn_salvage in crates/c3/src/engines/vibe.rs wired into turn_salvage in orchestrate/mod.rs; unit test vibe_turn_salvage_extracts_messages_and_unique_tools passes in c3 --lib.",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/engine.rs",
+                                               "line":  1487
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/lineage.rs",
+                                               "line":  434
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/reviewed.rs",
+                                               "line":  185
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/dryrun.rs",
+                                               "line":  280
+                                           }
+                                       ],
+                         "claim":  "Vibe shell capability and sandbox guarantees are contradictory: plan_vibe enables --auto-approve with bash active (not in --disabled-tools) and tools_line invites running git diff/rg without the Requested checks rule, yet engine_runs_commands(\"vibe\") returns false and bash is unconfined outside the worktree.",
+                         "trigger":  "Running c3 consult --provider \u003cmistral\u003e --purpose diff-review --range main..HEAD without --diff triggers range_without_shell_warning falsely claiming Vibe has no shell, while Vibe actually runs bash with --auto-approve and no OS confinement outside the worktree.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/engine.rs:1487-1500",
+                                              "observation":  "plan_vibe passes --auto-approve and --trust and disables only write_file, edit, and ask_user_question via --disabled-tools, leaving bash active (also exercised in vibe_tools.events.jsonl)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/lineage.rs:434-436",
+                                              "observation":  "tools_line instructs Vibe to run read-only inspection commands (git diff, rg) without stating the Requested checks rule, while sandbox_record claims read-only enforced by tree check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/reviewed.rs:185-187,241-257; crates/c3/src/consult/dryrun.rs:278-282",
+                                              "observation":  "engine_runs_commands returns true only for \"codex\", causing range_without_shell_warning to warn \"the vibe reviewer has no shell to run git\", and dryrun.rs prints \"runs with its write, shell and web tools disabled\"."
+                                          }
+                                      ],
+                         "verification":  "Check dryrun/validation output for c3 consult --provider \u003cmistral\u003e --purpose diff-review --range main..HEAD and inspect plan_vibe argv vs tools_line/sandbox_record.",
+                         "remedy":  "Decide whether Vibe should disable bash via --disabled-tools bash (matching kimi/grok and dryrun/engine_runs_commands/sandbox invariants, adding the Requested checks rule to tools_line) or keep bash read-only (update engine_runs_commands, dryrun wording, and explicitly document that bash is unconfined outside the worktree).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply-gemini.md",
+                                        "thread":  "180ed368-ba1e-4bb7-aad4-178bc03f8a41",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:21:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "engine_runs_commands(vibe) now returns true in reviewed.rs, dryrun.rs prints honest --auto-approve + disabled write tools text, and lineage.rs tools_line includes the Requested checks rule.",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  642
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  681
+                                           }
+                                       ],
+                         "claim":  "vibe_turn_outcome fails to detect stop_reason == \"max_turns\" when exit_code == 0, uses events.text instead of final_text on non-zero max_turns, and drops thread_candidate when exit_code == 0 reports an event or export error.",
+                         "trigger":  "A Vibe CLI run hits --max-turns and exits 0 with partial text, or exits 0 after emitting a session id and an in-stream/export error event.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:642-656",
+                                              "observation":  "stop_reason == \"max_turns\" is checked only inside if exit_code != 0 (and sets o.reply = events.text.clone()); exit_code == 0 proceeds directly to error and empty-reply checks without checking export.stop_reason or export.outcome."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:675,681-700,708",
+                                              "observation":  "When exit_code == 0 and !events.error.is_empty() or !ex.error.is_empty(), fail(...) returns without setting o.thread_candidate, unlike the exit_code != 0 and malformed branches."
+                                          }
+                                      ],
+                         "verification":  "Add unit tests in crates/c3/src/engines/vibe.rs for exit_code == 0 with stop_reason == \"max_turns\" and exit_code == 0 with session + error, and verify real Vibe CLI exit behavior under --max-turns 1.",
+                         "remedy":  "Check stop_reason == \"max_turns\" (and non-finished export outcome) regardless of exit_code, populate o.thread_candidate for valid session ids on exit-0 error paths so failed turns remain resumable, and verify whether max_turns partial should prefer final_text or events.text.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply-gemini.md",
+                                        "thread":  "180ed368-ba1e-4bb7-aad4-178bc03f8a41",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:21:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "vibe_turn_outcome checks stop_reason == max_turns / outcome == turn_limit regardless of exit code using final_text/text and preserves thread_candidate on exit-0 errors; tested in vibe.rs.",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  451
+                                           }
+                                       ],
+                         "claim":  "read_vibe_events double-counts tool_calls and clears final_text repeatedly when Vibe emits multiple \"effect\" events (such as running and completed) without a toolCallId.",
+                         "trigger":  "Vibe emits paired running/completed \"effect\" events without a toolCallId field.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:451-457",
+                                              "observation":  "The \"effect\" arm increments r.tool_calls whenever id.is_empty() || seen_tools.insert(id.to_string()), so any effect status transition lacking toolCallId increments tool_calls more than once."
+                                          }
+                                      ],
+                         "verification":  "Inspect real Vibe --output streaming JSONL \"effect\" events across tool types and add a unit test in vibe.rs covering missing toolCallId lifecycle events.",
+                         "remedy":  "Filter out completion/terminal effect statuses (or deduplicate by tool/timestamp when toolCallId is empty) so each tool invocation increments r.tool_calls once.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply-gemini.md",
+                                        "thread":  "180ed368-ba1e-4bb7-aad4-178bc03f8a41",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:21:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "read_vibe_events tracks open_anon for id-less effects so paired running+completed count once; tested by idless_paired_effects_count_once.",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  3606
+                                           }
+                                       ],
+                         "claim":  "get_vibe_sign_in treats Vibe as authenticated solely because auth_mechanism.json exists on disk without parsing JSON or checking credential contents.",
+                         "trigger":  "$VIBE_HOME/auth_mechanism.json is empty, malformed JSON, or reflects an unauthenticated state while MISTRAL_API_KEY is unset.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:3478-3529,3579-3613",
+                                              "observation":  "get_vibe_sign_in checks MISTRAL_API_KEY non-empty or Path::new(\u0026dir).join(\"auth_mechanism.json\").is_file(), unlike muse_credential_info which parses JSON and inspects mechanism fields."
+                                          }
+                                      ],
+                         "verification":  "Inspect a real ~/.vibe/auth_mechanism.json file and add a unit test in providers.rs covering empty/invalid auth_mechanism.json.",
+                         "remedy":  "Parse auth_mechanism.json (confirming valid non-empty JSON / expected mechanism field) before marking the Vibe CLI as signed in.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply-gemini.md",
+                                        "thread":  "180ed368-ba1e-4bb7-aad4-178bc03f8a41",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:21:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "parse_vibe_auth_mechanism parses auth_mechanism.json and requires a non-empty mechanism field; tested in providers::vibe_sign_in_tests.",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/vibe_engine.rs",
+                                               "line":  3
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/lineage.rs",
+                                               "line":  1020
+                                           }
+                                       ],
+                         "claim":  "Vibe end-to-end integration tests are Windows-only (#![cfg(windows)]), leaving Unix launcher resolution, subprocess execution, and signal handling untested end-to-end, while a pre-existing worktree isolation test name was not updated.",
+                         "trigger":  "Running cargo test on Linux or macOS skips all c3-cli vibe_engine e2e tests.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/vibe_engine.rs:3",
+                                              "observation":  "crates/c3-cli/tests/vibe_engine.rs is gated with #![cfg(windows)] and drives fake-vibe.cmd / fake-vibe.ps1."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/lineage.rs:1020-1041",
+                                              "observation":  "lineage unit test worktree_isolated_is_kimi_and_agy retains its old name while asserting kimi || agy || vibe."
+                                          }
+                                      ],
+                         "verification":  "Add a #[cfg(unix)] fixture in vibe_engine.rs and run cargo test -p c3-cli --test vibe_engine on a Unix target.",
+                         "remedy":  "Add a cross-platform #[cfg(unix)] fake-vibe shell wrapper (or run vibe_engine.rs on Unix) and rename worktree_isolated_is_kimi_and_agy to reflect kimi, agy, and vibe.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-reply-gemini.md",
+                                        "thread":  "180ed368-ba1e-4bb7-aad4-178bc03f8a41",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:21:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Renamed worktree_isolated_engines in lineage.rs; vibe_engine.rs keeps the repository Windows-only e2e convention alongside kimi_engine/grok_engine.",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/engine.rs",
+                                               "line":  1492
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/lineage.rs",
+                                               "line":  435
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/tree.rs",
+                                               "line":  30
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/fixtures/vibe_tools.events.jsonl",
+                                               "line":  3
+                                           }
+                                       ],
+                         "claim":  "The vibe reviewer runs with --auto-approve --trust and only write_file/edit/ask_user_question disabled; its shell tool (bash) remains enabled and auto-approved, and tools_line even recommends shell inspection. tree_check fingerprints only the throwaway worktree and .collab, so an auto-approved shell command can modify files outside the worktree (live checkout, $HOME) or exfiltrate data with nothing detecting it, while sandbox_record and the handoff tree line record the run as \u0027read-only\u0027 without kimi\u0027s disclosure that paths outside the repository are not checked.",
+                         "trigger":  "A vibe turn whose model runs a shell command writing to an absolute path outside the throwaway worktree (or any non-read shell action); the run completes exit 0 and the tree check passes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/engine.rs:1487-1500 (plan_vibe)",
+                                              "observation":  "argv carries --auto-approve --trust and exactly three --disabled-tools (write_file, edit, ask_user_question); no shell/terminal restriction."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/fixtures/vibe_tools.events.jsonl:3",
+                                              "observation":  "The stream fixture includes an effect with detail.toolName \u0027bash\u0027, confirming a shell tool exists in Vibe\u0027s tool surface and is not disabled."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/lineage.rs:434-436 vs 389-391 (kimi)",
+                                              "observation":  "vibe\u0027s sandbox_record claims \u0027read-only ... tree check fails any working-tree or collab change\u0027 with no outside-the-repo caveat; kimi\u0027s record explicitly says \u0027not checked for gitignored paths, submodules or files outside the repository\u0027. vibe\u0027s tools_line permits \u0027read-only inspection commands (git diff, rg)\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/tree_check.rs:1-40 and consult/revision.rs:158-190",
+                                              "observation":  "The fingerprint covers only the working tree under root (plus a separate collab snapshot); nothing observes writes elsewhere on disk."
+                                          }
+                                      ],
+                         "verification":  "RC1: run the real vibe with the planned argv in a throwaway worktree and ask it to write via bash to an absolute path outside the worktree; observe whether the write happens and the run still reports read-only/usable.",
+                         "remedy":  "Either disable the shell/terminal tool as well (or confine it to a read-only allowlist if Vibe supports one), or keep inspection shell but align sandbox_record, read_only_note and tree.rs\u0027s sandbox line with kimi\u0027s explicit disclosure that writes outside the worktree are not detected, so the ledger never overclaims the invariant.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-reply-alibaba-claude.md",
+                                        "thread":  "e2552d5e-34d2-4e2f-a6cf-c471fcbaf987",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:24:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "lineage.rs sandbox_record, read_only_note, and tree.rs engine_tree_note now match kimi disclosure that bash stays enabled for search/inspection and writes outside the worktree are not checked.",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  456
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  799
+                                           }
+                                       ],
+                         "claim":  "read_vibe_events clears final_text on EVERY effect line, including state completed/failed updates, and vibe_salvage does the same; if the real Vibe stream emits a tool-completion effect after the final assistant message has begun, the reply is erased, producing a spurious \u0027the vibe turn made tool calls but produced no answer after the last one\u0027 failure (or truncated salvage on a killed turn).",
+                         "trigger":  "A real NDJSON stream where an effect line with state.status completed/failed arrives after the last assistant message chunk (async tool completion ordering).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:450-457, 743-751, 796-800",
+                                              "observation":  "The \u0027effect\u0027 arm unconditionally runs r.final_text.clear(); the outcome then fails when tool_calls\u003e0 and final_text is empty; vibe_salvage clears its tail on every effect too."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/fixtures/fake-vibe.ps1:111-128",
+                                              "observation":  "The fake always emits all effect lines (status completed only) BEFORE the single assistant message, so no test exercises a trailing or interleaved completion effect."
+                                          }
+                                      ],
+                         "verification":  "Add a unit fixture where a completed effect follows the final assistant message and assert the reply survives; it fails today. RC3 checks the real stream ordering.",
+                         "remedy":  "Clear final_text/tail only on effect lines that OPEN a call (state.status not completed/failed), mirroring vibe_tool_flight\u0027s open/close distinction.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-reply-alibaba-claude.md",
+                                        "thread":  "e2552d5e-34d2-4e2f-a6cf-c471fcbaf987",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:24:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:51+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Live Vibe 3.2.1 emits pre-tool assistant preamble followed by a single effect line with state.status: completed before the final JSON reply; clearing final_text on completed effects is required so pre-tool prose does not corrupt the reply.",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/engine.rs",
+                                               "line":  1501
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/secondary.rs",
+                                               "line":  1063
+                                           }
+                                       ],
+                         "claim":  "plan_vibe sends --model and --thinking only on Mode::New, but the secondary machinery still computes an effort for resume turns: repair_effort returns \u0027low\u0027 for the vibe vocabulary and the repair/continuation/read-insist requests carry it, yet the argv drops it. The cheap repair turn silently runs at the session\u0027s original thinking level, and any recorded effort plan for a resume turn names a value never sent (grok, by contrast, sends -m and --reasoning-effort on resume too).",
+                         "trigger":  "A vibe format-repair, timeout-continuation or read-insist turn (all Mode::Resume) after a primary run with thinking high.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/engine.rs:1501-1517 vs 1393-1400 (plan_grok)",
+                                              "observation":  "plan_vibe\u0027s match sends --model/--thinking only in the Mode::New arm; plan_grok appends -m and --reasoning-effort unconditionally, then --resume."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/secondary.rs:1063-1076, 201-241",
+                                              "observation":  "repair_effort maps vocabulary_map(cap.vocabulary,\u0027low\u0027) -\u003e Some(\u0027low\u0027) for vibe and the secondary Request carries effort, which plan_vibe then ignores on Resume."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/engine.rs:2081-2091 and crates/c3-cli/tests/vibe_engine.rs:264-268",
+                                              "observation":  "Tests pin the omission (resume argv has no --model/--thinking), so it is deliberate but its effort consequence is unrecorded."
+                                          }
+                                      ],
+                         "verification":  "RC2: confirm the real CLI\u0027s resume contract (does it accept/need --thinking or --model on --resume?); inspect a repair turn\u0027s ledger/handoff effort fields against its argv log.",
+                         "remedy":  "If Vibe accepts --thinking on resume, send the planned effort there too; otherwise record resume-turn effort as inherited-from-session (e.g. mapping \u0027session\u0027) so the ledger never claims a sent value that argv omitted.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-reply-alibaba-claude.md",
+                                        "thread":  "e2552d5e-34d2-4e2f-a6cf-c471fcbaf987",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:24:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:52+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "vibe --help documents --model and --thinking as new-sessions-only; omitting them on --resume is required by Vibe CLI and now explicitly documented in reference.md.",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  76
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  187
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/SKILL.md",
+                                               "line":  17
+                                           }
+                                       ],
+                         "claim":  "The skill docs are incomplete for the new engine: SKILL.md lists vibe and directs readers to reference.md before running any non-codex engine, but reference.md\u0027s Engines section has no vibe entry (only CODEX_CONSULT_VIBE_EXE in the --engine-exe line), and its one-seat-per-lab prefix list omits mistral/devstral even though panel/plan.rs added both. A coordinator gets no documented vibe auth, effort mapping (medium-\u003ehigh), isolation, read-insist or resume semantics.",
+                         "trigger":  "A coordinator follows SKILL.md\u0027s instruction to read reference.md before seating a vibe reviewer or panel.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/reference.md:76-160, 186-189",
+                                              "observation":  "Engine bullets run codex/agy/muse/grok/kimi/http with no vibe; the lab list names glm/qwen/kimi/mimo/gemini/muse/grok/gpt/claude/dola/seed but not mistral or devstral."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:40-41",
+                                              "observation":  "LAB_VENDORS gained (\u0027mistral\u0027,\u0027mistral\u0027) and (\u0027devstral\u0027,\u0027mistral\u0027), so the doc\u0027s lab list is now out of sync with the code."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/SKILL.md:17-19",
+                                              "observation":  "SKILL.md names vibe in the engine list and says the full engine surface is in reference.md."
+                                          }
+                                      ],
+                         "verification":  "Read reference.md\u0027s Engines section and the lab list; confirm no vibe bullet and no mistral/devstral prefixes.",
+                         "remedy":  "Add a vibe bullet mirroring kimi\u0027s (auth routes, prompt-only schema, vibe-v1 effort mapping, throwaway-worktree isolation and its limits, read-insist, resume without --model) and add mistral/devstral to the documented lab list.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-reply-alibaba-claude.md",
+                                        "thread":  "e2552d5e-34d2-4e2f-a6cf-c471fcbaf987",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:24:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Added vibe engine documentation and mistral/devstral lab prefixes to plugin/skills/consult/reference.md.",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  453
+                                           }
+                                       ],
+                         "claim":  "tool_calls counting inflates for effects without a toolCallId: the condition `id.is_empty() || seen_tools.insert(id)` counts EVERY id-less effect line, so one anonymous tool\u0027s running+completed pair counts as 2 calls in the ledger and read-insist record (the zero-tool guard\u0027s \u003e0 decision is unaffected).",
+                         "trigger":  "A real stream whose effect lines omit toolCallId (the parser and vibe_tool_flight both explicitly support that shape).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:451-457",
+                                              "observation":  "Empty-id effects bypass the seen_tools dedup; each state update increments r.tool_calls."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:87-97, 915-923",
+                                              "observation":  "The flight code and its test deliberately handle id-less effects, so the shape is expected in real streams."
+                                          }
+                                      ],
+                         "verification":  "Unit test: two id-less effect lines (running, completed) for one tool; assert tool_calls == 1 (currently 2).",
+                         "remedy":  "Dedup anonymous effects by (toolName, turnId) or count only opening state lines for id-less effects.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-reply-alibaba-claude.md",
+                                        "thread":  "e2552d5e-34d2-4e2f-a6cf-c471fcbaf987",
+                                        "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                        "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T01:24:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "73aa15e6e39b8d7cae7e4659b604e31de199733bd876e240b951bdaff0fcbfc1"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T01:44:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed id-less effect counting in read_vibe_events via open_anon tracking; tested by idless_paired_effects_count_once.",
+                                             "base_commit":  "963a411a9e4ffac622bb87253f70a5dad8574d64",
+                                             "tree_sha256":  "b5f093b6f42bff59d6106b0e5740deba33f580549497a565b9b56fa67830cd5d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "a3cd295d-cffe-4c57-9397-bd432dcb345c",
+                        "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-hydrogen-high",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T01:14:35+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-08T01:44:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796690692
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "313953bb-3c57-4734-b671-28a725e425d2",
+                        "lineage":  "alibaba-claude :: qwen4-max [claude]",
+                        "provider":  "alibaba-claude",
+                        "model":  "qwen4-max",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T01:14:35+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-08T01:44:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796690692
+                    }
+                ]
+}

@@ -3574,6 +3574,32 @@ fn local_engine_sign_in(engine: &str) -> CredentialResult {
     }
 }
 
+fn parse_vibe_auth_mechanism(path: &Path, shown: &str) -> CredentialResult {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(_) => {
+            return CredentialResult::missing(format!(
+                "not signed in: {shown} missing and MISTRAL_API_KEY not set (run `vibe`)"
+            ));
+        }
+    };
+    let valid = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| {
+            v.get("mechanism")
+                .and_then(|m| m.as_str())
+                .map(|m| !m.trim().is_empty())
+        })
+        .unwrap_or(false);
+    if valid {
+        CredentialResult::ok(format!("signed in ({shown}) - Mistral Vibe plan"))
+    } else {
+        CredentialResult::missing(format!(
+            "not signed in: {shown} is invalid or empty and MISTRAL_API_KEY not set (run `vibe`)"
+        ))
+    }
+}
+
 /// `Get-VibeSignIn`: checks `$VIBE_HOME/auth_mechanism.json` / `~/.vibe/auth_mechanism.json`
 /// (browser Pro login / keyring) or non-empty `MISTRAL_API_KEY`. Never reads credential values.
 fn get_vibe_sign_in() -> CredentialResult {
@@ -3603,13 +3629,7 @@ fn get_vibe_sign_in() -> CredentialResult {
             "sign-in not checkable: no VIBE_HOME / home directory".to_string(),
         );
     };
-    if Path::new(&dir).join("auth_mechanism.json").is_file() {
-        CredentialResult::ok(format!("signed in ({SHOWN}) - Mistral Vibe plan"))
-    } else {
-        CredentialResult::missing(format!(
-            "not signed in: {SHOWN} missing and MISTRAL_API_KEY not set (run `vibe`)"
-        ))
-    }
+    parse_vibe_auth_mechanism(&Path::new(&dir).join("auth_mechanism.json"), SHOWN)
 }
 
 /// `Get-VibeHarness`: `vibe <version>` from `<launcher> --version` (15 s), else
@@ -4650,5 +4670,50 @@ wire_api = \"responses\"
         assert_eq!(sel.members[1].state, "skipped");
         assert_eq!(sel.members[1].skip_kind, "light");
         assert!(sel.error.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod vibe_sign_in_tests {
+    use super::*;
+
+    #[test]
+    fn auth_mechanism_requires_valid_json_with_mechanism() {
+        let dir = std::env::temp_dir().join(format!(
+            "c3-vibe-auth-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("auth_mechanism.json");
+
+        std::fs::write(&p, "").unwrap();
+        assert_eq!(
+            parse_vibe_auth_mechanism(&p, "~/.vibe/auth_mechanism.json").state,
+            c3_core::credential::State::Missing
+        );
+
+        std::fs::write(&p, "{bad json").unwrap();
+        assert_eq!(
+            parse_vibe_auth_mechanism(&p, "~/.vibe/auth_mechanism.json").state,
+            c3_core::credential::State::Missing
+        );
+
+        std::fs::write(&p, r#"{"version":1,"mechanism":""}"#).unwrap();
+        assert_eq!(
+            parse_vibe_auth_mechanism(&p, "~/.vibe/auth_mechanism.json").state,
+            c3_core::credential::State::Missing
+        );
+
+        std::fs::write(
+            &p,
+            r#"{"version":1,"mechanism":"api_key","source":"explicit"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_vibe_auth_mechanism(&p, "~/.vibe/auth_mechanism.json").state,
+            c3_core::credential::State::Ok
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

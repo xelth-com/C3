@@ -154,6 +154,19 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   same zero-tool-call review guard as grok applies on the reviewing purposes, including the
   read-insist re-ask (`CODEX_CONSULT_READ_INSIST`) before the guard fails. Reviewer use only (no
   `c3 work`).
+- **`vibe`** — Mistral's Vibe CLI (`vibe --prompt-file <path> --output streaming --output-dir <dir>
+  --auto-approve --trust --disabled-tools write_file --disabled-tools edit --disabled-tools
+  ask_user_question`) on the Mistral Vibe Pro plan (`~/.vibe/auth_mechanism.json` or
+  `MISTRAL_API_KEY`). Supports Mistral's own models (`mistral-large-4`) and Mistral-hosted
+  third-party models (`deepseek-v4-1-flash-1017`, `zai-glm-5-3*`). Schema is `prompt-only`;
+  effort uses `vibe-v1` (`low`/`high`, mapping `medium` and `xhigh` to `high` because hosted
+  DeepSeek/GLM models reject `medium`). Usage (`input_tokens`, `cached_input_tokens`,
+  `output_tokens`) is read from `export.json`; session `sessionId` UUID is resumed with `--resume`
+  (`--model`/`--thinking` are new-session-only flags in Vibe and omitted on resume); files
+  `handoffs/<NN>-vibe-<slug>.*`. **Write isolation:** runs in a throwaway git worktree of HEAD
+  with write tools disabled and `bash` kept enabled for search/inspection (not confined outside the
+  repository; `tree_check` fails any worktree or `.collab` modification). Enforces the zero-tool
+  review guard on reviewing purposes plus `read-insist`. Reviewer use only (no `c3 work`).
 - **`http`** — an OpenAI-compatible `chat/completions` request built from a reviewer pack; no
   CLI, no subscription, no tools (OpenRouter by default). Wired via `setup-providers` section
   4b (`ext.c3.reviewers`). The key is read from an environment variable the user sets, bound to
@@ -185,8 +198,8 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
 
 - **One seat per lab.** A panel seats at most one roster entry per lab — the model's maker, from
   the entry's `"lab"` or its model id's prefix (`glm` zhipu, `qwen` alibaba, `deepseek`, `kimi`/`k3`
-  moonshot, `mimo` xiaomi, `gemini` google, `muse` meta, `grok` xai, `gpt`/`o<n>` openai,
-  `claude` anthropic, `dola`/`seed` bytedance), NOT the provider label: `kimi` and `kimi-claude`
+  moonshot, `mimo` xiaomi, `gemini` google, `muse` meta, `mistral`/`devstral` mistral, `grok` xai,
+  `gpt`/`o<n>` openai, `claude` anthropic, `dola`/`seed` bytedance), NOT the provider label: `kimi` and `kimi-claude`
   are one lab, Qwen and DeepSeek behind `alibaba-claude` are two. Each lab is represented by its
   best-weighted eligible entry (the first in roster order without ratings), then the draw runs
   among labs. A sibling shows `not picked: lab zhipu already seated by #3`; a size above the lab

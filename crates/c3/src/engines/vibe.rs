@@ -420,6 +420,7 @@ pub struct VibeEvents {
 pub fn read_vibe_events(events_text: &str, allow_partial_last: bool) -> VibeEvents {
     let mut r = VibeEvents::default();
     let mut seen_tools: HashSet<String> = HashSet::new();
+    let mut open_anon: usize = 0;
     let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
     let last_idx = lines.iter().rposition(|l| !l.trim().is_empty());
 
@@ -450,8 +451,26 @@ pub fn read_vibe_events(events_text: &str, allow_partial_last: bool) -> VibeEven
         match ty {
             "effect" => {
                 let id = obj.get("toolCallId").and_then(|v| v.as_str()).unwrap_or("");
-                if id.is_empty() || seen_tools.insert(id.to_string()) {
-                    r.tool_calls += 1;
+                if !id.is_empty() {
+                    if seen_tools.insert(id.to_string()) {
+                        r.tool_calls += 1;
+                    }
+                } else {
+                    let status = obj
+                        .get("state")
+                        .and_then(|s| s.get("status"))
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("");
+                    if matches!(status, "completed" | "failed") {
+                        if open_anon > 0 {
+                            open_anon -= 1;
+                        } else {
+                            r.tool_calls += 1;
+                        }
+                    } else {
+                        open_anon += 1;
+                        r.tool_calls += 1;
+                    }
                 }
                 r.final_text.clear();
             }
@@ -639,21 +658,31 @@ pub fn vibe_turn_outcome(
     let session = pick_session(&events.session, export);
     let is_session = is_uuid(&session);
 
-    if exit_code != 0 {
-        let stop_reason = export.map(|e| e.stop_reason.as_str()).unwrap_or("");
-        if stop_reason == "max_turns" {
-            fail(
-                &mut o,
-                "vibe reached --max-turns before finishing",
-                "capability",
-                &[],
-            );
-            o.reply = events.text.clone();
-            if is_session && (expect_thread.is_empty() || session == expect_thread) {
+    let max_turns_hit =
+        export.is_some_and(|e| e.stop_reason == "max_turns" || e.outcome == "turn_limit");
+    if max_turns_hit {
+        fail(
+            &mut o,
+            "vibe reached --max-turns before finishing",
+            "capability",
+            &[],
+        );
+        o.reply = if !events.final_text.is_empty() {
+            events.final_text.clone()
+        } else {
+            events.text.clone()
+        };
+        if is_session {
+            if expect_thread.is_empty() || session == expect_thread {
                 o.thread = session;
+            } else {
+                o.thread_candidate = session;
             }
-            return o;
         }
+        return o;
+    }
+
+    if exit_code != 0 {
         let msg = if !events.error.is_empty() {
             one_line(&events.error)
         } else if export.is_some_and(|e| !e.error.is_empty()) {
@@ -685,6 +714,9 @@ pub fn vibe_turn_outcome(
             "",
             std::slice::from_ref(&events.error),
         );
+        if is_session {
+            o.thread_candidate = session;
+        }
         return o;
     }
     if let Some(ex) = export {
@@ -695,6 +727,9 @@ pub fn vibe_turn_outcome(
                 "",
                 std::slice::from_ref(&ex.error),
             );
+            if is_session {
+                o.thread_candidate = session;
+            }
             return o;
         }
     }
@@ -816,6 +851,69 @@ pub fn vibe_salvage(events_text: &str) -> Option<String> {
     }
 }
 
+/// Build the structured [`crate::consult::secondary::Salvage`] record (assistant messages and
+/// unique tool calls) for `turn_salvage` on timed-out / killed Vibe consultations.
+pub fn vibe_turn_salvage(events_text: &str) -> crate::consult::secondary::Salvage {
+    use crate::consult::secondary::{Salvage, SalvageItem};
+    let mut out = Salvage::default();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut open_anon: usize = 0;
+
+    for line in events_text.split(['\r', '\n']) {
+        let t = line.trim();
+        if !t.starts_with('{') {
+            continue;
+        }
+        let obj: Value = match serde_json::from_str(t) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        match obj.get("type").and_then(|v| v.as_str()) {
+            Some("message") if obj.get("role").and_then(|v| v.as_str()) == Some("assistant") => {
+                let piece = assistant_content_text(&obj);
+                if !piece.trim().is_empty() {
+                    out.items.push(SalvageItem {
+                        kind: "message".into(),
+                        text: piece,
+                    });
+                }
+            }
+            Some("effect") => {
+                let id = obj.get("toolCallId").and_then(|v| v.as_str()).unwrap_or("");
+                let name = obj
+                    .get("detail")
+                    .and_then(|d| d.get("toolName"))
+                    .and_then(|n| n.as_str())
+                    .or_else(|| obj.get("title").and_then(|n| n.as_str()))
+                    .unwrap_or("tool");
+                if !id.is_empty() {
+                    if seen_ids.insert(id.to_string()) {
+                        out.tools.push(name.to_string());
+                    }
+                } else {
+                    let status = obj
+                        .get("state")
+                        .and_then(|s| s.get("status"))
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("");
+                    if matches!(status, "completed" | "failed") {
+                        if open_anon > 0 {
+                            open_anon -= 1;
+                        } else {
+                            out.tools.push(name.to_string());
+                        }
+                    } else {
+                        open_anon += 1;
+                        out.tools.push(name.to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 // --------------------------------------------------------------------------- helpers
 
 fn parse_structured(raw_text: &str) -> Option<StructuredReply> {
@@ -931,5 +1029,55 @@ mod tests {
         assert_eq!(u.output_tokens, 45);
         assert_eq!(u.cached_input_tokens, 10);
         assert_eq!(u.total_tokens, Some(168));
+    }
+
+    #[test]
+    fn vibe_turn_salvage_extracts_messages_and_unique_tools() {
+        let s = vibe_turn_salvage(TOOLS);
+        assert_eq!(s.items.len(), 1);
+        assert_eq!(s.items[0].kind, "message");
+        assert_eq!(s.items[0].text, "Found version 0.2.12.");
+        assert_eq!(s.tools, vec!["file_system.read_file", "bash"]);
+    }
+
+    #[test]
+    fn max_turns_handled_on_exit_zero_and_preserves_thread() {
+        let e = read_vibe_events(TOOLS, false);
+        let ex = VibeExport {
+            outcome: "turn_limit".into(),
+            stop_reason: "max_turns".into(),
+            session_id: "a3f84518-286a-6622-fa12-fbb16cafc223".into(),
+            ..Default::default()
+        };
+        let t = vibe_turn_outcome(&e, Some(&ex), 0, "", "");
+        assert!(!t.ok);
+        assert_eq!(t.class, "capability");
+        assert!(t.outcome.contains("--max-turns"));
+        assert_eq!(t.reply, "Found version 0.2.12.");
+        assert_eq!(t.thread, "a3f84518-286a-6622-fa12-fbb16cafc223");
+    }
+
+    #[test]
+    fn exit_zero_error_preserves_thread_candidate() {
+        let stream = r#"{"type":"error","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","message":"quota limit"}"#;
+        let e = read_vibe_events(stream, false);
+        let t = vibe_turn_outcome(&e, None, 0, "", "");
+        assert!(!t.ok);
+        assert!(t.outcome.contains("quota limit"));
+        assert_eq!(t.thread_candidate, "a3f84518-286a-6622-fa12-fbb16cafc223");
+    }
+
+    #[test]
+    fn idless_paired_effects_count_once() {
+        let stream = concat!(
+            r#"{"type":"effect","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","detail":{"toolName":"read_file"},"state":{"status":"running"}}"#,
+            "\n",
+            r#"{"type":"effect","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","detail":{"toolName":"read_file"},"state":{"status":"completed"}}"#,
+            "\n",
+            r#"{"type":"message","role":"assistant","content":[{"type":"text","text":"done"}]}"#,
+        );
+        let e = read_vibe_events(stream, false);
+        assert_eq!(e.tool_calls, 1);
+        assert_eq!(e.final_text, "done");
     }
 }

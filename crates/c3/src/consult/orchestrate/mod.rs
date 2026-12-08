@@ -7215,10 +7215,12 @@ fn claude_coordinator_recheck(ctx: &Context, sec: &mut Secondary) {
 }
 
 /// `Read-TurnSalvage`: the engine's salvage reader (claude: its stream-json assistant events;
-/// every other engine the codex reader, as before).
+/// vibe: its NDJSON assistant messages and unique effects; every other engine the codex reader).
 fn turn_salvage(engine: &str, events_text: &str) -> super::secondary::Salvage {
     if engine == "claude" {
         crate::engines::claude::claude_salvage(events_text)
+    } else if engine == "vibe" {
+        crate::engines::vibe::vibe_turn_salvage(events_text)
     } else {
         super::secondary::read_codex_salvage(events_text)
     }

@@ -180,10 +180,11 @@ pub fn plan_isolation(
 }
 
 /// Whether the engine's reviewer may run commands (and so `git diff` a range a brief names):
-/// codex only - agy, muse, claude and grok have no shell in a consultation, kimi is told not to
-/// run any, and the http reviewer receives only a pack.
+/// codex and vibe (vibe's `bash` tool stays enabled for search/inspection; agy, muse, claude and
+/// grok have no shell in a consultation, kimi is told not to run any, and the http reviewer
+/// receives only a pack).
 pub fn engine_runs_commands(engine: &str) -> bool {
-    engine == "codex"
+    matches!(engine, "codex" | "vibe")
 }
 
 /// Whether one side of a `a..b` match looks like a git revision rather than prose or code (`0..n`,

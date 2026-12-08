@@ -276,10 +276,14 @@ pub(crate) fn console_lines(ctx: &Context) -> Vec<String> {
     if !is_codex {
         if let Some(s) = &spec {
             if !s.denial_retry {
-                out.push(format!(
-                    "denial retry: n/a (the {} engine runs with its write, shell and web tools disabled - nothing is auto-denied)",
-                    ctx.engine
-                ));
+                if ctx.engine == "vibe" {
+                    out.push("denial retry: n/a (the vibe engine runs with --auto-approve and write tools disabled - nothing is auto-denied)".into());
+                } else {
+                    out.push(format!(
+                        "denial retry: n/a (the {} engine runs with its write, shell and web tools disabled - nothing is auto-denied)",
+                        ctx.engine
+                    ));
+                }
             } else if ctx.o.denial_retry == 1 {
                 out.push("denial retry: 1 attempt if a tool was auto-denied and the turn produced nothing".into());
             } else {
