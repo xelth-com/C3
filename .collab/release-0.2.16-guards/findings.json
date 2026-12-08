@@ -329,6 +329,14 @@
                                                      "note":  "run_refusal still exempts role maintenance and the mark is still an environment variable. CHANGELOG Known limits states that. Not re-filed.",
                                                      "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
                                                      "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
+                                                 },
+                                                 {
+                                                     "consult":  4,
+                                                     "when":  "2026-12-09T00:17:11+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "run_refusal still exempts role maintenance, and the mark is still C3_CHILD. This delta uses that same condition for in_reading_child. The cd-out-of-worktree limit is unchanged. Not re-filed.",
+                                                     "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                                     "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
                                                  }
                                              ]
                      },
@@ -562,6 +570,14 @@
                                                      "note":  "ensure_private_dir still create_dir_all\u0027s parents with no link check. CHANGELOG Known limits now names it. Not re-filed.",
                                                      "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
                                                      "tree_sha256":  "bdb8c4388f94b3b5b288bd48964507cb370454d0064db96191eb3802c2b2e000"
+                                                 },
+                                                 {
+                                                     "consult":  4,
+                                                     "when":  "2026-12-09T00:17:11+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "ensure_private_dir still create_dir_all\u0027s parents at state_dir.rs:2585 and does not reject a symlink or junction in those parents. This delta does not touch it. Not re-filed.",
+                                                     "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                                     "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
                                                  }
                                              ]
                      },
@@ -921,7 +937,7 @@
                      },
                      {
                          "id":  "F06-1",
-                         "status":  "implemented",
+                         "status":  "verified",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -1020,6 +1036,170 @@
                                              "evidence":  "",
                                              "base_commit":  "963b3316a44dd2b92f008a51e1a2e428abda4a77",
                                              "tree_sha256":  "524e3a1e31bbc33f4c4e91feee7799073c342f038e3f3a3ede3f00897cc9d1e5"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:25:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Grok\u0027s third delta review (handoff 08) re-read 33e8157 and reports F06-1 fixed; child_guard a_child_reads_the_cached_quota_and_asks_nobody (0 stub requests, empty c3-budget for reviewer and worker; unmarked and maintenance fetch) passes, 13/13, and fails with the fix switched off.",
+                                             "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                             "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  4,
+                                                     "when":  "2026-12-09T00:17:11+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Reading-child providers and consult --dry-run no longer fetch vendor quota, write the quota cache or failure record, or start codex login status, claude auth status or agy models. Maintenance and an unmarked process still fetch.",
+                                                     "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                                     "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  2108
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  3268
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/claude_auth.rs",
+                                               "line":  66
+                                           }
+                                       ],
+                         "claim":  "A reading child\u0027s c3 consult --dry-run still starts codex --version, and for a CLI engine the harness --version, before the preflight F06-1 gated. These are local processes, not the quota GET and not codex login status, claude auth status or agy models. The claude endpoint probe environment omits the route token. This path does not write \u003ccodex home\u003e/c3-budget. The new child-guard test counts only the quota stub and that directory, and its dry run passes --skip-preflight, so it cannot see these starts.",
+                         "trigger":  "C3_CHILD=1, C3_CHILD_ROLE=reviewer, CODEX_CONSULT_EXE and CODEX_CONSULT_CLAUDE_EXE pointed at tracers, then c3 consult --task t --dry-run --skip-preflight --prompt x --provider ZAI-claude --model glm-5.3.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:2102-2114 and :3268",
+                                              "observation":  "build_context always calls engine_harness for a non-codex engine and later always calls get_codex_version, including on a dry run, before dispatch returns."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/claude_auth.rs:61-68 and :813-817",
+                                              "observation":  "harness calls version_probe. probe_env for auth endpoint uses the turn environment without the route token."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/child_guard.rs:125-160",
+                                              "observation":  "The sealed test asserts stub hit count and an empty c3-budget. It does not record launcher argv. The dry-run argv includes --skip-preflight."
+                                          }
+                                      ],
+                         "verification":  "Point CODEX_CONSULT_EXE and CODEX_CONSULT_CLAUDE_EXE at scripts that append argv to a log. With C3_CHILD=1 and C3_CHILD_ROLE=reviewer, run the dry-run command above. Confirm the log contains --version and that \u003cCODEX_HOME\u003e/c3-budget stays empty.",
+                         "remedy":  "When in_reading_child is set, skip get_codex_version and engine_harness and print a version-unknown harness. Leave the quota and sign-in gates as they are.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-grok-delta-review-3.md",
+                                        "thread":  "01a257eb-59e6-73a1-abe0-94f97bd3506b",
+                                        "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                        "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T00:17:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                             "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:25:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "coordinator",
+                                             "note":  "Deferred to 0.2.17, not a blocker (reviewer: note, verdict ACCEPT): a reading child\u0027s consult --dry-run still starts the local codex --version and the engine\u0027s --version; no request, no write under c3-budget. Fix planned: skip both in a reading child and print a version-unknown harness.",
+                                             "evidence":  "",
+                                             "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                             "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  1845
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/test_hooks.rs",
+                                               "line":  112
+                                           }
+                                       ],
+                         "claim":  "CODEX_CONSULT_TEST_BUDGET_BASE is ignored unless CODEX_CONSULT_TEST_MODE is on. When test mode and CODEX_CONSULT_TEST_BUDGET_NETWORK=on are both set, and the process is not a reading child, vendor_url replaces the quota host with the hook value with no loopback-literal check, and keyed_get sends the bearer token to that host.",
+                         "trigger":  "CODEX_CONSULT_TEST_MODE=1, CODEX_CONSULT_TEST_BUDGET_NETWORK=on, CODEX_CONSULT_TEST_BUDGET_BASE set to an http listener that is not the vendor, C3_CHILD unset, then c3 providers with a z.ai or kimi key whose cache is stale.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/test_hooks.rs:96-120",
+                                              "observation":  "hook returns the environment value only when mode_on is true. Otherwise it returns None and warns once. A thread hook is returned first and is set only by set_thread_hook."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:1845-1856 and :1994-2001",
+                                              "observation":  "vendor_url concatenates any non-empty hook base with the vendor path. keyed_get calls that URL with Authorization: Bearer."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:1806-1839",
+                                              "observation":  "In test mode the fetch stays off unless CODEX_CONSULT_TEST_BUDGET_NETWORK=on, and a reading child forces fetch_allowed false, so keyed_get does not run there."
+                                          }
+                                      ],
+                         "verification":  "Outside a child, with the three variables set and a stale quota cache, run c3 providers and confirm the listener receives Authorization: Bearer. Repeat with CODEX_CONSULT_TEST_MODE unset and confirm the listener receives nothing.",
+                         "remedy":  "In vendor_url, keep the vendor URL unless the base is http and its host is a loopback IP literal, the same rule roster base URLs already use.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-grok-delta-review-3.md",
+                                        "thread":  "01a257eb-59e6-73a1-abe0-94f97bd3506b",
+                                        "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                        "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T00:17:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                             "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T00:25:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "coordinator",
+                                             "note":  "Deferred to 0.2.17, not a blocker (reviewer: note, verdict ACCEPT): the test-mode-only hook CODEX_CONSULT_TEST_BUDGET_BASE accepts any host; needs test mode AND the budget-network switch, both set by the operator. Fix planned: honour it only for http to a loopback IP literal, the rule roster base URLs use.",
+                                             "evidence":  "",
+                                             "base_commit":  "33e8157b61432f4669e8982bbcfea1fb1f474065",
+                                             "tree_sha256":  "9d1144ab4605e8b32058aaac9367b26bc5cc60042eafeeb83eb836b41ef7a171"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -1096,6 +1276,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1796767858
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "6c371446-5e0a-44dd-bf53-3a6ecf55b4f8",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T00:09:20+01:00",
+                        "useful":  "yes",
+                        "note":  "Third delta review: ACCEPT; confirmed F06-1 closed with file:line for every gate, checked that ordinary sessions and the maintenance pass still fetch, and found two notes (version probes in a child\u0027s dry run, the unchecked test base).",
+                        "when":  "2026-12-09T00:25:29+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796772329
                     }
                 ]
 }

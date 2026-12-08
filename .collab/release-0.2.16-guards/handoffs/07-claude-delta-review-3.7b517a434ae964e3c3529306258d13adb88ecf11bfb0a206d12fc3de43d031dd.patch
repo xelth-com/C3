@@ -1,0 +1,480 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index c778a9db..db1c5da0 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -12,7 +12,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ ### Fixed
+ 
+ - **Security: the `vibe` reviewer engine is read-only by an allow-list (W2a-1, W2a-2, W1-1).** A turn runs `vibe --prompt-file <p> --output streaming --approval-policy ask --enabled-tools read_file` without `--trust` and without `--auto-approve` (0.2.15 passed `--auto-approve --trust` and disabled three tools, so the shell, web and sub-agent tools stayed on). The child gets an allow-listed environment (system variables, `MISTRAL_API_KEY` and `VIBE_HOME`; no other vendor's key and no other `VIBE_*` variable) with MCP, connectors, sub-agents and background processes switched off (`VIBE_ENABLE_MCP=false`, `VIBE_ENABLE_CONNECTORS=false`, ...) and reads confined to the worktree. Measured on Vibe 3.2.1: shell and write calls are denied, also through `run_typescript`; no MCP server or web connector is offered; `.env` and paths outside the worktree are denied. `vibe` no longer counts as an engine that runs commands, so a range named in the brief needs `--diff`. The stream parser takes only committed assistant messages (W2a-3), counts only completed reads as tool calls (W2a-4), keeps the answer after a late tool update (W2a-5), splits the answer at the last completed read (a refused call or Vibe's own bookkeeping after the final message no longer voids a good reply) and closes `cancelled` / `skipped` calls (W2a-6). The spec is prompt-only (W2a-8). `credential_mechanism` is recorded for vibe, mcode and zcode (W2a-10). Temp prompt files (`codex-consult-prompt-*.txt`) are removed on every exit path (W2a-9).
+-- **Security: a child that C3 started cannot start C3 runs (W1-1, W1-2, W1-5, W1-6, W1-8, F03-5, F04-1, F04-2, F04-3).** Every child carries `C3_CHILD_ROLE` next to `C3_CHILD` (`reviewer`; `worker` for `c3 work`; `maintenance` for C3's own smoke and detached pass; unknown or missing means reviewer). The rule: in a reviewer or worker child, and anywhere inside a throwaway reviewer worktree, C3 runs only the reading forms it also offers a child over MCP (such as `providers`, `consult --status`, `findings --list/--stats`, `index query/stats`) and a few local status reads (such as `consult --explain/--dry-run`, `budget show`, `branches` without an edit); every other command refuses with one line and exit 1 before it starts, for example `consult`, `finish`, `snapshot`, `fetch`, `telemetry --backfill-ratings`, `budget set` and the `c3 update` check, which writes the update cache. The binary classifies every command in one match without a catch-all, so a new command does not build until it is classified; `c3 hook`, `c3 doctor` and `c3 mcp` keep their own hands off. `c3 mcp` serves its ten read-only tools in such a worktree even without `C3_CHILD` (Vibe hands MCP servers a fixed environment, so the mark never arrived and all twenty tools were listed). The default (Claude Code) SessionStart hook prints nothing in a child and leaves the maintenance report for the coordinator. A host hook that reads an event (Codex, Kimi, Antigravity, Z Code, Grok, Vibe, Qwen Code, MiniMax Code) decides after entering the event's `cwd`, so a hook started in the main checkout for an event inside a throwaway worktree prints `{}` or nothing, and the update check writes no cache for a child. The hands-off rule (the hook prints nothing and starts no maintenance pass, `c3 doctor --fix` repairs nothing, `c3 branches --set/--clear/--close/--default` refuse, no model or CI refresh, no state-folder move) holds for a C3 child of any role or a working directory inside a throwaway reviewer worktree, so a child whose mark was dropped inside such a worktree is covered. A throwaway reviewer worktree is recognised only by C3's full name, `c3-kimi-wt-` plus exactly 32 hex digits in any letter case, with a `.git` file (not a link). `c3 consult --status/--wait/--kick` and any run inside a child no longer start the priors refresh or print the first-run notice. An engine's `extra_env` can no longer put a host marker back or change the mark (zcode's two config-file variables excepted). Windows detach notices state the measured Job breakaway instead of a fixed claim. Task folder names outside the task-id character set show as `<invalid name>` in the SessionStart phrase.
++- **Security: a child that C3 started cannot start C3 runs (W1-1, W1-2, W1-5, W1-6, W1-8, F03-5, F04-1, F04-2, F04-3, F06-1).** Every child carries `C3_CHILD_ROLE` next to `C3_CHILD` (`reviewer`; `worker` for `c3 work`; `maintenance` for C3's own smoke and detached pass; unknown or missing means reviewer). The rule: in a reviewer or worker child, and anywhere inside a throwaway reviewer worktree, C3 runs only the reading forms it also offers a child over MCP (such as `providers`, `consult --status`, `findings --list/--stats`, `index query/stats`) and a few local status reads (such as `consult --explain/--dry-run`, `budget show`, `branches` without an edit); every other command refuses with one line and exit 1 before it starts, for example `consult`, `finish`, `snapshot`, `fetch`, `telemetry --backfill-ratings`, `budget set` and the `c3 update` check, which writes the update cache. The binary classifies every command in one match without a catch-all, so a new command does not build until it is classified; `c3 hook`, `c3 doctor` and `c3 mcp` keep their own hands off. `c3 mcp` serves its ten read-only tools in such a worktree even without `C3_CHILD` (Vibe hands MCP servers a fixed environment, so the mark never arrived and all twenty tools were listed). The default (Claude Code) SessionStart hook prints nothing in a child and leaves the maintenance report for the coordinator. A host hook that reads an event (Codex, Kimi, Antigravity, Z Code, Grok, Vibe, Qwen Code, MiniMax Code) decides after entering the event's `cwd`, so a hook started in the main checkout for an event inside a throwaway worktree prints `{}` or nothing, and the update check writes no cache for a child. The hands-off rule (the hook prints nothing and starts no maintenance pass, `c3 doctor --fix` repairs nothing, `c3 branches --set/--clear/--close/--default` refuse, no model or CI refresh, no state-folder move) holds for a C3 child of any role or a working directory inside a throwaway reviewer worktree, so a child whose mark was dropped inside such a worktree is covered. A throwaway reviewer worktree is recognised only by C3's full name, `c3-kimi-wt-` plus exactly 32 hex digits in any letter case, with a `.git` file (not a link). `c3 consult --status/--wait/--kick` and any run inside a child no longer start the priors refresh or print the first-run notice. An engine's `extra_env` can no longer put a host marker back or change the mark (zcode's two config-file variables excepted). Windows detach notices state the measured Job breakaway instead of a fixed claim. Task folder names outside the task-id character set show as `<invalid name>` in the SessionStart phrase. In such a child the reading forms read what is cached and ask nobody: `c3 providers` runs as with `--no-network` and a `consult --dry-run` preflight with the network off, so no vendor quota is read, no quota cache or failure record is written under the codex home, and no sign-in probe (`codex login status`, `claude auth status`, `agy models`) starts; C3's maintenance role still reads live.
+ - **Security: the Z.ai key is no longer written to the shared temp folder (F02-1, F03-2).** The `zcode` provider file, which carries the value of `ZAI_API_KEY` (Z Code 0.18.3 reads the key only from that file and re-reads it during the run), is created in `<codex home>/c3/zcode-prov`, a folder and file only the current account can open (Windows: owner plus one protected DACL entry; Unix: 0700 / 0600). On Windows a file in `%TEMP%` inherited grants to other vendors' sandbox groups (measured). With a key and no per-user home the turn refuses. Leftovers older than a day are swept from both places once per run. Hook-run records in Z Code's stream are recognised by `hookRunId` / `hookInvocationId` instead of `hookEventName`, so content on a record that only names a hook event is kept (F02-2).
+ - **Host detection and the marker scrub (W1-3, W1-4, W1-7, W1-9, W1-10, W2b-4).** `C3_HOST` is matched in any case, an unknown value is ignored, and it is scrubbed from reviewer children. `GROK_AGENT` (a user setting) is no longer a host hint. The `ZCODE_` sweep spares the operator's `ZCODE_CREDENTIAL_SECRET`, `ZCODE_CREDENTIAL_SECRET_FILE`, `ZCODE_DATA_BASE_DIR` and `ZCODE_AGENT_CA_CERT`. A `__MAVIS_` prefix and two drifted Claude Code names (`CLAUDE_CODE_CHILD_NOTES_DIR`, `CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS`) join the scrub. `c3 doctor` prints which host it reads the session as (`[i] coordinator host: <name>`) and warns when markers of several hosts are set or `C3_HOST` names no known host. It also prints `[warn] CODEX_CONSULT_TEST_MODE is set: quota is read from the cache only and loopback http endpoints are allowed - unset it outside tests` when test mode is on, and `--json` carries `"test_mode": true|false`.
+ - **Live quota windows decide availability (F03-1, F03-4, F02-3, W2b-1, W2b-2, W2b-5, W2b-6, W2a-7).** A fresh vendor-read window (z.ai, MiniMax, Kimi, muse, agy, Grok) judges every reviewer it reads, with or without a `plan` (a native zcode, mcode, kimi, muse or grok entry, or an endpoint entry on api.z.ai, api.minimax.io or api.kimi.ai), grouped by source and key variable (`zai@ZAI_API_KEY`, `muse@local`), so a spent key makes a plan-less reviewer unavailable like its keyed sibling. A window at 98 % or more with its reset ahead makes the reviewer `unavailable (5-hour window 99 % used, resets <iso>)`, as a codex window does; at 80 % it adds `low quota: ...`. In 0.2.15 such a window only lowered the draw weight, so a 100 % z.ai window stayed available and was the default pick. A failed read keeps the last reading (`seen 10m ago, refresh failed: auth`), is not retried for 120 s, and is named in the QUOTA column (`fetch failed: timeout`). A `MINIMAX_API_KEY` the quota endpoint rejected is not a sign-in. An epoch-0 agy reset keeps its percentage. A hung `claude auth status` records a fixed reason only, never CLI output. Model ids starting with `zai-` belong to the zhipu lab. Test runs read cached quota only (`CODEX_CONSULT_TEST_BUDGET_NETWORK=on` re-enables the fetch).
+diff --git a/crates/c3-cli/tests/child_guard.rs b/crates/c3-cli/tests/child_guard.rs
+index bf20b463..d6b2ac05 100644
+--- a/crates/c3-cli/tests/child_guard.rs
++++ b/crates/c3-cli/tests/child_guard.rs
+@@ -885,3 +885,161 @@ fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
+         "the control hook wrote no update cache - the checks above prove nothing: {out}"
+     );
+ }
++
++/// (0.2.16, F06-1) A loopback stand-in for the z.ai quota host (`CODEX_CONSULT_TEST_BUDGET_BASE`,
++/// test mode only): it answers every request with one 5-hour window at 10 % resetting in two
++/// hours, and counts the requests.
++struct QuotaStub {
++    base: String,
++    hits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
++}
++
++impl QuotaStub {
++    fn start() -> QuotaStub {
++        use std::io::{Read, Write};
++        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
++        let base = format!("http://{}", listener.local_addr().unwrap());
++        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
++        let counter = hits.clone();
++        std::thread::spawn(move || {
++            for stream in listener.incoming() {
++                let Ok(mut s) = stream else { continue };
++                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
++                let mut head = Vec::new();
++                let mut chunk = [0u8; 1024];
++                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
++                    match s.read(&mut chunk) {
++                        Ok(0) | Err(_) => break,
++                        Ok(n) => head.extend_from_slice(&chunk[..n]),
++                    }
++                }
++                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++                let reset_ms = std::time::SystemTime::now()
++                    .duration_since(std::time::UNIX_EPOCH)
++                    .map(|d| d.as_millis() + 2 * 3_600_000)
++                    .unwrap_or(0);
++                let body = format!(
++                    r#"{{"code":200,"msg":"Operation successful","data":{{"limits":[{{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":10,"nextResetTime":{reset_ms}}}]}},"success":true}}"#
++                );
++                let resp = format!(
++                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
++                    body.len()
++                );
++                let _ = s.write_all(resp.as_bytes());
++            }
++        });
++        QuotaStub { base, hits }
++    }
++
++    fn hits(&self) -> usize {
++        self.hits.load(std::sync::atomic::Ordering::SeqCst)
++    }
++}
++
++/// A stand-in launcher `name` in `dir` that prints `line` whatever it is asked (`--version`,
++/// `login status`) and does nothing else.
++fn fake_launcher(dir: &Path, name: &str, line: &str) -> PathBuf {
++    #[cfg(windows)]
++    {
++        let p = dir.join(format!("{name}.cmd"));
++        std::fs::write(&p, format!("@echo off\r\necho {line}\r\n")).unwrap();
++        p
++    }
++    #[cfg(not(windows))]
++    {
++        use std::os::unix::fs::PermissionsExt;
++        let p = dir.join(name);
++        std::fs::write(&p, format!("#!/bin/sh\necho '{line}'\n")).unwrap();
++        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
++        p
++    }
++}
++
++/// One z.ai endpoint reviewer on plan `zai`, protected by a reserve (so a `--dry-run` reads its
++/// windows for the reserve hold even with `--skip-preflight`).
++const ROSTER_ZAI: &str = r#"{"roster_version":1,"reviewers":[{"provider":"ZAI-claude","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://api.z.ai/api/anthropic","env_key":"ZAI_API_KEY"},"plan":"zai","ext":{"reserve_percent":15}}]}"#;
++
++// (0.2.16, F06-1, Grok's RC1 sealed) The reading forms a child runs read what is cached and ask
++// nobody: with vendor reads switched on for the test and a loopback stub as the z.ai quota host,
++// `c3 providers` and a `c3 consult --dry-run` inside a reviewer or worker child make no request and
++// leave no `.cache-*` file (no failure record either). The same two forms without the mark reach
++// the stub and write the cache - the control - and C3's maintenance role still fetches.
++#[test]
++fn a_child_reads_the_cached_quota_and_asks_nobody() {
++    let f = Fixture::new("quota");
++    let stub = QuotaStub::start();
++    let roster = f.base.join("roster.json");
++    std::fs::write(&roster, ROSTER_ZAI).unwrap();
++    let roster = roster.to_string_lossy().into_owned();
++    // stand-in codex and claude launchers, so no run starts the machine's own CLIs (the unmarked
++    // runs ask them for `login status` / `--version`)
++    let codex = fake_launcher(&f.base, "fake-codex", "Logged in using ChatGPT");
++    let codex = codex.to_string_lossy().into_owned();
++    let claude = fake_launcher(&f.base, "fake-claude", "2.1.0 (Claude Code)");
++    let claude = claude.to_string_lossy().into_owned();
++    let cache_dir = f.home.join("c3-budget");
++    let common: Vec<(&str, &str)> = vec![
++        ("CODEX_CONSULT_TEST_MODE", "1"),
++        ("CODEX_CONSULT_TEST_BUDGET_NETWORK", "on"),
++        ("CODEX_CONSULT_TEST_BUDGET_BASE", stub.base.as_str()),
++        ("CODEX_CONSULT_ROSTER", roster.as_str()),
++        ("CODEX_CONSULT_EXE", codex.as_str()),
++        ("CODEX_CONSULT_CLAUDE_EXE", claude.as_str()),
++        ("ZAI_API_KEY", "test-not-a-key"),
++        ("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T"),
++    ];
++    let forms: [&[&str]; 2] = [
++        &["providers"],
++        &[
++            "consult",
++            "--task",
++            "t",
++            "--dry-run",
++            "--skip-preflight",
++            "--prompt",
++            "x",
++            "--provider",
++            "ZAI-claude",
++            "--model",
++            "glm-5.3",
++        ],
++    ];
++    let with = |extra: &[(&'static str, &'static str)]| {
++        let mut all = common.clone();
++        all.extend_from_slice(extra);
++        all
++    };
++    for form in forms {
++        for role in ["reviewer", "worker"] {
++            let (code, out, err) = f.c3(
++                &f.repo,
++                form,
++                &with(&[("C3_CHILD", "1"), ("C3_CHILD_ROLE", role)]),
++            );
++            assert!(!err.contains(GUARD), "{role} {form:?} refused: {err}");
++            assert_eq!(code, 0, "{role} {form:?}: {out}\n{err}");
++            assert_eq!(stub.hits(), 0, "{role} {form:?}: {out}\n{err}");
++            assert!(
++                entries(&cache_dir).is_empty(),
++                "{role} {form:?}: {:?}",
++                entries(&cache_dir)
++            );
++        }
++    }
++    let cache = cache_dir.join(".cache-zai-zai.json");
++    for (who, extra) in [
++        ("unmarked", vec![]),
++        (
++            "maintenance",
++            vec![("C3_CHILD", "1"), ("C3_CHILD_ROLE", "maintenance")],
++        ),
++    ] {
++        for form in forms {
++            let _ = std::fs::remove_dir_all(&cache_dir);
++            let before = stub.hits();
++            let (_code, out, err) = f.c3(&f.repo, form, &with(&extra));
++            assert!(stub.hits() > before, "{who} {form:?}: {out}\n{err}");
++            assert!(cache.is_file(), "{who} {form:?}: {:?}", entries(&cache_dir));
++        }
++    }
++}
+diff --git a/crates/c3/src/budget/mod.rs b/crates/c3/src/budget/mod.rs
+index d792d5a1..aa4dc819 100644
+--- a/crates/c3/src/budget/mod.rs
++++ b/crates/c3/src/budget/mod.rs
+@@ -686,8 +686,9 @@ fn grok_unified_log_path() -> Option<PathBuf> {
+ 
+ fn grok_log_windows(plan: &str, now: DateTime<Utc>) -> Vec<BudgetWindow> {
+     // (0.2.16, F02-1) a run in test mode reads no machine state of its own: the log only under an
+-    // explicit GROK_HOME (a plan-less grok entry reads it too now, see [`credential_key`]).
+-    if !fetch_allowed()
++    // explicit GROK_HOME (a plan-less grok entry reads it too now, see [`credential_key`]). A reading
++    // child reads it: a local file, nothing is asked or written.
++    if !machine_reads_allowed()
+         && std::env::var("GROK_HOME")
+             .map(|s| s.trim().is_empty())
+             .unwrap_or(true)
+@@ -1790,12 +1791,12 @@ thread_local! {
+     pub(crate) static TEST_FETCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+ }
+ 
+-/// Whether a live read may reach the vendor. (0.2.16) A run in test mode (`CODEX_CONSULT_TEST_MODE`:
+-/// the c3-cli tests, the harnesses) reads the cached windows only - it never sends a test's fake key
+-/// to a vendor, nor the machine's real key, nor starts the machine's own `agy` / `muse` usage probe,
+-/// nor reads the machine's own Grok log (an explicit `GROK_HOME` only) - unless
+-/// `CODEX_CONSULT_TEST_BUDGET_NETWORK=on`. Outside test mode: always.
+-fn fetch_allowed() -> bool {
++/// Whether this run may read the machine's own vendor state. (0.2.16) A run in test mode
++/// (`CODEX_CONSULT_TEST_MODE`: the c3-cli tests, the harnesses) reads the cached windows only - it
++/// never sends a test's fake key to a vendor, nor the machine's real key, nor starts the machine's
++/// own `agy` / `muse` usage probe, nor reads the machine's own Grok log (an explicit `GROK_HOME`
++/// only) - unless `CODEX_CONSULT_TEST_BUDGET_NETWORK=on`. Outside test mode: always.
++fn machine_reads_allowed() -> bool {
+     #[cfg(test)]
+     {
+         TEST_FETCH.with(|c| c.get())
+@@ -1808,6 +1809,53 @@ fn fetch_allowed() -> bool {
+     }
+ }
+ 
++/// (0.2.16, F06-1) Whether this process is a reviewer or worker child C3 started, or runs inside a
++/// throwaway reviewer worktree - the run guard's own condition ([`crate::engines::run_refusal`];
++/// C3's maintenance role outside such a worktree is not, the maintenance pass is C3's own process).
++/// There C3 reads what is cached and asks nobody: no vendor quota read, no cache or failure record
++/// written, no usage or sign-in probe started. Always `false` in c3's own unit tests, which may
++/// themselves run inside a C3 worker.
++pub fn in_reading_child() -> bool {
++    #[cfg(test)]
++    {
++        false
++    }
++    #[cfg(not(test))]
++    {
++        crate::engines::run_refusal().is_some()
++    }
++}
++
++/// Whether a live read may reach the vendor (or start the local usage probe) and write its cache:
++/// the machine's own state may be read ([`machine_reads_allowed`]) and (F06-1) this is no reading
++/// child ([`in_reading_child`]). When it may not, [`live_read`] uses the kept reading and writes
++/// nothing.
++fn fetch_allowed() -> bool {
++    fetch_allowed_from(machine_reads_allowed(), in_reading_child())
++}
++
++/// [`fetch_allowed`] over its two answers.
++fn fetch_allowed_from(machine_reads: bool, in_child: bool) -> bool {
++    machine_reads && !in_child
++}
++
++/// (0.2.16, F06-1) A vendor quota URL as this run sends it: in test mode only,
++/// `CODEX_CONSULT_TEST_BUDGET_BASE` (`http://127.0.0.1:<port>`, a test's loopback stub) replaces its
++/// scheme and host and keeps the path. Never honoured outside test mode.
++fn vendor_url(url: &str) -> String {
++    let Some(base) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_BUDGET_BASE")
++        .map(|b| b.trim().trim_end_matches('/').to_string())
++        .filter(|b| !b.is_empty())
++    else {
++        return url.to_string();
++    };
++    let path = url
++        .split_once("://")
++        .and_then(|(_, rest)| rest.find('/').map(|i| &rest[i..]))
++        .unwrap_or("/");
++    format!("{base}{path}")
++}
++
+ /// What one live source read: its windows, and (0.2.16) the one-word class of its last failed
+ /// refresh (`""` when the last refresh worked, or none was tried).
+ struct LiveRead {
+@@ -1949,7 +1997,7 @@ fn keyed_get(url: &str, token: &str, headers: &[(&str, &str)]) -> Result<String,
+         .redirects(0)
+         .build();
+     let mut req = agent
+-        .get(url)
++        .get(&vendor_url(url))
+         .set("Authorization", &format!("Bearer {token}"));
+     for (k, v) in headers {
+         req = req.set(k, v);
+diff --git a/crates/c3/src/budget/tests.rs b/crates/c3/src/budget/tests.rs
+index 3503e33c..8529b8c2 100644
+--- a/crates/c3/src/budget/tests.rs
++++ b/crates/c3/src/budget/tests.rs
+@@ -1654,3 +1654,65 @@ fn a_plan_less_entry_is_judged_by_the_live_window_of_its_credential() {
+     std::env::remove_var("CODEX_HOME");
+     let _ = std::fs::remove_dir_all(&dir);
+ }
++
++/// (0.2.16, F06-1) A reviewer or worker child (the run guard's own condition) reads the cached
++/// windows only: no vendor read, no cache written; C3's maintenance role and an unmarked process
++/// may fetch, and test mode still says no on its own.
++#[test]
++fn a_reading_child_never_fetches() {
++    let child = |c3: Option<&str>, role: Option<&str>| {
++        crate::engines::run_refusal_from(
++            c3.map(std::ffi::OsStr::new),
++            role.map(std::ffi::OsStr::new),
++            None,
++        )
++        .is_some()
++    };
++    assert!(!fetch_allowed_from(
++        true,
++        child(Some("1"), Some("reviewer"))
++    ));
++    assert!(!fetch_allowed_from(true, child(Some("1"), Some("worker"))));
++    assert!(fetch_allowed_from(
++        true,
++        child(Some("1"), Some("maintenance"))
++    ));
++    assert!(fetch_allowed_from(true, child(None, None)));
++    assert!(!fetch_allowed_from(false, child(None, None)));
++    // the no-fetch path of a live read writes nothing: no cache, no failure record
++    let cache = scratch_cache("child");
++    let reset = utc("2026-12-08T15:00:00Z");
++    let now = utc("2026-12-08T12:00:00Z");
++    let mut fetched = false;
++    let read = live_read(
++        Some(&cache),
++        now,
++        false,
++        "ZAI_API_KEY",
++        || {
++            fetched = true;
++            Some(Err("auth".to_string()))
++        },
++        parse_used(reset, now),
++    );
++    assert!(!fetched);
++    assert!(read.windows.is_empty() && read.failure.is_empty());
++    assert!(!cache.exists(), "nothing written on the no-fetch path");
++    let _ = std::fs::remove_dir_all(cache.parent().unwrap());
++}
++
++/// (0.2.16, F06-1) In test mode a loopback stub can stand in for a vendor's quota host: the path
++/// is kept, scheme and host are the hook's.
++#[test]
++fn a_test_base_replaces_the_vendor_host_and_keeps_the_path() {
++    let url = "https://api.z.ai/api/monitor/usage/quota/limit";
++    assert_eq!(vendor_url(url), url);
++    let _h = c3_core::test_hooks::set_thread_hook(
++        "CODEX_CONSULT_TEST_BUDGET_BASE",
++        "http://127.0.0.1:4711/",
++    );
++    assert_eq!(
++        vendor_url(url),
++        "http://127.0.0.1:4711/api/monitor/usage/quota/limit"
++    );
++}
+diff --git a/crates/c3/src/cli/mod.rs b/crates/c3/src/cli/mod.rs
+index 46be633e..388c13e7 100644
+--- a/crates/c3/src/cli/mod.rs
++++ b/crates/c3/src/cli/mod.rs
+@@ -42,8 +42,11 @@ pub fn refuse_in_child(tool: &str) -> Option<i32> {
+ /// (0.2.16, F04) What the run guard does with one parsed `c3` command inside a reviewer or worker
+ /// child, or inside a throwaway reviewer worktree. The rule is deny by default: a child runs only
+ /// the reading forms the MCP server also offers a child ([`crate::mcp::CHILD_READ_ONLY_TOOLS`]) and
+-/// a short list of local status reads that write nothing and send nothing; every other form is
+-/// refused before it starts. The binary classifies every command (`child_gate` in `c3-cli`, a match
++/// a short list of local status reads; every other form is refused before it starts. (F06-1) In a
++/// child both kinds read what is cached and ask nobody - `c3 providers` as with `--no-network`, a
++/// `--dry-run` preflight with the network off: no vendor quota read, no quota cache or failure
++/// record written, no sign-in probe started ([`crate::budget::in_reading_child`]). The binary
++/// classifies every command (`child_gate` in `c3-cli`, a match
+ /// with no catch-all arm, so a new command does not build until it is classified); a command with
+ /// both reading and writing forms owns its predicate (`child_gate` next to its `Args`), which the
+ /// binary and the command's own check both call.
+@@ -51,7 +54,8 @@ pub fn refuse_in_child(tool: &str) -> Option<i32> {
+ pub enum ChildGate {
+     /// A reading form the MCP server also offers a child: that tool's name.
+     Mcp(&'static str),
+-    /// A local status read the child MCP set does not offer: it writes nothing and sends nothing.
++    /// A local status read the child MCP set does not offer: in a child it sends nothing and writes
++    /// no state a later run reads (a `--dry-run` reads the cached quota windows only).
+     LocalRead,
+     /// The command keeps its own hands off inside a child: the hook prints nothing, `doctor`
+     /// repairs nothing, the MCP server offers only the reduced tool set.
+diff --git a/crates/c3/src/consult/orchestrate/mod.rs b/crates/c3/src/consult/orchestrate/mod.rs
+index 4b42960b..d85538d7 100644
+--- a/crates/c3/src/consult/orchestrate/mod.rs
++++ b/crates/c3/src/consult/orchestrate/mod.rs
+@@ -2398,7 +2398,10 @@ fn build_context(
+         // it is never re-litigated here.
+         if let Some(e) = &roster_entry {
+             if e.reserve_percent > 0 {
+-                if let Some(note) = crate::budget::entry_reserve_hold(&roster, e, utc_now, true) {
++                // (0.2.16, F06-1) a child's dry run reads the cached windows only
++                let network = !crate::budget::in_reading_child();
++                if let Some(note) = crate::budget::entry_reserve_hold(&roster, e, utc_now, network)
++                {
+                     let refusal = format!(
+                         "{} is held: {note}; it is kept for acceptance and core-contract; nothing was started. Run with --spend-reserve to spend its reserve, or choose another reviewer (e.g. --provider meta / --provider grok).",
+                         c3_core::lineage::format_reviewer_lineage(
+diff --git a/crates/c3/src/providers.rs b/crates/c3/src/providers.rs
+index 191607ee..c028e31e 100644
+--- a/crates/c3/src/providers.rs
++++ b/crates/c3/src/providers.rs
+@@ -257,7 +257,9 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
+         launcher,
+         openai_base_url: std::env::var("OPENAI_BASE_URL").unwrap_or_default(),
+         utc_now,
+-        no_network: opts.no_network,
++        // (0.2.16, F06-1) a reviewer or worker child reads what is cached and asks nobody: as if
++        // `--no-network` was given (the child MCP server's `c3_providers` forces the same)
++        no_network: opts.no_network || crate::budget::in_reading_child(),
+         login_cache: RefCell::new(HashMap::new()),
+         engine_launchers: RefCell::new(engine_launchers),
+         plan_cache: RefCell::new(HashMap::new()),
+@@ -490,7 +492,9 @@ impl Ctx {
+             launcher,
+             openai_base_url,
+             utc_now,
+-            no_network: false,
++            // (0.2.16, F06-1) the reading forms a child may run (a `--dry-run`) read the cached
++            // windows only and start no sign-in probe
++            no_network: crate::budget::in_reading_child(),
+             login_cache: RefCell::new(HashMap::new()),
+             engine_launchers: RefCell::new(HashMap::new()),
+             plan_cache: RefCell::new(HashMap::new()),
+@@ -3619,7 +3623,21 @@ pub(crate) fn run_with_timeout(
+     }
+ }
+ 
++/// (0.2.16, F06-1) The sign-in of a reviewer or worker child ([`crate::budget::in_reading_child`]):
++/// not checked - a child starts no sign-in probe of a vendor CLI and asks no vendor.
++fn child_sign_in_not_checked() -> CredentialResult {
++    CredentialResult::with_detail(
++        State::Unknown,
++        "sign-in not checked",
++        "not checked (inside a C3 child: no sign-in probe)".to_string(),
++    )
++}
++
+ pub(crate) fn get_codex_login_status(launcher: &str, timeout_sec: u64) -> CredentialResult {
++    // (0.2.16, F06-1) a child starts no `codex login status`
++    if crate::budget::in_reading_child() {
++        return child_sign_in_not_checked();
++    }
+     // (wave 27c, D4) the launcher probe never fails open. C3 scrubs the host markers from the probe
+     // CHILD's environment directly, so a simulated start-info scrub failure alone
+     // (`CODEX_CONSULT_TEST_PROBE_SCRUB_FAIL`) does NOT stop the probe — it still runs from a clean
+@@ -4313,13 +4331,15 @@ pub(crate) fn engine_consult_credential(
+     let engine = id.engine.as_str();
+     // (0.6.0, wave 29) the claude engine: its auth's checks (`claude auth status`, the API key, the
+     // endpoint's token variable)
++    // (0.2.16, F06-1) a child's preflight (a `--dry-run`) starts no `auth status` / `--version`
++    // probe: the `-NoNetwork` form, local checks only
+     if engine == "claude" {
+         return crate::engines::claude_auth::engine_credential(
+             launcher,
+             &id.auth,
+             id.endpoint.as_ref(),
+             health,
+-            false,
++            crate::budget::in_reading_child(),
+         );
+     }
+     let spec = match engine_spec(engine) {
+@@ -4342,6 +4362,10 @@ pub(crate) fn engine_consult_credential(
+     if spec.local_sign_in {
+         return local_engine_sign_in(engine);
+     }
++    // (0.2.16, F06-1) a child starts no `agy models`
++    if crate::budget::in_reading_child() {
++        return child_sign_in_not_checked();
++    }
+     let mut timeout = 45u64;
+     if let Some(hook) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_LOGIN_TIMEOUT") {
+         if let Ok(n) = hook.trim().parse::<u64>() {
+diff --git a/docs/hosts.md b/docs/hosts.md
+index 116c0c48..1f3aca28 100644
+--- a/docs/hosts.md
++++ b/docs/hosts.md
+@@ -46,7 +46,7 @@ An Antigravity reviewer can load C3 from a global plugin. A Codex reviewer can l
+ - `tools/list` exposes only the read-only inspection tools (`c3_providers`, `c3_status`, `c3_router_explain`, `c3_router_replay`, `c3_findings_list`, `c3_findings_stats`, `c3_scoreboard`, `c3_telemetry_status`, `c3_index_stats`, `c3_index_query`).
+ - `tools/call` on any other tool returns an MCP error: `refused inside a C3 child (C3_CHILD is set)`, or `refused inside a C3 child (the working directory is inside a throwaway reviewer worktree)` when the worktree decided.
+ 
+-The mark decides whatever host started the run: inside a C3 child that still carries a Z Code or Grok session's markers the server is as read-only. The CLI follows the same list, deny by default: in a reviewer or worker child (the mark, or a working directory inside a throwaway reviewer worktree) C3 runs only the reading forms it also offers a child over MCP (`providers`, `consult --status`, `findings --list` / `--stats`, `scoreboard`, `router explain` / `replay`, `telemetry status`, `index query` / `stats`) and a few local status reads (`consult --explain` / `--dry-run`, `work --status`, `maintain`, `budget show`, `branches` without an edit, `index peers`); every other command refuses with one line and exit 1 before it starts. A host hook that reads an event decides after entering the event's `cwd`. A hands-off rule holds for a C3 child of any role, and for a working directory inside a throwaway reviewer worktree even when the mark was dropped: the SessionStart hook prints nothing and starts no maintenance pass, `c3 doctor --fix` repairs nothing, `c3 branches --set` / `--clear` / `--close` / `--default` refuse, and no model or CI refresh and no state-folder move runs. `c3 consult --status` / `--wait` / `--kick` and any run inside a child start no priors refresh and print no first-run notice. A throwaway reviewer worktree is recognised only by C3's full name - `c3-kimi-wt-` plus exactly 32 hex digits, in any letter case - with a `.git` file (not a link). `c3 doctor` prints `[warn] CODEX_CONSULT_TEST_MODE is set: ...` when test mode is on (`--json` carries `"test_mode": true`).
++The mark decides whatever host started the run: inside a C3 child that still carries a Z Code or Grok session's markers the server is as read-only. The CLI follows the same list, deny by default: in a reviewer or worker child (the mark, or a working directory inside a throwaway reviewer worktree) C3 runs only the reading forms it also offers a child over MCP (`providers`, `consult --status`, `findings --list` / `--stats`, `scoreboard`, `router explain` / `replay`, `telemetry status`, `index query` / `stats`) and a few local status reads (`consult --explain` / `--dry-run`, `work --status`, `maintain`, `budget show`, `branches` without an edit, `index peers`); every other command refuses with one line and exit 1 before it starts. Those reading forms read the cached quota windows only and start no sign-in probe. A host hook that reads an event decides after entering the event's `cwd`. A hands-off rule holds for a C3 child of any role, and for a working directory inside a throwaway reviewer worktree even when the mark was dropped: the SessionStart hook prints nothing and starts no maintenance pass, `c3 doctor --fix` repairs nothing, `c3 branches --set` / `--clear` / `--close` / `--default` refuse, and no model or CI refresh and no state-folder move runs. `c3 consult --status` / `--wait` / `--kick` and any run inside a child start no priors refresh and print no first-run notice. A throwaway reviewer worktree is recognised only by C3's full name - `c3-kimi-wt-` plus exactly 32 hex digits, in any letter case - with a `.git` file (not a link). `c3 doctor` prints `[warn] CODEX_CONSULT_TEST_MODE is set: ...` when test mode is on (`--json` carries `"test_mode": true`).
+ 
+ The mark is an environment variable: a child that has a shell (a `c3 work` worker, a Codex reviewer in workspace-write) can unset `C3_CHILD` or claim `C3_CHILD_ROLE=maintenance`, and the worktree rule ends when it changes directory to the main checkout. The guard stops accidental recursion and read-only reviewers that follow their instructions; it is not a sandbox.
+ 
