@@ -97,7 +97,7 @@ pub fn add_resume_note(t: &mut KimiTurn, note: &str) {
 /// Whether `dir` is a reviewer's throwaway worktree: named with
 /// [`super::worktree::THROWAWAY_WORKTREE_PREFIX`] and a linked git worktree (its root holds a `.git`
 /// FILE, not a directory) - never the checkout the operator works in.
-fn is_throwaway_worktree(dir: &Path) -> bool {
+pub(crate) fn is_throwaway_worktree(dir: &Path) -> bool {
     dir.file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.starts_with(super::worktree::THROWAWAY_WORKTREE_PREFIX))

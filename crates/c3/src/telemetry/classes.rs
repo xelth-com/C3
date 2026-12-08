@@ -52,7 +52,7 @@ pub(crate) const CLAUDE_MODELS: [&str; 17] = [
 ];
 
 /// THE vendor table, in the plugin's order and with its exact names and lists.
-pub(crate) static VENDORS: [Vendor; 11] = [
+pub(crate) static VENDORS: [Vendor; 12] = [
     Vendor {
         class: "openai",
         hosts: &["openai.com", "chatgpt.com"],
@@ -207,6 +207,23 @@ pub(crate) static VENDORS: [Vendor; 11] = [
         engine: "grok",
         builtin: "",
         models: &["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"],
+    },
+    // (C3) Mistral AI: the vibe engine's runs, and api.mistral.ai when used over http.
+    Vendor {
+        class: "mistral",
+        hosts: &["api.mistral.ai", "mistral.ai"],
+        engine: "vibe",
+        builtin: "",
+        models: &[
+            "mistral-large-4",
+            "mistral-large-4-0",
+            "mistral-medium",
+            "mistral-medium-3.5",
+            "mistral-medium-latest",
+            "devstral-2",
+            "devstral-medium",
+            "devstral-small",
+        ],
     },
 ];
 
@@ -403,7 +420,9 @@ pub(crate) fn vendor_of_reviewer(engine: &str, provider_config: &Value) -> Optio
 // --------------------------------------------------------------------------- the reviewer
 
 /// The engines an event may name (`$script:EngineNames` plus C3's `http`); anything else `other`.
-pub(crate) const ENGINES: [&str; 7] = ["codex", "agy", "muse", "claude", "grok", "kimi", "http"];
+pub(crate) const ENGINES: [&str; 8] = [
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "http",
+];
 
 /// `$script:ConsultPurposes`: the purposes an event may name; anything else `other`, none `none`.
 pub(crate) const PURPOSES: [&str; 8] = [

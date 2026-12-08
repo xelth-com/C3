@@ -367,6 +367,23 @@ fn run_codex_secondary(
                 Err(e) => (plan_err(e), String::new()),
             }
         }
+        "vibe" => {
+            let eng = crate::engines::vibe::VibeEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: secondary_kick.clone(),
+                on_running,
+                on_kill,
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, r.turn.outcome),
+                Err(e) => (plan_err(e), String::new()),
+            }
+        }
         _ => {
             use c3_core::engine::Engine;
             let eng = CodexEngine {
@@ -1202,6 +1219,29 @@ fn run_engine_secondary(
                 ),
             }
         }
+        "vibe" => {
+            let eng = crate::engines::vibe::VibeEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: None,
+                on_running: None,
+                on_kill: None,
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, engine::vibe_detail(&r.turn)),
+                Err(e) => (
+                    AttemptOutcome::LaunchFailed {
+                        child_exists: false,
+                        message: format!("{e:?}"),
+                    },
+                    EngineDetail::default(),
+                ),
+            }
+        }
         _ => {
             let eng = crate::engines::muse::MuseEngine {
                 launcher: ctx.engine_launcher.clone(),
@@ -1545,6 +1585,9 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                 let salvage = if ctx.engine == "grok" {
                     let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::grok::grok_salvage(&text).unwrap_or_default()
+                } else if ctx.engine == "vibe" {
+                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    crate::engines::vibe::vibe_salvage(&text).unwrap_or_default()
                 } else {
                     String::new()
                 };

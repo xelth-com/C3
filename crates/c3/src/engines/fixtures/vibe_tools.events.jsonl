@@ -1,0 +1,4 @@
+{"id":"user-turn-1","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","turnId":"turn-1","type":"message","role":"user","content":[{"type":"text","text":"Inspect Cargo.toml"}]}
+{"id":"effect-1","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","turnId":"turn-1","type":"effect","title":"file_system.read_file","detail":{"toolName":"file_system.read_file"},"state":{"status":"completed"},"toolCallId":"call_1"}
+{"id":"effect-2","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","turnId":"turn-1","type":"effect","title":"bash","detail":{"toolName":"bash"},"state":{"status":"completed"},"toolCallId":"call_2"}
+{"id":"assistant-1","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","turnId":"turn-1","type":"message","role":"assistant","content":[{"type":"text","text":"Found version 0.2.12."}],"source":"harness","outcome":{"type":"committed"}}

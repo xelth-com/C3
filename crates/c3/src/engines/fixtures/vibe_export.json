@@ -1,0 +1,14 @@
+{
+  "outcome": "finished",
+  "stop_reason": null,
+  "error": null,
+  "session_id": "a3f84518-286a-6622-fa12-fbb16cafc223",
+  "usage": {
+    "input_tokens": 16988,
+    "output_tokens": 66,
+    "cached_input_tokens": 11264,
+    "total_tokens": 17054
+  },
+  "cost_usd": 0.0,
+  "steps": 2
+}

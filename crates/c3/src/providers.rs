@@ -3567,8 +3567,75 @@ fn local_engine_sign_in(engine: &str) -> CredentialResult {
         get_grok_sign_in()
     } else if engine == "kimi" {
         get_kimi_sign_in()
+    } else if engine == "vibe" {
+        get_vibe_sign_in()
     } else {
         get_muse_sign_in()
+    }
+}
+
+/// `Get-VibeSignIn`: checks `$VIBE_HOME/auth_mechanism.json` / `~/.vibe/auth_mechanism.json`
+/// (browser Pro login / keyring) or non-empty `MISTRAL_API_KEY`. Never reads credential values.
+fn get_vibe_sign_in() -> CredentialResult {
+    if std::env::var("MISTRAL_API_KEY")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return CredentialResult::ok("signed in (env MISTRAL_API_KEY set)".to_string());
+    }
+    const SHOWN: &str = "~/.vibe/auth_mechanism.json";
+    let vibe_home = std::env::var("VIBE_HOME")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let home_dir = if let Some(vh) = vibe_home {
+        Some(vh)
+    } else {
+        let h = if cfg!(windows) {
+            std::env::var("USERPROFILE").ok().filter(|s| !s.is_empty())
+        } else {
+            std::env::var("HOME").ok().filter(|s| !s.is_empty())
+        }
+        .or_else(|| std::env::var("HOME").ok().filter(|s| !s.is_empty()));
+        h.map(|p| Path::new(&p).join(".vibe").to_string_lossy().into_owned())
+    };
+    let Some(dir) = home_dir else {
+        return CredentialResult::unknown(
+            "sign-in not checkable: no VIBE_HOME / home directory".to_string(),
+        );
+    };
+    if Path::new(&dir).join("auth_mechanism.json").is_file() {
+        CredentialResult::ok(format!("signed in ({SHOWN}) - Mistral Vibe plan"))
+    } else {
+        CredentialResult::missing(format!(
+            "not signed in: {SHOWN} missing and MISTRAL_API_KEY not set (run `vibe`)"
+        ))
+    }
+}
+
+/// `Get-VibeHarness`: `vibe <version>` from `<launcher> --version` (15 s), else
+/// `vibe (version unknown)`.
+pub(crate) fn get_vibe_harness(launcher: &str) -> String {
+    if launcher.trim().is_empty() {
+        return "vibe (version unknown)".to_string();
+    }
+    let mut ver = String::new();
+    if let Some((code, out, err)) =
+        run_with_timeout(launcher, &["--version"], Duration::from_secs(15))
+    {
+        if code == 0 {
+            let merged = format!("{out} {err}");
+            for tok in merged.split_whitespace() {
+                if muse_version_token(tok) {
+                    ver = tok.to_string();
+                    break;
+                }
+            }
+        }
+    }
+    if ver.is_empty() {
+        "vibe (version unknown)".to_string()
+    } else {
+        format!("vibe {}", ver.trim_start_matches('v'))
     }
 }
 
@@ -3761,6 +3828,9 @@ pub(crate) fn engine_harness(
     }
     if engine == "grok" {
         return get_grok_harness(launcher);
+    }
+    if engine == "vibe" {
+        return get_vibe_harness(launcher);
     }
     // (0.6.0, wave 29) claude: `<launcher> --version` in the child environment (`Get-ClaudeHarness`);
     // (wave 4g, F32-1) in the entry's probe environment - the endpoint preflight's probe

@@ -76,7 +76,7 @@ entry; a refusal exits non-zero with a `c3: <message>` line and writes nothing.
 ## Engines (`--engine`)
 
 Omitted, the engine comes from the roster entry, else `codex`. `--engine-exe <path>` names
-a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE`).
+a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `CODEX_CONSULT_VIBE_EXE`).
 
 - **`codex`** (default) — `codex exec` against the ChatGPT plan or any `[model_providers.<name>]`
   table (z.ai GLM, Xiaomi MiMo, any Responses-API provider).

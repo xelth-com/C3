@@ -53,6 +53,10 @@ pub enum EngineKind {
     /// the session id (`session_<uuid>`) is READ from the `session.resume_hint` meta line (never
     /// minted) and resumed with `-S <id>`.
     Kimi,
+    /// (C3) Mistral Vibe CLI headless (`vibe --prompt-file <path> --output streaming`): a reviewer
+    /// turn billed to the Mistral Pro plan or `MISTRAL_API_KEY`. The reply is the final assistant
+    /// message, token usage comes from `export.json` (`--output-dir`), and resumes use `--resume`.
+    Vibe,
     Http,
 }
 
@@ -179,6 +183,18 @@ pub fn capabilities(kind: EngineKind) -> Capabilities {
             sandbox: true,
             file_prefix: "kimi",
         },
+        EngineKind::Vibe => Capabilities {
+            threads: true,
+            fork: false,
+            resume: true,
+            prompt_delivery: PromptDelivery::PromptFile,
+            schema_transport: vec![SchemaTransport::PromptOnly],
+            effort_vocabulary: "vibe",
+            // --disabled-tools write_file --disabled-tools edit --disabled-tools ask_user_question
+            // + throwaway worktree and tree_check enforcement.
+            sandbox: true,
+            file_prefix: "vibe",
+        },
         EngineKind::Http => Capabilities {
             threads: false,
             fork: false,
@@ -303,6 +319,7 @@ fn engine_token(kind: EngineKind) -> &'static str {
         EngineKind::Claude => "claude",
         EngineKind::Grok => "grok",
         EngineKind::Kimi => "kimi",
+        EngineKind::Vibe => "vibe",
         EngineKind::Http => "http",
     }
 }
@@ -1448,6 +1465,68 @@ impl SubprocessEngine {
         })
     }
 
+    /// (C3) Build argv for a Mistral Vibe CLI headless reviewer turn:
+    /// `vibe --prompt-file <path> --output streaming --auto-approve --trust` with write tools
+    /// disabled (`write_file`, `edit`, `ask_user_question`). On `Mode::New` only, passes `--model`
+    /// and `--thinking`; on `Mode::Resume`, passes `--resume <thread>`. The runtime engine adapter
+    /// appends `--output-dir <dir>` per turn to collect `export.json` token usage. No fork.
+    fn plan_vibe(&self, r: &Request) -> Result<Argv, EngineError> {
+        if let Mode::Fork { .. } = r.mode {
+            return Err(EngineError::UnsupportedMode {
+                engine: EngineKind::Vibe,
+                mode: "fork",
+            });
+        }
+        if r.model.is_empty() {
+            return Err(EngineError::MissingField("model"));
+        }
+        let prompt_file = r
+            .prompt_file
+            .as_ref()
+            .ok_or(EngineError::MissingField("prompt_file"))?;
+        let mut a: Vec<String> = vec![
+            "--prompt-file".into(),
+            prompt_file.to_string_lossy().into_owned(),
+            "--output".into(),
+            "streaming".into(),
+            "--auto-approve".into(),
+            "--trust".into(),
+            "--disabled-tools".into(),
+            "write_file".into(),
+            "--disabled-tools".into(),
+            "edit".into(),
+            "--disabled-tools".into(),
+            "ask_user_question".into(),
+        ];
+        match &r.mode {
+            Mode::New => {
+                a.push("--model".into());
+                a.push(r.model.clone());
+                if let Some(e) = &r.effort {
+                    if !e.trim().is_empty() {
+                        a.push("--thinking".into());
+                        a.push(e.clone());
+                    }
+                }
+            }
+            Mode::Resume { thread, .. } => {
+                a.push("--resume".into());
+                a.push(thread.clone());
+            }
+            Mode::Fork { .. } => unreachable!(),
+        }
+        if let Some(n) = r.max_model_steps {
+            if n > 0 {
+                a.push("--max-turns".into());
+                a.push(n.to_string());
+            }
+        }
+        Ok(Argv {
+            command: "vibe".into(),
+            args: a,
+        })
+    }
+
     fn plan_http(&self, r: &Request) -> Result<HttpPlan, EngineError> {
         if r.model.is_empty() {
             return Err(EngineError::MissingField("model"));
@@ -1476,6 +1555,7 @@ impl Engine for SubprocessEngine {
             EngineKind::Claude => Ok(LaunchPlan::Subprocess(self.plan_claude(request)?)),
             EngineKind::Grok => Ok(LaunchPlan::Subprocess(self.plan_grok(request)?)),
             EngineKind::Kimi => Ok(LaunchPlan::Subprocess(self.plan_kimi(request)?)),
+            EngineKind::Vibe => Ok(LaunchPlan::Subprocess(self.plan_vibe(request)?)),
             EngineKind::Http => Ok(LaunchPlan::Http(self.plan_http(request)?)),
         }
     }
@@ -1981,5 +2061,48 @@ mod tests {
         // A pathological absolute path would push the pointer over the limit.
         let long_path = "/tmp/".to_string() + &"a".repeat(KIMI_MAX_ARGV_PROMPT);
         assert!(kimi_pointer_prompt(&long_path, false).len() > KIMI_MAX_ARGV_PROMPT);
+    }
+
+    #[test]
+    fn vibe_argv_new_and_resume() {
+        let mut r = base_request();
+        r.engine = EngineKind::Vibe;
+        r.model = "mistral-large-4".into();
+        r.effort = Some("high".into());
+        r.prompt_file = Some(PathBuf::from("/tmp/vibe-prompt.txt"));
+        let cmd = subprocess_argv(EngineKind::Vibe, &r).to_command_string();
+        assert!(cmd.contains("--prompt-file /tmp/vibe-prompt.txt"), "{cmd}");
+        assert!(cmd.contains("--output streaming"), "{cmd}");
+        assert!(cmd.contains("--model mistral-large-4"), "{cmd}");
+        assert!(cmd.contains("--thinking high"), "{cmd}");
+        assert!(cmd.contains("--disabled-tools write_file"), "{cmd}");
+        assert!(cmd.contains("--disabled-tools edit"), "{cmd}");
+
+        r.mode = Mode::Resume {
+            thread: "a3f84518-286a-6622-fa12-fbb16cafc223".into(),
+            lineage: r.lineage(),
+        };
+        let resume_cmd = subprocess_argv(EngineKind::Vibe, &r).to_command_string();
+        assert!(
+            resume_cmd.contains("--resume a3f84518-286a-6622-fa12-fbb16cafc223"),
+            "{resume_cmd}"
+        );
+        assert!(!resume_cmd.contains("--model "), "{resume_cmd}");
+        assert!(!resume_cmd.contains("--thinking "), "{resume_cmd}");
+
+        r.mode = Mode::Fork {
+            thread: "a3f84518-286a-6622-fa12-fbb16cafc223".into(),
+            lineage: r.lineage(),
+        };
+        let err = SubprocessEngine::new(EngineKind::Vibe)
+            .plan(&r)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            EngineError::UnsupportedMode {
+                engine: EngineKind::Vibe,
+                mode: "fork",
+            }
+        );
     }
 }

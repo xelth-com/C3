@@ -37,6 +37,8 @@ const LAB_VENDORS: &[(&str, &str)] = &[
     ("muse", "meta"),
     ("meta-llama", "meta"),
     ("llama", "meta"),
+    ("mistral", "mistral"),
+    ("devstral", "mistral"),
     ("grok", "xai"),
     ("gpt", "openai"),
     // (0.6.0, wave 29) the claude engine's ids

@@ -37,7 +37,7 @@ pub struct Caps {
 }
 
 /// The engines a pass walks, in order.
-pub const ENGINES: &[&str] = &["codex", "grok", "kimi", "agy", "muse", "claude"];
+pub const ENGINES: &[&str] = &["codex", "grok", "kimi", "agy", "muse", "claude", "vibe"];
 
 /// Resolve `npm` to a runnable launcher. On Windows the node install ships `npm.ps1`, `npm.cmd`
 /// and an extensionless `npm` (a bash script) in the same directory; `CreateProcess`/`Command`

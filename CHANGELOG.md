@@ -7,6 +7,12 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- **Mistral Vibe CLI (`vibe`) as a native reviewer engine.** Drives `vibe --prompt-file <path> --output streaming --output-dir <dir> --auto-approve --trust` with `--disabled-tools write_file/edit/ask_user_question` inside a throwaway git worktree of HEAD (`worktree_isolated: true`). Parses streaming NDJSON (`type: "effect"` tool flight + final `type: "message"` assistant reply + `sessionId`) and per-turn `export.json` token usage (`input_tokens`, `output_tokens`, `cached_input_tokens`), resumes via `--resume <sessionId>`, passes `--model` and `--thinking <low|high>` on new threads (so both Mistral-native models like `mistral-large-4` and Mistral-hosted third-party models like `deepseek-v4-1-flash-1017` work across all C3 purposes), enforces the zero-tool-call review guard + `read-insist`, checks sign-in via `~/.vibe/auth_mechanism.json` or `MISTRAL_API_KEY`, and classifies runs under `mistral` telemetry.
+
 ## [0.2.12] - 2026-12-07
 
 ### Added

@@ -1,0 +1,3 @@
+{"id":"user-turn-1","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","turnId":"turn-1","type":"message","role":"user","content":[{"type":"text","text":"Say OK"}]}
+{"id":"reasoning-1","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","turnId":"turn-1","type":"reasoning","text":"Simple request.","outcome":{"type":"committed"}}
+{"id":"assistant-1","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","turnId":"turn-1","type":"message","role":"assistant","content":[{"type":"text","text":"OK"}],"source":"harness","outcome":{"type":"committed"}}

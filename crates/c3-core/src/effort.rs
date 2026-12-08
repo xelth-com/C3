@@ -182,6 +182,13 @@ pub fn caps(key: &str) -> Option<Caps> {
             models: Models::Any,
             schema_transport: "prompt-only",
         },
+        // (C3) the vibe engine (`mistral-vibe` CLI): thinking level (`low`/`medium`/`high`) via
+        // `--thinking <v>` on new sessions; schema travels in the prompt (`prompt-only`).
+        "engine:vibe" => Caps {
+            vocabulary: "vibe",
+            models: Models::Any,
+            schema_transport: "prompt-only",
+        },
         // (M7b-b) The http engine (OpenRouter / OpenAI-compatible): the OpenAI effort vocabulary
         // (low/medium/high/xhigh), any model, and prompt-only transport (the schema travels in the
         // pack; JSON mode is requested via `response_format`).

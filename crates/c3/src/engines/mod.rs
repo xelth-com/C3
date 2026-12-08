@@ -17,6 +17,7 @@ pub mod kimi;
 pub mod muse;
 pub mod subprocess;
 pub mod tree_check;
+pub mod vibe;
 pub mod worktree;
 
 pub use agy::AgyEngine;
@@ -25,6 +26,7 @@ pub use codex::CodexEngine;
 pub use grok::GrokEngine;
 pub use kimi::KimiEngine;
 pub use muse::MuseEngine;
+pub use vibe::VibeEngine;
 
 /// (wave 27 / 27b) Remove the host markers from a child process's environment before it is
 /// launched (`Hide-HostMarkers` / `Remove-HostMarkersFromStartInfo`): every variable of THIS

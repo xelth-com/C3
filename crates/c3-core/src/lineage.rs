@@ -15,12 +15,14 @@ use crate::sha256_hex;
 /// deliberately the *subprocess* subset: `http` has no launcher, so it is not here (roster
 /// validation and launcher discovery iterate this list), but it does have a lineage row -
 /// see [`ALL_ENGINE_NAMES`] and [`engine_spec`], which know `http` too (F03-8, F08-7).
-pub const ENGINE_NAMES: &[&str] = &["codex", "agy", "muse", "claude", "grok", "kimi"];
+pub const ENGINE_NAMES: &[&str] = &["codex", "agy", "muse", "claude", "grok", "kimi", "vibe"];
 
 /// Every engine kind that has an identity/lineage row, including the non-subprocess `http`
 /// engine. The single source that keeps `engine.rs`'s `EngineKind` (four) and the lineage
 /// table (previously three) in agreement (F08-7).
-pub const ALL_ENGINE_NAMES: &[&str] = &["codex", "agy", "muse", "claude", "grok", "kimi", "http"];
+pub const ALL_ENGINE_NAMES: &[&str] = &[
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "http",
+];
 
 /// A row of the engine table (the fields providers/preflight need).
 #[derive(Debug, Clone)]
@@ -144,6 +146,13 @@ pub fn launcher_names(engine: &str) -> Vec<&'static str> {
                 vec!["kimi"]
             }
         }
+        "vibe" => {
+            if win {
+                vec!["vibe.exe", "vibe.cmd", "vibe.bat", "vibe"]
+            } else {
+                vec!["vibe"]
+            }
+        }
         _ => vec![],
     }
 }
@@ -165,6 +174,9 @@ pub fn install_launchers(engine: &str) -> Vec<(&'static str, &'static str)> {
         // elsewhere); a shell open before the install may not have it on PATH yet.
         "kimi" if cfg!(windows) => vec![("USERPROFILE", ".kimi-code\\bin\\kimi.exe")],
         "kimi" => vec![("HOME", ".kimi-code/bin/kimi")],
+        // vibe (`mistral-vibe` via uv/pipx) installs to `%USERPROFILE%\.local\bin\vibe.exe` (`$HOME/.local/bin/vibe` elsewhere).
+        "vibe" if cfg!(windows) => vec![("USERPROFILE", ".local\\bin\\vibe.exe")],
+        "vibe" => vec![("HOME", ".local/bin/vibe")],
         _ => vec![],
     }
 }
@@ -383,6 +395,48 @@ pub fn engine_spec(name: &str) -> Option<EngineSpec> {
             // (C3) the full assembled prompt is WRITTEN to a temp prompt file; kimi's argv carries
             // only a short pointer to it (`-p "Your brief is the file <abs> ..."`), which keeps a
             // large review prompt off the Windows command line.
+            prompt_by_file: true,
+            transports: &["native", "prompt-only"],
+            default_mode: "new",
+            fork: false,
+            auth_modes: &[],
+            mints_thread: false,
+            max_prompt_bytes: 0,
+            parallel_scope_engine: true,
+            add_dirs: false,
+            crt_quote: true,
+            inline_brief: false,
+            worktree_isolated: true,
+        }),
+        // (C3) Mistral Vibe CLI headless (`vibe --prompt-file <path> --output streaming`): a
+        // reviewer turn billed to the Mistral Pro plan (stored in `~/.vibe/auth_mechanism.json` /
+        // keyring) or `MISTRAL_API_KEY`. The full assembled prompt rides via `--prompt-file`; the
+        // reply is the final assistant message in the NDJSON stream; token usage comes from the
+        // per-turn `export.json` written into `--output-dir`; resuming uses `--resume <sessionId>`.
+        // Write tools (`write_file`, `edit`, `ask_user_question`) are disabled via
+        // `--disabled-tools` and every turn runs in a throwaway git worktree of HEAD (`tree_check`
+        // enforces read-only).
+        "vibe" => Some(EngineSpec {
+            name: "vibe",
+            command: "vibe",
+            exe_env: "CODEX_CONSULT_VIBE_EXE",
+            host_name: "engine:vibe",
+            compat_string: "cc-engine-v1|vibe",
+            default_provider: "mistral",
+            model_example: "mistral-large-4",
+            local_sign_in: true,
+            label: "Mistral Vibe (vibe)",
+            prefix: "vibe",
+            schema_flag: "",
+            reply_source: "the final assistant message of the streaming JSON output (type:message, role:assistant)",
+            thread_flag: "--resume",
+            thread_noun: "session",
+            read_only_note: "write_file, edit, and ask_user_question are disabled via --disabled-tools, and the bridge's throwaway worktree + tree check fails a run that changed anything",
+            sandbox_record: "read-only (headless --disabled-tools write_file/edit/ask_user_question in a throwaway worktree; the bridge's tree check fails any working-tree or collab change)",
+            tools_line: "Tools: you may read files of the repository (`read_file`) and run read-only inspection commands (`git diff`, `rg`); do NOT create, edit or delete any file and do NOT modify the working tree - the bridge FAILS a review that changes anything.",
+            steps_flag: "--max-turns",
+            denial_retry: false,
+            has_usage: true,
             prompt_by_file: true,
             transports: &["native", "prompt-only"],
             default_mode: "new",
@@ -844,7 +898,12 @@ fn resolve_engine_identity(
     // billing guard requires (oauth). The http engine keeps a null config (its endpoint is a
     // provider table). Built via an insertion-ordered map (serde_json preserve_order) so the
     // muse keys stay `engine, launcher, credential_mechanism`.
-    if engine == "agy" || engine == "muse" || engine == "grok" || engine == "kimi" {
+    if engine == "agy"
+        || engine == "muse"
+        || engine == "grok"
+        || engine == "kimi"
+        || engine == "vibe"
+    {
         let mut pc = serde_json::Map::new();
         pc.insert(
             "engine".into(),
@@ -974,7 +1033,7 @@ mod tests {
             let spec = engine_spec(name).unwrap();
             assert_eq!(
                 spec.worktree_isolated,
-                *name == "kimi" || *name == "agy",
+                *name == "kimi" || *name == "agy" || *name == "vibe",
                 "engine {name}"
             );
         }
