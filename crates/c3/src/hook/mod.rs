@@ -89,6 +89,26 @@ pub const GROK_WAITING_NOTICE: &str = "waiting rule (Grok): prefer running c3 co
 #[cfg(not(windows))]
 pub const GROK_WAITING_NOTICE: &str = "waiting rule (Grok): prefer running c3 consult / c3 work without --detach as a background shell command (block_until_ms 0) - Grok delivers its completion to this session. A --detach child survives this command's exit (it runs in its own process group) but is not that command, so nothing wakes you when it finishes: come back with the printed --status command, or run --wait as a background command. /compact is the operator's command and SessionStart does not rehydrate after it: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
 
+/// (vibe host) The Vibe SessionStart waiting rule appended after the computed hook lines when
+/// `c3 hook --host vibe` runs. Vibe's native wait is a background shell command (`background =
+/// true` in the managed shell tools, `process_start` elsewhere): a background process's end
+/// starts a turn in the idle session, so run without `--detach` and end the turn. A `--detach`
+/// child is not such a process. Vibe's `/compact` (and auto-compaction) never re-fires
+/// `session_start` (its sources are `startup` / `resume` / `clear` / `fork`), so the hook cannot
+/// rehydrate after it.
+pub const VIBE_WAITING_RULE: &str = "c3: WAITING RULE (Vibe host). Run c3 consult / c3 work without --detach as a background shell command (background = true) and end your turn - Vibe wakes you when it ends. A --detach child outlives its command and ends with the Vibe app: come back with --status or run --wait as a background command. /compact does not re-run session_start. Do not poll or set cache-warming timers.";
+/// (vibe host) The Vibe detach waiting notice printed by `c3 consult --detach` and
+/// `c3 work --detach` when the coordinator host is `vibe`. Measured live on Windows from a Vibe
+/// 3.2.1 shell command: the shell sits in a kill-on-close Job object that forbids breakaway
+/// (`CREATE_BREAKAWAY_FROM_JOB` refused, `job breakaway = denied`), and that Job is NOT closed
+/// when the command returns - a detached child was still alive in later shell commands - so it
+/// ends when the Job closes (with the Vibe app session). It is not a session background process,
+/// so no completion turn wakes the coordinator. On Unix the spawn runs in its own process group.
+#[cfg(windows)]
+pub const VIBE_WAITING_NOTICE: &str = "waiting rule (Vibe): prefer running c3 consult / c3 work without --detach as a background shell command (background = true) - Vibe starts a new turn when it ends. A --detach child survives the launching command (Windows: breakaway is denied, and this command's kill-on-close Job stays open after the command returns) but is not that background process, so nothing wakes you when it finishes, and it ends when that Job closes: come back with the printed --status command, or run --wait as a background command. /compact does not re-run session_start: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
+#[cfg(not(windows))]
+pub const VIBE_WAITING_NOTICE: &str = "waiting rule (Vibe): prefer running c3 consult / c3 work without --detach as a background shell command (background = true) - Vibe starts a new turn when it ends. A --detach child survives this command's exit (it runs in its own process group) but is not that background process, so nothing wakes you when it finishes: come back with the printed --status command, or run --wait as a background command. /compact does not re-run session_start: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
+
 /// The visible note printed where a detached run begins when the caller's Windows Job object
 /// forbade `CREATE_BREAKAWAY_FROM_JOB`: the child stays in that Job and ends when it closes.
 /// `None` when breakaway succeeded (or there is no Job), so nothing is printed.
@@ -107,6 +127,7 @@ pub fn waiting_notice(host: &str) -> &'static str {
         "qwen-code" => QWEN_WAITING_NOTICE,
         "zcode" => ZCODE_WAITING_NOTICE,
         "grok" => GROK_WAITING_NOTICE,
+        "vibe" => VIBE_WAITING_NOTICE,
         _ => WAITING_NOTICE,
     }
 }
@@ -129,6 +150,10 @@ pub enum HookHost {
     /// (grok host) Grok CLI: the same SessionStart lines as ONE top-level `systemMessage`.
     #[value(name = "grok")]
     Grok,
+    /// (vibe host) Mistral Vibe: the same SessionStart lines as ONE
+    /// `hook_specific_output.additional_context` JSON line.
+    #[value(name = "vibe")]
+    Vibe,
 }
 
 /// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
@@ -160,6 +185,11 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
 /// the workspace from `cwd` or `workspaceRoot`, honours only the sources `new` and `load` (neither
 /// adds the R30 line; `--source` is the fallback when the event names neither), and answers with
 /// ONE `{"systemMessage":...}` line — the only field a Grok SessionStart hook's reply is read for.
+/// `vibe` reads bounded stdin the same way, enters the event's `cwd`, honours only the sources
+/// `startup` / `resume` / `clear` / `fork` (none adds the R30 line; `--source` is the fallback
+/// when the event names none of them), and answers with ONE
+/// `{"hook_specific_output":{"additional_context":...}}` line — the only context field a Vibe
+/// `session_start` hook's reply is read for.
 pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
     match host {
         HookHost::Auto | HookHost::ClaudeCode => {
@@ -214,6 +244,7 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
             )
         }),
         HookHost::Grok => run_grok(collab_dir, explain_command, source),
+        HookHost::Vibe => run_vibe(collab_dir, explain_command, source),
     }
 }
 
@@ -543,6 +574,62 @@ fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
         ),
     };
     println!("{}", grok_json_line(&message));
+    0
+}
+
+/// (vibe host) The coordinate skill's name as the Vibe plugin registers it (plugin `c3`,
+/// namespace `c3`).
+const VIBE_COORDINATE_SKILL: &str = "c3:coordinate";
+
+/// (vibe host) SessionStart is observe-only and reads `hook_specific_output.additional_context`
+/// (plus a top-level `system_message`); the line carries only the first.
+fn vibe_json_line(message: &str) -> String {
+    serde_json::json!({
+        "hook_specific_output": { "additional_context": message }
+    })
+    .to_string()
+}
+
+/// (vibe host) The SessionStart sources Vibe names. None is `compact`: compaction (`/compact` or
+/// automatic) never re-fires `session_start`, so neither adds the R30 re-hydration line.
+const VIBE_HOOK_SOURCES: [&str; 4] = ["startup", "resume", "clear", "fork"];
+
+/// (vibe host) The event's `source`, lower-cased, when it is one Vibe names; `None` otherwise, so
+/// the hook falls back to its own `--source`.
+fn vibe_hook_source(event: &HookEvent) -> Option<String> {
+    let s = extract_hook_source(event)?.to_ascii_lowercase();
+    VIBE_HOOK_SOURCES.contains(&s.as_str()).then_some(s)
+}
+
+/// `c3 hook --host vibe`. Inside a C3 child it prints `{}` and returns. Otherwise it reads
+/// bounded stdin, enters the event's `cwd`, computes the startup lines with the `c3:coordinate`
+/// skill (the R30 line only for a `compact` `--source` fallback - Vibe itself never sends one),
+/// appends the Vibe waiting rule (on failure too) and prints one `additional_context` JSON line.
+/// Always exits 0.
+fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+    if crate::engines::in_c3_child() {
+        println!("{{}}");
+        return 0;
+    }
+    let message = (|| -> Result<String, String> {
+        let event = read_hook_object()?;
+        let source = vibe_hook_source(&event).unwrap_or_else(|| cli_source.to_string());
+        message_around_pointer(
+            collab_dir,
+            extract_hook_cwd(&event)?.as_deref(),
+            &pointer_line_with_skill(explain_command, VIBE_COORDINATE_SKILL),
+            &source,
+            VIBE_WAITING_RULE,
+        )
+    })();
+    let message = match message {
+        Ok(text) => text,
+        Err(reason) => format!(
+            "c3: hook check failed - {}\n{VIBE_WAITING_RULE}",
+            one_line(&reason)
+        ),
+    };
+    println!("{}", vibe_json_line(&message));
     0
 }
 
@@ -1078,6 +1165,77 @@ mod tests {
         }
         assert!(GROK_WAITING_RULE.starts_with("c3: "));
         assert!(!GROK_WAITING_RULE.contains("ScheduleWakeup"));
+        // (vibe host) prefer a background shell command; the detach path names the measured
+        // Job behaviour and omits the R30 hint (session_start never re-fires after /compact).
+        assert_eq!(waiting_notice("vibe"), VIBE_WAITING_NOTICE);
+        assert!(waiting_notice("vibe").contains("background = true"));
+        assert!(waiting_notice("vibe").contains("without --detach"));
+        assert!(waiting_notice("vibe").contains("session_start"));
+        assert!(!waiting_notice("vibe").contains("ScheduleWakeup"));
+        assert!(!waiting_notice("vibe").contains("compact now"));
+        if cfg!(windows) {
+            assert!(waiting_notice("vibe").contains("breakaway is denied"));
+            assert!(waiting_notice("vibe").contains("kill-on-close"));
+        } else {
+            assert!(waiting_notice("vibe").contains("its own process group"));
+            assert!(!waiting_notice("vibe").contains("Windows"));
+        }
+        assert!(VIBE_WAITING_RULE.starts_with("c3: WAITING RULE (Vibe host)."));
+        assert!(VIBE_WAITING_RULE.contains("background = true"));
+        assert!(!VIBE_WAITING_RULE.contains("ScheduleWakeup"));
+        assert!(VIBE_WAITING_RULE.chars().count() <= MAX_LINE_CHARS);
+    }
+
+    // (vibe host) The hook input Vibe sends (`cwd`, `source`, `session_id`, ...) read with the
+    // shared helpers; the sources Vibe names whitelisted; the output ONE JSON object carrying
+    // only `hook_specific_output.additional_context`.
+    #[test]
+    fn vibe_hook_input_and_output_shape() {
+        let parse = |s: &str| {
+            serde_json::from_str::<serde_json::Value>(s)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let live = r#"{"hook_event_name":"session_start","session_id":"s-1","parent_session_id":null,
+            "transcript_path":"C:\\t\\session.jsonl","cwd":"C:\\w","source":"startup",
+            "agent_name":"default","model":"mistral-medium-3.5"}"#;
+        let obj = parse(live);
+        assert_eq!(extract_hook_cwd(&obj).unwrap().as_deref(), Some("C:\\w"));
+        assert_eq!(vibe_hook_source(&obj).as_deref(), Some("startup"));
+        for (given, want) in [
+            ("resume", Some("resume")),
+            ("clear", Some("clear")),
+            ("fork", Some("fork")),
+            ("Startup", Some("startup")),
+            (" compact ", None), // not a Vibe source: no R30 line from the event
+            ("compact", None),
+            ("", None),
+        ] {
+            let o = parse(&format!(r#"{{"source":"{given}"}}"#));
+            assert_eq!(vibe_hook_source(&o).as_deref(), want, "{given:?}");
+        }
+        assert_eq!(vibe_hook_source(&parse(r#"{"source":7}"#)), None);
+        assert_eq!(vibe_hook_source(&parse("{}")), None);
+
+        // the output: ONE JSON object with exactly the key Vibe's session_start reads
+        let line = vibe_json_line("line1\nline2");
+        assert!(!line.contains('\n'), "one line: {line}");
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "hook_specific_output": { "additional_context": "line1\nline2" }
+            })
+        );
+        // the pointer names the skill as the Vibe plugin registers it
+        let p = pointer_line_with_skill("c3 consult --explain coordinate", VIBE_COORDINATE_SKILL);
+        assert!(
+            p.contains("skill c3:coordinate (or c3 consult --explain coordinate); telemetry: "),
+            "{p}"
+        );
+        assert!(p.starts_with("codex-consult: coordinator rules - "), "{p}");
     }
 
     #[test]

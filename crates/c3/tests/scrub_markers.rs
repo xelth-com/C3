@@ -129,6 +129,15 @@ fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
         "GROK_AUTH_PATH",
         "GROK_AGENT_DASHBOARD",
         "XAI_API_KEY",
+        // (vibe host) the operator's Vibe config overrides, the credential and the log settings.
+        // Session identity is seeded from HOST_MARKER_NAMES; these must not be.
+        "VIBE_HOME",
+        "VIBE_TOKEN_STORE",
+        "VIBE_ACTIVE_MODEL",
+        "VIBE_STRICT_CONFIG",
+        "MISTRAL_API_KEY",
+        "LOG_LEVEL",
+        "LOG_MAX_BYTES",
     ];
     for name in markers.iter().map(String::as_str).chain(kept) {
         std::env::set_var(name, "seeded");

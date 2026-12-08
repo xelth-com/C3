@@ -1,7 +1,7 @@
 # c3 coordinator plugins
 
 This directory packages the `c3` binary as a thin coordinator layer for Claude Code,
-Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, and Grok CLI. The hosts share the same skills (`consult`, `coordinate`,
+Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, and Mistral Vibe. The hosts share the same skills (`consult`, `coordinate`,
 `setup-providers`, `c3-scout`, and `c3-fetch`) and brief/role templates; each host has its own
 manifest, SessionStart wiring, and coordinator rules. The layout mirrors the
 [`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin.
@@ -51,6 +51,16 @@ from the PowerShell plugin to `c3`'s subcommands.
   skills, `hooks/grok.json`, `mcp_config.json`). If a build ignores that hooks path, copy
   `plugin/hooks/grok.json` to `~/.grok/hooks/c3.json` and run `grok mcp add c3 -- c3 mcp`.
   Details are in `docs/hosts.md`.
+- **Install for Mistral Vibe:** Vibe's native plugins live in `~/.vibe/plugins/<name>/` (user
+  scope) with `plugin.json`, `skills/`, `mcp.json` and `ai.mistral.vibe/hooks.toml` at the
+  plugin root. From the C3 checkout, assemble `~/.vibe/plugins/c3`: copy
+  `plugin/.vibe-plugin/plugin.json`, `plugin/.vibe-plugin/mcp.json`,
+  `plugin/.vibe-plugin/hooks.toml` (to `ai.mistral.vibe/hooks.toml`) and the shared
+  `plugin/skills/` (to `skills/`). The `c3:*` skills load, the `c3` MCP server starts, and the
+  `session_start` hook runs `c3 hook --host vibe`. Without the plugin: copy the five
+  `plugin/skills/*` directories into `~/.vibe/skills/`, run
+  `vibe mcp add c3 --transport stdio --command c3 --arg mcp`, and add the `session_start` hook
+  to `~/.vibe/hooks.toml`. Details are in `docs/hosts.md`.
 - **Install the binary:**
   - from source: `cargo install --path crates/c3-cli --force` (from a checkout of the C3
     repository; the default is the light bundle; add `--features index-surreal` for the embedded

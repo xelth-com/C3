@@ -87,6 +87,19 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     // / `CLAUDE_PLUGIN_DATA` stay the operator's.
     "CLAUDE_PROJECT_DIR",
     "CLAUDE_SESSION_ID",
+    // (vibe host) A Vibe session sets `VIBE_SESSION=1` on every host command it runs (shell
+    // tools, background processes, `!` commands - `VIBE_SESSION_ENV` in its shell helper), and
+    // its CLI launcher exports the app-server invocation names to the whole session process
+    // tree (read live in a `vibe 3.2.1` session on Windows; names only). Exact names only:
+    // there is no `VIBE_` prefix scrub, so `VIBE_HOME`, `VIBE_TOKEN_STORE`, `VIBE_ACTIVE_MODEL`,
+    // `VIBE_STRICT_CONFIG` and every other `VIBE_*` config override - and `MISTRAL_API_KEY`,
+    // `LOG_LEVEL` - survive.
+    "VIBE_SESSION",
+    "VIBE_APP_SERVER_BIN",
+    "VIBE_APP_SERVER_CMD",
+    "VIBE_APP_SERVER_CWD",
+    "VIBE_INVOCATION_BIN",
+    "VIBE_SETUP_ENTRYPOINT",
 ];
 
 /// The wildcard marker prefixes include Codex's sandbox and browser access context (executor,
@@ -101,7 +114,11 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
 /// Kimi Code likewise by its two exact `KIMI_CODE_*` names. Grok CLI likewise by the exact
 /// `GROK_SESSION_ID` / `GROK_AGENT` / `GROK_WORKSPACE_ROOT` / `GROK_HOOK_EVENT` /
 /// `GROK_HOOK_NAME` names above, never a `GROK_` prefix, so `GROK_HOME`, the plugin roots,
-/// `GROK_SANDBOX`, `GROK_AUTH_PATH` and `XAI_API_KEY` survive.
+/// `GROK_SANDBOX`, `GROK_AUTH_PATH` and `XAI_API_KEY` survive. Mistral Vibe likewise by the
+/// exact `VIBE_SESSION` / `VIBE_APP_SERVER_BIN` / `VIBE_APP_SERVER_CMD` / `VIBE_APP_SERVER_CWD`
+/// / `VIBE_INVOCATION_BIN` / `VIBE_SETUP_ENTRYPOINT` names above, never a `VIBE_` prefix, so
+/// `VIBE_HOME`, `VIBE_TOKEN_STORE`, every `VIBE_*` config override, `MISTRAL_API_KEY` and
+/// `LOG_LEVEL` survive.
 pub const HOST_MARKER_PREFIXES: &[&str] = &[
     "CODEX_SANDBOX",
     // The CLI launcher sets one package-manager flag for its own installation.
@@ -154,18 +171,21 @@ pub fn host_marker_names() -> Vec<String> {
 }
 
 /// The coordinator host, from an env accessor:
-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|unknown`.
+/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|vibe|unknown`.
 /// 2. A Z Code marker (`ZCODE_SESSION_ID` or `ZCODE_PROJECT_DIR` non-empty) -> `zcode`.
 /// 3. A Grok CLI marker (`GROK_SESSION_ID` or `GROK_AGENT` non-empty) -> `grok`.
-/// 4. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
-/// 5. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
-/// 6. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
-/// 7. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
-/// 8. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
-/// 9. `MUSE_SESSION_ID` non-empty -> `muse` (live Muse session markers are
-///    `MUSE_SESSION_ID` / `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID`; `MUSE_RELEASE_INFO` and the
-///    provider keys `META_API_KEY` / `MODEL_API_KEY` are operator settings, never markers).
-/// 10. Otherwise `unknown`.
+/// 4. A Vibe marker (`VIBE_SESSION` non-empty) -> `vibe` (every command a Vibe session runs gets
+///    `VIBE_SESSION=1`; the launcher names `VIBE_APP_SERVER_*` / `VIBE_INVOCATION_BIN` are
+///    scrubbed but are no hint).
+/// 5. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
+/// 6. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
+/// 7. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
+/// 8. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
+/// 9. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
+/// 10. `MUSE_SESSION_ID` non-empty -> `muse` (the Muse session markers are `MUSE_SESSION_ID` /
+///     `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID`; `MUSE_RELEASE_INFO` and the provider keys
+///     `META_API_KEY` / `MODEL_API_KEY` are operator settings, never markers).
+/// 11. Otherwise `unknown`.
 ///
 /// A set-but-empty variable is not a hint (PowerShell truthiness).
 pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
@@ -179,6 +199,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
             "muse" => return "muse",
             "zcode" => return "zcode",
             "grok" => return "grok",
+            "vibe" => return "vibe",
             "unknown" => return "unknown",
             _ => {}
         }
@@ -200,6 +221,14 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     // is not the coordinator). `GROK_SANDBOX` alone is not a hint.
     if nonempty("GROK_SESSION_ID") || nonempty("GROK_AGENT") {
         return "grok";
+    }
+    // (vibe host) After Z Code and Grok, before every other host: a Vibe session started inside
+    // another host inherits that host's markers, and the innermost host is the coordinator.
+    // `VIBE_SESSION` is the one marker every command a Vibe session runs carries (shell tools,
+    // background processes, `!` commands); the launcher's `VIBE_APP_SERVER_*` names are
+    // scrubbed too but are no hint, and no `VIBE_` prefix exists.
+    if nonempty("VIBE_SESSION") {
+        return "vibe";
     }
     let ai = get("AI_AGENT").unwrap_or_default();
     if nonempty("CLAUDECODE")
@@ -715,6 +744,7 @@ mod tests {
             "muse",
             "zcode",
             "grok",
+            "vibe",
             "unknown",
         ] {
             let env = |k: &str| match k {
@@ -777,6 +807,20 @@ mod tests {
             _ => None,
         };
         assert_eq!(coordinator_host_from(&inherited), "zcode");
+        // (vibe host) the same inherited set (minus Z Code's and Grok's, which win) plus
+        // `VIBE_SESSION` -> vibe: a Vibe session started inside another host is read as vibe
+        // (the innermost host is the coordinator).
+        let inherited_vibe = |k: &str| match k {
+            "CLAUDECODE"
+            | "ANTIGRAVITY_AGENT"
+            | "KIMI_CODE_SESSION_ID"
+            | "CODEX_SESSION_ID"
+            | "QWEN_CODE_SESSION_ID"
+            | "MUSE_SESSION_ID"
+            | "VIBE_SESSION" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&inherited_vibe), "vibe");
         // ... and `C3_HOST` still wins over a Z Code marker, both ways.
         let host_unknown = |k: &str| match k {
             "C3_HOST" => Some("unknown".to_string()),
@@ -820,6 +864,50 @@ mod tests {
             _ => None,
         };
         assert_eq!(coordinator_host_from(&not_hints), "unknown");
+
+        // 3b. (vibe host) `VIBE_SESSION` non-empty -> vibe, after Z Code and Grok, before every
+        // later host. Empty values, the launcher's `VIBE_APP_SERVER_*` names, and the operator's
+        // `VIBE_*` config names are not hints.
+        let vibe_session = |k: &str| (k == "VIBE_SESSION").then(|| "1".to_string());
+        assert_eq!(coordinator_host_from(&vibe_session), "vibe");
+        let vibe_over = |k: &str| match k {
+            "CLAUDECODE"
+            | "ANTIGRAVITY_AGENT"
+            | "KIMI_CODE_SESSION_ID"
+            | "CODEX_SESSION_ID"
+            | "QWEN_CODE_SESSION_ID"
+            | "MUSE_SESSION_ID"
+            | "VIBE_SESSION" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&vibe_over), "vibe");
+        // Z Code and Grok markers still win over Vibe's (they are checked first).
+        let vibe_behind_zcode = |k: &str| match k {
+            "ZCODE_SESSION_ID" => Some("z".to_string()),
+            "VIBE_SESSION" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&vibe_behind_zcode), "zcode");
+        let vibe_behind_grok = |k: &str| match k {
+            "GROK_SESSION_ID" => Some("g".to_string()),
+            "VIBE_SESSION" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&vibe_behind_grok), "grok");
+        let empty_vibe = |k: &str| (k == "VIBE_SESSION").then(String::new);
+        assert_eq!(coordinator_host_from(&empty_vibe), "unknown");
+        let vibe_not_hints = |k: &str| match k {
+            "VIBE_APP_SERVER_BIN"
+            | "VIBE_APP_SERVER_CMD"
+            | "VIBE_APP_SERVER_CWD"
+            | "VIBE_INVOCATION_BIN"
+            | "VIBE_HOME"
+            | "VIBE_TOKEN_STORE"
+            | "VIBE_ACTIVE_MODEL"
+            | "MISTRAL_API_KEY" => Some("x".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&vibe_not_hints), "unknown");
 
         // 4. Claude Code markers (win over every later host's markers).
         let cc1 = |k: &str| match k {
@@ -909,6 +997,7 @@ mod tests {
             "muse",
             "zcode",
             "grok",
+            "vibe",
         ] {
             assert_eq!(
                 build_coordinator(h, None).host_by.as_deref(),
@@ -1036,6 +1125,36 @@ mod tests {
         ] {
             assert!(!is_host_marker(kept), "{kept} must survive the scrub");
         }
+        // (vibe host) the session marker and the launcher's invocation names are exact markers.
+        for marker in [
+            "VIBE_SESSION",
+            "VIBE_APP_SERVER_BIN",
+            "VIBE_APP_SERVER_CMD",
+            "VIBE_APP_SERVER_CWD",
+            "VIBE_INVOCATION_BIN",
+            "VIBE_SETUP_ENTRYPOINT",
+        ] {
+            assert!(is_host_marker(marker), "{marker}");
+        }
+        // ... but there is NO `VIBE_` prefix scrub: the operator's home, token store and every
+        // `VIBE_*` config override survive, and so do the credential and the log settings.
+        for kept in [
+            "VIBE_HOME",
+            "VIBE_TOKEN_STORE",
+            "VIBE_ACTIVE_MODEL",
+            "VIBE_STRICT_CONFIG",
+            "VIBE_CUSTOM_CONSOLE_URL",
+            "VIBE_CLIENT_CERT",
+            "MISTRAL_API_KEY",
+            "LOG_LEVEL",
+            "LOG_MAX_BYTES",
+            "DEBUG_MODE",
+        ] {
+            assert!(!is_host_marker(kept), "{kept} must survive the scrub");
+        }
+        // A different prefix is never swept by an exact `VIBE_SESSION` name.
+        assert!(!is_host_marker("VIBES_SESSION"));
+        assert!(!is_host_marker("MY_VIBE_SESSION"));
     }
 
     #[test]
@@ -1109,6 +1228,60 @@ mod tests {
         assert_eq!(
             scrubbed.len(),
             zcode.len() + claude_spelled.len(),
+            "every session marker, each once: {scrubbed:?}"
+        );
+        // the ledger never carries a value: the result is built from names alone
+        assert!(scrubbed.iter().all(|s| !s.contains('=')));
+    }
+
+    #[test]
+    fn vibe_session_names_are_scrubbed_as_read_live() {
+        // (vibe host) every `VIBE_` variable name a live `vibe 3.2.1` session on Windows
+        // exported to the commands it runs - the session marker its shell helper injects and the
+        // CLI launcher's app-server names (names only) - is scrubbed; the operator's config
+        // overrides and credentials survive.
+        let vibe = [
+            "VIBE_SESSION",
+            "VIBE_APP_SERVER_BIN",
+            "VIBE_APP_SERVER_CMD",
+            "VIBE_APP_SERVER_CWD",
+            "VIBE_INVOCATION_BIN",
+            "VIBE_SETUP_ENTRYPOINT",
+        ];
+        // the operator's: any `VIBE_*` name is a config override, the rest are credentials and
+        // logging - never a marker
+        let kept = [
+            "VIBE_HOME",
+            "VIBE_TOKEN_STORE",
+            "VIBE_ACTIVE_MODEL",
+            "VIBE_STRICT_CONFIG",
+            "VIBE_SESSION_LOGGING__ENABLED",
+            "MISTRAL_API_KEY",
+            "LOG_LEVEL",
+            "PATH",
+        ];
+        let names: Vec<String> = vibe
+            .iter()
+            .copied()
+            .chain(kept)
+            .map(str::to_string)
+            .collect();
+        let scrubbed = host_marker_names_in(&names);
+        for name in vibe {
+            assert!(
+                scrubbed.iter().any(|s| s == name),
+                "{name} of a Vibe session must be scrubbed"
+            );
+        }
+        for name in kept {
+            assert!(
+                !scrubbed.iter().any(|s| s == name),
+                "{name} is the operator's, not a session marker"
+            );
+        }
+        assert_eq!(
+            scrubbed.len(),
+            vibe.len(),
             "every session marker, each once: {scrubbed:?}"
         );
         // the ledger never carries a value: the result is built from names alone

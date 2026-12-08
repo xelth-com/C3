@@ -1,0 +1,11 @@
+# Native Vibe plugin hooks for C3. Installed as
+# <plugin root>/ai.mistral.vibe/hooks.toml (e.g. ~/.vibe/plugins/c3/ai.mistral.vibe/hooks.toml).
+# `session_start` fires on startup, resume, clear and fork; Vibe has no compact source, so no
+# matcher is needed. The hook prints one JSON line with hook_specific_output.additional_context;
+# inside a C3 child (C3_CHILD=1) `c3 hook --host vibe` prints {} and exits 0.
+[[hooks]]
+name = "c3-session-start"
+type = "session_start"
+command = "c3 hook --host vibe"
+timeout = 20.0
+description = "C3 coordinator SessionStart lines: reviewer availability, the coordinate skill pointer, and the Vibe waiting rule"

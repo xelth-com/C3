@@ -7,6 +7,21 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- **Mistral Vibe CLI (`vibe`) as a first-class coordinator host.** Detection accepts `C3_HOST=vibe` and a live session's `VIBE_SESSION` (set to `1` on every host command a Vibe session runs; after Z Code and Grok, before every other host). The child scrub removes the exact names `VIBE_SESSION`, `VIBE_APP_SERVER_BIN`, `VIBE_APP_SERVER_CMD`, `VIBE_APP_SERVER_CWD`, `VIBE_INVOCATION_BIN`, and `VIBE_SETUP_ENTRYPOINT` (audited live in a `vibe 3.2.1` session on Windows; names only). There is no `VIBE_` prefix, so `VIBE_HOME`, `VIBE_TOKEN_STORE`, every `VIBE_*` config override, `MISTRAL_API_KEY`, `LOG_LEVEL`, and `LOG_MAX_BYTES` survive. `plugin/.vibe-plugin/` ships the native plugin parts (`plugin.json` with the `c3` namespace, `mcp.json` for the stdio `c3 mcp` server, `hooks.toml` for the `session_start` hook); nothing under `plugin/skills/` or `plugin/templates/` is duplicated. `c3 hook --host vibe` prints one `{"hook_specific_output":{"additional_context":...}}` line (`{}` inside a C3 child, always exit 0); sources `startup`/`resume`/`clear`/`fork` do not rehydrate.
+- **Vibe waiting notice.** Prefer a background shell command (`background = true`) without `--detach`: a background process's end starts a new turn in the idle session. Measured on Windows from a Vibe 3.2.1 shell command: breakaway is denied (kill-on-close Job forbids it) and the Job stays open after the command returns, so a `--detach` child survives across later shell commands and ends when the Job closes, but is not delivered - come back with `--status` or run `--wait` as a background command. `c3 consult --detach` omits the R30 `/compact` hint (Vibe's `session_start` never re-fires after compaction).
+
+### Changed
+
+- `docs/hosts.md`, `AGENTS.md`, `README.md`, `plugin/README.md` and `plugin/skills/coordinate/SKILL.md` name Mistral Vibe beside the other coordinator hosts (the coordinate skill stays under Antigravity's 24,000-byte load limit).
+
+### Not changed
+
+- `plugin/hooks/hooks.json`, `plugin/mcp_config.json`, `plugin/rules/AGENTS.md` and every other host's manifest directory are left exactly as they were. No version bump (merge-time).
+
 ## [0.2.13] - 2026-12-08
 
 ### Added

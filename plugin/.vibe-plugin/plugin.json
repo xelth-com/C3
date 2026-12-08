@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "c3",
+  "description": "C3 reviewer bridge and coordinator toolkit for Mistral Vibe: consult read-only reviewers from other labs, run routed panels and workers, and track findings. Native Vibe plugin: the shared skills (namespace c3), the c3 MCP server, and a session_start hook. Needs the c3 binary on PATH. Assemble into ~/.vibe/plugins/c3 (or a trusted project's .vibe/plugins/c3) as documented in docs/hosts.md.",
+  "author": {
+    "name": "xelth-com",
+    "url": "https://xelth.com"
+  },
+  "homepage": "https://github.com/xelth-com/C3",
+  "repository": "https://github.com/xelth-com/C3",
+  "license": "MIT",
+  "keywords": [
+    "codex",
+    "vibe",
+    "mistral",
+    "second-opinion",
+    "code-review",
+    "consultation",
+    "rust"
+  ],
+  "extensions": {
+    "ai.mistral.vibe": {
+      "schemaVersion": 1,
+      "displayName": "C3",
+      "toolNamespace": "c3"
+    }
+  }
+}

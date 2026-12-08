@@ -720,8 +720,10 @@ pub fn start_detached_run(
     }
     // Grok's `/compact` is the operator's slash command. Compaction does not re-run
     // SessionStart, and PreCompact/PostCompact drop `systemMessage`, so the hook cannot
-    // rehydrate: omit the agent-directed hint, as for Codex and Muse.
-    if !matches!(host, "antigravity" | "codex" | "muse" | "grok") {
+    // rehydrate: omit the agent-directed hint, as for Codex and Muse. Vibe's `/compact` exists
+    // too, but its `session_start` sources are only `startup` / `resume` / `clear` / `fork` -
+    // compaction never re-fires it, so the hook cannot rehydrate either: omit the hint as well.
+    if !matches!(host, "antigravity" | "codex" | "muse" | "grok" | "vibe") {
         // (R30 wave-boundary compaction) one stderr hint so the coordinator compacts its context
         // right here, at the wave boundary, instead of mid-review. The background is already
         // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`

@@ -795,6 +795,102 @@ fn grok_detach_uses_grok_notice_and_skips_compact_hint() {
     );
 }
 
+/// (vibe host) A Vibe session's exact marker names record `vibe` and are scrubbed. The operator's
+/// `VIBE_*` config overrides, the credential and the log settings stay, and no seeded value is
+/// printed.
+#[test]
+fn vibe_markers_record_host_and_scrub_only_session_identity() {
+    let e = setup("vibehost");
+    let o = e.consult(
+        &["--reply-name", "vibe1"],
+        &[
+            ("VIBE_SESSION", "1"),
+            ("VIBE_APP_SERVER_BIN", "app-server-bin-marker"),
+            ("VIBE_APP_SERVER_CMD", "app-server-cmd-marker"),
+            ("VIBE_APP_SERVER_CWD", "C:\\app"),
+            ("VIBE_INVOCATION_BIN", "invocation-marker"),
+            ("VIBE_HOME", "keep-home"),
+            ("VIBE_TOKEN_STORE", "keep-token-store"),
+            ("VIBE_ACTIVE_MODEL", "keep-model"),
+            ("MISTRAL_API_KEY", "keep-key"),
+            ("LOG_LEVEL", "keep-log-level"),
+        ],
+    );
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    assert!(!t.contains("app-server-bin-marker"), "{t}");
+    assert!(!t.contains("invocation-marker"), "{t}");
+    assert!(!t.contains("keep-key"), "{t}");
+    assert!(!t.contains("keep-home"), "{t}");
+    let p = e.repo.join(".collab").join("t").join("sessions.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
+    assert_eq!(entry["coordinator"]["host"], "vibe");
+    assert_eq!(entry["coordinator"]["host_by"], "markers");
+    assert_eq!(entry["coordinator"]["source"], "inferred");
+    let scrubbed: Vec<String> = entry["child_env_scrubbed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect();
+    for name in [
+        "VIBE_SESSION",
+        "VIBE_APP_SERVER_BIN",
+        "VIBE_APP_SERVER_CMD",
+        "VIBE_APP_SERVER_CWD",
+        "VIBE_INVOCATION_BIN",
+    ] {
+        assert!(
+            scrubbed.iter().any(|s| s == name),
+            "{name} missing: {scrubbed:?}"
+        );
+    }
+    for name in [
+        "VIBE_HOME",
+        "VIBE_TOKEN_STORE",
+        "VIBE_ACTIVE_MODEL",
+        "MISTRAL_API_KEY",
+        "LOG_LEVEL",
+    ] {
+        assert!(
+            !scrubbed.iter().any(|s| s == name),
+            "{name} must survive: {scrubbed:?}"
+        );
+    }
+}
+
+/// (vibe host) `--detach` under Vibe: its own waiting notice - a detached child survives the
+/// launching command (measured on Windows: breakaway denied, the kill-on-close Job stays open)
+/// but is not a session background process, so nothing wakes on its end - and no R30 `/compact`
+/// hint (Vibe's session_start never re-fires after compaction).
+#[test]
+fn vibe_detach_uses_vibe_notice_and_skips_compact_hint() {
+    let e = setup("vibedetach");
+    let o = e.consult(
+        &["--detach", "--reply-name", "vibe-detach"],
+        &[("C3_HOST", "vibe")],
+    );
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(
+        stderr.contains("waiting rule (Vibe):"),
+        "expected vibe waiting notice on stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("background = true") && stderr.contains("without --detach"),
+        "expected the Vibe waiting guidance: {stderr}"
+    );
+    assert!(
+        !stderr.contains("compact now (wave boundary):"),
+        "vibe must not print R30 /compact hint: {stderr}"
+    );
+    assert!(
+        !stderr.contains("ScheduleWakeup"),
+        "vibe must not print ScheduleWakeup notice: {stderr}"
+    );
+}
+
 /// (zcode host) `--detach` under Z Code: its own waiting notice - a detached child OUTLIVES the
 /// command that started it and ends with the Z Code app, so the wait is `--status` or `--wait` as
 /// a background command - with the wave-boundary hint kept (Z Code has `/compact`) and no other
