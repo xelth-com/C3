@@ -162,6 +162,7 @@ impl CodexEngine {
             }),
             env: None,
             crt_quote: false,
+            extra_env: &[],
             // (wave 8) the quota budget watches only the primary (main) turn; (C3 0.2.4) the
             // sub-agent guard watches every turn - the primary engine's watch carries the budget
             // (percent > 0) and only ever runs the primary turn, the secondary engine's watch is

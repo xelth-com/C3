@@ -70,9 +70,10 @@ pub(crate) static VENDORS: [Vendor; 12] = [
     Vendor {
         class: "zai",
         hosts: &["z.ai", "bigmodel.cn"],
-        engine: "",
+        engine: "zcode",
         builtin: "",
         models: &[
+            "glm-5.4",
             "glm-5.3",
             "glm-5.3-flash",
             "glm-5.3-flashx",
@@ -164,9 +165,16 @@ pub(crate) static VENDORS: [Vendor; 12] = [
     Vendor {
         class: "minimax",
         hosts: &["api.minimax.io", "api.minimax.cn"],
-        engine: "",
+        engine: "mcode",
         builtin: "",
-        models: &["minimax-m3"],
+        models: &[
+            "minimax-m4",
+            "minimax-m3.1-flash",
+            "minimax-m3",
+            "minimax/minimax-m4",
+            "minimax/minimax-m3.1-flash",
+            "minimax/minimax-m3",
+        ],
     },
     Vendor {
         class: "google",
@@ -420,8 +428,8 @@ pub(crate) fn vendor_of_reviewer(engine: &str, provider_config: &Value) -> Optio
 // --------------------------------------------------------------------------- the reviewer
 
 /// The engines an event may name (`$script:EngineNames` plus C3's `http`); anything else `other`.
-pub(crate) const ENGINES: [&str; 8] = [
-    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "http",
+pub(crate) const ENGINES: [&str; 10] = [
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "http",
 ];
 
 /// `$script:ConsultPurposes`: the purposes an event may name; anything else `other`, none `none`.

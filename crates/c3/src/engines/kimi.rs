@@ -269,6 +269,7 @@ impl KimiEngine {
             // The prompt TEXT travels in argv (`-p`): quote it by the C runtime rules on a batch
             // launcher, like the claude/grok engines (harmless on an `.exe` launcher).
             crt_quote: true,
+            extra_env: &[],
             budget: None,
         };
         let result = run_turn(&spawn);

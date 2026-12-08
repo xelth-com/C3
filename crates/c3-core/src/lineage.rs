@@ -15,13 +15,15 @@ use crate::sha256_hex;
 /// deliberately the *subprocess* subset: `http` has no launcher, so it is not here (roster
 /// validation and launcher discovery iterate this list), but it does have a lineage row -
 /// see [`ALL_ENGINE_NAMES`] and [`engine_spec`], which know `http` too (F03-8, F08-7).
-pub const ENGINE_NAMES: &[&str] = &["codex", "agy", "muse", "claude", "grok", "kimi", "vibe"];
+pub const ENGINE_NAMES: &[&str] = &[
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode",
+];
 
 /// Every engine kind that has an identity/lineage row, including the non-subprocess `http`
 /// engine. The single source that keeps `engine.rs`'s `EngineKind` (four) and the lineage
 /// table (previously three) in agreement (F08-7).
 pub const ALL_ENGINE_NAMES: &[&str] = &[
-    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "http",
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "http",
 ];
 
 /// A row of the engine table (the fields providers/preflight need).
@@ -153,6 +155,20 @@ pub fn launcher_names(engine: &str) -> Vec<&'static str> {
                 vec!["vibe"]
             }
         }
+        "mcode" => {
+            if win {
+                vec!["mcode.cmd", "mcode.exe", "mcode.bat", "mcode"]
+            } else {
+                vec!["mcode"]
+            }
+        }
+        "zcode" => {
+            if win {
+                vec!["zcode.exe", "zcode.cmd", "zcode.bat", "zcode"]
+            } else {
+                vec!["zcode"]
+            }
+        }
         _ => vec![],
     }
 }
@@ -177,6 +193,18 @@ pub fn install_launchers(engine: &str) -> Vec<(&'static str, &'static str)> {
         // vibe (`mistral-vibe` via uv/pipx) installs to `%USERPROFILE%\.local\bin\vibe.exe` (`$HOME/.local/bin/vibe` elsewhere).
         "vibe" if cfg!(windows) => vec![("USERPROFILE", ".local\\bin\\vibe.exe")],
         "vibe" => vec![("HOME", ".local/bin/vibe")],
+        // mcode (`@minimax-ai/code` via npm or native installer) installs under `%APPDATA%\npm\mcode.cmd` or `%USERPROFILE%\.minimax\bin\mcode.exe`.
+        "mcode" if cfg!(windows) => vec![
+            ("APPDATA", "npm\\mcode.cmd"),
+            ("USERPROFILE", ".minimax\\bin\\mcode.exe"),
+        ],
+        "mcode" => vec![("HOME", ".local/bin/mcode"), ("HOME", ".minimax/bin/mcode")],
+        // zcode (ZCode Desktop bundled Node CLI) installs `zcode.cjs` under `%ProgramFiles%\ZCode\resources\glm\` or `%LOCALAPPDATA%\Programs\ZCode\resources\glm\`.
+        "zcode" if cfg!(windows) => vec![
+            ("ProgramFiles", "ZCode\\resources\\glm\\zcode.cjs"),
+            ("LOCALAPPDATA", "Programs\\ZCode\\resources\\glm\\zcode.cjs"),
+        ],
+        "zcode" => vec![("HOME", ".local/bin/zcode")],
         _ => vec![],
     }
 }
@@ -445,6 +473,82 @@ pub fn engine_spec(name: &str) -> Option<EngineSpec> {
             mints_thread: false,
             max_prompt_bytes: 0,
             parallel_scope_engine: true,
+            add_dirs: false,
+            crt_quote: true,
+            inline_brief: false,
+            worktree_isolated: true,
+        }),
+        // (C3) MiniMax Code CLI headless (`mcode exec --model minimax/<id> --output-format stream-json --input -`):
+        // a reviewer turn billed to MiniMax M Plan (via `mcode login` or `${MINIMAX_API_KEY}`).
+        // Prompts travel on stdin (`--input -`), tools are locked down to `[read, grep, glob]`
+        // via per-turn `--config` with `--no-ptc`, and every turn runs in a throwaway git worktree.
+        "mcode" => Some(EngineSpec {
+            name: "mcode",
+            command: "mcode",
+            exe_env: "CODEX_CONSULT_MCODE_EXE",
+            host_name: "engine:mcode",
+            compat_string: "cc-engine-v1|mcode",
+            default_provider: "minimax",
+            model_example: "MiniMax-M4",
+            local_sign_in: true,
+            label: "MiniMax (mcode)",
+            prefix: "mcode",
+            schema_flag: "",
+            reply_source: "the exec.completed result output (else the last assistant message)",
+            thread_flag: "--session",
+            thread_noun: "session",
+            read_only_note: "mcode runs in a throwaway worktree of HEAD with tools restricted to [read, grep, glob] via per-turn --config and --no-ptc; any write fails the run",
+            sandbox_record: "read-only (mcode runs in a throwaway worktree of HEAD with tools=[read,grep,glob], --no-ptc, askUser/memory/skills disabled; any write fails the run)",
+            tools_line: "Tools: you may read, grep, and glob files of the repository; you have NO shell or write tools in this consultation; make NO file changes; a check that needs a command belongs under `## Requested checks`.",
+            steps_flag: "",
+            denial_retry: false,
+            has_usage: true,
+            prompt_by_file: false,
+            transports: &["prompt-only"],
+            default_mode: "new",
+            fork: false,
+            auth_modes: &[],
+            mints_thread: false,
+            max_prompt_bytes: 0,
+            parallel_scope_engine: false,
+            add_dirs: false,
+            crt_quote: true,
+            inline_brief: false,
+            worktree_isolated: true,
+        }),
+        // (C3) ZCode GLM CLI headless (`zcode -p <pointer> --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --output-format stream-json`):
+        // a reviewer turn billed to Z.ai GLM Coding Plan (`ZAI_API_KEY` or `~/.zcode/v2/credentials.json`).
+        // The full prompt is written to a temp file and referenced by path in `-p`, model/reasoningLevel
+        // travel via ephemeral `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE`, and every turn runs in a throwaway worktree.
+        "zcode" => Some(EngineSpec {
+            name: "zcode",
+            command: "zcode",
+            exe_env: "CODEX_CONSULT_ZCODE_EXE",
+            host_name: "engine:zcode",
+            compat_string: "cc-engine-v1|zcode",
+            default_provider: "zcode",
+            model_example: "GLM-5.4",
+            local_sign_in: true,
+            label: "GLM (zcode)",
+            prefix: "zcode",
+            schema_flag: "",
+            reply_source: "the result event response (else turn.completed response)",
+            thread_flag: "--resume",
+            thread_noun: "session",
+            read_only_note: "zcode runs in a throwaway worktree of HEAD with --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill; any write fails the run",
+            sandbox_record: "read-only (zcode runs in a throwaway worktree of HEAD with --mode plan and Write/Edit/Bash/TodoWrite/Skill disallowed; any write fails the run)",
+            tools_line: "Tools: you may read, grep, and glob files of the repository; you have NO shell or write tools in this consultation; make NO file changes; a check that needs a command belongs under `## Requested checks`.",
+            steps_flag: "",
+            denial_retry: false,
+            has_usage: true,
+            prompt_by_file: true,
+            transports: &["prompt-only"],
+            default_mode: "new",
+            fork: false,
+            auth_modes: &[],
+            mints_thread: false,
+            max_prompt_bytes: 0,
+            parallel_scope_engine: false,
             add_dirs: false,
             crt_quote: true,
             inline_brief: false,
@@ -903,6 +1007,8 @@ fn resolve_engine_identity(
         || engine == "grok"
         || engine == "kimi"
         || engine == "vibe"
+        || engine == "mcode"
+        || engine == "zcode"
     {
         let mut pc = serde_json::Map::new();
         pc.insert(
@@ -1026,14 +1132,18 @@ mod tests {
         }
     }
 
-    // (A1; 0.2.5 R8) the kimi, agy and vibe engines review a throwaway worktree of HEAD, no other.
+    // (A1; 0.2.5 R8) the kimi, agy, vibe, mcode and zcode engines review a throwaway worktree of HEAD, no other.
     #[test]
     fn worktree_isolated_engines() {
         for name in ALL_ENGINE_NAMES {
             let spec = engine_spec(name).unwrap();
             assert_eq!(
                 spec.worktree_isolated,
-                *name == "kimi" || *name == "agy" || *name == "vibe",
+                *name == "kimi"
+                    || *name == "agy"
+                    || *name == "vibe"
+                    || *name == "mcode"
+                    || *name == "zcode",
                 "engine {name}"
             );
         }

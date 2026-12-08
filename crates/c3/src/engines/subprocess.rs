@@ -72,6 +72,10 @@ pub struct SpawnRequest<'a> {
     /// TEXT travels in argv - on a batch launcher every argument goes through
     /// [`c3_core::claude::crt_arg`] verbatim.
     pub crt_quote: bool,
+    /// Additional environment variables applied AFTER `scrub_host_markers` (used by `zcode` to pass
+    /// ephemeral `ZCODE_*_PROVIDER_CONFIG_FILE` paths while keeping inherited `ZCODE_*` host markers
+    /// scrubbed). Never overrides `C3_CHILD`.
+    pub extra_env: &'a [(String, String)],
     /// (wave 8 = plugin wave 30, T15) The quota budget watch of a codex MAIN turn; `None`: off.
     pub budget: Option<&'a BudgetWatch>,
 }
@@ -622,6 +626,11 @@ pub fn run_turn(req: &SpawnRequest) -> TurnResult {
     }
     // (wave 27 / 27b) the reviewer CLI never inherits the coordinator's host markers.
     super::scrub_host_markers(&mut cmd);
+    for (k, v) in req.extra_env {
+        if !k.eq_ignore_ascii_case(super::C3_CHILD_ENV) {
+            cmd.env(k, v);
+        }
+    }
 
     // (C3 0.2.5, F13-1) The sub-agent guard's launch boundary, taken just BEFORE the spawn (whole
     // milliseconds - a rollout stamps its lines to the millisecond): a line the child writes from its
@@ -1395,6 +1404,7 @@ mod tests {
                 on_kill: None,
                 env,
                 crt_quote: false,
+                extra_env: &[],
                 budget: None,
             };
             let r = run_turn(&req);
@@ -1864,6 +1874,7 @@ mod tests {
             on_kill: None,
             env: None,
             crt_quote: false,
+            extra_env: &[],
             budget: Some(&watch),
         })
     }

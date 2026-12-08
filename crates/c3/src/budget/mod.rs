@@ -6,9 +6,9 @@
 //! A [`BudgetWindow`] is one cap window of a plan: how much of it is used (`used_ratio`), how much
 //! of its period has elapsed (`elapsed_ratio`), when it resets and where the reading came from.
 //! Sources are tried per plan in order - openai codex rollouts, the kimi `/usages` endpoint, the
-//! z.ai quota endpoint, the muse and agy local probes, a grok engine's local `unified.jsonl`
-//! credits tail (`grok-log`), then a hand-written snapshot the operator refreshes from the vendor's
-//! web console - and the first that yields windows wins.
+//! z.ai quota endpoint, the minimax M Plan remains endpoint, the muse and agy local probes, a
+//! grok engine's local `unified.jsonl` credits tail (`grok-log`), then a hand-written snapshot the
+//! operator refreshes from the vendor's web console - and the first that yields windows wins.
 //!
 //! The multiplier ([`budget_multiplier`]) gives a plan with lots of headroom (used far below
 //! elapsed) a weight above 1 and a plan burning fast a weight below 1; the most constraining
@@ -53,7 +53,7 @@ pub struct BudgetWindow {
     /// 24 h or more.
     pub period_secs: f64,
     pub resets_at: DateTime<Utc>,
-    /// `codex-rollout` | `kimi-usages` | `zai-quota` | `muse-usage` | `agy-usage` | `grok-log` | `snapshot`.
+    /// `codex-rollout` | `kimi-usages` | `zai-quota` | `minimax-remains` | `muse-usage` | `agy-usage` | `grok-log` | `snapshot`.
     pub source: String,
     pub observed_at: DateTime<Utc>,
     /// A snapshot older than [`STALE_DAYS`]: not used for the multiplier at all.
@@ -225,21 +225,28 @@ pub fn plan_windows(
             return w;
         }
     }
-    // 4. muse: the local `muse usage --json` probe (cached).
+    // 4. minimax: the live M Plan `/v1/token_plan/remains` endpoint (cached).
+    if entries.iter().any(is_minimax) {
+        let w = minimax_windows(plan, entries, now, network);
+        if !w.is_empty() {
+            return w;
+        }
+    }
+    // 5. muse: the local `muse usage --json` probe (cached).
     if entries.iter().any(is_muse) {
         let w = muse_windows(plan, now, network);
         if !w.is_empty() {
             return w;
         }
     }
-    // 5. agy: the local `agy usage` probe (cached).
+    // 6. agy: the local `agy usage` probe (cached).
     if entries.iter().any(is_agy) {
         let w = agy_windows(plan, entries, now, network);
         if !w.is_empty() {
             return w;
         }
     }
-    // 6. grok: the local TUI credits tail (`~/.grok/logs/unified.jsonl`). No network. Only a
+    // 7. grok: the local TUI credits tail (`~/.grok/logs/unified.jsonl`). No network. Only a
     // plan that seats the grok engine reads it, so other plans never depend on that file.
     if entries.iter().any(is_grok) {
         let w = grok_log_windows(plan, now);
@@ -247,7 +254,7 @@ pub fn plan_windows(
             return w;
         }
     }
-    // 7. snapshot: a file the operator writes with `c3 budget set`.
+    // 8. snapshot: a file the operator writes with `c3 budget set`.
     snapshot_windows(plan, now)
 }
 
@@ -378,17 +385,32 @@ fn is_kimi(e: &RosterEntry) -> bool {
 /// (the native engine entry carries no endpoint).
 const KIMI_ENV_KEY_DEFAULT: &str = "KIMI_API_KEY";
 
-/// A roster entry on the z.ai (GLM coding) plan: an endpoint entry whose base URL host is
-/// `api.z.ai`.
+/// A roster entry on the z.ai (GLM coding) plan: the native `zcode` engine, or an endpoint
+/// entry whose base URL host is `api.z.ai`.
 fn is_zai(e: &RosterEntry) -> bool {
-    e.endpoint
-        .as_ref()
-        .map(|ep| ep.host_name.eq_ignore_ascii_case("api.z.ai"))
-        .unwrap_or(false)
+    e.engine.eq_ignore_ascii_case("zcode")
+        || e.endpoint
+            .as_ref()
+            .map(|ep| ep.host_name.eq_ignore_ascii_case("api.z.ai"))
+            .unwrap_or(false)
 }
 
 /// The env var holding the z.ai key: the endpoint entry's `env_key`, else `ZAI_API_KEY`.
 const ZAI_ENV_KEY_DEFAULT: &str = "ZAI_API_KEY";
+
+/// A roster entry on the MiniMax M Plan: the native `mcode` engine, or an endpoint entry whose
+/// base URL host is `api.minimax.io`.
+fn is_minimax(e: &RosterEntry) -> bool {
+    e.engine.eq_ignore_ascii_case("mcode")
+        || e.endpoint
+            .as_ref()
+            .map(|ep| ep.host_name.eq_ignore_ascii_case("api.minimax.io"))
+            .unwrap_or(false)
+}
+
+/// The env var holding the MiniMax M Plan key: the endpoint entry's `env_key`, else
+/// `MINIMAX_API_KEY` (the native `mcode` entry carries no endpoint).
+const MINIMAX_ENV_KEY_DEFAULT: &str = "MINIMAX_API_KEY";
 
 /// A roster entry on the Meta Muse Code plan: the native `muse` engine.
 fn is_muse(e: &RosterEntry) -> bool {
@@ -925,6 +947,162 @@ fn zai_window(
         period_secs,
         resets_at,
         source: "zai-quota".to_string(),
+        observed_at,
+        stale: false,
+        fresh: observed_fresh(observed_at, now),
+    })
+}
+
+// --------------------------------------------------------------------------- minimax (token_plan/remains)
+
+/// The MiniMax M Plan's 5-hour and weekly windows. Cached under
+/// `<codex home>/c3-budget/.cache-minimax-<plan>.json` for [`CACHE_SECS`]; `network == false` reads
+/// the cache only.
+fn minimax_windows(
+    plan: &str,
+    entries: &[RosterEntry],
+    now: DateTime<Utc>,
+    network: bool,
+) -> Vec<BudgetWindow> {
+    let cache = cache_path("minimax", plan);
+    if let Some((fetched_at, body)) = read_cache(cache.as_deref()) {
+        let fresh = (now - fetched_at).num_seconds() < CACHE_SECS;
+        if fresh || !network {
+            return parse_minimax(&body, plan, fetched_at, now);
+        }
+    } else if !network {
+        return Vec::new();
+    }
+    let env_key = entries
+        .iter()
+        .find_map(|e| {
+            e.endpoint
+                .as_ref()
+                .filter(|ep| ep.host_name.eq_ignore_ascii_case("api.minimax.io"))
+                .map(|ep| ep.env_key.clone())
+        })
+        .filter(|k| !k.is_empty())
+        .unwrap_or_else(|| MINIMAX_ENV_KEY_DEFAULT.to_string());
+    let token = std::env::var(&env_key).ok().filter(|v| !v.is_empty());
+    let token = match token {
+        Some(t) => t,
+        None => return Vec::new(),
+    };
+    let body = match minimax_get(&token) {
+        Some(b) => b,
+        None => return Vec::new(),
+    };
+    write_cache(cache.as_deref(), now, &body);
+    parse_minimax(&body, plan, now, now)
+}
+
+/// GET `https://api.minimax.io/v1/token_plan/remains` with the bearer token; the body on a 200,
+/// else None. A keyed GET never follows a redirect (`redirects(0)`): a 3xx is treated as no data, so
+/// the `Authorization` header is never replayed to a redirect target.
+fn minimax_get(token: &str) -> Option<String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(HTTP_TIMEOUT)
+        .redirects(0)
+        .build();
+    match agent
+        .get("https://api.minimax.io/v1/token_plan/remains")
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("Content-Type", "application/json")
+        .call()
+    {
+        Ok(resp) if resp.status() < 300 => resp.into_string().ok(),
+        _ => None,
+    }
+}
+
+/// Parse the MiniMax `/v1/token_plan/remains` body into the 5-hour and weekly windows.
+fn parse_minimax(
+    body: &str,
+    plan: &str,
+    observed_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Vec<BudgetWindow> {
+    let v: Value = match serde_json::from_str(body) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    if v.get("base_resp")
+        .and_then(|b| b.get("status_code"))
+        .and_then(|c| c.as_i64())
+        .is_some_and(|code| code != 0)
+    {
+        return Vec::new();
+    }
+    let remains = match v["model_remains"].as_array() {
+        Some(a) if !a.is_empty() => a,
+        _ => return Vec::new(),
+    };
+    let item = remains
+        .iter()
+        .find(|m| m["model_name"].as_str() == Some("general"))
+        .unwrap_or(&remains[0]);
+    let mut out = Vec::new();
+    if let Some(w) = minimax_window(
+        plan,
+        item,
+        "5h",
+        "start_time",
+        "end_time",
+        "current_interval_remaining_percent",
+        5.0 * 3600.0,
+        observed_at,
+        now,
+    ) {
+        out.push(w);
+    }
+    if let Some(w) = minimax_window(
+        plan,
+        item,
+        "week",
+        "weekly_start_time",
+        "weekly_end_time",
+        "current_weekly_remaining_percent",
+        7.0 * 86_400.0,
+        observed_at,
+        now,
+    ) {
+        out.push(w);
+    }
+    out
+}
+
+/// One MiniMax `model_remains` window (`remaining%` -> `used_ratio`, `start/end` epoch ms).
+#[allow(clippy::too_many_arguments)]
+fn minimax_window(
+    plan: &str,
+    obj: &Value,
+    name: &str,
+    start_key: &str,
+    end_key: &str,
+    rem_key: &str,
+    default_period_secs: f64,
+    observed_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Option<BudgetWindow> {
+    let rem = c3_core::quota::finite_percent(&obj[rem_key])?;
+    let end_ms = obj[end_key].as_i64()?;
+    let resets_at = epoch_ms(end_ms)?;
+    if resets_at <= now {
+        return None;
+    }
+    let period_secs = match obj[start_key].as_i64() {
+        Some(start_ms) if end_ms > start_ms => (end_ms - start_ms) as f64 / 1000.0,
+        _ => default_period_secs,
+    };
+    let used_ratio = ((100.0 - rem) / 100.0).clamp(0.0, 1.0);
+    Some(BudgetWindow {
+        plan: plan.to_string(),
+        name: name.to_string(),
+        used_ratio,
+        elapsed_ratio: elapsed_ratio(resets_at, period_secs, now),
+        period_secs,
+        resets_at,
+        source: "minimax-remains".to_string(),
         observed_at,
         stale: false,
         fresh: observed_fresh(observed_at, now),

@@ -58,8 +58,8 @@ mod tree;
 use engine::{
     agy_detail, claude_detail, claude_engine, claude_engine_run_extra, engine_kind_of, engine_turn,
     entry_engine, fix_claude_lineage, grok_detail, kimi_detail, make_live_request_engine,
-    muse_detail, muse_msp_version, resolve_engine_exe_binding, vibe_detail, ClaudeRunDetail,
-    ClaudeTurnFields, EngineDetail,
+    mcode_detail, muse_detail, muse_msp_version, resolve_engine_exe_binding, vibe_detail,
+    zcode_detail, ClaudeRunDetail, ClaudeTurnFields, EngineDetail,
 };
 use kill::{
     format_kill_text, kept_kill, kept_record, kept_what, kill_check_warning, kill_record_warning,
@@ -616,6 +616,10 @@ fn vocabulary_map(vocab: &str, requested: &str) -> Option<(&'static str, &'stati
         // vibe's --thinking takes low/high across all Vibe catalog models (deepseek-v4-1-flash-1017
         // and zai-glm-5-3* reject medium with HTTP 400 code 3051; mistral-large-4-0 caps at high).
         "vibe" => ("vibe-v1", "low", "high", "high", "high"),
+        // mcode's `--effort` takes low/medium/high/xhigh across MiniMax-M4 and MiniMax-M3.1-Flash.
+        "mcode" => ("mcode-v1", "low", "medium", "high", "xhigh"),
+        // zcode's `defaultModelSelection.options.reasoningLevel` for GLM-5.3/5.4 uses low/high/max.
+        "zcode" => ("zcode-v1", "low", "high", "high", "max"),
         _ => return None,
     };
     let sent = match requested {
@@ -3055,10 +3059,13 @@ fn build_context(
         context_line: context_line.clone(),
         prev_reply_line: prev_reply_line.clone(),
         reread_line: prompt::reread_line(context_tokens, &brief_ref, &o.prompt),
-        // (C3) grok/kimi/vibe count tool calls: on a reviewing purpose the tool-reading is mandatory
-        // (a zero-tool-call reply is rejected and re-asked). Never for codex (byte-parity).
+        // (C3) grok/kimi/vibe/mcode/zcode count tool calls: on a reviewing purpose the tool-reading
+        // is mandatory (a zero-tool-call reply is rejected and re-asked). Never for codex (byte-parity).
         tool_reading_required: code_review
-            && matches!(engine_name.as_str(), "grok" | "kimi" | "vibe"),
+            && matches!(
+                engine_name.as_str(),
+                "grok" | "kimi" | "vibe" | "mcode" | "zcode"
+            ),
         // (C3) grok on a non-raw, NON-review purpose carries the reading-duty paragraph: it answers
         // without opening a file otherwise (the zero-tool guard then rejects the reply and the
         // orchestrator re-asks). The four review purposes carry the stronger reading discipline
@@ -4801,6 +4808,44 @@ fn run_primary_turn(
                 .run_detailed(&turn)
                 .map_err(|e| format!("the vibe run could not be planned: {e:?}"))?;
             Ok((run.outcome, vibe_detail(&run.turn)))
+        }
+        "mcode" => {
+            let eng = crate::engines::mcode::McodeEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary,
+                secondary: TurnFiles::default(),
+                stall_sec: ctx.stall_sec,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: Some(ctx.kick_path.clone()),
+                on_running,
+                on_kill,
+            };
+            let mode = resolved_mode(&ctx.effective_mode, &ctx.parent_thread, &ctx.identity);
+            let turn = engine_turn(ctx, make_live_request_engine(ctx, mode), TurnKind::Primary);
+            let run = eng
+                .run_detailed(&turn)
+                .map_err(|e| format!("the mcode run could not be planned: {e:?}"))?;
+            Ok((run.outcome, mcode_detail(&run.turn)))
+        }
+        "zcode" => {
+            let eng = crate::engines::zcode::ZcodeEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary,
+                secondary: TurnFiles::default(),
+                stall_sec: ctx.stall_sec,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: Some(ctx.kick_path.clone()),
+                on_running,
+                on_kill,
+            };
+            let mode = resolved_mode(&ctx.effective_mode, &ctx.parent_thread, &ctx.identity);
+            let turn = engine_turn(ctx, make_live_request_engine(ctx, mode), TurnKind::Primary);
+            let run = eng
+                .run_detailed(&turn)
+                .map_err(|e| format!("the zcode run could not be planned: {e:?}"))?;
+            Ok((run.outcome, zcode_detail(&run.turn)))
         }
         "claude" => {
             let eng = claude_engine(
@@ -7221,6 +7266,10 @@ fn turn_salvage(engine: &str, events_text: &str) -> super::secondary::Salvage {
         crate::engines::claude::claude_salvage(events_text)
     } else if engine == "vibe" {
         crate::engines::vibe::vibe_turn_salvage(events_text)
+    } else if engine == "mcode" {
+        crate::engines::mcode::mcode_turn_salvage(events_text)
+    } else if engine == "zcode" {
+        crate::engines::zcode::zcode_turn_salvage(events_text)
     } else {
         super::secondary::read_codex_salvage(events_text)
     }
@@ -7307,7 +7356,7 @@ pub(crate) fn identity_display(id: &ReviewerIdentity) -> String {
     // variable NAME. The http engine (C3's own) names its provider table's endpoint below.
     if matches!(
         id.engine.as_str(),
-        "agy" | "muse" | "claude" | "grok" | "kimi" | "vibe"
+        "agy" | "muse" | "claude" | "grok" | "kimi" | "vibe" | "mcode" | "zcode"
     ) {
         let launcher = id
             .provider_config
@@ -7742,7 +7791,9 @@ mod engine_tests {
     #[test]
     fn a_changed_bound_input_withholds_the_reply_of_every_live_tree_engine() {
         use super::tree::{bound_inputs_changed, bound_inputs_withhold};
-        for engine in ["agy", "muse", "grok", "claude", "kimi", "vibe", "codex"] {
+        for engine in [
+            "agy", "muse", "grok", "claude", "kimi", "vibe", "mcode", "zcode", "codex",
+        ] {
             assert!(bound_inputs_withhold(engine, false), "{engine}");
             assert!(!bound_inputs_withhold(engine, true), "{engine} isolated");
         }

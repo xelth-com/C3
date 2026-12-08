@@ -28,6 +28,8 @@ pub(super) fn engine_kind_of(engine: &str) -> EngineKind {
         "grok" => EngineKind::Grok,
         "kimi" => EngineKind::Kimi,
         "vibe" => EngineKind::Vibe,
+        "mcode" => EngineKind::Mcode,
+        "zcode" => EngineKind::Zcode,
         "http" => EngineKind::Http,
         _ => EngineKind::Codex,
     }
@@ -416,6 +418,56 @@ pub(super) fn kimi_detail(t: &crate::engines::kimi::KimiTurn) -> EngineDetail {
 }
 
 pub(super) fn vibe_detail(t: &crate::engines::vibe::VibeTurn) -> EngineDetail {
+    EngineDetail {
+        turn_outcome: t.outcome.clone(),
+        forced_class: t.class.clone(),
+        denied_empty: false,
+        denial_line: String::new(),
+        permission: String::new(),
+        tool_name: String::new(),
+        denied_action: String::new(),
+        agy_tool_names: Vec::new(),
+        agy_writing_tools: Vec::new(),
+        thread_candidate: t.thread_candidate.clone(),
+        thread: t.thread.clone(),
+        reply: t.reply.clone(),
+        tool_calls: t.tool_calls,
+        review_guard: t.review_guard_fired,
+        warnings: t.warnings.clone(),
+        msp_schema_version: None,
+        http_provider_config: None,
+        http_secondary: None,
+        claude: None,
+        primary_wall: t.wall_seconds,
+    }
+}
+
+pub(super) fn mcode_detail(t: &crate::engines::mcode::McodeTurn) -> EngineDetail {
+    EngineDetail {
+        turn_outcome: t.outcome.clone(),
+        forced_class: t.class.clone(),
+        denied_empty: false,
+        denial_line: String::new(),
+        permission: String::new(),
+        tool_name: String::new(),
+        denied_action: String::new(),
+        agy_tool_names: Vec::new(),
+        agy_writing_tools: Vec::new(),
+        thread_candidate: t.thread_candidate.clone(),
+        thread: t.thread.clone(),
+        reply: t.reply.clone(),
+        tool_calls: t.tool_calls,
+        review_guard: t.review_guard_fired,
+        warnings: t.warnings.clone(),
+        msp_schema_version: None,
+        http_provider_config: None,
+        http_secondary: None,
+        claude: None,
+        primary_wall: t.wall_seconds,
+    }
+}
+
+pub(super) fn zcode_detail(t: &crate::engines::zcode::ZcodeTurn) -> EngineDetail {
     EngineDetail {
         turn_outcome: t.outcome.clone(),
         forced_class: t.class.clone(),

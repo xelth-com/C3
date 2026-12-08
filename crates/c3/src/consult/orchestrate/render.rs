@@ -14,6 +14,7 @@ pub(super) fn engine_prompt_via(engine: &str) -> &'static str {
         "agy" => "prompt on stdin as one NDJSON line",
         "muse" | "grok" | "vibe" => "prompt from a file: --prompt-file",
         "kimi" => "a pointer to the prompt file, inline in argv: --prompt",
+        "zcode" => "a pointer to the prompt file, inline in argv: -p",
         "http" => "reviewer pack sent as the request body",
         _ => "prompt on stdin",
     }

@@ -30,6 +30,14 @@ pub(super) fn engine_tree_note(engine: &str) -> String {
             "vibe ran in a throwaway worktree with --disabled-tools write_file,edit,ask_user_question (bash stayed enabled; writes outside the worktree are not checked)"
                 .to_string()
         }
+        "mcode" => {
+            "mcode ran in a throwaway worktree with tools restricted to [read, grep, glob] via --config and --no-ptc"
+                .to_string()
+        }
+        "zcode" => {
+            "zcode ran in a throwaway worktree with --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill"
+                .to_string()
+        }
         other => format!("{other}'s sandbox does not block writes"),
     }
 }

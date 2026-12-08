@@ -76,7 +76,7 @@ entry; a refusal exits non-zero with a `c3: <message>` line and writes nothing.
 ## Engines (`--engine`)
 
 Omitted, the engine comes from the roster entry, else `codex`. `--engine-exe <path>` names
-a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `CODEX_CONSULT_VIBE_EXE`).
+a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `CODEX_CONSULT_VIBE_EXE` / `CODEX_CONSULT_MCODE_EXE` / `CODEX_CONSULT_ZCODE_EXE`).
 
 - **`codex`** (default) — `codex exec` against the ChatGPT plan or any `[model_providers.<name>]`
   table (z.ai GLM, Xiaomi MiMo, any Responses-API provider).
@@ -167,6 +167,22 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   with write tools disabled and `bash` kept enabled for search/inspection (not confined outside the
   repository; `tree_check` fails any worktree or `.collab` modification). Enforces the zero-tool
   review guard on reviewing purposes plus `read-insist`. Reviewer use only (no `c3 work`).
+- **`mcode`** — MiniMax Code CLI (`mcode exec --model minimax/<id> --output-format stream-json --input -`)
+  on MiniMax M Plan (`mcode login` or `MINIMAX_API_KEY`). Models `MiniMax-M4`, `MiniMax-M3.1-Flash`.
+  Prompt rides on stdin; schema is `prompt-only` (raw `JSON.parse` on `--output-schema` rejects fenced
+  markdown); effort uses `mcode-v1` (`low`/`medium`/`high`/`xhigh` -> `--effort`); session `mvs_*`
+  resumes with `--session`; files `handoffs/<NN>-mcode-<slug>.*`. **Write isolation:** per-turn
+  `--config` restricts tools to `[read, grep, glob]` with `--no-ptc` inside a throwaway git worktree
+  (`tree_check` fails any worktree or `.collab` modification). Enforces the zero-tool review guard plus
+  `read-insist`. Reviewer use only (no `c3 work`).
+- **`zcode`** — ZCode GLM CLI (`zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --output-format stream-json -p <pointer>`)
+  on Z.ai GLM Coding Plan (`ZAI_API_KEY` or `~/.zcode/v2/credentials.json`). Models `GLM-5.4`,
+  `GLM-5.3-Flash`. Prompt rides in a temp file referenced via `-p`; schema is `prompt-only`; model and
+  `reasoningLevel` (`zcode-v1`: `low`/`high`/`max`) travel via ephemeral `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE`
+  (injected after host-marker scrubbing); session `sess_*` resumes with `--resume`; files
+  `handoffs/<NN>-zcode-<slug>.*`. **Write isolation:** runs in a throwaway git worktree with write/shell
+  tools disallowed (`tree_check` fails any worktree or `.collab` modification). Enforces the zero-tool
+  review guard plus `read-insist`. Reviewer use only (no `c3 work`).
 - **`http`** — an OpenAI-compatible `chat/completions` request built from a reviewer pack; no
   CLI, no subscription, no tools (OpenRouter by default). Wired via `setup-providers` section
   4b (`ext.c3.reviewers`). The key is read from an environment variable the user sets, bound to

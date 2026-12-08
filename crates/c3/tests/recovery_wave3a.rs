@@ -303,6 +303,7 @@ mod tree_kills {
             on_kill: None,
             env: None,
             crt_quote: false,
+            extra_env: &[],
             budget: None,
         };
         let result = run_turn(&req);

@@ -1357,6 +1357,7 @@ impl ClaudeEngine {
             }),
             env: Some(&env.env),
             crt_quote: true,
+            extra_env: &[],
             budget: None,
         };
         let result = run_turn(&spawn);

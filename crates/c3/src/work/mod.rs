@@ -790,6 +790,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         on_kill: None,
         env: child_env.as_deref(),
         crt_quote: matches!(pre.engine, WorkerEngine::Claude),
+        extra_env: &[],
         budget: None,
     };
     let result = run_turn(&spawn);
@@ -1541,6 +1542,7 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
         on_kill: None,
         env: renv.env.as_deref(),
         crt_quote: renv.crt_quote,
+        extra_env: &[],
         budget: None,
     };
     let result = run_turn(&spawn);

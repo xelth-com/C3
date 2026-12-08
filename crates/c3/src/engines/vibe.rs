@@ -199,6 +199,7 @@ impl VibeEngine {
             }),
             env: None,
             crt_quote: true,
+            extra_env: &[],
             budget: None,
         };
         let result = run_turn(&spawn);

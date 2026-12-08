@@ -3569,6 +3569,10 @@ fn local_engine_sign_in(engine: &str) -> CredentialResult {
         get_kimi_sign_in()
     } else if engine == "vibe" {
         get_vibe_sign_in()
+    } else if engine == "mcode" {
+        get_mcode_sign_in()
+    } else if engine == "zcode" {
+        get_zcode_sign_in()
     } else {
         get_muse_sign_in()
     }
@@ -3656,6 +3660,205 @@ pub(crate) fn get_vibe_harness(launcher: &str) -> String {
         "vibe (version unknown)".to_string()
     } else {
         format!("vibe {}", ver.trim_start_matches('v'))
+    }
+}
+
+fn has_nonempty_auth_file(dir: &Path, depth: usize) -> bool {
+    if depth == 0 {
+        return false;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for ent in rd.flatten() {
+        let p = ent.path();
+        if p.is_dir() {
+            if has_nonempty_auth_file(&p, depth - 1) {
+                return true;
+            }
+        } else if p.is_file() {
+            let is_lock = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("lock"));
+            if !is_lock && std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub(crate) fn parse_mcode_auth(dir: &Path, shown: &str) -> CredentialResult {
+    let auth_json = dir.join("auth.json");
+    if let Ok(raw) = std::fs::read_to_string(&auth_json) {
+        if !raw.trim().is_empty() && serde_json::from_str::<serde_json::Value>(&raw).is_ok() {
+            return CredentialResult::ok(format!("signed in ({shown}/auth.json) - MiniMax Code"));
+        }
+    }
+    let cfg_yaml = dir.join("config.yaml");
+    if let Ok(raw) = std::fs::read_to_string(&cfg_yaml) {
+        if raw.contains("minimax_api:") {
+            return CredentialResult::ok(format!("signed in ({shown}/config.yaml) - MiniMax API"));
+        }
+    }
+    if has_nonempty_auth_file(&dir.join("auth"), 3) {
+        return CredentialResult::ok(format!("signed in ({shown}/auth) - MiniMax Code"));
+    }
+    CredentialResult::missing(
+        "not signed in: set MINIMAX_API_KEY or run `mcode login --region global`".to_string(),
+    )
+}
+
+/// `Get-McodeSignIn`: checks `MINIMAX_API_KEY` env var (never its value) or `$MINIMAX_DATA_DIR` /
+/// `~/.minimax` (`auth.json`, `config.yaml` with `minimax_api:`, or non-empty files under `auth/`).
+fn get_mcode_sign_in() -> CredentialResult {
+    if std::env::var("MINIMAX_API_KEY")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return CredentialResult::ok("signed in (env MINIMAX_API_KEY set)".to_string());
+    }
+    const SHOWN: &str = "~/.minimax";
+    let dir = std::env::var("MINIMAX_DATA_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            let h = if cfg!(windows) {
+                std::env::var("USERPROFILE").ok().filter(|s| !s.is_empty())
+            } else {
+                std::env::var("HOME").ok().filter(|s| !s.is_empty())
+            }
+            .or_else(|| std::env::var("HOME").ok().filter(|s| !s.is_empty()));
+            h.map(|p| {
+                Path::new(&p)
+                    .join(".minimax")
+                    .to_string_lossy()
+                    .into_owned()
+            })
+        });
+    let Some(dir) = dir else {
+        return CredentialResult::unknown(
+            "sign-in not checkable: no MINIMAX_DATA_DIR / home directory".to_string(),
+        );
+    };
+    parse_mcode_auth(Path::new(&dir), SHOWN)
+}
+
+pub(crate) fn parse_zcode_credentials(path: &Path, shown: &str) -> CredentialResult {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(_) => {
+            return CredentialResult::missing(
+                "not signed in: set ZAI_API_KEY or run `zcode login zai`".to_string(),
+            );
+        }
+    };
+    let valid = serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| {
+            v.as_object().map(|obj| {
+                obj.keys()
+                    .any(|k| k.starts_with("account-provider:") || k == "oauth:zai:access_token")
+            })
+        })
+        .unwrap_or(false);
+    if valid {
+        CredentialResult::ok(format!("signed in ({shown}) - Z.ai GLM Coding Plan"))
+    } else {
+        CredentialResult::missing(
+            "not signed in: set ZAI_API_KEY or run `zcode login zai`".to_string(),
+        )
+    }
+}
+
+/// `Get-ZcodeSignIn`: checks `ZAI_API_KEY` env var or `~/.zcode/v2/credentials.json` keys (never
+/// credential values).
+fn get_zcode_sign_in() -> CredentialResult {
+    if std::env::var("ZAI_API_KEY")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return CredentialResult::ok("signed in (env ZAI_API_KEY set)".to_string());
+    }
+    const SHOWN: &str = "~/.zcode/v2/credentials.json";
+    let base = std::env::var("ZCODE_DATA_BASE_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            if cfg!(windows) {
+                std::env::var("USERPROFILE").ok().filter(|s| !s.is_empty())
+            } else {
+                std::env::var("HOME").ok().filter(|s| !s.is_empty())
+            }
+            .or_else(|| std::env::var("HOME").ok().filter(|s| !s.is_empty()))
+        });
+    let Some(base) = base else {
+        return CredentialResult::unknown(
+            "sign-in not checkable: no ZCODE_DATA_BASE_DIR / home directory".to_string(),
+        );
+    };
+    parse_zcode_credentials(
+        &Path::new(&base)
+            .join(".zcode")
+            .join("v2")
+            .join("credentials.json"),
+        SHOWN,
+    )
+}
+
+/// `Get-McodeHarness`: `mcode <version>` from `<launcher> --version` (15 s), else
+/// `mcode (version unknown)`.
+pub(crate) fn get_mcode_harness(launcher: &str) -> String {
+    if launcher.trim().is_empty() {
+        return "mcode (version unknown)".to_string();
+    }
+    let mut ver = String::new();
+    if let Some((code, out, err)) =
+        run_with_timeout(launcher, &["--version"], Duration::from_secs(15))
+    {
+        if code == 0 {
+            let merged = format!("{out} {err}");
+            for tok in merged.split_whitespace() {
+                if muse_version_token(tok) {
+                    ver = tok.to_string();
+                    break;
+                }
+            }
+        }
+    }
+    if ver.is_empty() {
+        "mcode (version unknown)".to_string()
+    } else {
+        format!("mcode {}", ver.trim_start_matches('v'))
+    }
+}
+
+/// `Get-ZcodeHarness`: `zcode <version>` from `zcode --version` (wrapping `.cjs` with `node`),
+/// else `zcode (version unknown)`.
+pub(crate) fn get_zcode_harness(launcher: &str) -> String {
+    if launcher.trim().is_empty() {
+        return "zcode (version unknown)".to_string();
+    }
+    let (prog, argv) =
+        crate::engines::zcode::resolve_zcode_command(launcher, vec!["--version".into()]);
+    let refs: Vec<&str> = argv.iter().map(|s| s.as_str()).collect();
+    let mut ver = String::new();
+    if let Some((code, out, err)) = run_with_timeout(&prog, &refs, Duration::from_secs(15)) {
+        if code == 0 {
+            let merged = format!("{out} {err}");
+            for tok in merged.split_whitespace() {
+                if muse_version_token(tok) {
+                    ver = tok.to_string();
+                    break;
+                }
+            }
+        }
+    }
+    if ver.is_empty() {
+        "zcode (version unknown)".to_string()
+    } else {
+        format!("zcode {}", ver.trim_start_matches('v'))
     }
 }
 
@@ -3851,6 +4054,12 @@ pub(crate) fn engine_harness(
     }
     if engine == "vibe" {
         return get_vibe_harness(launcher);
+    }
+    if engine == "mcode" {
+        return get_mcode_harness(launcher);
+    }
+    if engine == "zcode" {
+        return get_zcode_harness(launcher);
     }
     // (0.6.0, wave 29) claude: `<launcher> --version` in the child environment (`Get-ClaudeHarness`);
     // (wave 4g, F32-1) in the entry's probe environment - the endpoint preflight's probe
@@ -4711,6 +4920,71 @@ mod vibe_sign_in_tests {
         .unwrap();
         assert_eq!(
             parse_vibe_auth_mechanism(&p, "~/.vibe/auth_mechanism.json").state,
+            c3_core::credential::State::Ok
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod mcode_zcode_sign_in_tests {
+    use super::*;
+
+    #[test]
+    fn mcode_auth_checks_auth_json_config_yaml_and_auth_dir() {
+        let dir = std::env::temp_dir().join(format!(
+            "c3-mcode-auth-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(dir.join("auth").join("prod")).unwrap();
+        std::fs::write(dir.join("auth").join("auth.lock"), "").unwrap();
+        assert_eq!(
+            parse_mcode_auth(&dir, "~/.minimax").state,
+            c3_core::credential::State::Missing
+        );
+
+        std::fs::write(
+            dir.join("config.yaml"),
+            "minimax_api:\n  apiKey: \"${MINIMAX_API_KEY}\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            parse_mcode_auth(&dir, "~/.minimax").state,
+            c3_core::credential::State::Ok
+        );
+        std::fs::remove_file(dir.join("config.yaml")).unwrap();
+
+        std::fs::write(dir.join("auth.json"), r#"{"token":"x"}"#).unwrap();
+        assert_eq!(
+            parse_mcode_auth(&dir, "~/.minimax").state,
+            c3_core::credential::State::Ok
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn zcode_credentials_checks_account_or_oauth_keys() {
+        let dir = std::env::temp_dir().join(format!(
+            "c3-zcode-auth-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("credentials.json");
+
+        assert_eq!(
+            parse_zcode_credentials(&p, "~/.zcode/v2/credentials.json").state,
+            c3_core::credential::State::Missing
+        );
+        std::fs::write(&p, "{}").unwrap();
+        assert_eq!(
+            parse_zcode_credentials(&p, "~/.zcode/v2/credentials.json").state,
+            c3_core::credential::State::Missing
+        );
+        std::fs::write(&p, r#"{"oauth:zai:access_token":"opaque"}"#).unwrap();
+        assert_eq!(
+            parse_zcode_credentials(&p, "~/.zcode/v2/credentials.json").state,
             c3_core::credential::State::Ok
         );
 

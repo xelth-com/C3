@@ -189,6 +189,22 @@ pub fn caps(key: &str) -> Option<Caps> {
             models: Models::Any,
             schema_transport: "prompt-only",
         },
+        // (C3) the mcode engine (`@minimax-ai/code` CLI): `--effort <v>` (`low`/`medium`/`high`/`xhigh`);
+        // schema travels in the prompt (`prompt-only`) because empirical testing on `mcode 0.8.5`
+        // showed `--output-schema` uses raw `JSON.parse` without stripping markdown code fences,
+        // failing fenced replies with `STRUCTURED_OUTPUT_INVALID` (exit 4).
+        "engine:mcode" => Caps {
+            vocabulary: "mcode",
+            models: Models::Any,
+            schema_transport: "prompt-only",
+        },
+        // (C3) the zcode engine (`zcode` CLI): effort travels via `defaultModelSelection.options.reasoningLevel`
+        // in the ephemeral `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE` (`low`/`high`/`max`); no schema flag (`prompt-only`).
+        "engine:zcode" => Caps {
+            vocabulary: "zcode",
+            models: Models::Any,
+            schema_transport: "prompt-only",
+        },
         // (M7b-b) The http engine (OpenRouter / OpenAI-compatible): the OpenAI effort vocabulary
         // (low/medium/high/xhigh), any model, and prompt-only transport (the schema travels in the
         // pack; JSON mode is requested via `response_format`).

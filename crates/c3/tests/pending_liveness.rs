@@ -67,6 +67,7 @@ fn on_running_fires_with_child_pid_and_timeout_kills() {
         on_kill: None,
         env: None,
         crt_quote: false,
+        extra_env: &[],
         budget: None,
     };
     let result = run_turn(&req);
@@ -118,6 +119,7 @@ fn survivor_hook_adds_a_live_pid_to_the_kill() {
         on_kill: None,
         env: None,
         crt_quote: false,
+        extra_env: &[],
         budget: None,
     };
     let result = run_turn(&req);
@@ -221,6 +223,7 @@ fn the_budget_watch_stops_the_turn_at_the_quota_budget() {
             on_kill: None,
             env: None,
             crt_quote: false,
+            extra_env: &[],
             budget: Some(&watch),
         };
         run_turn(&req)
@@ -308,6 +311,7 @@ fn the_subagent_guard_stops_a_turn_that_spawns_a_sub_agent() {
             on_kill: None,
             env: None,
             crt_quote: false,
+            extra_env: &[],
             budget: Some(&watch),
         };
         run_turn(&req)

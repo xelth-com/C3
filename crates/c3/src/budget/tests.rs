@@ -1031,3 +1031,132 @@ fn grok_log_quota_cell_names_an_old_reading() {
     let fresh_cell = providers_quota_cell(&[fresh], now);
     assert!(!fresh_cell.contains("seen"), "cell = {fresh_cell}");
 }
+
+#[test]
+fn is_zai_matches_native_zcode_engine() {
+    let zcode = RosterEntry {
+        provider: "zai".into(),
+        engine: "zcode".into(),
+        model: "GLM-5.4".into(),
+        endpoint: None,
+        ..Default::default()
+    };
+    assert!(is_zai(&zcode));
+    assert!(!is_minimax(&zcode));
+}
+
+#[test]
+fn is_minimax_matches_native_mcode_and_endpoint() {
+    let mcode = RosterEntry {
+        provider: "minimax".into(),
+        engine: "mcode".into(),
+        model: "MiniMax-M4".into(),
+        endpoint: None,
+        ..Default::default()
+    };
+    assert!(is_minimax(&mcode));
+    assert!(!is_zai(&mcode));
+
+    let endpoint_entry = RosterEntry {
+        provider: "minimax-claude".into(),
+        engine: "claude".into(),
+        model: "MiniMax-M4".into(),
+        endpoint: Some(c3_core::claude::ClaudeEndpoint {
+            base_url: "https://api.minimax.io/anthropic".into(),
+            canonical: "https://api.minimax.io/anthropic".into(),
+            host_name: "api.minimax.io".into(),
+            env_key: "MINIMAX_API_KEY".into(),
+            timeout_ms: 3_000_000,
+            plan: "minimax".into(),
+        }),
+        ..Default::default()
+    };
+    assert!(is_minimax(&endpoint_entry));
+    assert!(!is_zai(&endpoint_entry));
+}
+
+#[test]
+fn parse_minimax_reads_5h_and_weekly_windows() {
+    let now = utc("2026-12-08T04:00:00Z");
+    let start_5h = utc("2026-12-08T02:00:00Z").timestamp_millis();
+    let end_5h = utc("2026-12-08T07:00:00Z").timestamp_millis();
+    let start_wk = utc("2026-12-07T00:00:00Z").timestamp_millis();
+    let end_wk = utc("2026-12-14T00:00:00Z").timestamp_millis();
+    let body = json!({
+        "model_remains": [{
+            "model_name": "general",
+            "start_time": start_5h,
+            "end_time": end_5h,
+            "current_interval_remaining_percent": 98,
+            "weekly_start_time": start_wk,
+            "weekly_end_time": end_wk,
+            "current_weekly_remaining_percent": 96
+        }],
+        "base_resp": {
+            "status_code": 0,
+            "status_msg": "success"
+        }
+    })
+    .to_string();
+
+    let windows = parse_minimax(&body, "minimax", now, now);
+    assert_eq!(windows.len(), 2);
+    assert_eq!(windows[0].name, "5h");
+    assert_eq!(windows[0].source, "minimax-remains");
+    assert!((windows[0].used_ratio - 0.02).abs() < 1e-9);
+    assert_eq!(windows[1].name, "week");
+    assert_eq!(windows[1].source, "minimax-remains");
+    assert!((windows[1].used_ratio - 0.04).abs() < 1e-9);
+
+    let cell = providers_quota_cell(&windows, now);
+    assert!(cell.contains("5h 2% until "), "cell = {cell}");
+    assert!(cell.contains("wk 4% until "), "cell = {cell}");
+}
+
+#[test]
+fn parse_minimax_prefers_general_rejects_error_and_drops_past_resets() {
+    let now = utc("2026-12-08T04:00:00Z");
+    let err_body = json!({
+        "model_remains": [{
+            "model_name": "general",
+            "start_time": utc("2026-12-08T02:00:00Z").timestamp_millis(),
+            "end_time": utc("2026-12-08T07:00:00Z").timestamp_millis(),
+            "current_interval_remaining_percent": 50
+        }],
+        "base_resp": {
+            "status_code": 1004,
+            "status_msg": "unauthorized"
+        }
+    })
+    .to_string();
+    assert!(parse_minimax(&err_body, "minimax", now, now).is_empty());
+
+    let multi_body = json!({
+        "model_remains": [
+            {
+                "model_name": "MiniMax-Speech",
+                "start_time": utc("2026-12-08T02:00:00Z").timestamp_millis(),
+                "end_time": utc("2026-12-08T07:00:00Z").timestamp_millis(),
+                "current_interval_remaining_percent": 10
+            },
+            {
+                "model_name": "general",
+                "start_time": utc("2026-12-07T20:00:00Z").timestamp_millis(),
+                "end_time": utc("2026-12-08T01:00:00Z").timestamp_millis(),
+                "current_interval_remaining_percent": 20,
+                "weekly_start_time": utc("2026-12-07T00:00:00Z").timestamp_millis(),
+                "weekly_end_time": utc("2026-12-14T00:00:00Z").timestamp_millis(),
+                "current_weekly_remaining_percent": 85
+            }
+        ],
+        "base_resp": {
+            "status_code": 0,
+            "status_msg": "success"
+        }
+    })
+    .to_string();
+    let windows = parse_minimax(&multi_body, "minimax", now, now);
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0].name, "week");
+    assert!((windows[0].used_ratio - 0.15).abs() < 1e-9);
+}

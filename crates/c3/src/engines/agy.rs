@@ -117,6 +117,7 @@ impl AgyEngine {
             }),
             env: None,
             crt_quote: false,
+            extra_env: &[],
             budget: None,
         };
         let result = run_turn(&spawn);

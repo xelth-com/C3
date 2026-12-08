@@ -1784,7 +1784,7 @@ mod tests {
         );
         assert!(
             w.contains(
-                "entry 1: engine must be one of: codex, agy, muse, claude, grok, kimi, vibe (got 5)"
+                "entry 1: engine must be one of: codex, agy, muse, claude, grok, kimi, vibe, mcode, zcode (got 5)"
             ),
             "{w}"
         );

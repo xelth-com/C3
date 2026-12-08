@@ -384,6 +384,40 @@ fn run_codex_secondary(
                 Err(e) => (plan_err(e), String::new()),
             }
         }
+        "mcode" => {
+            let eng = crate::engines::mcode::McodeEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: secondary_kick.clone(),
+                on_running,
+                on_kill,
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, r.turn.outcome),
+                Err(e) => (plan_err(e), String::new()),
+            }
+        }
+        "zcode" => {
+            let eng = crate::engines::zcode::ZcodeEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: secondary_kick.clone(),
+                on_running,
+                on_kill,
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, r.turn.outcome),
+                Err(e) => (plan_err(e), String::new()),
+            }
+        }
         _ => {
             use c3_core::engine::Engine;
             let eng = CodexEngine {
@@ -1242,6 +1276,52 @@ fn run_engine_secondary(
                 ),
             }
         }
+        "mcode" => {
+            let eng = crate::engines::mcode::McodeEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: None,
+                on_running: None,
+                on_kill: None,
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, engine::mcode_detail(&r.turn)),
+                Err(e) => (
+                    AttemptOutcome::LaunchFailed {
+                        child_exists: false,
+                        message: format!("{e:?}"),
+                    },
+                    EngineDetail::default(),
+                ),
+            }
+        }
+        "zcode" => {
+            let eng = crate::engines::zcode::ZcodeEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: None,
+                on_running: None,
+                on_kill: None,
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, engine::zcode_detail(&r.turn)),
+                Err(e) => (
+                    AttemptOutcome::LaunchFailed {
+                        child_exists: false,
+                        message: format!("{e:?}"),
+                    },
+                    EngineDetail::default(),
+                ),
+            }
+        }
         _ => {
             let eng = crate::engines::muse::MuseEngine {
                 launcher: ctx.engine_launcher.clone(),
@@ -1588,6 +1668,12 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                 } else if ctx.engine == "vibe" {
                     let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::vibe::vibe_salvage(&text).unwrap_or_default()
+                } else if ctx.engine == "mcode" {
+                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    crate::engines::mcode::mcode_salvage(&text).unwrap_or_default()
+                } else if ctx.engine == "zcode" {
+                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    crate::engines::zcode::zcode_salvage(&text).unwrap_or_default()
                 } else {
                     String::new()
                 };

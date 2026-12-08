@@ -37,7 +37,9 @@ pub struct Caps {
 }
 
 /// The engines a pass walks, in order.
-pub const ENGINES: &[&str] = &["codex", "grok", "kimi", "agy", "muse", "claude", "vibe"];
+pub const ENGINES: &[&str] = &[
+    "codex", "grok", "kimi", "agy", "muse", "claude", "vibe", "mcode", "zcode",
+];
 
 /// Resolve `npm` to a runnable launcher. On Windows the node install ships `npm.ps1`, `npm.cmd`
 /// and an extensionless `npm` (a bash script) in the same directory; `CreateProcess`/`Command`
@@ -89,7 +91,10 @@ pub fn resolve_launcher(name: &str) -> Option<String> {
 /// release identity - (F62-1) `grok 1.0.80-rc.1` is `1.0.80-rc.1`, never `1.0.80`), or `None`.
 pub fn installed_version(env: &dyn Env, launcher: &str) -> Option<CliVersion> {
     // A version probe runs with the operator's provider secrets stripped (run_clean).
-    let r = env.run_clean(launcher, &["--version"], &[], None);
+    let (prog, argv) =
+        crate::engines::zcode::resolve_zcode_command(launcher, vec!["--version".into()]);
+    let refs: Vec<&str> = argv.iter().map(|s| s.as_str()).collect();
+    let r = env.run_clean(&prog, &refs, &[], None);
     parse_cli_version(&r.combined())
 }
 

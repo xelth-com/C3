@@ -57,6 +57,16 @@ pub enum EngineKind {
     /// turn billed to the Mistral Pro plan or `MISTRAL_API_KEY`. The reply is the final assistant
     /// message, token usage comes from `export.json` (`--output-dir`), and resumes use `--resume`.
     Vibe,
+    /// (C3) MiniMax Code CLI headless (`mcode exec --model minimax/<id> --output-format stream-json --input -`):
+    /// a reviewer turn billed to MiniMax M Plan (`mcode login` or `MINIMAX_API_KEY`). The prompt travels
+    /// on stdin, schema is prompt-only, per-turn `--config` locks tools to `[read, grep, glob]`, and
+    /// sessions resume with `--session <id>`.
+    Mcode,
+    /// (C3) ZCode GLM CLI headless (`zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --output-format stream-json -p <pointer>`):
+    /// a reviewer turn billed to Z.ai GLM Coding Plan (`ZAI_API_KEY` or `~/.zcode/v2/credentials.json`).
+    /// The full prompt is written to a temp file and referenced by path in `-p`, model and effort travel via
+    /// ephemeral `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE`, and sessions resume with `--resume <id>`.
+    Zcode,
     Http,
 }
 
@@ -195,6 +205,31 @@ pub fn capabilities(kind: EngineKind) -> Capabilities {
             sandbox: true,
             file_prefix: "vibe",
         },
+        EngineKind::Mcode => Capabilities {
+            threads: true,
+            fork: false,
+            resume: true,
+            prompt_delivery: PromptDelivery::Stdin,
+            schema_transport: vec![SchemaTransport::PromptOnly],
+            effort_vocabulary: "mcode",
+            // per-turn --config restricts tools to [read, grep, glob] + --no-ptc + throwaway worktree
+            // and tree_check enforcement.
+            sandbox: true,
+            file_prefix: "mcode",
+        },
+        EngineKind::Zcode => Capabilities {
+            threads: true,
+            fork: false,
+            resume: true,
+            // Full prompt rides in `prompt_file`, pointer string passed via `-p` (like kimi).
+            prompt_delivery: PromptDelivery::PromptFile,
+            schema_transport: vec![SchemaTransport::PromptOnly],
+            effort_vocabulary: "zcode",
+            // --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill + throwaway worktree
+            // and tree_check enforcement.
+            sandbox: true,
+            file_prefix: "zcode",
+        },
         EngineKind::Http => Capabilities {
             threads: false,
             fork: false,
@@ -320,6 +355,8 @@ fn engine_token(kind: EngineKind) -> &'static str {
         EngineKind::Grok => "grok",
         EngineKind::Kimi => "kimi",
         EngineKind::Vibe => "vibe",
+        EngineKind::Mcode => "mcode",
+        EngineKind::Zcode => "zcode",
         EngineKind::Http => "http",
     }
 }
@@ -1527,6 +1564,94 @@ impl SubprocessEngine {
         })
     }
 
+    /// (C3) Build argv for a MiniMax Code CLI (`mcode exec`) headless reviewer turn:
+    /// `mcode exec --model <provider/model> [--effort <v>] [--session <thread>] --permission smart --no-ptc --output-format stream-json --input -`.
+    /// If `r.model` contains `/`, it is passed verbatim; otherwise it is normalized to `minimax/<model>`.
+    /// The runtime engine adapter appends `--cwd <dir>` and `--config <temp-yaml>`. No fork.
+    fn plan_mcode(&self, r: &Request) -> Result<Argv, EngineError> {
+        if let Mode::Fork { .. } = r.mode {
+            return Err(EngineError::UnsupportedMode {
+                engine: EngineKind::Mcode,
+                mode: "fork",
+            });
+        }
+        if r.model.is_empty() {
+            return Err(EngineError::MissingField("model"));
+        }
+        let model_arg = if r.model.contains('/') {
+            r.model.clone()
+        } else {
+            format!("minimax/{}", r.model)
+        };
+        let mut a: Vec<String> = vec!["exec".into(), "--model".into(), model_arg];
+        if let Some(e) = &r.effort {
+            if !e.trim().is_empty() {
+                a.push("--effort".into());
+                a.push(e.clone());
+            }
+        }
+        if let Mode::Resume { thread, .. } = &r.mode {
+            a.push("--session".into());
+            a.push(thread.clone());
+        }
+        a.extend([
+            "--permission".into(),
+            "smart".into(),
+            "--no-ptc".into(),
+            "--output-format".into(),
+            "stream-json".into(),
+            "--input".into(),
+            "-".into(),
+        ]);
+        Ok(Argv {
+            command: "mcode".into(),
+            args: a,
+        })
+    }
+
+    /// (C3) Build argv for a ZCode CLI (`zcode`) headless reviewer turn:
+    /// `zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --no-color --no-browser --output-format stream-json [--resume <thread>] -p <pointer>`.
+    /// The full assembled prompt rides in `prompt_file`, while `-p` carries a short pointer (like kimi).
+    /// Model and `reasoningLevel` travel via `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE` written by the runtime adapter,
+    /// which also appends `--cwd <dir>` before `-p`. No fork.
+    fn plan_zcode(&self, r: &Request) -> Result<Argv, EngineError> {
+        if let Mode::Fork { .. } = r.mode {
+            return Err(EngineError::UnsupportedMode {
+                engine: EngineKind::Zcode,
+                mode: "fork",
+            });
+        }
+        if r.model.is_empty() {
+            return Err(EngineError::MissingField("model"));
+        }
+        let prompt_file = r
+            .prompt_file
+            .as_ref()
+            .ok_or(EngineError::MissingField("prompt_file"))?;
+        let resume = matches!(r.mode, Mode::Resume { .. });
+        let pointer = kimi_pointer_prompt(&prompt_file.to_string_lossy(), resume);
+        let mut a: Vec<String> = vec![
+            "--mode".into(),
+            "plan".into(),
+            "--disallowed-tools".into(),
+            "Write,Edit,Bash,TodoWrite,Skill".into(),
+            "--no-color".into(),
+            "--no-browser".into(),
+            "--output-format".into(),
+            "stream-json".into(),
+        ];
+        if let Mode::Resume { thread, .. } = &r.mode {
+            a.push("--resume".into());
+            a.push(thread.clone());
+        }
+        a.push("-p".into());
+        a.push(pointer);
+        Ok(Argv {
+            command: "zcode".into(),
+            args: a,
+        })
+    }
+
     fn plan_http(&self, r: &Request) -> Result<HttpPlan, EngineError> {
         if r.model.is_empty() {
             return Err(EngineError::MissingField("model"));
@@ -1556,6 +1681,8 @@ impl Engine for SubprocessEngine {
             EngineKind::Grok => Ok(LaunchPlan::Subprocess(self.plan_grok(request)?)),
             EngineKind::Kimi => Ok(LaunchPlan::Subprocess(self.plan_kimi(request)?)),
             EngineKind::Vibe => Ok(LaunchPlan::Subprocess(self.plan_vibe(request)?)),
+            EngineKind::Mcode => Ok(LaunchPlan::Subprocess(self.plan_mcode(request)?)),
+            EngineKind::Zcode => Ok(LaunchPlan::Subprocess(self.plan_zcode(request)?)),
             EngineKind::Http => Ok(LaunchPlan::Http(self.plan_http(request)?)),
         }
     }
@@ -2101,6 +2228,96 @@ mod tests {
             err,
             EngineError::UnsupportedMode {
                 engine: EngineKind::Vibe,
+                mode: "fork",
+            }
+        );
+    }
+
+    #[test]
+    fn mcode_argv_new_and_resume() {
+        let mut r = base_request();
+        r.engine = EngineKind::Mcode;
+        r.model = "MiniMax-M4".into();
+        r.effort = Some("medium".into());
+        let cmd = subprocess_argv(EngineKind::Mcode, &r).to_command_string();
+        assert!(
+            cmd.starts_with("mcode exec --model minimax/MiniMax-M4"),
+            "{cmd}"
+        );
+        assert!(cmd.contains("--effort medium"), "{cmd}");
+        assert!(cmd.contains("--permission smart"), "{cmd}");
+        assert!(cmd.contains("--no-ptc"), "{cmd}");
+        assert!(cmd.contains("--output-format stream-json"), "{cmd}");
+        assert!(cmd.contains("--input -"), "{cmd}");
+
+        // Already-qualified provider/model is preserved verbatim.
+        r.model = "minimax/MiniMax-M3.1-Flash".into();
+        r.mode = Mode::Resume {
+            thread: "mvs_abc123".into(),
+            lineage: r.lineage(),
+        };
+        let resume_cmd = subprocess_argv(EngineKind::Mcode, &r).to_command_string();
+        assert!(
+            resume_cmd.contains("--model minimax/MiniMax-M3.1-Flash"),
+            "{resume_cmd}"
+        );
+        assert!(resume_cmd.contains("--session mvs_abc123"), "{resume_cmd}");
+
+        r.mode = Mode::Fork {
+            thread: "mvs_abc123".into(),
+            lineage: r.lineage(),
+        };
+        let err = SubprocessEngine::new(EngineKind::Mcode)
+            .plan(&r)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            EngineError::UnsupportedMode {
+                engine: EngineKind::Mcode,
+                mode: "fork",
+            }
+        );
+    }
+
+    #[test]
+    fn zcode_argv_new_and_resume() {
+        let mut r = base_request();
+        r.engine = EngineKind::Zcode;
+        r.model = "GLM-5.4".into();
+        r.effort = Some("high".into());
+        r.prompt_file = Some(PathBuf::from("C:\\tmp\\zcode-prompt.txt"));
+        let cmd = subprocess_argv(EngineKind::Zcode, &r).to_command_string();
+        assert!(cmd.contains("--mode plan"), "{cmd}");
+        assert!(
+            cmd.contains("--disallowed-tools Write,Edit,Bash,TodoWrite,Skill"),
+            "{cmd}"
+        );
+        assert!(cmd.contains("--no-color --no-browser"), "{cmd}");
+        assert!(cmd.contains("--output-format stream-json"), "{cmd}");
+        assert!(cmd.contains("zcode-prompt.txt"), "{cmd}");
+
+        r.mode = Mode::Resume {
+            thread: "sess_xyz789".into(),
+            lineage: r.lineage(),
+        };
+        let resume_cmd = subprocess_argv(EngineKind::Zcode, &r).to_command_string();
+        assert!(resume_cmd.contains("--resume sess_xyz789"), "{resume_cmd}");
+        assert!(
+            resume_cmd.contains("continues our existing session"),
+            "{resume_cmd}"
+        );
+
+        r.mode = Mode::Fork {
+            thread: "sess_xyz789".into(),
+            lineage: r.lineage(),
+        };
+        let err = SubprocessEngine::new(EngineKind::Zcode)
+            .plan(&r)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            EngineError::UnsupportedMode {
+                engine: EngineKind::Zcode,
                 mode: "fork",
             }
         );

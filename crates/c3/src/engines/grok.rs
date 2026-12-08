@@ -184,6 +184,7 @@ impl GrokEngine {
             // The schema TEXT travels in argv (`--json-schema`): quote it by the C runtime rules on
             // a batch launcher, as the claude engine does.
             crt_quote: true,
+            extra_env: &[],
             budget: None,
         };
         let result = run_turn(&spawn);

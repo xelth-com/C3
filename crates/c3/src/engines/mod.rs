@@ -14,19 +14,23 @@ pub mod claude_auth;
 pub mod codex;
 pub mod grok;
 pub mod kimi;
+pub mod mcode;
 pub mod muse;
 pub mod subprocess;
 pub mod tree_check;
 pub mod vibe;
 pub mod worktree;
+pub mod zcode;
 
 pub use agy::AgyEngine;
 pub use claude::ClaudeEngine;
 pub use codex::CodexEngine;
 pub use grok::GrokEngine;
 pub use kimi::KimiEngine;
+pub use mcode::McodeEngine;
 pub use muse::MuseEngine;
 pub use vibe::VibeEngine;
+pub use zcode::ZcodeEngine;
 
 /// (wave 27 / 27b) Remove the host markers from a child process's environment before it is
 /// launched (`Hide-HostMarkers` / `Remove-HostMarkersFromStartInfo`): every variable of THIS
