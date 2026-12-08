@@ -113,6 +113,27 @@ pub const VIBE_WAITING_NOTICE: &str = "waiting rule (Vibe): prefer running c3 co
 #[cfg(not(windows))]
 pub const VIBE_WAITING_NOTICE: &str = "waiting rule (Vibe): prefer running c3 consult / c3 work without --detach as a background shell command (background = true) - Vibe starts a new turn when it ends. A --detach child survives this command's exit (it runs in its own process group) but is not that background process, so nothing wakes you when it finishes: come back with the printed --status command, or run --wait as a background command. /compact does not re-run session_start: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
 
+/// (mcode host) The MiniMax Code SessionStart waiting rule appended after the computed hook lines
+/// when `c3 hook --host mcode` runs. MiniMax Code's native wait is a background shell task
+/// (`run_in_background`): when such a task ends, the runtime resumes this session, so run without
+/// `--detach` and end the turn. A `--detach` child outlives the command that started it
+/// (measured on Windows: `CREATE_BREAKAWAY_FROM_JOB` succeeds and the shell tool's process tree is
+/// not killed when the command returns) but is not such a task, so nothing delivers it. Compaction
+/// raises PreCompact/PostCompact; a SessionStart re-fire after it is not documented, so the hook
+/// cannot be relied on to rehydrate.
+pub const MCODE_WAITING_RULE: &str = "c3: WAITING RULE (MiniMax Code host). Run c3 consult / c3 work without --detach as a background shell task and end your turn - MiniMax Code resumes this session when it ends. A --detach child outlives its command and wakes nobody: come back with --status, or run --wait as a background task. Do not poll in a loop and do not set cache-warming timers.";
+
+/// (mcode host) The MiniMax Code detach waiting notice printed by `c3 consult --detach` and
+/// `c3 work --detach` when the coordinator host is `mcode`. Measured live on Windows from a
+/// `mcode 0.8.5` shell-tool command: breakaway succeeds (`job breakaway = yes`) and a detached
+/// child was still running in later shell commands, its result readable with `--status`; it is not
+/// a background task, so no completion resumes the session. On Unix the spawn runs in its own
+/// process group.
+#[cfg(windows)]
+pub const MCODE_WAITING_NOTICE: &str = "waiting rule (MiniMax Code): prefer running c3 consult / c3 work without --detach as a background shell task - MiniMax Code resumes this session when the task ends. A --detach child survives this command's exit (measured on Windows: breakaway succeeds and the shell tool's process tree is not killed when the command returns) but is not a background task, so nothing wakes you when it finishes: come back with the printed --status command, or run --wait as a background task. Compaction does not rehydrate this hook: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
+#[cfg(not(windows))]
+pub const MCODE_WAITING_NOTICE: &str = "waiting rule (MiniMax Code): prefer running c3 consult / c3 work without --detach as a background shell task - MiniMax Code resumes this session when the task ends. A --detach child survives this command's exit (it runs in its own process group) but is not a background task, so nothing wakes you when it finishes: come back with the printed --status command, or run --wait as a background task. Compaction does not rehydrate this hook: resume from the recorded detach id. Do not poll in a loop and do not schedule cache-warming timers";
+
 /// The visible note printed where a detached run begins when the caller's Windows Job object
 /// forbade `CREATE_BREAKAWAY_FROM_JOB`: the child stays in that Job and ends when it closes.
 /// `None` when breakaway succeeded (or there is no Job), so nothing is printed.
@@ -132,6 +153,7 @@ pub fn waiting_notice(host: &str) -> &'static str {
         "zcode" => ZCODE_WAITING_NOTICE,
         "grok" => GROK_WAITING_NOTICE,
         "vibe" => VIBE_WAITING_NOTICE,
+        "mcode" => MCODE_WAITING_NOTICE,
         _ => WAITING_NOTICE,
     }
 }
@@ -158,6 +180,10 @@ pub enum HookHost {
     /// `hook_specific_output.additional_context` JSON line.
     #[value(name = "vibe")]
     Vibe,
+    /// (mcode host) MiniMax Code: the same SessionStart lines as PLAIN TEXT - a `SessionStart`
+    /// hook's stdout with exit code 0 is added as context for the Agent.
+    #[value(name = "mcode")]
+    Mcode,
 }
 
 /// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
@@ -193,7 +219,10 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
 /// `startup` / `resume` / `clear` / `fork` (none adds the R30 line; `--source` is the fallback
 /// when the event names none of them), and answers with ONE
 /// `{"hook_specific_output":{"additional_context":...}}` line — the only context field a Vibe
-/// `session_start` hook's reply is read for.
+/// `session_start` hook's reply is read for. `mcode` reads bounded stdin JSON the same way, enters
+/// the event's `cwd`, honours its `source` (only `compact` adds the R30 line; `--source` is the
+/// fallback when the event names none), and prints PLAIN lines - a MiniMax Code `SessionStart` hook
+/// adds plain stdout with exit code 0 as context.
 pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
     match host {
         HookHost::Auto | HookHost::ClaudeCode => {
@@ -249,6 +278,7 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
         }),
         HookHost::Grok => run_grok(collab_dir, explain_command, source),
         HookHost::Vibe => run_vibe(collab_dir, explain_command, source),
+        HookHost::Mcode => run_mcode(collab_dir, explain_command, source),
     }
 }
 
@@ -663,6 +693,41 @@ fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
         Err(reason) => {
             println!("c3: hook check failed - {}", one_line(&reason));
             println!("{QWEN_WAITING_RULE}");
+        }
+    }
+    0
+}
+
+/// (mcode host) The coordinate skill's name as the MiniMax Code plugin registers it (plugin `c3`).
+const MCODE_COORDINATE_SKILL: &str = "c3:coordinate";
+
+/// `c3 hook --host mcode`: a MiniMax Code `SessionStart` hook adds plain text written to stdout
+/// with exit code 0 as context for the Agent, so this prints the plain hook lines plus the
+/// MiniMax Code waiting rule. Reads the hook input JSON (bounded, non-blocking: `hook_event_name`,
+/// `session_id`, `cwd`, `source`), enters its `cwd`, and honours its `source` (only `compact` adds
+/// the R30 re-hydration line), falling back to the CLI `--source` when the input carries none.
+/// Inside a C3 child it prints nothing; every failure prints one `c3: hook check failed` line and
+/// the waiting rule, and it always exits 0.
+fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
+    if crate::engines::in_c3_child() {
+        return 0;
+    }
+    let res = (|| -> Result<Vec<String>, String> {
+        let obj = hook_stdin_object()?;
+        let source = extract_hook_source(&obj).unwrap_or_else(|| cli_source.to_string());
+        let mut lines = collect_lines(collab_dir, explain_command, &source, MCODE_COORDINATE_SKILL);
+        lines.push(MCODE_WAITING_RULE.to_string());
+        Ok(lines)
+    })();
+    match res {
+        Ok(lines) => {
+            for l in lines {
+                println!("{l}");
+            }
+        }
+        Err(reason) => {
+            println!("c3: hook check failed - {}", one_line(&reason));
+            println!("{MCODE_WAITING_RULE}");
         }
     }
     0
@@ -1196,6 +1261,26 @@ mod tests {
             assert!(VIBE_WAITING_RULE.contains("its own process group"));
             assert!(!VIBE_WAITING_RULE.contains("Vibe app"));
         }
+        // (mcode host) prefer a background shell task; the detach path names the measured
+        // survival and omits the R30 hint (compaction is not documented to re-fire SessionStart).
+        assert_eq!(waiting_notice("mcode"), MCODE_WAITING_NOTICE);
+        assert!(waiting_notice("mcode").contains("background shell task"));
+        assert!(waiting_notice("mcode").contains("without --detach"));
+        assert!(waiting_notice("mcode").contains("--status"));
+        assert!(!waiting_notice("mcode").contains("ScheduleWakeup"));
+        assert!(!waiting_notice("mcode").contains("compact now"));
+        if cfg!(windows) {
+            assert!(waiting_notice("mcode").contains("breakaway succeeds"));
+            assert!(!waiting_notice("mcode").contains("its own process group"));
+        } else {
+            assert!(waiting_notice("mcode").contains("its own process group"));
+            assert!(!waiting_notice("mcode").contains("Windows"));
+        }
+        assert!(MCODE_WAITING_RULE.starts_with("c3: WAITING RULE (MiniMax Code host)."));
+        assert!(MCODE_WAITING_RULE.contains("background shell task"));
+        assert!(MCODE_WAITING_RULE.contains("--status"));
+        assert!(!MCODE_WAITING_RULE.contains("ScheduleWakeup"));
+        assert!(MCODE_WAITING_RULE.chars().count() <= MAX_LINE_CHARS);
     }
 
     // (vibe host) The hook input Vibe sends (`cwd`, `source`, `session_id`, ...) read with the

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "c3": {
+      "type": "stdio",
+      "command": "c3",
+      "args": [
+        "mcp"
+      ],
+      "description": "C3 reviewer bridge and coordinator toolkit; inside a C3 child (C3_CHILD=1) only the ten read-only inspection tools are listed and every write call is refused"
+    }
+  }
+}

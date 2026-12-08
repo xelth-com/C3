@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "name": "c3",
+  "displayName": "C3",
+  "version": "0.2.14",
+  "description": "C3 reviewer bridge and coordinator toolkit for MiniMax Code (mcode): consult read-only reviewers from other labs, run routed panels and workers, and track findings. Native MiniMax Code plugin: the shared skills (exposed as c3:consult, c3:coordinate, ...) and the c3 MCP server. Needs the c3 binary on PATH.",
+  "author": "xelth-com",
+  "category": "Code",
+  "exampleQueries": [
+    "Show which C3 reviewers are available right now",
+    "Run a C3 diff-review on my current branch",
+    "Start a C3 worker on this task with a cheap model"
+  ],
+  "apps": [],
+  "mcpServers": [
+    "c3.mcp.json"
+  ],
+  "skills": [
+    "skills/consult/SKILL.md",
+    "skills/coordinate/SKILL.md",
+    "skills/setup-providers/SKILL.md",
+    "skills/c3-scout/SKILL.md",
+    "skills/c3-fetch/SKILL.md"
+  ]
+}

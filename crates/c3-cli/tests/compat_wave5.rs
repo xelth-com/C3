@@ -894,6 +894,140 @@ fn vibe_detach_uses_vibe_notice_and_skips_compact_hint() {
     );
 }
 
+/// (mcode host) A MiniMax Code session's exact marker names record `mcode` and are scrubbed. The
+/// operator's credentials, data directory and region stay, and no seeded value is printed.
+#[test]
+fn mcode_markers_record_host_and_scrub_only_session_identity() {
+    let e = setup("mcodehost");
+    let o = e.consult(
+        &["--reply-name", "mcode1"],
+        &[
+            (
+                "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE",
+                "runtime-exe-marker",
+            ),
+            (
+                "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT",
+                "broker-endpoint-marker",
+            ),
+            (
+                "__MAVIS_MCODE_TOOLS_BROKER_CAPABILITY_FILE",
+                "capability-file-marker",
+            ),
+            ("__MAVIS_MCODE_TOOLS_CONFIG_DIR", "config-dir-marker"),
+            ("__MAVIS_MCODE_TOOLS_REGION", "en"),
+            ("__MAVIS_MCODE_TOOLS_EXTRA_HEADERS", "extra-headers-marker"),
+            ("__MAVIS_RUNTIME_MANAGED", "managed-marker"),
+            ("MCODE_AUTH_PROVIDER", "shared-broker"),
+            ("MCODE_AUTH_BROKER_ENDPOINT", "auth-broker-endpoint-marker"),
+            (
+                "MCODE_AUTH_BROKER_CAPABILITY_FILE",
+                "auth-capability-file-marker",
+            ),
+            ("MCODE_CONFIG_DIR", "config-dir-marker"),
+            ("MCODE_REGION", "en"),
+            ("MCODE_EXTRA_HEADERS", "extra-headers-marker"),
+            ("MINIMAX_API_KEY", "keep-minimax-key"),
+            ("MINIMAX_DATA_DIR", "keep-data-dir"),
+            ("MAVIS_DATA_DIR", "keep-mavis-data-dir"),
+            ("MCODE_PROVIDER_API_KEY", "keep-provider-key"),
+        ],
+    );
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    for leaked in [
+        "runtime-exe-marker",
+        "broker-endpoint-marker",
+        "capability-file-marker",
+        "config-dir-marker",
+        "extra-headers-marker",
+        "managed-marker",
+        "auth-broker-endpoint-marker",
+        "auth-capability-file-marker",
+        "keep-minimax-key",
+        "keep-data-dir",
+        "keep-mavis-data-dir",
+        "keep-provider-key",
+    ] {
+        assert!(!t.contains(leaked), "{leaked} leaked: {t}");
+    }
+    let p = e.repo.join(".collab").join("t").join("sessions.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let entry = v["codex"]["consults"].as_array().unwrap().last().unwrap();
+    assert_eq!(entry["coordinator"]["host"], "mcode");
+    assert_eq!(entry["coordinator"]["host_by"], "markers");
+    assert_eq!(entry["coordinator"]["source"], "inferred");
+    let scrubbed: Vec<String> = entry["child_env_scrubbed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect();
+    for name in [
+        "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE",
+        "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT",
+        "__MAVIS_MCODE_TOOLS_BROKER_CAPABILITY_FILE",
+        "__MAVIS_MCODE_TOOLS_CONFIG_DIR",
+        "__MAVIS_MCODE_TOOLS_REGION",
+        "__MAVIS_MCODE_TOOLS_EXTRA_HEADERS",
+        "__MAVIS_RUNTIME_MANAGED",
+        "MCODE_AUTH_PROVIDER",
+        "MCODE_AUTH_BROKER_ENDPOINT",
+        "MCODE_AUTH_BROKER_CAPABILITY_FILE",
+        "MCODE_CONFIG_DIR",
+        "MCODE_REGION",
+        "MCODE_EXTRA_HEADERS",
+    ] {
+        assert!(
+            scrubbed.iter().any(|s| s == name),
+            "{name} missing: {scrubbed:?}"
+        );
+    }
+    for name in [
+        "MINIMAX_API_KEY",
+        "MINIMAX_DATA_DIR",
+        "MAVIS_DATA_DIR",
+        "MCODE_PROVIDER_API_KEY",
+    ] {
+        assert!(
+            !scrubbed.iter().any(|s| s == name),
+            "{name} must survive: {scrubbed:?}"
+        );
+    }
+}
+
+/// (mcode host) `--detach` under MiniMax Code: its own waiting notice - a detached child survives
+/// the launching command (measured on Windows: breakaway succeeds and the shell tool's process
+/// tree is not killed when the command returns) but is not a background task, so nothing wakes on
+/// its end - and no R30 `/compact` hint (a SessionStart re-fire after compaction is not
+/// documented).
+#[test]
+fn mcode_detach_uses_mcode_notice_and_skips_compact_hint() {
+    let e = setup("mcodedetach");
+    let o = e.consult(
+        &["--detach", "--reply-name", "mcode-detach"],
+        &[("C3_HOST", "mcode")],
+    );
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    assert!(
+        stderr.contains("waiting rule (MiniMax Code):"),
+        "expected the MiniMax Code waiting notice on stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("background shell task") && stderr.contains("without --detach"),
+        "expected the measured MiniMax Code waiting guidance: {stderr}"
+    );
+    assert!(
+        !stderr.contains("compact now (wave boundary):"),
+        "mcode must not print R30 /compact hint: {stderr}"
+    );
+    assert!(
+        !stderr.contains("ScheduleWakeup"),
+        "mcode must not print ScheduleWakeup notice: {stderr}"
+    );
+}
+
 /// (zcode host) `--detach` under Z Code: its own waiting notice - a detached child OUTLIVES the
 /// command that started it and ends with the Z Code app, so the wait is `--status` or `--wait` as
 /// a background command - with the wave-boundary hint kept (Z Code has `/compact`) and no other

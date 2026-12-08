@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "c3 session start",
+            "command": "c3 hook --host mcode",
+            "commandWindows": "c3 hook --host mcode",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

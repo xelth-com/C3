@@ -100,6 +100,32 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
     "VIBE_APP_SERVER_CWD",
     "VIBE_INVOCATION_BIN",
     "VIBE_SETUP_ENTRYPOINT",
+    // (mcode host) A MiniMax Code (`mcode`) session exports its tool-broker identity to every
+    // process it starts - shell-tool commands and stdio MCP servers alike (audited live in a
+    // `mcode 0.8.5` session on Windows; names only): the `__MAVIS_MCODE_TOOLS_*` names its
+    // `mcode-tools` launcher writes into the session process environment (plus
+    // `__MAVIS_MCODE_TOOLS_EXTRA_HEADERS`, set only for a bedrock lane), the
+    // `__MAVIS_RUNTIME_MANAGED` flag a managed child gets, and the `MCODE_*` names its agent
+    // runtime derives from them (the broker endpoint and capability file are this host's
+    // messaging endpoint and credential path). Exact names only: there is no `MCODE_` or
+    // `MAVIS_` prefix scrub, so `MINIMAX_API_KEY`, `MINIMAX_DATA_DIR`, `MAVIS_DATA_DIR`,
+    // `MAVIS_REGION`, `MAVIS_BUILD_ENV`, `MCODE_PROVIDER_API_KEY`, `MCODE_API_BASE_URL`,
+    // `MCODE_AUTH_BASE_URL`, `MCODE_CLIENT_ID` and `MCODE_SCOPE` survive. A `mcode exec`
+    // child runs without any of them (measured: a headless run with every name removed starts
+    // its own broker and answers).
+    "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE",
+    "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT",
+    "__MAVIS_MCODE_TOOLS_BROKER_CAPABILITY_FILE",
+    "__MAVIS_MCODE_TOOLS_CONFIG_DIR",
+    "__MAVIS_MCODE_TOOLS_REGION",
+    "__MAVIS_MCODE_TOOLS_EXTRA_HEADERS",
+    "__MAVIS_RUNTIME_MANAGED",
+    "MCODE_AUTH_PROVIDER",
+    "MCODE_AUTH_BROKER_ENDPOINT",
+    "MCODE_AUTH_BROKER_CAPABILITY_FILE",
+    "MCODE_CONFIG_DIR",
+    "MCODE_REGION",
+    "MCODE_EXTRA_HEADERS",
 ];
 
 /// The wildcard marker prefixes include Codex's sandbox and browser access context (executor,
@@ -118,7 +144,11 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
 /// exact `VIBE_SESSION` / `VIBE_APP_SERVER_BIN` / `VIBE_APP_SERVER_CMD` / `VIBE_APP_SERVER_CWD`
 /// / `VIBE_INVOCATION_BIN` / `VIBE_SETUP_ENTRYPOINT` names above, never a `VIBE_` prefix, so
 /// `VIBE_HOME`, `VIBE_TOKEN_STORE`, every `VIBE_*` config override, `MISTRAL_API_KEY` and
-/// `LOG_LEVEL` survive.
+/// `LOG_LEVEL` survive. MiniMax Code likewise by the exact `__MAVIS_MCODE_TOOLS_*`,
+/// `__MAVIS_RUNTIME_MANAGED` and `MCODE_AUTH_*` / `MCODE_CONFIG_DIR` / `MCODE_REGION` /
+/// `MCODE_EXTRA_HEADERS` names above, never a `MCODE_` or `MAVIS_` prefix, so
+/// `MINIMAX_API_KEY`, `MINIMAX_DATA_DIR`, `MAVIS_DATA_DIR` and `MCODE_PROVIDER_API_KEY`
+/// survive.
 pub const HOST_MARKER_PREFIXES: &[&str] = &[
     "CODEX_SANDBOX",
     // The CLI launcher sets one package-manager flag for its own installation.
@@ -171,21 +201,26 @@ pub fn host_marker_names() -> Vec<String> {
 }
 
 /// The coordinator host, from an env accessor:
-/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|vibe|unknown`.
+/// 1. `C3_HOST` env, if it is one of `claude-code|antigravity|kimi-code|codex|qwen-code|muse|zcode|grok|vibe|mcode|unknown`.
 /// 2. A Z Code marker (`ZCODE_SESSION_ID` or `ZCODE_PROJECT_DIR` non-empty) -> `zcode`.
 /// 3. A Grok CLI marker (`GROK_SESSION_ID` or `GROK_AGENT` non-empty) -> `grok`.
 /// 4. A Vibe marker (`VIBE_SESSION` non-empty) -> `vibe` (every command a Vibe session runs gets
 ///    `VIBE_SESSION=1`; the launcher names `VIBE_APP_SERVER_*` / `VIBE_INVOCATION_BIN` are
 ///    scrubbed but are no hint).
-/// 5. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
-/// 6. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
-/// 7. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
-/// 8. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
-/// 9. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
-/// 10. `MUSE_SESSION_ID` non-empty -> `muse` (the Muse session markers are `MUSE_SESSION_ID` /
+/// 5. A MiniMax Code marker (`__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE` or
+///    `__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT` non-empty) -> `mcode` (every process a MiniMax Code
+///    session starts - shell-tool commands and stdio MCP servers - carries them; the other
+///    `__MAVIS_MCODE_TOOLS_*`, `__MAVIS_RUNTIME_MANAGED` and `MCODE_*` names are scrubbed but
+///    are no hint).
+/// 6. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
+/// 7. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
+/// 8. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
+/// 9. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
+/// 10. `QWEN_CODE_SESSION_ID` or `QWEN_CODE` non-empty -> `qwen-code`.
+/// 11. `MUSE_SESSION_ID` non-empty -> `muse` (the Muse session markers are `MUSE_SESSION_ID` /
 ///     `MUSE_THREAD_ID` / `MUSE_TOOL_USE_ID`; `MUSE_RELEASE_INFO` and the provider keys
 ///     `META_API_KEY` / `MODEL_API_KEY` are operator settings, never markers).
-/// 11. Otherwise `unknown`.
+/// 12. Otherwise `unknown`.
 ///
 /// A set-but-empty variable is not a hint (PowerShell truthiness).
 pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static str {
@@ -200,6 +235,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
             "zcode" => return "zcode",
             "grok" => return "grok",
             "vibe" => return "vibe",
+            "mcode" => return "mcode",
             "unknown" => return "unknown",
             _ => {}
         }
@@ -229,6 +265,19 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
     // scrubbed too but are no hint, and no `VIBE_` prefix exists.
     if nonempty("VIBE_SESSION") {
         return "vibe";
+    }
+    // (mcode host) After Z Code, Grok and Vibe, before every other host: a MiniMax Code session
+    // started inside another host inherits that host's markers, and the innermost host is the
+    // coordinator. `__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE` and
+    // `__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT` are the two names its `mcode-tools` launcher always
+    // writes into the session process environment, so every process the session starts - shell-tool
+    // commands and stdio MCP servers alike - carries them (measured live). The other
+    // `__MAVIS_MCODE_TOOLS_*`, `__MAVIS_RUNTIME_MANAGED` and `MCODE_*` names are scrubbed but are
+    // no hint, and no `MCODE_` / `MAVIS_` prefix exists.
+    if nonempty("__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE")
+        || nonempty("__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT")
+    {
+        return "mcode";
     }
     let ai = get("AI_AGENT").unwrap_or_default();
     if nonempty("CLAUDECODE")
@@ -745,6 +794,7 @@ mod tests {
             "zcode",
             "grok",
             "vibe",
+            "mcode",
             "unknown",
         ] {
             let env = |k: &str| match k {
@@ -910,6 +960,74 @@ mod tests {
         };
         assert_eq!(coordinator_host_from(&vibe_not_hints), "unknown");
 
+        // 3c. (mcode host) a MiniMax Code tool-broker marker -> mcode, after Z Code, Grok and
+        // Vibe, before every later host. Empty values, the other broker names and the operator's
+        // `MCODE_*` / `MAVIS_*` settings are not hints.
+        let mcode_runtime = |k: &str| {
+            (k == "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE").then(|| "node.exe".to_string())
+        };
+        assert_eq!(coordinator_host_from(&mcode_runtime), "mcode");
+        let mcode_broker = |k: &str| {
+            (k == "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT").then(|| "http://127.0.0.1:1".to_string())
+        };
+        assert_eq!(coordinator_host_from(&mcode_broker), "mcode");
+        let mcode_over = |k: &str| match k {
+            "CLAUDECODE"
+            | "ANTIGRAVITY_AGENT"
+            | "KIMI_CODE_SESSION_ID"
+            | "CODEX_SESSION_ID"
+            | "QWEN_CODE_SESSION_ID"
+            | "MUSE_SESSION_ID"
+            | "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE" => Some("1".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&mcode_over), "mcode");
+        // Z Code, Grok and Vibe markers still win over MiniMax Code's (they are checked first).
+        let mcode_behind_zcode = |k: &str| match k {
+            "ZCODE_SESSION_ID" => Some("z".to_string()),
+            "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT" => Some("e".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&mcode_behind_zcode), "zcode");
+        let mcode_behind_grok = |k: &str| match k {
+            "GROK_SESSION_ID" => Some("g".to_string()),
+            "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE" => Some("e".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&mcode_behind_grok), "grok");
+        let mcode_behind_vibe = |k: &str| match k {
+            "VIBE_SESSION" => Some("1".to_string()),
+            "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT" => Some("e".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&mcode_behind_vibe), "vibe");
+        let empty_mcode = |k: &str| {
+            matches!(
+                k,
+                "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE" | "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT"
+            )
+            .then(String::new)
+        };
+        assert_eq!(coordinator_host_from(&empty_mcode), "unknown");
+        let mcode_not_hints = |k: &str| match k {
+            "__MAVIS_MCODE_TOOLS_CONFIG_DIR"
+            | "__MAVIS_MCODE_TOOLS_REGION"
+            | "__MAVIS_MCODE_TOOLS_BROKER_CAPABILITY_FILE"
+            | "__MAVIS_MCODE_TOOLS_EXTRA_HEADERS"
+            | "__MAVIS_RUNTIME_MANAGED"
+            | "MCODE_AUTH_PROVIDER"
+            | "MCODE_AUTH_BROKER_ENDPOINT"
+            | "MCODE_CONFIG_DIR"
+            | "MCODE_REGION"
+            | "MCODE_PROVIDER_API_KEY"
+            | "MINIMAX_API_KEY"
+            | "MINIMAX_DATA_DIR"
+            | "MAVIS_DATA_DIR"
+            | "MAVIS_REGION" => Some("x".to_string()),
+            _ => None,
+        };
+        assert_eq!(coordinator_host_from(&mcode_not_hints), "unknown");
+
         // 4. Claude Code markers (win over every later host's markers).
         let cc1 = |k: &str| match k {
             "CLAUDECODE" | "ANTIGRAVITY_AGENT" | "KIMI_CODE_SESSION_ID" | "CODEX_SESSION_ID" => {
@@ -999,6 +1117,7 @@ mod tests {
             "zcode",
             "grok",
             "vibe",
+            "mcode",
         ] {
             assert_eq!(
                 build_coordinator(h, None).host_by.as_deref(),
@@ -1156,6 +1275,46 @@ mod tests {
         // A different prefix is never swept by an exact `VIBE_SESSION` name.
         assert!(!is_host_marker("VIBES_SESSION"));
         assert!(!is_host_marker("MY_VIBE_SESSION"));
+        // (mcode host) the tool-broker identity MiniMax Code exports to every process it starts,
+        // and the `MCODE_*` names its agent runtime derives from it, are exact markers.
+        for marker in [
+            "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE",
+            "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT",
+            "__MAVIS_MCODE_TOOLS_BROKER_CAPABILITY_FILE",
+            "__MAVIS_MCODE_TOOLS_CONFIG_DIR",
+            "__MAVIS_MCODE_TOOLS_REGION",
+            "__MAVIS_MCODE_TOOLS_EXTRA_HEADERS",
+            "__MAVIS_RUNTIME_MANAGED",
+            "MCODE_AUTH_PROVIDER",
+            "MCODE_AUTH_BROKER_ENDPOINT",
+            "MCODE_AUTH_BROKER_CAPABILITY_FILE",
+            "MCODE_CONFIG_DIR",
+            "MCODE_REGION",
+            "MCODE_EXTRA_HEADERS",
+        ] {
+            assert!(is_host_marker(marker), "{marker}");
+        }
+        // ... but there is NO `MCODE_` or `MAVIS_` prefix scrub: the operator's credentials,
+        // data directory and region survive.
+        for kept in [
+            "MINIMAX_API_KEY",
+            "MINIMAX_DATA_DIR",
+            "MAVIS_DATA_DIR",
+            "MAVIS_REGION",
+            "MAVIS_BUILD_ENV",
+            "MCODE_PROVIDER_API_KEY",
+            "MCODE_API_BASE_URL",
+            "MCODE_AUTH_BASE_URL",
+            "MCODE_CLIENT_ID",
+            "MCODE_SCOPE",
+            "IS_SANDBOX",
+            "TBH_CREDENTIAL_BACKEND",
+        ] {
+            assert!(!is_host_marker(kept), "{kept} must survive the scrub");
+        }
+        // A different prefix is never swept by an exact name.
+        assert!(!is_host_marker("__MAVIS_MCODE_TOOLS"));
+        assert!(!is_host_marker("MY___MAVIS_MCODE_TOOLS_BROKER_ENDPOINT"));
     }
 
     #[test]
@@ -1283,6 +1442,70 @@ mod tests {
         assert_eq!(
             scrubbed.len(),
             vibe.len(),
+            "every session marker, each once: {scrubbed:?}"
+        );
+        // the ledger never carries a value: the result is built from names alone
+        assert!(scrubbed.iter().all(|s| !s.contains('=')));
+    }
+
+    #[test]
+    fn mcode_session_names_are_scrubbed_as_read_live() {
+        // (mcode host) every variable name a live `mcode 0.8.5` session on Windows exported to the
+        // processes it starts - the tool-broker identity a shell-tool command gets, and the same
+        // names plus `__MAVIS_RUNTIME_MANAGED` a stdio MCP server gets (names only) - is scrubbed;
+        // the operator's data directory, region and provider credentials survive.
+        let mcode = [
+            "__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE",
+            "__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT",
+            "__MAVIS_MCODE_TOOLS_BROKER_CAPABILITY_FILE",
+            "__MAVIS_MCODE_TOOLS_CONFIG_DIR",
+            "__MAVIS_MCODE_TOOLS_REGION",
+            "__MAVIS_MCODE_TOOLS_EXTRA_HEADERS",
+            "__MAVIS_RUNTIME_MANAGED",
+            "MCODE_AUTH_PROVIDER",
+            "MCODE_AUTH_BROKER_ENDPOINT",
+            "MCODE_AUTH_BROKER_CAPABILITY_FILE",
+            "MCODE_CONFIG_DIR",
+            "MCODE_REGION",
+            "MCODE_EXTRA_HEADERS",
+        ];
+        let kept = [
+            "MINIMAX_API_KEY",
+            "MINIMAX_DATA_DIR",
+            "MAVIS_DATA_DIR",
+            "MAVIS_REGION",
+            "MAVIS_BUILD_ENV",
+            "MCODE_PROVIDER_API_KEY",
+            "MCODE_API_BASE_URL",
+            "MCODE_AUTH_BASE_URL",
+            "MCODE_CLIENT_ID",
+            "MCODE_SCOPE",
+            "IS_SANDBOX",
+            "TBH_CREDENTIAL_BACKEND",
+            "PATH",
+        ];
+        let names: Vec<String> = mcode
+            .iter()
+            .copied()
+            .chain(kept)
+            .map(str::to_string)
+            .collect();
+        let scrubbed = host_marker_names_in(&names);
+        for name in mcode {
+            assert!(
+                scrubbed.iter().any(|s| s == name),
+                "{name} of a MiniMax Code session must be scrubbed"
+            );
+        }
+        for name in kept {
+            assert!(
+                !scrubbed.iter().any(|s| s == name),
+                "{name} is the operator's, not a session marker"
+            );
+        }
+        assert_eq!(
+            scrubbed.len(),
+            mcode.len(),
             "every session marker, each once: {scrubbed:?}"
         );
         // the ledger never carries a value: the result is built from names alone
