@@ -317,7 +317,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   coordinator's lab, see the next item); on every other purpose it is one routed pick
   (`--panel-seed` reproduces it). `c3 providers` and `c3 router explain` show both states.
 - **The coordinator's own lab is not seated by itself**: the coordinator's lab comes from the model
-  in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the lab of its roster entries when they agree), else the detected host (Claude Code
+  in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the lab of its active roster entries when they agree), else the detected host (Claude Code
   anthropic, Antigravity google, Codex CLI openai, and so on). Panel draws (`--panel-all` included),
   the routed bare default and the standing partner skip reviewers of that lab unless `--require`,
   `--provider` or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab
@@ -833,11 +833,12 @@ both reports this (`c3 doctor`) and repairs it in place.
   file is not written at all and the line says so). The hook does not do this inside a session C3 itself started:
   every reviewer, worker and launcher probe, and every child of `c3 update`, gets `C3_CHILD=1` and a `C3_CHILD_ROLE` (`reviewer`, `worker` or `maintenance`), so a
   read-only reviewer on the `claude` engine cannot change the tree it reviews and a worker's patch
-  holds only its own change. The CLI holds the same line: `c3 consult`, `c3 work`, `c3 finish`,
-  `c3 fail` and `c3 manifest` refuse inside a reviewer or worker child, and anywhere inside a
-  throwaway reviewer worktree. So do every form of `c3 snapshot`, `c3 init`, `c3 update --apply`,
-  `c3 index build` / `rebuild` / `embed` and the status moves and ratings of `c3 findings` (`--list`,
-  `--stats`, the update check report and `c3 index query` / `stats` / `peers` still read). The hook,
+  holds only its own change. The CLI holds the same line, deny by default: in a reviewer or worker
+  child, and anywhere inside a throwaway reviewer worktree, C3 runs only the reading forms it also
+  offers a child over MCP (`providers`, `consult --status`, `findings --list`, `index query`, ...)
+  and a few local status reads (`budget show`, `branches` without an edit, ...); every other command
+  refuses with one line and exit 1 before it starts. A host hook decides after entering the event's
+  working directory. The hook,
   `c3 doctor --fix` and `c3 branches --set` / `--clear` / `--close` / `--default` keep their hands off
   for a child of any role, and for a working directory inside a throwaway reviewer worktree (recognised
   by C3's full name, `c3-kimi-wt-` plus 32 hex digits, and a `.git` file) even when the mark was dropped.

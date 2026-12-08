@@ -32,17 +32,29 @@ pub struct MaintainArgs {
     pub models: bool,
 }
 
+impl MaintainArgs {
+    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the report of the stored
+    /// state (no `--run`, `--smoke` or `--models`) is a local read; a pass, a smoke and a model
+    /// step are refused as `c3 maintain` - with `--dry-run` too, which probes the engines and asks
+    /// the vendors' model lists over the network. The binary and [`run`] both ask it.
+    pub fn child_gate(&self) -> super::ChildGate {
+        if self.run || self.smoke || self.models {
+            super::ChildGate::Refused("c3 maintain")
+        } else {
+            super::ChildGate::LocalRead
+        }
+    }
+}
+
 /// Run `c3 maintain`. `--run` runs a pass; otherwise it reports the stored state. Exit 0, except 1
 /// when a pass cannot start (no codex home, or another pass is already running).
 pub fn run(args: MaintainArgs) -> i32 {
     // (0.2.16, W1-2) a pass, a smoke or a model step updates engine CLIs, edits the roster and runs
     // `c3 consult` as a maintenance child: inside a reviewer or worker child (or a throwaway reviewer
-    // worktree) only the report and the dry runs are left. C3's own detached pass is a maintenance
-    // child and runs.
-    if (args.run || args.smoke || args.models) && !args.dry_run {
-        if let Some(code) = super::refuse_in_child("c3 maintain") {
-            return code;
-        }
+    // worktree) only the report is left. C3's own detached pass is a maintenance child and runs.
+    // (F04) The same predicate the binary checks before the dispatch.
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
     }
     if args.smoke {
         maintain::run_smoke_only(args.engines, args.dry_run)

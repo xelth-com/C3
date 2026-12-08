@@ -253,11 +253,10 @@ pub fn run(args: ConsultArgs) -> i32 {
         return crate::consult::explain::run(name, &crate::consult::explain::other_flags(&raw));
     }
     // (0.2.16, W1-2) inside a reviewer or worker child (or a throwaway reviewer worktree) only the
-    // read-only forms run: a child never starts a consultation or a panel
-    if !reads_only(&args) {
-        if let Some(code) = super::refuse_in_child("codex-consult") {
-            return code;
-        }
+    // read-only forms run: a child never starts a consultation or a panel. (F04) The same
+    // predicate the binary checks before the dispatch.
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
     }
     // Every other form needs -Task (the plugin refuses instead of prompting).
     if args.task.trim().is_empty() {
@@ -374,6 +373,25 @@ fn reads_only(a: &ConsultArgs) -> bool {
         || !a.panel_spec.is_empty()
         || !a.panel_spec_file.is_empty();
     !writes && (a.status || a.dry_run)
+}
+
+impl ConsultArgs {
+    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): `--explain` (it prints a
+    /// skill and runs nothing else) and the plan of a `--dry-run` are local reads, the listing
+    /// `--status` is the MCP server's `c3_status`; everything else - a run, a panel, `--wait`,
+    /// `--prune`, `--kick`/`--member`, `--detach` and the internal forms - is refused as
+    /// `codex-consult`. The binary and [`run`] both ask it.
+    pub fn child_gate(&self) -> super::ChildGate {
+        if self.explain.is_some() {
+            super::ChildGate::LocalRead
+        } else if !reads_only(self) {
+            super::ChildGate::Refused("codex-consult")
+        } else if self.status {
+            super::ChildGate::Mcp("c3_status")
+        } else {
+            super::ChildGate::LocalRead
+        }
+    }
 }
 
 /// The member spec a panel run handed this process: the `--panel-spec` value, or the contents of

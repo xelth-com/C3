@@ -40,7 +40,24 @@ pub struct BudgetSetArgs {
     pub period_days: Option<i64>,
 }
 
+impl BudgetArgs {
+    /// (0.2.16, F04) This action inside a child ([`super::ChildGate`]): `show` is a local read;
+    /// `set` writes a snapshot later consults route by and is refused as `c3 budget set`. The
+    /// binary and [`run`] both ask it.
+    pub fn child_gate(&self) -> super::ChildGate {
+        match self.action {
+            BudgetAction::Show => super::ChildGate::LocalRead,
+            BudgetAction::Set(_) => super::ChildGate::Refused("c3 budget set"),
+        }
+    }
+}
+
 pub fn run(args: BudgetArgs) -> i32 {
+    // (0.2.16, F04-2) inside a reviewer or worker child (or a throwaway reviewer worktree) no
+    // snapshot is written
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
+    }
     match args.action {
         BudgetAction::Set(a) => run_set(a),
         BudgetAction::Show => run_show(),

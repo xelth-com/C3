@@ -52,8 +52,31 @@ pub struct BranchesArgs {
     pub close: Option<String>,
 }
 
+impl BranchesArgs {
+    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the listing is a local read;
+    /// `--set`, `--clear`, `--record-unknown`, `--default` and `--close` edit branch states, the
+    /// default branch or remove worktrees and are refused as `c3 branches`. The binary and [`run`]
+    /// both ask it; each edit keeps its own hands-off check as well, which also covers C3's
+    /// maintenance role.
+    pub fn child_gate(&self) -> super::ChildGate {
+        let edits = self.set.is_some()
+            || self.clear.is_some()
+            || self.record_unknown
+            || self.default_branch.is_some()
+            || self.close.is_some();
+        if edits {
+            super::ChildGate::Refused("c3 branches")
+        } else {
+            super::ChildGate::LocalRead
+        }
+    }
+}
+
 /// Run `c3 branches`. Returns the process exit code.
 pub fn run(args: BranchesArgs) -> i32 {
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
+    }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let repo_root = providers::resolve_repo_root(&cwd);
 

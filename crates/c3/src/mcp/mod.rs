@@ -95,7 +95,10 @@ fn write_frame<W: Write>(writer: &mut W, v: &Value) -> std::io::Result<()> {
 /// its working directory inside a throwaway reviewer worktree, see [`ChildContext`]).
 /// Reason: an `agy` CLI reviewer loads the user's global Antigravity plugins, including C3's own
 /// MCP server, so write/consultation/finish tools must be hidden and refused there.
-const CHILD_READ_ONLY_TOOLS: &[&str] = &[
+/// (0.2.16, F04) The same list is the rule of the CLI's run guard: a child runs the CLI form of
+/// each of these tools ([`child_tool_argv`]) plus a short list of local status reads, and nothing
+/// else ([`crate::cli::ChildGate`]).
+pub const CHILD_READ_ONLY_TOOLS: &[&str] = &[
     "c3_providers",
     "c3_status",
     "c3_router_explain",
@@ -110,6 +113,17 @@ const CHILD_READ_ONLY_TOOLS: &[&str] = &[
 
 fn is_child_allowed_tool(name: &str) -> bool {
     CHILD_READ_ONLY_TOOLS.contains(&name)
+}
+
+/// (0.2.16, F04) The `c3` argv (without the program) this server runs for one of the tools it
+/// offers a child, built exactly as a `tools/call` builds it; `Err` for a tool a child is not
+/// offered or for arguments the tool refuses. The binary's tests check that every such argv is a
+/// form its run guard lets through inside a child.
+pub fn child_tool_argv(name: &str, args: &Value) -> Result<Vec<String>, String> {
+    if !is_child_allowed_tool(name) {
+        return Err(format!("{name} is not offered inside a C3 child"));
+    }
+    build_argv(name, args).map(|(argv, _timeout)| argv)
 }
 
 /// (0.2.16, W1-1) Why this server counts as running inside a child C3 started - and so lists and

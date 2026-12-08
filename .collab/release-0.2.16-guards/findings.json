@@ -96,7 +96,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-08T20:24:35+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "findings (except --list/--stats), snapshot, update --apply, init, and index build/rebuild/embed call refuse_in_child before writing. List plus a status move errors in validation before a write.",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -194,7 +201,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-08T20:24:35+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "child_or_reviewer_worktree covers branches, doctor --fix, the hook entries, repo_models, ci_check, state_dir, and maintain::hook_line for every role and for a throwaway cwd with the mark unset. Payload-cwd ordering is a separate residual (finding #3).",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -266,7 +280,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-08T20:24:35+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "The mark is still an environment variable. run_refusal still exempts role maintenance. Documented in CHANGELOG Known limits, README, docs/hosts.md, and the run_refusal comment. child_or_reviewer_worktree does not exempt that role.",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -334,7 +355,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-08T20:24:35+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "is_throwaway_worktree now uses is_throwaway_name after ASCII lowercasing and requires a .git regular file, so a prefix-only name fails and an upper-case 32-hex name matches.",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -460,7 +488,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-08T20:24:35+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "ensure_private_dir still create_dir_all\u0027s parents with no link check. The private directory itself is refused when it is a link, and the file is owner-only. Not listed in CHANGELOG Known limits.",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -523,6 +558,232 @@
                                          }
                                      ],
                          "reviewer_checks":  [
+                                                 {
+                                                     "consult":  2,
+                                                     "when":  "2026-12-08T20:24:35+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "orchestrate::run starts the priors refresh and the first-run notice only for a real run outside a child or throwaway worktree. --status/--wait/--kick/--member are excluded.",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F04-1",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  245
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/backfill.rs",
+                                               "line":  216
+                                           }
+                                       ],
+                         "claim":  "c3 telemetry --backfill-ratings takes the task write lock and rewrites findings.json (telemetry_sent) with no refuse_in_child or child_or_reviewer_worktree check, so a reviewer or worker child, or a process inside a throwaway reviewer worktree, still writes project state.",
+                         "trigger":  "C3_CHILD=1 and C3_CHILD_ROLE=worker (or a cwd inside c3-kimi-wt- plus 32 hex with the mark unset), telemetry left on, a task rating with no telemetry_sent, then c3 telemetry --backfill-ratings.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:245-249",
+                                              "observation":  "run_telemetry calls telemetry::backfill::run for --backfill-ratings with no child or worktree check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/backfill.rs:108-129 and 201-219",
+                                              "observation":  "When a mark has no telemetry_sent and this is not a dry run, the tool takes the task write lock, spools the rating, sets telemetry_sent, and write_text_atomic\u0027s findings.json."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/mod.rs:35-38",
+                                              "observation":  "refuse_in_child is only run_refusal, and the backfill path never calls it."
+                                          }
+                                      ],
+                         "verification":  "With C3_CHILD=1 and C3_CHILD_ROLE=worker, run c3 telemetry --backfill-ratings --telemetry on in a repo that has an unsent rating and confirm telemetry_sent is written.",
+                         "remedy":  "Call refuse_in_child at the start of the writing telemetry forms (backfill, flush, forget) before any lock or write.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-grok-delta-review.md",
+                                        "thread":  "01a25704-e93a-7470-a165-34beb8ee27c1",
+                                        "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                        "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T20:24:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T22:42:29+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "The guard is now deny-by-default: crates/c3-cli/src/main.rs child_gate() classifies all 27 commands before dispatch (no catch-all arm); telemetry writing forms, complain and forget-me refuse in a child. Test: RC1 - telemetry --backfill-ratings writes no telemetry_sent for worker, reviewer and a throwaway worktree; a control outside a child marks the rating.",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "30f4a4ffded186bcbd7876b13f263db02652cadbf25f87869c475dfe1cd58b02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F04-2",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/budget.rs",
+                                               "line":  43
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  2025
+                                           }
+                                       ],
+                         "claim":  "c3 budget set writes a plan snapshot under the codex home with no child or worktree check, so a reviewer or worker child can change the windows later consults read.",
+                         "trigger":  "C3_CHILD=1 and C3_CHILD_ROLE=worker, then c3 budget set \u003cplan\u003e --used 10% --resets 2026-12-31.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/budget.rs:43-77",
+                                              "observation":  "run dispatches BudgetAction::Set to run_set, which calls write_snapshot with no guard."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:2025-2040",
+                                              "observation":  "write_snapshot create_dir_all\u0027s the snapshot directory and writes the JSON file under the codex home."
+                                          }
+                                      ],
+                         "verification":  "With C3_CHILD=1, run c3 budget set on a scratch CODEX_HOME and confirm a new snapshot file appears.",
+                         "remedy":  "Call refuse_in_child at the start of c3 budget set.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-grok-delta-review.md",
+                                        "thread":  "01a25704-e93a-7470-a165-34beb8ee27c1",
+                                        "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                        "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T20:24:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T22:42:30+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "budget set refuses in a child through the same dispatcher gate and its own module check; budget show still runs. Test: no snapshot written in a child, a control writes one.",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "30f4a4ffded186bcbd7876b13f263db02652cadbf25f87869c475dfe1cd58b02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F04-3",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  589
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  551
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  736
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/update/mod.rs",
+                                               "line":  398
+                                           }
+                                       ],
+                         "claim":  "JSON, grok, vibe, qwen and mcode hooks decide to print nothing from the process cwd before set_current_dir of the event cwd. A process started outside a throwaway worktree, with the payload cwd inside one and C3_CHILD unset, still prints the coordinator lines and runs update::hook_line, which writes the update cache under the codex home. After the chdir, maintain, repo_models, branches and ci_check see the helper and stay quiet. The new test starts c3 hook already inside the worktree, so it never takes this path.",
+                         "trigger":  "Process cwd is the main checkout, stdin JSON cwd is c3-kimi-wt- plus 32 hex, C3_CHILD unset, then c3 hook --host codex (or qwen-code, mcode, grok, vibe, zcode, antigravity, kimi-code).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:585-597 and 543-554",
+                                              "observation":  "run_json_hook returns on child_or_reviewer_worktree before read_hook_object; message_around_pointer set_current_dir\u0027s the event cwd only after that, then collect_lines."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:735-742 and 576-581",
+                                              "observation":  "run_qwen and run_mcode check the helper, then hook_stdin_object changes directory, then collect_lines."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/update/mod.rs:398-412 and crates/c3/src/hook/mod.rs:390-397",
+                                              "observation":  "collect_lines calls update::hook_line, which can write_cache, before maintain::hook_line. update::hook_line has no helper check."
+                                          }
+                                      ],
+                         "verification":  "From a normal checkout, run c3 hook --host codex with C3_CHILD unset and stdin JSON whose cwd is a throwaway worktree; confirm stdout is not {} and contains the coordinate pointer.",
+                         "remedy":  "Enter the event cwd first, then apply child_or_reviewer_worktree once, and add the same check at the start of update::hook_line.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-grok-delta-review.md",
+                                        "thread":  "01a25704-e93a-7470-a165-34beb8ee27c1",
+                                        "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                        "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T20:24:35+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T22:42:30+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "hook/mod.rs enter_event_workspace(): every hook path enters the event cwd first and decides hands-off then (the process-folder check stays); update::hook_line returns early for a child or a throwaway worktree. Test: RC2 on eight hosts started in the main checkout with an event cwd in a throwaway worktree - {} or nothing printed, no update cache written; a control prints the pointer and writes the cache.",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "30f4a4ffded186bcbd7876b13f263db02652cadbf25f87869c475dfe1cd58b02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
 
                                              ]
                      }
@@ -550,6 +811,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1796750840
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "64ef6635-bc86-4aa0-86f8-a6c18ffaa0ac",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T19:57:44+01:00",
+                        "useful":  "yes",
+                        "note":  "Delta review: confirmed four fixes closed and found three more unguarded paths (telemetry backfill, budget set, hook ordering) - which showed the per-command list cannot be complete; the guard becomes deny-by-default at the dispatcher.",
+                        "when":  "2026-12-08T20:33:37+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796758417
                     }
                 ]
 }

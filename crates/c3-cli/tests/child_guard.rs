@@ -5,7 +5,9 @@
 //! one refusal line naming the reason, exit 1, nothing written. The read-only forms still run, C3's
 //! own maintenance role passes, and a worktree the operator made by hand is no child. The default
 //! SessionStart hook prints nothing inside a child and leaves the maintenance report to the
-//! coordinator.
+//! coordinator. (0.2.16, F04) The guard denies by default: the tables below hold every writing form
+//! of the binary's classification and the reading forms a child still runs; a host hook decides
+//! after entering the event's workspace.
 //!
 //! Every run clears `C3_CHILD`, `C3_CHILD_ROLE` and the host markers first and sets what it needs,
 //! so the suite reads the same from a plain shell and from inside a coordinator session. Nothing
@@ -49,11 +51,14 @@ fn git(repo: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
 
-/// A scratch git repository with one commit, its own codex home (empty) beside it.
+/// A scratch git repository with one commit, its own codex home (empty) and user home beside it.
 struct Fixture {
     base: PathBuf,
     repo: PathBuf,
     home: PathBuf,
+    /// `HOME` / `USERPROFILE` of every run (the first-run notice's marker and any user-level file
+    /// stay in the scratch folder).
+    user: String,
 }
 
 impl Fixture {
@@ -61,8 +66,11 @@ impl Fixture {
         let base = scratch(tag);
         let repo = base.join("repo");
         let home = base.join("codex-home");
+        let user = base.join("user-home");
         std::fs::create_dir_all(repo.join("sub")).unwrap();
         std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        let user = user.to_string_lossy().into_owned();
         git(&repo, &["init", "-q"]);
         git(&repo, &["config", "user.email", "t@example.com"]);
         git(&repo, &["config", "user.name", "Test"]);
@@ -72,12 +80,28 @@ impl Fixture {
         std::fs::write(repo.join("b.md"), "# brief\n").unwrap();
         git(&repo, &["add", "-A"]);
         git(&repo, &["commit", "-qm", "init"]);
-        Fixture { base, repo, home }
+        Fixture {
+            base,
+            repo,
+            home,
+            user,
+        }
     }
 
     /// `c3 <args>` in `cwd` with the child mark, the host markers and the test-mode switches
     /// cleared, then `envs` set. Returns (exit code, stdout, stderr).
     fn c3(&self, cwd: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, String) {
+        self.c3_stdin(cwd, args, envs, None)
+    }
+
+    /// [`Fixture::c3`] with `input` on stdin (`None`: stdin closed at once).
+    fn c3_stdin(
+        &self,
+        cwd: &Path,
+        args: &[&str],
+        envs: &[(&str, &str)],
+        input: Option<&[u8]>,
+    ) -> (i32, String, String) {
         let mut cmd = Command::new(c3_bin());
         cmd.current_dir(cwd).args(args);
         for (k, _) in std::env::vars_os() {
@@ -99,11 +123,28 @@ impl Fixture {
             .env("C3_CI_CHECK", "off")
             .env("C3_BRANCH_CHECK", "off")
             .env("C3_UPDATE_CHECK", "off")
-            .env("C3_MAINTAIN", "off");
+            .env("C3_MAINTAIN", "off")
+            .env("HOME", &self.user)
+            .env("USERPROFILE", &self.user);
         for (k, v) in envs {
             cmd.env(k, v);
         }
-        let out = cmd.output().expect("spawn c3");
+        let out = match input {
+            None => cmd.output().expect("spawn c3"),
+            Some(bytes) => {
+                use std::io::Write;
+                let mut child = cmd
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                    .expect("spawn c3");
+                let mut stdin = child.stdin.take().unwrap();
+                stdin.write_all(bytes).unwrap();
+                drop(stdin);
+                child.wait_with_output().expect("wait for c3")
+            }
+        };
         (
             out.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -121,17 +162,41 @@ impl Drop for Fixture {
 /// The words every refusal of the run guard carries.
 const GUARD: &str = "does not start C3 runs, commit or edit manifests";
 
-/// The commands (and forms) the guard refuses inside a reviewer or worker child.
-const REFUSED: &[&[&str]] = &[
+/// (0.2.16, F04) Every writing form of the run guard's table (`child_gate` in `src/main.rs`): inside
+/// a reviewer or worker child, or a throwaway reviewer worktree, each is refused before it starts.
+const WRITING_FORMS: &[&[&str]] = &[
     &["consult", "--task", "t", "--prompt", "x"],
     &["consult", "--task", "t", "--panel", "--brief", "b.md"],
     &["consult", "--task", "t", "--detach", "--prompt", "x"],
     &["consult", "--task", "t", "--status", "--wait"],
+    &["consult", "--task", "t", "--wait"],
     &["consult", "--task", "t", "--status", "--prune"],
     &["consult", "--task", "t", "--kick", "--member", "01"],
+    &["panel"],
+    &[
+        "findings", "--task", "t", "--id", "F01-1", "--status", "rejected", "--note", "x",
+    ],
+    &["findings", "--task", "t", "--rate", "1", "--useful", "yes"],
+    &["complain", "x"],
+    &["forget-me"],
+    &["telemetry", "--backfill-ratings"],
+    &["telemetry", "--backfill-ratings", "--dry-run"],
+    &["telemetry", "--flush"],
+    &["telemetry", "--forget"],
+    &["pack", "--brief", "b.md", "--out", "p.md"],
+    &["explain", "--claim", "c"],
+    &["snapshot"],
+    &["index", "build"],
+    &["index", "rebuild"],
+    &["index", "embed"],
+    &["router", "simulate", "--runs", "1", "--rounds", "1"],
+    &["router", "priors", "status"],
+    &["router", "priors", "fetch"],
+    &["router", "priors", "clear"],
     &["work", "--task", "t", "--brief", "b.md", "--provider", "p"],
     &["work", "--task", "t", "--wait"],
     &["work", "--task", "t", "--resume"],
+    &["work", "--task", "t", "--kick"],
     &["finish", "--message", "m", "--status", "s", "--allow-empty"],
     &["fail", "--status", "s"],
     &[
@@ -143,9 +208,80 @@ const REFUSED: &[&[&str]] = &[
         "--content",
         "x",
     ],
+    &["init"],
+    &[
+        "branches", "--set", "feature", "--state", "work", "--note", "t",
+    ],
+    &["branches", "--clear", "feature"],
+    &[
+        "branches",
+        "--record-unknown",
+        "--state",
+        "parked",
+        "--note",
+        "t",
+    ],
+    &["branches", "--default", "main"],
+    &["branches", "--close", "feature"],
+    &["scout", "../elsewhere"],
+    &["fetch", "*.txt"],
+    &["update"],
+    &["update", "--apply"],
     &["maintain", "--run"],
+    &["maintain", "--run", "--dry-run"],
     &["maintain", "--smoke"],
     &["maintain", "--models"],
+    &[
+        "budget",
+        "set",
+        "p",
+        "--used",
+        "10%",
+        "--resets",
+        "2026-12-31",
+    ],
+];
+
+/// The writing forms the unmarked run of [`every_writing_form_refuses_and_runs_without_the_mark`]
+/// leaves out: a maintenance pass, smoke or model step would update this machine's engine CLIs and
+/// ask the vendors' model lists, a panel would seat this machine's reviewers, and a detached
+/// consultation would outlive the test.
+fn runs_unmarked_here(args: &[&str]) -> bool {
+    !(args[0] == "maintain" || args.contains(&"--panel") || args.contains(&"--detach"))
+}
+
+/// (0.2.16, F04) The reading forms a child still runs: the CLI forms of the tools the MCP server
+/// offers a child, the short list of local status reads, and `doctor` (it keeps its own hands off).
+const READING_FORMS: &[&[&str]] = &[
+    &["providers", "--no-network"],
+    &["consult", "--task", "t", "--status"],
+    &["consult", "--explain", "coordinate"],
+    &[
+        "consult",
+        "--task",
+        "t",
+        "--dry-run",
+        "--prompt",
+        "x",
+        "--provider",
+        "nope",
+        "--model",
+        "m",
+    ],
+    &["findings", "--task", "t", "--list"],
+    &["findings", "--task", "t", "--stats"],
+    &["scoreboard"],
+    &["telemetry", "status"],
+    &["index", "stats"],
+    &["index", "query", "anything"],
+    &["index", "peers"],
+    &["router", "explain", "--purpose", "diff-review"],
+    &["router", "replay", "--task", "t"],
+    &["work", "--task", "t", "--status"],
+    &["maintain"],
+    &["budget", "show"],
+    &["branches"],
+    &["doctor"],
 ];
 
 /// Assert one refusal of the guard: exit 1, ONE stderr line naming `reason`, nothing on stdout.
@@ -162,11 +298,52 @@ fn assert_refused(args: &[&str], got: &(i32, String, String), reason: &str) {
     assert!(out.trim().is_empty(), "{args:?}: {out}");
 }
 
-// A reviewer child, a worker child, a child without a role and one with an unknown role: every
-// command that starts runs, commits or edits manifests refuses at once, and nothing is written.
+/// The switches every run of the writing forms carries, so that a guard that let one through would
+/// still reach nothing: the release check reads an offline list (test mode), events go to a closed
+/// local port.
+const SEALED: &[(&str, &str)] = &[
+    ("CODEX_CONSULT_TEST_MODE", "1"),
+    ("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T"),
+];
+
+/// `envs` after [`SEALED`].
+fn sealed<'a>(envs: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    let mut all = SEALED.to_vec();
+    all.extend_from_slice(envs);
+    all
+}
+
+/// Whether a git config key is set in `repo`.
+fn git_config(repo: &Path, key: &str) -> String {
+    Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["config", "--get", key])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// The entries of `dir` (none when it does not exist).
+fn entries(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// (0.2.16, F04) A reviewer child, a worker child, a child without a role and one with an unknown
+// role: EVERY writing form of the guard's table refuses at once - also into a `.c3/` that is already
+// there - and nothing is written: no project state, no commit, no branch record, nothing under the
+// codex home (no budget snapshot, no update cache, no telemetry, no priors).
 #[test]
 fn run_commands_refuse_inside_a_reviewer_or_worker_child() {
     let f = Fixture::new("refuse");
+    git(&f.repo, &["branch", "feature"]);
+    std::fs::create_dir_all(f.repo.join(".c3")).unwrap();
     let head = git(&f.repo, &["rev-parse", "HEAD"]);
     for (role, named) in [
         (None, "reviewer"),
@@ -178,54 +355,95 @@ fn run_commands_refuse_inside_a_reviewer_or_worker_child() {
         if let Some(r) = role {
             envs.push(("C3_CHILD_ROLE", r));
         }
-        for args in REFUSED {
-            let got = f.c3(&f.repo, args, &envs);
+        for args in WRITING_FORMS {
+            let got = f.c3(&f.repo, args, &sealed(&envs));
             assert_refused(args, &got, &format!("C3_CHILD is set, role {named}"));
         }
     }
-    assert!(!f.repo.join(".c3").exists(), "a refused command wrote .c3/");
+    assert_eq!(
+        entries(&f.repo.join(".c3")),
+        Vec::<String>::new(),
+        "a refused command wrote into .c3/"
+    );
     assert!(
         !f.repo.join(".collab").exists(),
         "a refused command wrote .collab/"
     );
+    assert!(!f.repo.join("p.md").exists(), "a refused pack wrote");
     assert_eq!(
         git(&f.repo, &["rev-parse", "HEAD"]),
         head,
         "a commit was made"
     );
+    assert_eq!(git_config(&f.repo, "branch.feature.description"), "");
+    assert_eq!(git_config(&f.repo, "c3.defaultBranch"), "");
+    assert_eq!(
+        entries(&f.home),
+        Vec::<String>::new(),
+        "a refused command wrote under the codex home"
+    );
 }
 
-// The read-only forms still run inside a child: the skills (`--explain`), the detached-run listing
-// (`--status`), the work listing, the plan of a dry run and the maintenance report.
+// (0.2.16, F04) The same table inside a throwaway reviewer worktree with the mark UNSET refuses
+// naming the worktree and writes nothing; without the mark in an ordinary checkout no form is
+// refused (the forms that would reach this machine's engines or outlive the test are left out of
+// that run, see `runs_unmarked_here`) - and the controls show that they do write there.
+#[test]
+fn every_writing_form_refuses_and_runs_without_the_mark() {
+    let f = Fixture::new("writers");
+    git(&f.repo, &["branch", "feature"]);
+    let throwaway = add_worktree(&f, "c3-kimi-wt-0123456789abcdef0123456789abcdef");
+    let head = git(&f.repo, &["rev-parse", "HEAD"]);
+    for args in WRITING_FORMS {
+        let got = f.c3(&throwaway, args, &sealed(&[]));
+        assert_refused(
+            args,
+            &got,
+            "the working directory is inside the throwaway reviewer worktree",
+        );
+    }
+    assert!(!throwaway.join(".c3").exists());
+    assert!(!throwaway.join(".collab").exists());
+    assert_eq!(git(&f.repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git_config(&f.repo, "branch.feature.description"), "");
+    assert_eq!(entries(&f.home), Vec::<String>::new());
+
+    for args in WRITING_FORMS.iter().filter(|a| runs_unmarked_here(a)) {
+        let (_c, out, err) = f.c3(&f.repo, args, &sealed(&[]));
+        assert!(
+            !err.contains("refused inside a C3 child")
+                && !out.contains("refused inside a C3 child"),
+            "{args:?}: {out}\n{err}"
+        );
+    }
+    assert!(
+        !entries(&f.repo.join(".c3").join("snapshots")).is_empty(),
+        "the snapshot outside a child wrote nothing"
+    );
+    assert!(
+        f.home.join("c3-budget").join("p.json").is_file(),
+        "budget set outside a child wrote no snapshot"
+    );
+}
+
+// (0.2.16, F04) The reading forms still run inside a child - the CLI forms of the child MCP tools,
+// the local status reads and `doctor` - and write no project state.
 #[test]
 fn read_only_forms_run_inside_a_child() {
     let f = Fixture::new("readonly");
-    let child = [("C3_CHILD", "1"), ("C3_CHILD_ROLE", "reviewer")];
-    let (code, out, err) = f.c3(&f.repo, &["consult", "--explain", "coordinate"], &child);
-    assert_eq!(code, 0, "{out}\n{err}");
-    assert!(!out.trim().is_empty());
-    for args in [
-        &["consult", "--task", "t", "--status"][..],
-        &["work", "--task", "t", "--status"][..],
-        &["maintain"][..],
-        &[
-            "consult",
-            "--task",
-            "t",
-            "--dry-run",
-            "--prompt",
-            "x",
-            "--provider",
-            "nope",
-            "--model",
-            "m",
-        ][..],
-    ] {
-        let (_code, out, err) = f.c3(&f.repo, args, &child);
-        assert!(
-            !err.contains(GUARD) && !out.contains(GUARD),
-            "{args:?} was refused: {out}\n{err}"
-        );
+    for role in ["reviewer", "worker"] {
+        let child = [("C3_CHILD", "1"), ("C3_CHILD_ROLE", role)];
+        let (code, out, err) = f.c3(&f.repo, &["consult", "--explain", "coordinate"], &child);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(!out.trim().is_empty());
+        for args in READING_FORMS {
+            let (_code, out, err) = f.c3(&f.repo, args, &sealed(&child));
+            assert!(
+                !err.contains("refused inside a C3 child")
+                    && !out.contains("refused inside a C3 child"),
+                "{args:?} was refused: {out}\n{err}"
+            );
+        }
     }
     assert!(!f.repo.join(".c3").exists());
 }
@@ -361,77 +579,6 @@ fn pin_agent(dir: &Path) -> PathBuf {
     let p = agents.join("opus-worker.md");
     std::fs::write(&p, PINNED_AGENT).unwrap();
     p
-}
-
-// (0.2.16, F02-1) The other commands that write project state or install refuse inside a reviewer
-// or worker child: a findings move or rating, a snapshot (also into a `.c3/` that already exists),
-// `update --apply`, `init` and the index's writing actions. Their reading forms still run there, and
-// without the mark every one of them runs as before.
-#[test]
-fn every_writing_command_refuses_inside_a_child_and_runs_without_the_mark() {
-    let f = Fixture::new("writers");
-    let writers: &[&[&str]] = &[
-        &[
-            "findings", "--task", "t", "--id", "F01-1", "--status", "rejected", "--note", "x",
-        ],
-        &["findings", "--task", "t", "--rate", "1", "--useful", "yes"],
-        &["snapshot"],
-        &["update", "--apply"],
-        &["init"],
-        &["index", "build"],
-        &["index", "rebuild"],
-        &["index", "embed"],
-    ];
-    // a `.c3/` that is already there: a child may not write into it either
-    std::fs::create_dir_all(f.repo.join(".c3")).unwrap();
-    let before: Vec<_> = std::fs::read_dir(f.repo.join(".c3")).unwrap().collect();
-    assert!(before.is_empty());
-    let offline = [("CODEX_CONSULT_TEST_MODE", "1")];
-    for role in ["worker", "reviewer"] {
-        for args in writers {
-            let got = f.c3(
-                &f.repo,
-                args,
-                &[("C3_CHILD", "1"), ("C3_CHILD_ROLE", role), offline[0]],
-            );
-            assert_refused(args, &got, &format!("C3_CHILD is set, role {role}"));
-        }
-    }
-    assert_eq!(
-        std::fs::read_dir(f.repo.join(".c3")).unwrap().count(),
-        0,
-        "a refused command wrote into .c3/"
-    );
-    assert!(!f.repo.join(".collab").exists());
-    // the reading forms stay
-    for args in [
-        &["findings", "--task", "t", "--list"][..],
-        &["findings", "--task", "t", "--stats"][..],
-        &["update"][..],
-        &["index", "stats"][..],
-        &["index", "query", "anything"][..],
-    ] {
-        let (_c, out, err) = f.c3(&f.repo, args, &[("C3_CHILD", "1"), offline[0]]);
-        assert!(
-            !err.contains(GUARD) && !out.contains(GUARD),
-            "{args:?} was refused: {out}\n{err}"
-        );
-    }
-    // without the mark nothing is refused (the update reads an offline release list in test mode)
-    for args in writers {
-        let (_c, out, err) = f.c3(&f.repo, args, &offline);
-        assert!(
-            !err.contains("refused inside a C3 child")
-                && !out.contains("refused inside a C3 child"),
-            "{args:?}: {out}\n{err}"
-        );
-    }
-    assert!(
-        std::fs::read_dir(f.repo.join(".c3").join("snapshots"))
-            .map(|d| d.count() > 0)
-            .unwrap_or(false),
-        "the snapshot outside a child wrote nothing"
-    );
 }
 
 // (0.2.16, F02-2) Inside a throwaway reviewer worktree the commands that repair, record or report on
@@ -579,5 +726,162 @@ fn a_status_query_in_a_child_refreshes_no_priors() {
     assert!(
         priors.join("priors.meta.json").is_file(),
         "the control run refreshed nothing - the check above proves nothing: {out}\n{err}"
+    );
+}
+
+/// A task `t` under `<dir>/.collab/` with one consultation and one rating of it that carries no
+/// `telemetry_sent` - what `c3 telemetry --backfill-ratings` spools and then marks as sent.
+fn unsent_rating(dir: &Path) -> PathBuf {
+    let task = dir.join(".collab").join("t");
+    std::fs::create_dir_all(&task).unwrap();
+    std::fs::write(
+        task.join("sessions.json"),
+        r#"{"task_id":"t","codex":{"consults":[{"n":1,"when":"2026-12-01T10:00:00Z","purpose":"diff-review","consult_id":"c-1","lineage":"openai"}]}}"#,
+    )
+    .unwrap();
+    let findings = task.join("findings.json");
+    std::fs::write(
+        &findings,
+        r#"{"task_id":"t","findings":[],"ratings":[{"n":1,"consult_id":"c-1","useful":"yes","when":"2026-12-01T11:00:00Z"}]}"#,
+    )
+    .unwrap();
+    findings
+}
+
+// (0.2.16, F04-1, Grok's RC1) `c3 telemetry --backfill-ratings` with telemetry on and an unsent
+// rating writes no `telemetry_sent` and spools nothing inside a reviewer or worker child or a
+// throwaway reviewer worktree (mark unset); outside a child the same run marks the rating - the
+// control.
+#[test]
+fn a_backfill_in_a_child_writes_no_telemetry_sent() {
+    let f = Fixture::new("backfill");
+    let throwaway = add_worktree(&f, "c3-kimi-wt-abcdefabcdefabcdefabcdefabcdef01");
+    let in_repo = unsent_rating(&f.repo);
+    let in_worktree = unsent_rating(&throwaway);
+    let before = std::fs::read(&in_repo).unwrap();
+    let telemetry = f.home.join("c3").join("telemetry");
+    let on = [
+        ("CODEX_CONSULT_TELEMETRY", "on"),
+        ("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T"),
+    ];
+    let args = ["telemetry", "--backfill-ratings"];
+    for role in ["worker", "reviewer"] {
+        let mut envs = on.to_vec();
+        envs.extend([("C3_CHILD", "1"), ("C3_CHILD_ROLE", role)]);
+        let got = f.c3(&f.repo, &args, &envs);
+        assert_refused(&args, &got, &format!("C3_CHILD is set, role {role}"));
+        assert_eq!(std::fs::read(&in_repo).unwrap(), before, "{role}");
+    }
+    let got = f.c3(&throwaway, &args, &on);
+    assert_refused(
+        &args,
+        &got,
+        "the working directory is inside the throwaway reviewer worktree",
+    );
+    assert_eq!(std::fs::read(&in_worktree).unwrap(), before);
+    assert!(
+        !telemetry.exists(),
+        "a refused backfill spooled: {:?}",
+        entries(&telemetry)
+    );
+    // the control: outside a child the rating is spooled and marked
+    let (code, out, err) = f.c3(&f.repo, &args, &on);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(
+        std::fs::read_to_string(&in_repo)
+            .unwrap()
+            .contains("\"telemetry_sent\""),
+        "the control backfill marked nothing - the checks above prove nothing: {out}\n{err}"
+    );
+}
+
+// (0.2.16, F04-2) `c3 budget set` inside a reviewer or worker child writes no snapshot under the
+// codex home; `budget show` still runs there; outside a child the snapshot is written.
+#[test]
+fn budget_set_in_a_child_writes_no_snapshot() {
+    let f = Fixture::new("budget");
+    let snapshots = f.home.join("c3-budget");
+    let args = [
+        "budget",
+        "set",
+        "p",
+        "--used",
+        "10%",
+        "--resets",
+        "2026-12-31",
+    ];
+    for role in ["worker", "reviewer"] {
+        let got = f.c3(
+            &f.repo,
+            &args,
+            &[("C3_CHILD", "1"), ("C3_CHILD_ROLE", role)],
+        );
+        assert_refused(&args, &got, &format!("C3_CHILD is set, role {role}"));
+        assert!(!snapshots.exists(), "{role}: {:?}", entries(&snapshots));
+    }
+    let (code, out, err) = f.c3(&f.repo, &["budget", "show"], &[("C3_CHILD", "1")]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let (code, out, err) = f.c3(&f.repo, &args, &[]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(snapshots.join("p.json").is_file(), "{out}");
+}
+
+// (0.2.16, F04-3, Grok's RC2) A host hook started in the MAIN checkout with the mark unset, whose
+// event names a throwaway reviewer worktree (or a folder below it) as its `cwd`, decides after
+// entering that workspace: the JSON hosts answer `{}`, the plain-text hosts print nothing, and the
+// update check writes no cache. The same event naming the operator's own worktree gets the
+// coordinator lines and refreshes the cache - the control.
+#[test]
+fn a_hook_whose_event_names_a_throwaway_worktree_stays_silent() {
+    let f = Fixture::new("hookcwd");
+    let throwaway = add_worktree(&f, "c3-kimi-wt-00112233445566778899aabbccddeeff");
+    let by_hand = add_worktree(&f, "y");
+    let cache = f.home.join("c3").join("update-check.json");
+    // the release check on, against an offline list (test mode): a check writes the cache
+    let check_on = [("C3_UPDATE_CHECK", "on"), ("CODEX_CONSULT_TEST_MODE", "1")];
+    let event = |dir: &Path| {
+        serde_json::json!({
+            "hook_event_name": "SessionStart",
+            "session_id": "s",
+            "source": "startup",
+            "cwd": dir.to_string_lossy(),
+        })
+        .to_string()
+    };
+    let hosts = [
+        ("codex", "{}"),
+        ("kimi-code", "{}"),
+        ("antigravity", "{}"),
+        ("zcode", "{}"),
+        ("grok", "{}"),
+        ("vibe", "{}"),
+        ("qwen-code", ""),
+        ("mcode", ""),
+    ];
+    for dir in [throwaway.clone(), throwaway.join("sub")] {
+        let payload = event(&dir);
+        for (host, silent) in hosts {
+            let (code, out, err) = f.c3_stdin(
+                &f.repo,
+                &["hook", "--host", host],
+                &check_on,
+                Some(payload.as_bytes()),
+            );
+            assert_eq!(code, 0, "{host}: {err}");
+            assert_eq!(out.trim(), silent, "{host} printed for {}", dir.display());
+            assert!(!cache.exists(), "{host} wrote the update cache");
+        }
+    }
+    let (code, out, err) = f.c3_stdin(
+        &f.repo,
+        &["hook", "--host", "codex"],
+        &check_on,
+        Some(event(&by_hand).as_bytes()),
+    );
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("c3:coordinate"), "{out}");
+    assert!(
+        cache.is_file(),
+        "the control hook wrote no update cache - the checks above prove nothing: {out}"
     );
 }

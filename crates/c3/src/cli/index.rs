@@ -23,6 +23,22 @@ pub struct IndexArgs {
     pub action: Action,
 }
 
+impl IndexArgs {
+    /// (0.2.16, F04) This action inside a child ([`super::ChildGate`]): `query` and `stats` are the
+    /// MCP server's `c3_index_query` / `c3_index_stats`, `peers` a local read; `build`, `rebuild`
+    /// and `embed` write the store and are refused as `c3 index`. The binary and `run` both ask it.
+    pub fn child_gate(&self) -> super::ChildGate {
+        match self.action {
+            Action::Query(_) => super::ChildGate::Mcp("c3_index_query"),
+            Action::Stats(_) => super::ChildGate::Mcp("c3_index_stats"),
+            Action::Peers(_) => super::ChildGate::LocalRead,
+            Action::Build(_) | Action::Rebuild(_) | Action::Embed(_) => {
+                super::ChildGate::Refused("c3 index")
+            }
+        }
+    }
+}
+
 #[derive(Subcommand, Debug)]
 pub enum Action {
     /// Discover, extract and upsert entities and relations (incremental by file hash).
@@ -203,14 +219,10 @@ pub fn run(args: IndexArgs) -> i32 {
 fn run_inner(args: IndexArgs) -> i32 {
     // (0.2.16, F02-1) the writing actions (`build`, `rebuild`, `embed`) are refused inside a
     // reviewer or worker child or a throwaway reviewer worktree; `query`, `stats` and `peers` read
-    // (a query opens the store read-only and never builds it)
-    if matches!(
-        args.action,
-        Action::Build(_) | Action::Rebuild(_) | Action::Embed(_)
-    ) {
-        if let Some(code) = super::refuse_in_child("c3 index") {
-            return code;
-        }
+    // (a query opens the store read-only and never builds it). (F04) The same predicate the binary
+    // checks before the dispatch.
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
     }
     match args.action {
         Action::Build(a) => build(a, false),

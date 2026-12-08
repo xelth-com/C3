@@ -56,7 +56,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T20:16:16+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "budget_key/credential_key group plan-less entries by source@keyvar and plan_windows_and_failure derives the same slug; the RC3 test proves the block end-to-end. Narrow remainder for the native kimi engine filed as new finding #2 (its credential is OAuth, not KIMI_API_KEY).",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -114,7 +121,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T20:16:16+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "coordinator_lab_in resolves a bare label through the roster (zai -\u003e zhipu, tested, case-insensitive). Corner case with inactive entries under the label filed as new finding #1.",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -177,7 +191,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T20:16:16+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Only MISTRAL_API_KEY and VIBE_HOME are inherited (vibe.rs:69); the VIBE_ prefix pass is gone and tests assert other VIBE_* names are dropped; forced env unchanged and applied after the scrub.",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -235,7 +256,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T20:16:16+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Split at the last completed read (vibe.rs:723); fixture and tests cover trailing todo/failed/cancelled effects and the cut-stream in-flight case. Residual narration-keeping noted as finding #3.",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -290,10 +318,26 @@
                                              "evidence":  "",
                                              "base_commit":  "661944b0044dd630e4ef73e62c2dccda5146fdf9",
                                              "tree_sha256":  "823769a5a4226c80397ef75bf218b36ad805decf46c8fe34d097db99c52a7746"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T20:21:40+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "Remedy chosen: a doctor [warn] line and --json test_mode. The stand-in reviewer (Kimi, handoff 06) notes c3 providers and consult output stay silent - on purpose: the parity harness runs them in test mode and compares the output. Remainder recorded in TECH_DEBT.",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "561711f4de5d7abc89c7c999958ebb1a82c584a15c306561356f698ccc1b2069"
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-08T20:16:16+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Narrowed: c3 doctor now prints the [warn] line and --json test_mode (doctor.rs:302,313-317), but c3 providers and consult output still say nothing, so the finding\u0027s own verify (providers under a leaked CODEX_CONSULT_TEST_MODE) still shows a silent cache-only mode.",
+                                                     "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                                     "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                                 }
                                              ]
                      },
                      {
@@ -358,6 +402,221 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  260
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  271
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  421
+                                           }
+                                       ],
+                         "claim":  "roster_label_lab counts INACTIVE roster entries when deriving the coordinator\u0027s lab from a bare provider label, while every selection surface ignores them (Roster::active_entries); one inactive entry under the label with a different or unknown lab vetoes the lookup, so the coordinator-lab rule silently reverts to the host\u0027s lab - the wrong lab F02-2 was about.",
+                         "trigger":  "CODEX_CONSULT_COORDINATOR names provider `zai`; the roster has an active zai/glm-5.3 entry and an entry the operator marked inactive (`ext.c3.inactive`) under the same label whose lab differs (declared other lab, other vendor model, or unknown model -\u003e Singleton lineage).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:254-277",
+                                              "observation":  "roster_label_lab filters only by provider label; any member with empty lab, Singleton source, or a disagreeing lab returns \"\" with no e.inactive check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster.rs:175-179",
+                                              "observation":  "active_entries() is documented as the choke point for every selecting surface; inactive entries stay in `entries`, which all four coordinator_lab_in call sites pass (panel/run.rs:421, cli/router.rs:304, providers.rs:372, consult/orchestrate/mod.rs:1828)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1689-1740",
+                                              "observation":  "the new test covers two-lab and unknown-lab vetoes but never an inactive entry."
+                                          }
+                                      ],
+                         "verification":  "Add the RC1 unit case (active zai entry + inactive zai entry with lab \"moonshot\") and observe coordinator_lab_in return the host lab instead of \"zhipu\".",
+                         "remedy":  "Skip entries with `e.inactive` in roster_label_lab (or pass active entries at the call sites), matching the selection surfaces.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-kimi-delta-review-standin.md",
+                                        "thread":  "session_a5178d53-0119-4d03-baa9-3dbfe6a664c0",
+                                        "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                        "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T20:16:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T20:21:38+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "roster_label_lab asks the ACTIVE entries first (a retired entry no longer vetoes); a label only inactive entries carry is still resolved from them. Test extended: a retired zai entry with another lab, and a label \u0027retired\u0027. cargo test -p c3 --lib panel:: 70 passed.",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "561711f4de5d7abc89c7c999958ebb1a82c584a15c306561356f698ccc1b2069"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  481
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/budget/mod.rs",
+                                               "line":  959
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/kimi.rs",
+                                               "line":  23
+                                           }
+                                       ],
+                         "claim":  "A plan-less native kimi engine entry is now grouped `kimi@KIMI_API_KEY` and judged by the window read with the KIMI_API_KEY environment variable, but the kimi engine\u0027s credential is the managed OAuth sign-in; when the two name different accounts the reviewer is blocked by a window that is not its credential\u0027s, and with the variable unset it is never judged at all (fail-open, so F02-1 stays open for kimi).",
+                         "trigger":  "KIMI_API_KEY is exported (old or second account) while the kimi CLI is OAuth-signed into another account whose 5h window is spent - or the reverse: OAuth account spent, KIMI_API_KEY unset, the kimi reviewer stays available.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/budget/mod.rs:480-484,953-972",
+                                              "observation":  "credential_key and kimi_windows both resolve the token to the endpoint env_key else KIMI_API_KEY; the fetch sends env_token(KIMI_API_KEY) to api.kimi.ai/usages."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/kimi.rs:22-26,424-428",
+                                              "observation":  "the engine documents the billing route as a managed oauth sign-in with no per-token API-key route; precheck has no key handling."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/budget/mod.rs:1884-1888",
+                                              "observation":  "fetch returning None (variable unset) yields no windows, so the OAuth-only machine keeps the pre-fix fail-open behavior."
+                                          }
+                                      ],
+                         "verification":  "RC2: seed a cached kimi@KIMI_API_KEY 100% window with KIMI_API_KEY set and a plan-less native kimi roster entry; check whether c3 providers reports it unavailable.",
+                         "remedy":  "Either read the kimi window with the credential the CLI actually uses (e.g. the CLI\u0027s own usage probe), or exempt the native kimi engine from credential_key (keep \"\") until such a read exists, so an unrelated key never judges it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-kimi-delta-review-standin.md",
+                                        "thread":  "session_a5178d53-0119-4d03-baa9-3dbfe6a664c0",
+                                        "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                        "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T20:16:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T20:21:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "coordinator",
+                                             "note":  "Valid in principle, not changed in 0.2.16: the kimi source reads the window with KIMI_API_KEY while the native kimi engine signs in with OAuth. The same already holds for a native kimi entry WITH plan \u0027kimi\u0027 since 0.2.15, so exempting only the plan-less one would be inconsistent. Recorded in TECH_DEBT: read the kimi window with the credential the CLI uses.",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "561711f4de5d7abc89c7c999958ebb1a82c584a15c306561356f698ccc1b2069"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  723
+                                           }
+                                       ],
+                         "claim":  "With the split at the last completed read, committed narration emitted AFTER that read and BEFORE a trailing non-read effect (todo, discovery) is now kept in the reply; the old split at the last effect dropped it. A structured consultation then gets narration-prefixed JSON (structured=false) and pays a format-repair turn.",
+                         "trigger":  "Stream: completed read -\u003e assistant \"Let me double-check. \" -\u003e completed todo effect -\u003e assistant final JSON; reply becomes \"Let me double-check. {json}\".",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:723-745,1031-1044",
+                                              "observation":  "final_text concatenates every kept message after the last completed read; structured is set only when the trimmed reply starts with \u0027{\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/fixtures/vibe_trailing_effect.events.jsonl",
+                                              "observation":  "the fixture\u0027s narration precedes the read, so this ordering is not exercised."
+                                          }
+                                      ],
+                         "verification":  "Feed read_vibe_events a stream of completed read -\u003e narration message -\u003e completed todo -\u003e JSON message and inspect final_text.",
+                         "remedy":  "Accept as the cost of the F02-4 fix, or strip a leading non-JSON prefix when the tail parses as the reply object; at minimum record the limit next to the existing no-completed-read note.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-kimi-delta-review-standin.md",
+                                        "thread":  "session_a5178d53-0119-4d03-baa9-3dbfe6a664c0",
+                                        "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                        "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T20:16:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "dbd45880b19fd6b9ec6704bdf776211efbb800d39b25e6f2c9f1a7026137b24f"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T20:21:40+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "The mirror of the F02-4 fix: narration between the last completed read and a trailing bookkeeping call stays in the reply and can cost one format-repair turn. Recorded in TECH_DEBT next to the no-completed-read limit.",
+                                             "evidence":  "",
+                                             "base_commit":  "69759aa844de323dcd06d0f537e5701e334c23a4",
+                                             "tree_sha256":  "561711f4de5d7abc89c7c999958ebb1a82c584a15c306561356f698ccc1b2069"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -383,6 +642,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1796750848
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "2202fa94-9f53-4e03-a202-6b4a72170f30",
+                        "lineage":  "kimi :: kimi-code/kimi-for-coding [kimi]",
+                        "provider":  "kimi",
+                        "model":  "kimi-code/kimi-for-coding",
+                        "engine":  "kimi",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T20:08:55+01:00",
+                        "useful":  "yes",
+                        "note":  "Stand-in for Muse (out on quota until 2026-12-14): confirmed F02-1..F02-4 closed, found a real corner of the F02-2 fix (inactive entries, fixed) and the kimi OAuth-vs-key mismatch (recorded).",
+                        "when":  "2026-12-08T20:21:41+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796757701
                     }
                 ]
 }

@@ -18,16 +18,30 @@ pub struct UpdateArgs {
     pub apply: bool,
 }
 
+impl UpdateArgs {
+    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): both are refused - `--apply`
+    /// installs (`c3 update --apply`), and the check (`c3 update`) asks GitHub and writes the
+    /// update cache the SessionStart hook reads; the child MCP set offers neither. The binary and
+    /// [`run`] both ask it.
+    pub fn child_gate(&self) -> super::ChildGate {
+        if self.apply {
+            super::ChildGate::Refused("c3 update --apply")
+        } else {
+            super::ChildGate::Refused("c3 update")
+        }
+    }
+}
+
 /// Run `c3 update`. `--apply` installs (exit 0/1); otherwise report (exit 0 up to date, 3 an
 /// update exists, 1 on a fetch failure).
 pub fn run(args: UpdateArgs) -> i32 {
     let now = Utc::now();
+    // (0.2.16, F02-1) installing is refused inside a reviewer or worker child (or a throwaway
+    // reviewer worktree); (F04) so is the check, which writes the update cache
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
+    }
     if args.apply {
-        // (0.2.16, F02-1) installing is refused inside a reviewer or worker child (or a throwaway
-        // reviewer worktree); the check report stays
-        if let Some(code) = super::refuse_in_child("c3 update --apply") {
-            return code;
-        }
         update::run_apply(now)
     } else {
         update::run_check_report(now)

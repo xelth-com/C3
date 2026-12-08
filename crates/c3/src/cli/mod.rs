@@ -26,14 +26,48 @@ pub mod telemetry;
 pub mod update;
 pub mod work;
 
-/// (0.2.16, W1-2) The run guard at the top of `c3 consult`, `c3 work`, `c3 finish`, `c3 fail`,
-/// `c3 manifest` and `c3 maintain --run`: inside a reviewer or worker child C3 started, or with the
-/// working directory in a throwaway reviewer worktree ([`crate::engines::run_refusal`]), it prints
-/// the one refusal line naming the reason on stderr and returns the exit code (1, the code of
-/// every refusal of these commands); `None` lets the command run. The read-only forms are exempted
-/// by their callers before they call it.
-pub(crate) fn refuse_in_child(tool: &str) -> Option<i32> {
+/// (0.2.16, W1-2) The run guard: inside a reviewer or worker child C3 started, or with the working
+/// directory in a throwaway reviewer worktree ([`crate::engines::run_refusal`]; C3's own
+/// maintenance role passes), it prints the one refusal line naming the reason on stderr and returns
+/// the exit code (1, the code of every refusal of these commands); `None` lets the command run.
+/// (0.2.16, F04) The binary calls it before the dispatch for every form [`ChildGate`] calls
+/// writing; the commands keep their own call too (the same line), so a form is refused whichever
+/// layer sees it first. The reading forms are exempted by their callers before they call it.
+pub fn refuse_in_child(tool: &str) -> Option<i32> {
     let reason = crate::engines::run_refusal()?;
     eprintln!("{}", crate::engines::run_refusal_line(tool, &reason));
     Some(1)
+}
+
+/// (0.2.16, F04) What the run guard does with one parsed `c3` command inside a reviewer or worker
+/// child, or inside a throwaway reviewer worktree. The rule is deny by default: a child runs only
+/// the reading forms the MCP server also offers a child ([`crate::mcp::CHILD_READ_ONLY_TOOLS`]) and
+/// a short list of local status reads that write nothing and send nothing; every other form is
+/// refused before it starts. The binary classifies every command (`child_gate` in `c3-cli`, a match
+/// with no catch-all arm, so a new command does not build until it is classified); a command with
+/// both reading and writing forms owns its predicate (`child_gate` next to its `Args`), which the
+/// binary and the command's own check both call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChildGate {
+    /// A reading form the MCP server also offers a child: that tool's name.
+    Mcp(&'static str),
+    /// A local status read the child MCP set does not offer: it writes nothing and sends nothing.
+    LocalRead,
+    /// The command keeps its own hands off inside a child: the hook prints nothing, `doctor`
+    /// repairs nothing, the MCP server offers only the reduced tool set.
+    SelfHandled,
+    /// Writes, sends or starts something: refused, the refusal line naming this tool.
+    Refused(&'static str),
+}
+
+impl ChildGate {
+    /// Refuse a writing form inside a child ([`refuse_in_child`]): `Some(exit code)` after the
+    /// refusal line; `None` lets the form run (a reading form always, a writing one outside a
+    /// child).
+    pub fn refuse(self) -> Option<i32> {
+        match self {
+            ChildGate::Refused(tool) => refuse_in_child(tool),
+            ChildGate::Mcp(_) | ChildGate::LocalRead | ChildGate::SelfHandled => None,
+        }
+    }
 }

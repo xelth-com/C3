@@ -546,14 +546,41 @@ fn message_around_pointer(
     pointer: &str,
     source: &str,
     waiting_rule: &str,
-) -> Result<String, String> {
-    if let Some(dir) = cwd {
-        std::env::set_current_dir(dir)
-            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
-    }
+) -> Result<String, HookStop> {
+    enter_event_workspace(cwd)?;
     let mut lines = collect_lines_with_pointer(collab_dir, pointer, source);
     lines.push(waiting_rule.to_string());
     Ok(lines.join("\n"))
+}
+
+/// (0.2.16, F04-3) Why a host hook that reads an event prints no message: the event's workspace
+/// is one a child keeps its hands off ([`crate::engines::child_or_reviewer_worktree`]) - the hook
+/// answers as it does inside a child - or the check failed (the reason goes into the one
+/// `c3: hook check failed` line).
+enum HookStop {
+    HandsOff,
+    Failed(String),
+}
+
+impl From<String> for HookStop {
+    fn from(reason: String) -> Self {
+        HookStop::Failed(reason)
+    }
+}
+
+/// (0.2.16, F04-3) Enter the event's workspace, when it names one, and only then decide hands-off:
+/// a hook started in the main checkout whose event names a throwaway reviewer worktree (or a
+/// folder below one) stays as silent as one started inside it. Nothing is printed or written
+/// before this - the hooks check the process's own directory first as well.
+fn enter_event_workspace(dir: Option<&str>) -> Result<(), HookStop> {
+    if let Some(dir) = dir {
+        std::env::set_current_dir(dir)
+            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+    }
+    if crate::engines::child_or_reviewer_worktree().is_some() {
+        return Err(HookStop::HandsOff);
+    }
+    Ok(())
 }
 
 fn json_hook_message(
@@ -563,7 +590,7 @@ fn json_hook_message(
     source: &str,
     waiting_rule: &str,
     skill_name: &str,
-) -> Result<String, String> {
+) -> Result<String, HookStop> {
     message_around_pointer(
         collab_dir,
         cwd,
@@ -573,26 +600,34 @@ fn json_hook_message(
     )
 }
 
-fn hook_stdin_object() -> Result<HookEvent, String> {
+fn hook_stdin_object() -> Result<HookEvent, HookStop> {
     let obj = read_hook_object()?;
-    if let Some(dir) = extract_hook_cwd(&obj)? {
-        std::env::set_current_dir(&dir)
-            .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
-    }
+    let dir = extract_hook_cwd(&obj)?;
+    enter_event_workspace(dir.as_deref())?;
     Ok(obj)
 }
 
 fn run_json_hook(
     format: fn(&str) -> String,
-    collect: impl FnOnce(&HookEvent) -> Result<String, String>,
+    collect: impl FnOnce(&HookEvent) -> Result<String, HookStop>,
 ) -> i32 {
     if crate::engines::child_or_reviewer_worktree().is_some() {
         println!("{{}}");
         return 0;
     }
-    let message = read_hook_object()
+    let message = match read_hook_object()
+        .map_err(HookStop::from)
         .and_then(|event| collect(&event))
-        .unwrap_or_else(|reason| format!("c3: hook check failed - {}", one_line(&reason)));
+    {
+        Ok(message) => message,
+        Err(HookStop::HandsOff) => {
+            println!("{{}}");
+            return 0;
+        }
+        Err(HookStop::Failed(reason)) => {
+            format!("c3: hook check failed - {}", one_line(&reason))
+        }
+    };
     println!("{}", format(&message));
     0
 }
@@ -640,14 +675,15 @@ fn grok_hook_cwd(event: &HookEvent) -> Result<Option<String>, String> {
 }
 
 /// `c3 hook --host grok`. Inside a C3 child it prints `{}` and returns. Otherwise it reads
-/// bounded stdin, enters the workspace, appends the Grok waiting rule (on failure too) and
-/// prints one `systemMessage` line. Always exits 0.
+/// bounded stdin, enters the workspace (a throwaway reviewer worktree there: `{}` as well, 0.2.16
+/// F04-3), appends the Grok waiting rule (on failure too) and prints one `systemMessage` line.
+/// Always exits 0.
 fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
     if crate::engines::child_or_reviewer_worktree().is_some() {
         println!("{{}}");
         return 0;
     }
-    let message = (|| -> Result<String, String> {
+    let message = (|| -> Result<String, HookStop> {
         let event = read_hook_object()?;
         let cwd = grok_hook_cwd(&event)?;
         let source = grok_hook_source(&event).unwrap_or_else(|| cli_source.to_string());
@@ -661,7 +697,11 @@ fn run_grok(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
     })();
     let message = match message {
         Ok(text) => text,
-        Err(reason) => format!(
+        Err(HookStop::HandsOff) => {
+            println!("{{}}");
+            return 0;
+        }
+        Err(HookStop::Failed(reason)) => format!(
             "c3: hook check failed - {}\n{GROK_WAITING_RULE}",
             one_line(&reason)
         ),
@@ -695,7 +735,8 @@ fn vibe_hook_source(event: &HookEvent) -> Option<String> {
 }
 
 /// `c3 hook --host vibe`. Inside a C3 child it prints `{}` and returns. Otherwise it reads
-/// bounded stdin, enters the event's `cwd`, computes the startup lines with the `c3:coordinate`
+/// bounded stdin, enters the event's `cwd` (a throwaway reviewer worktree there: `{}` as well,
+/// 0.2.16 F04-3), computes the startup lines with the `c3:coordinate`
 /// skill (the R30 line only for a `compact` `--source` fallback - Vibe itself never sends one),
 /// appends the Vibe waiting rule (on failure too) and prints one `additional_context` JSON line.
 /// Always exits 0.
@@ -704,7 +745,7 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
         println!("{{}}");
         return 0;
     }
-    let message = (|| -> Result<String, String> {
+    let message = (|| -> Result<String, HookStop> {
         let event = read_hook_object()?;
         let source = vibe_hook_source(&event).unwrap_or_else(|| cli_source.to_string());
         message_around_pointer(
@@ -717,7 +758,11 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
     })();
     let message = match message {
         Ok(text) => text,
-        Err(reason) => format!(
+        Err(HookStop::HandsOff) => {
+            println!("{{}}");
+            return 0;
+        }
+        Err(HookStop::Failed(reason)) => format!(
             "c3: hook check failed - {}\n{VIBE_WAITING_RULE}",
             one_line(&reason)
         ),
@@ -730,13 +775,14 @@ fn run_vibe(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
 /// (a plain-text context event, as Claude Code's), so this prints the plain hook lines plus the
 /// Qwen waiting rule. Reads the hook input JSON (bounded, non-blocking), enters its `cwd`, and
 /// honours its `source` (the R30 re-hydration line after `/compress`), falling back to the CLI
-/// `--source` when the input carries none. Inside a C3 child it prints nothing; every failure
-/// prints one `c3: hook check failed` line and the waiting rule, and it always exits 0.
+/// `--source` when the input carries none. Inside a C3 child - or when the event's `cwd` is a
+/// throwaway reviewer worktree (0.2.16, F04-3) - it prints nothing; every failure prints one
+/// `c3: hook check failed` line and the waiting rule, and it always exits 0.
 fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
     if crate::engines::child_or_reviewer_worktree().is_some() {
         return 0;
     }
-    let res = (|| -> Result<Vec<String>, String> {
+    let res = (|| -> Result<Vec<String>, HookStop> {
         let obj = hook_stdin_object()?;
         let source = extract_hook_source(&obj).unwrap_or_else(|| cli_source.to_string());
         let mut lines = collect_lines(collab_dir, explain_command, &source, QWEN_COORDINATE_SKILL);
@@ -749,7 +795,8 @@ fn run_qwen(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
                 println!("{l}");
             }
         }
-        Err(reason) => {
+        Err(HookStop::HandsOff) => {}
+        Err(HookStop::Failed(reason)) => {
             println!("c3: hook check failed - {}", one_line(&reason));
             println!("{QWEN_WAITING_RULE}");
         }
@@ -765,13 +812,14 @@ const MCODE_COORDINATE_SKILL: &str = "c3:coordinate";
 /// MiniMax Code waiting rule. Reads the hook input JSON (bounded, non-blocking: `hook_event_name`,
 /// `session_id`, `cwd`, `source`), enters its `cwd`, and honours its `source` (only `compact` adds
 /// the R30 re-hydration line), falling back to the CLI `--source` when the input carries none.
-/// Inside a C3 child it prints nothing; every failure prints one `c3: hook check failed` line and
-/// the waiting rule, and it always exits 0.
+/// Inside a C3 child - or when the event's `cwd` is a throwaway reviewer worktree (0.2.16, F04-3) -
+/// it prints nothing; every failure prints one `c3: hook check failed` line and the waiting rule,
+/// and it always exits 0.
 fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
     if crate::engines::child_or_reviewer_worktree().is_some() {
         return 0;
     }
-    let res = (|| -> Result<Vec<String>, String> {
+    let res = (|| -> Result<Vec<String>, HookStop> {
         let obj = hook_stdin_object()?;
         let source = extract_hook_source(&obj).unwrap_or_else(|| cli_source.to_string());
         let mut lines = collect_lines(collab_dir, explain_command, &source, MCODE_COORDINATE_SKILL);
@@ -784,7 +832,8 @@ fn run_mcode(collab_dir: &str, explain_command: &str, cli_source: &str) -> i32 {
                 println!("{l}");
             }
         }
-        Err(reason) => {
+        Err(HookStop::HandsOff) => {}
+        Err(HookStop::Failed(reason)) => {
             println!("c3: hook check failed - {}", one_line(&reason));
             println!("{MCODE_WAITING_RULE}");
         }

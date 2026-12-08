@@ -256,11 +256,24 @@ fn roster_label_lab(label: &str, entries: &[RosterEntry]) -> String {
     if label.is_empty() {
         return String::new();
     }
-    let mut found = String::new();
-    for e in entries
-        .iter()
-        .filter(|e| e.provider.eq_ignore_ascii_case(label))
-    {
+    // (Kimi F06-1) the ACTIVE entries decide, as on every selecting surface: an entry the operator
+    // retired (`ext.c3.inactive`) must not veto the lab of the ones in use. A label that only
+    // inactive entries carry is still that plan's label, so they are asked when no active one has it
+    let named = |inactive: bool| {
+        agreed_lab(
+            entries
+                .iter()
+                .filter(|e| e.inactive == inactive && e.provider.eq_ignore_ascii_case(label)),
+        )
+    };
+    named(false).or_else(|| named(true)).unwrap_or_default()
+}
+
+/// The lab every entry of `named` has: `None` when `named` is empty, `Some("")` when their labs
+/// differ or one has no known lab (a lineage of its own).
+fn agreed_lab<'a>(named: impl Iterator<Item = &'a RosterEntry>) -> Option<String> {
+    let mut found: Option<String> = None;
+    for e in named {
         let engine = if e.engine.is_empty() {
             "codex"
         } else {
@@ -268,10 +281,13 @@ fn roster_label_lab(label: &str, entries: &[RosterEntry]) -> String {
         };
         let lineage = format_reviewer_lineage(&e.provider, &e.model, engine);
         let (lab, source) = member_lab(e, &e.model, &lineage);
-        if lab.is_empty() || source == LabSource::Singleton || (!found.is_empty() && found != lab) {
-            return String::new();
+        if lab.is_empty()
+            || source == LabSource::Singleton
+            || found.as_ref().is_some_and(|f| *f != lab)
+        {
+            return Some(String::new());
         }
-        found = lab;
+        found = Some(lab);
     }
     found
 }
@@ -1704,6 +1720,17 @@ mod tests {
             entry(5, "lonely", "mystery-1"),
             declared,
             entry(7, "openai", "gpt-6"),
+            // (Kimi F06-1) a retired entry under a label in use, with another lab
+            RosterEntry {
+                lab: "Moonshot".into(),
+                inactive: true,
+                ..entry(8, "zai", "mystery-3")
+            },
+            // a label only a retired entry carries
+            RosterEntry {
+                inactive: true,
+                ..entry(9, "retired", "glm-5.3")
+            },
         ];
         let lab = |provider: &str| {
             coordinator_lab_in(
@@ -1711,8 +1738,17 @@ mod tests {
                 &entries,
             )
         };
-        assert_eq!(lab("zai"), "zhipu");
+        assert_eq!(
+            lab("zai"),
+            "zhipu",
+            "the active entries decide; a retired one with another lab does not veto"
+        );
         assert_eq!(lab("ZAI"), "zhipu", "a label is matched in any case");
+        assert_eq!(
+            lab("retired"),
+            "zhipu",
+            "a label only retired entries carry still names its lab"
+        );
         assert_eq!(lab("myplan"), "moonshot", "a declared lab counts");
         assert_eq!(
             lab("nobody"),

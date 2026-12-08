@@ -394,8 +394,13 @@ pub fn check_enabled() -> bool {
 
 /// The hook's throttled daily check (item 5, 11b F97-3). Returns the update line to print, or
 /// `None` (disabled, nothing on record, offer too old, up to date, or any error). Never panics,
-/// never blocks past the 3 s budget, never writes outside `<codex home>/c3/`.
+/// never blocks past the 3 s budget, never writes outside `<codex home>/c3/`. (0.2.16, F04-3)
+/// Inside a C3 child, or with the working directory in a throwaway reviewer worktree, it neither
+/// fetches nor writes the cache and says nothing, like the hook's other lines.
 pub fn hook_line(now: DateTime<Utc>) -> Option<String> {
+    if crate::engines::child_or_reviewer_worktree().is_some() {
+        return None;
+    }
     if !check_enabled() {
         return None;
     }

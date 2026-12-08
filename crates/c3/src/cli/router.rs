@@ -14,6 +14,22 @@ pub struct RouterArgs {
     pub action: RouterAction,
 }
 
+impl RouterArgs {
+    /// (0.2.16, F04) This action inside a child ([`super::ChildGate`]): `explain` and `replay` are
+    /// the MCP server's `c3_router_explain` / `c3_router_replay`; `simulate` (it can write `--out`)
+    /// and `priors` (`fetch` downloads into the cache, `clear` deletes it, `status` is not offered
+    /// to a child) are refused as `c3 router`. The binary and [`run`] both ask it.
+    pub fn child_gate(&self) -> super::ChildGate {
+        match self.action {
+            RouterAction::Explain(_) => super::ChildGate::Mcp("c3_router_explain"),
+            RouterAction::Replay(_) => super::ChildGate::Mcp("c3_router_replay"),
+            RouterAction::Simulate(_) | RouterAction::Priors(_) => {
+                super::ChildGate::Refused("c3 router")
+            }
+        }
+    }
+}
+
 /// The `c3 router` actions.
 #[derive(Subcommand, Debug)]
 pub enum RouterAction {
@@ -91,6 +107,9 @@ pub struct ExplainArgs {
 
 /// Dispatch `c3 router`.
 pub fn run(args: RouterArgs) -> i32 {
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
+    }
     match args.action {
         RouterAction::Simulate(a) => router::simulate::run(&router::simulate::SimOptions {
             seed: a.seed,

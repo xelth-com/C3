@@ -205,10 +205,31 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
     out.exit
 }
 
+impl TelemetryArgs {
+    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the status alone is the MCP
+    /// server's `c3_telemetry_status`; `--backfill-ratings` (it rewrites the tasks' findings.json and
+    /// spools events, its dry run included), `--flush` (sends), `--forget` (asks the intake to
+    /// delete, removes local data) and anything else are refused as `codex-telemetry`. The binary
+    /// and [`run_telemetry`] both ask it.
+    pub fn child_gate(&self) -> super::ChildGate {
+        let status = self.status || matches!(self.action, Some(TelemetryAction::Status));
+        if status && !self.flush && !self.forget && !self.backfill_ratings {
+            super::ChildGate::Mcp("c3_telemetry_status")
+        } else {
+            super::ChildGate::Refused("codex-telemetry")
+        }
+    }
+}
+
 /// `c3 telemetry`: exactly one form - `--status` / `status` (read-only: it never creates the
 /// telemetry salt), `--flush`, `--forget` or `--backfill-ratings [--dry-run]`.
 pub fn run_telemetry(args: TelemetryArgs) -> i32 {
     const TOOL: &str = "codex-telemetry";
+    // (0.2.16, F04-1) inside a reviewer or worker child (or a throwaway reviewer worktree) only the
+    // status runs: a backfill, a flush or a forget is refused before any lock, write or send
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
+    }
     let status = args.status || matches!(args.action, Some(TelemetryAction::Status));
     let forms = [status, args.flush, args.forget, args.backfill_ratings]
         .iter()

@@ -92,13 +92,25 @@ pub struct WorkArgs {
     pub detach_id: String,
 }
 
+impl WorkArgs {
+    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the listing (`--status`
+    /// without `--wait`; the runner takes `--status` before every other flag) is a local read;
+    /// a run, `--wait`, `--resume` and `--kick` are refused as `c3 work`.
+    pub fn child_gate(&self) -> super::ChildGate {
+        if self.status && !self.wait {
+            super::ChildGate::LocalRead
+        } else {
+            super::ChildGate::Refused("c3 work")
+        }
+    }
+}
+
 pub fn run(args: WorkArgs) -> i32 {
     // (0.2.16, W1-2) inside a reviewer or worker child (or a throwaway reviewer worktree) only the
-    // listing runs (`--status` without `--wait`): a child never starts, resumes or kicks a worker
-    if !(args.status && !args.wait) {
-        if let Some(code) = super::refuse_in_child("c3 work") {
-            return code;
-        }
+    // listing runs (`--status` without `--wait`): a child never starts, resumes or kicks a worker.
+    // (F04) The same predicate the binary checks before the dispatch.
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
     }
     let resume_present = args.resume.is_some();
     let resume_id = args.resume.unwrap_or_default();

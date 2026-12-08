@@ -66,10 +66,23 @@ pub struct FindingsArgs {
 /// `--stats`, which the tool takes first; a status move (`--id`/`--status`) or a `--rate` writes the
 /// task's records and is refused.
 pub fn run(args: FindingsArgs) -> i32 {
-    if !(args.list || args.stats) {
-        if let Some(code) = super::refuse_in_child("c3 findings") {
-            return code;
-        }
+    if let Some(code) = args.child_gate().refuse() {
+        return code;
     }
     crate::findings_tool::run(args)
+}
+
+impl FindingsArgs {
+    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): `--list` and `--stats` are
+    /// the MCP server's `c3_findings_list` / `c3_findings_stats`; a status move or a `--rate` is
+    /// refused as `c3 findings`. The binary and [`run`] both ask it.
+    pub fn child_gate(&self) -> super::ChildGate {
+        if self.list {
+            super::ChildGate::Mcp("c3_findings_list")
+        } else if self.stats {
+            super::ChildGate::Mcp("c3_findings_stats")
+        } else {
+            super::ChildGate::Refused("c3 findings")
+        }
+    }
 }
