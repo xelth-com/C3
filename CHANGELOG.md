@@ -7,6 +7,24 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- **MiniMax Code CLI (`mcode`) as a first-class coordinator host.** Detection accepts `C3_HOST=mcode` and a live session's `__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE` or `__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT` (after Z Code, Grok and Vibe, before every other host). The child scrub removes the 13 exact names `__MAVIS_MCODE_TOOLS_RUNTIME_EXECUTABLE`, `__MAVIS_MCODE_TOOLS_BROKER_ENDPOINT`, `__MAVIS_MCODE_TOOLS_BROKER_CAPABILITY_FILE`, `__MAVIS_MCODE_TOOLS_CONFIG_DIR`, `__MAVIS_MCODE_TOOLS_REGION`, `__MAVIS_MCODE_TOOLS_EXTRA_HEADERS`, `__MAVIS_RUNTIME_MANAGED`, `MCODE_AUTH_PROVIDER`, `MCODE_AUTH_BROKER_ENDPOINT`, `MCODE_AUTH_BROKER_CAPABILITY_FILE`, `MCODE_CONFIG_DIR`, `MCODE_REGION` and `MCODE_EXTRA_HEADERS` (audited live in an `mcode 0.8.5` session on Windows; names only). There is no `MCODE_` or `MAVIS_` prefix, so `MINIMAX_API_KEY`, `MINIMAX_DATA_DIR`, `MAVIS_DATA_DIR`, `MAVIS_REGION`, `MAVIS_BUILD_ENV`, `MCODE_PROVIDER_API_KEY`, `MCODE_API_BASE_URL`, `MCODE_AUTH_BASE_URL`, `MCODE_CLIENT_ID` and `MCODE_SCOPE` survive. `plugin/.minimax-plugin/plugin.json` (`schemaVersion` 1, `mcpServers: [c3.mcp.json]`, the shared skills) and `plugin/c3.mcp.json` at the package root (the stdio `c3 mcp` server, deliberately without `env.C3_HOST`: MiniMax Code injects its markers into stdio MCP servers as well) ship the native plugin parts, and `plugin/hooks/mcode.json` the SessionStart hook (`c3 hook --host mcode`, timeout 10, user/project `hooks.json` shape); nothing under `plugin/skills/` or `plugin/templates/` is duplicated and `plugin/rules/` is untouched. `c3 hook --host mcode` prints the plain hook lines plus the MiniMax Code waiting rule (nothing inside a C3 child, always exit 0); only a `compact` source adds the R30 re-hydration line.
+- **MiniMax Code waiting notice.** Prefer a background shell task (`run_in_background`) without `--detach`: MiniMax Code resumes the session when the task ends. Measured on Windows from an `mcode 0.8.5` shell: `c3 consult --detach` breaks away from the launcher Job (`C3_DEBUG=1` shows `job breakaway = yes`) and the child outlives the command that started it, but it is not a background task, so nothing wakes the session - come back with the printed `--status` command or run `--wait` as a background task. `c3 consult --detach` omits the R30 `/compact` hint (compaction fires `PreCompact` / `PostCompact`; no SessionStart after it is documented).
+
+### Changed
+
+- `docs/hosts.md` names MiniMax Code beside the other coordinator hosts: the detection order, the env scrub, the hook format, the waiting means and detach behaviour, the coordinator instructions, the shared `plugin/` layout and an install section. `AGENTS.md`, `README.md`, `plugin/README.md` and `plugin/skills/coordinate/SKILL.md` name it too (the coordinate skill stays under Antigravity's 24,000-byte load limit: 23,993 bytes).
+
+### Fixed
+
+- **Diff-review findings of `main..HEAD` (grok-4.7, qwen4-max; both HOLD).** `c3.mcp.json` moved from `plugin/.minimax-plugin/` to the package root `plugin/`: MiniMax Code resolves `mcpServers` and `skills` as relative paths inside the package - the directory that holds `.minimax-plugin/` (Plugin Development and Submission Guide, sections 2-3) - so the file beside `skills/` is the one the manifest names; the wiring test now asserts that every manifest path resolves from the package root and that no `c3.mcp.json` is left inside `.minimax-plugin/`. The waiting notice says compaction "is not known to re-fire this hook" (the hook still honours a `compact` source, so the two statements agree). `docs/hosts.md` lists the kept `MCODE_*` / `MAVIS_*` names instead of claiming that every `MCODE_*` override survives, documents that a foreign coordinator session started from an `mcode` session is read as `mcode` (`C3_HOST` overrides), and records the observed background-task wake. `plugin/skills/coordinate/SKILL.md` names MiniMax Code (host list, `C3_HOST`, scrubbed names, waiting means).
+
+### Not changed
+
+- No version bump: `Cargo.toml`, `Cargo.lock` and every plugin manifest stay at 0.2.14 (merge-time); `plugin/.minimax-plugin/plugin.json` carries the workspace version for now. Live hook firing is not observable in the installed `mcode 0.8.5` build (its bundle carries no hook implementation), so the shipped hook file stays a host-level check after an update.
 ## [0.2.14] - 2026-12-08
 
 ### Added

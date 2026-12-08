@@ -1,7 +1,7 @@
 # c3 coordinator plugins
 
 This directory packages the `c3` binary as a thin coordinator layer for Claude Code,
-Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, and Mistral Vibe. The hosts share the same skills (`consult`, `coordinate`,
+Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe, and MiniMax Code. The hosts share the same skills (`consult`, `coordinate`,
 `setup-providers`, `c3-scout`, and `c3-fetch`) and brief/role templates; each host has its own
 manifest, SessionStart wiring, and coordinator rules. The layout mirrors the
 [`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin.
@@ -61,6 +61,12 @@ from the PowerShell plugin to `c3`'s subcommands.
   `plugin/skills/*` directories into `~/.vibe/skills/`, run
   `vibe mcp add c3 --transport stdio --command c3 --arg mcp`, and add the `session_start` hook
   to `~/.vibe/hooks.toml`. Details are in `docs/hosts.md`.
+- **Install for MiniMax Code:** assemble `~/.minimax/plugins/c3` from the checkout: copy
+  `plugin/.minimax-plugin/plugin.json` (to `.minimax-plugin/plugin.json`), `plugin/c3.mcp.json` and
+  the shared `plugin/skills/` (to `skills/`) - MiniMax Code resolves `mcpServers` and `skills`
+  inside the package root, the directory that holds `.minimax-plugin/`. The SessionStart hook is
+  not a plugin field: copy `plugin/hooks/mcode.json` to the project's `.minimax/hooks.json` (or
+  merge it into `~/.minimax/hooks.json`). Details are in `docs/hosts.md`.
 - **Install the binary:**
   - from source: `cargo install --path crates/c3-cli --force` (from a checkout of the C3
     repository; the default is the light bundle; add `--features index-surreal` for the embedded

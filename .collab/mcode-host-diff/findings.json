@@ -1,0 +1,549 @@
+{
+    "task_id":  "mcode-host-diff",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/.minimax-plugin/plugin.json",
+                                               "line":  15
+                                           },
+                                           {
+                                               "path":  "plugin/.minimax-plugin/plugin.json",
+                                               "line":  19
+                                           },
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  363
+                                           }
+                                       ],
+                         "claim":  "plugin.json lists mcpServers as the bare file c3.mcp.json and skills as skills/consult/SKILL.md (plus the four sibling SKILL.md paths). In the repo, c3.mcp.json exists only at plugin/.minimax-plugin/c3.mcp.json and the skill file exists only at plugin/skills/consult/SKILL.md. The documented install copies them the same way: MCP beside the manifest under $dst/.minimax-plugin, skills at $dst/skills. No single one of those directories contains both. A loader that joins both arrays onto one base fails to resolve either the skills or the MCP server.",
+                         "trigger":  "Installing from docs/hosts.md, or pointing MiniMax Code at the repo plugin tree, when both manifest arrays are resolved from the same directory.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/.minimax-plugin/plugin.json",
+                                              "observation":  "mcpServers is [\"c3.mcp.json\"]; skills are skills/consult/SKILL.md, skills/coordinate/SKILL.md, skills/setup-providers/SKILL.md, skills/c3-scout/SKILL.md, skills/c3-fetch/SKILL.md."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md lines 359-364",
+                                              "observation":  "The install copies c3.mcp.json to $dst/.minimax-plugin/c3.mcp.json and plugin/skills to $dst/skills."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/ directory listing and plugin/.minimax-plugin/c3.mcp.json",
+                                              "observation":  "plugin/ contains skills/ and mcp_config.json, and does not contain c3.mcp.json. The file c3.mcp.json was readable only under plugin/.minimax-plugin/."
+                                          }
+                                      ],
+                         "verification":  "Perform RC1. If both the five c3 skills and the c3 MCP server load, this finding is a two-base loader and can be closed by encoding those two bases in the plugin test. If either is missing, the manifest or the copy step is wrong.",
+                         "remedy":  "Make every path in both arrays exist under the base the loader actually uses, and assert that join in the_plugin_wires_mcode_over_the_shared_skills_without_duplicating_them. If the loader uses two bases, name them in that test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-reply.md",
+                                        "thread":  "01a254df-18cf-7c02-88e8-71e62617c507",
+                                        "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                        "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T10:05:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T10:14:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Official MiniMax docs (Plugin Development and Submission Guide, sections 2-3): mcpServers and skills are relative paths inside the package, the directory holding .minimax-plugin/. plugin/c3.mcp.json moved to the package root; crates/c3-cli/tests/hook_mcode.rs now asserts every manifest path resolves from plugin/ and that no c3.mcp.json is left inside .minimax-plugin/ - 3 tests passed.",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "de81acb360a02c9cb5c3bc4bd0a12a5d36566cf40c8c33c32f39930478893d46"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  11
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  103
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  701
+                                           }
+                                       ],
+                         "claim":  "The mcode hook points the agent at the skill c3:coordinate, but plugin/skills/coordinate/SKILL.md still lists nine coordinator hosts (through Vibe and unknown). Its host enum and marker paragraph omit mcode, the thirteen scrubbed names, and the mcode wait rule.",
+                         "trigger":  "An mcode SessionStart injects the c3:coordinate pointer and the model follows that skill.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs line 701",
+                                              "observation":  "MCODE_COORDINATE_SKILL is the string c3:coordinate, passed into the hook pointer."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md lines 11 and 102-104",
+                                              "observation":  "The opening host list ends at Vibe or a plain shell. The coordinator.host enum is claude-code through vibe or unknown, and the marker sentence stops at the Vibe names."
+                                          }
+                                      ],
+                         "verification":  "Open plugin/skills/coordinate/SKILL.md and search for mcode. The current file has no mcode wait section and the C3_HOST list ends at vibe|unknown.",
+                         "remedy":  "Add an In MiniMax Code wait section (background shell task, --detach does not wake, compaction does not rehydrate) and add mcode to the host enum and the scrubbed-name list before this plugin is installed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-reply.md",
+                                        "thread":  "01a254df-18cf-7c02-88e8-71e62617c507",
+                                        "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                        "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T10:05:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T10:14:11+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "plugin/skills/coordinate/SKILL.md now names MiniMax Code (host list, C3_HOST override, the scrubbed names, the waiting means); 23,993 bytes, under Antigravity\u0027s 24,000-byte limit.",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "de81acb360a02c9cb5c3bc4bd0a12a5d36566cf40c8c33c32f39930478893d46"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  13
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  123
+                                           }
+                                       ],
+                         "claim":  "The working-tree hosts page says there is no MCODE_ prefix and that every MCODE_* config override is the operator\u0027s. HOST_MARKER_NAMES still scrubs MCODE_AUTH_PROVIDER, MCODE_AUTH_BROKER_ENDPOINT, MCODE_AUTH_BROKER_CAPABILITY_FILE, MCODE_CONFIG_DIR, MCODE_REGION and MCODE_EXTRA_HEADERS. The code\u0027s kept set is the credential and endpoint names listed in Q1, not every MCODE_* name.",
+                         "trigger":  "A follow-up doc commit lands docs/hosts.md as it stands, and a reader leaves those six names in a child environment.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md line 13",
+                                              "observation":  "The detection paragraph says the MCODE_* names are scrubbed and are not hints, then says every MCODE_* config override is the operator\u0027s."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs lines 123-128 and 1297-1313",
+                                              "observation":  "The six MCODE_* names above are in HOST_MARKER_NAMES. The kept list is MINIMAX_API_KEY, MINIMAX_DATA_DIR, MAVIS_DATA_DIR, MAVIS_REGION, MAVIS_BUILD_ENV, MCODE_PROVIDER_API_KEY, MCODE_API_BASE_URL, MCODE_AUTH_BASE_URL, MCODE_CLIENT_ID, MCODE_SCOPE."
+                                          }
+                                      ],
+                         "verification":  "Read docs/hosts.md line 13 beside HOST_MARKER_NAMES. The sentence that every MCODE_* override is the operator\u0027s is still there.",
+                         "remedy":  "Replace that sentence with the kept names from the unit test before the hosts page is committed. The scrub list in code can stay.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-reply.md",
+                                        "thread":  "01a254df-18cf-7c02-88e8-71e62617c507",
+                                        "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                        "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T10:05:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T10:14:13+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "docs/hosts.md detection item 5 lists the kept names (MINIMAX_API_KEY, MINIMAX_DATA_DIR, MAVIS_DATA_DIR, MAVIS_REGION, MAVIS_BUILD_ENV, MCODE_PROVIDER_API_KEY, MCODE_API_BASE_URL, MCODE_AUTH_BASE_URL, MCODE_CLIENT_ID, MCODE_SCOPE) instead of claiming every MCODE_* override survives.",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "de81acb360a02c9cb5c3bc4bd0a12a5d36566cf40c8c33c32f39930478893d46"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "rejected",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  133
+                                           }
+                                       ],
+                         "claim":  "The Windows MCODE_WAITING_NOTICE states that MiniMax Code resumes the session when a background shell task ends. The handoff\u0027s measured evidence records job breakaway = yes and a later --status read, and does not record a completion notification. No test observes a wake.",
+                         "trigger":  "The agent runs c3 consult or c3 work without --detach as a background shell task, ends the turn, and the host does not start another turn.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs lines 132-133",
+                                              "observation":  "The Windows notice says MiniMax Code resumes this session when the task ends, and that a --detach child is not a background task so nothing wakes the agent."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/mcode-host-diff/handoffs/01-mcode-diff-review.md Evidence",
+                                              "observation":  "The measured bullet lists the five tool-broker names, __MAVIS_RUNTIME_MANAGED, a mcode exec run with those names removed, and C3_DEBUG job breakaway = yes. It does not describe a background-task completion notification. The same handoff says live hook firing is not observable."
+                                          }
+                                      ],
+                         "verification":  "Perform RC2. A resume supports the notice. No resume means the primary wait instruction is wrong and the notice must say to come back with --status.",
+                         "remedy":  "Keep the sentence only after a live resume is observed. Until then, tell the agent to use --status or --wait as a background task for both detach and a shell task.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-reply.md",
+                                        "thread":  "01a254df-18cf-7c02-88e8-71e62617c507",
+                                        "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                        "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T10:05:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T10:14:14+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Observed live in this mcode 0.8.5 session on Windows: a background shell task\u0027s completion notified and resumed the session with no further prompt (three times during this task). docs/hosts.md now records that measurement.",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "de81acb360a02c9cb5c3bc4bd0a12a5d36566cf40c8c33c32f39930478893d46"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/.minimax-plugin/plugin.json",
+                                               "line":  16
+                                           },
+                                           {
+                                               "path":  "plugin/.minimax-plugin/plugin.json",
+                                               "line":  19
+                                           },
+                                           {
+                                               "path":  "plugin/.minimax-plugin/c3.mcp.json",
+                                               "line":  1
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/hook_mcode.rs",
+                                               "line":  419
+                                           }
+                                       ],
+                         "claim":  "The MiniMax plugin manifest\u0027s two path references assume different base directories, and no evidence shows mcode loading the plugin: skills entries (skills/consult/SKILL.md, ...) exist only relative to plugin/ (the test asserts plugin/skills/* and that .minimax-plugin/skills does NOT exist), while mcpServers entry \"c3.mcp.json\" exists only relative to .minimax-plugin/ (there is no plugin/c3.mcp.json). Under any single-root loader convention one of the two references misses; the repo\u0027s own grok/zcode convention (\"./mcp_config.json\" at the plugin/ root) differs. The wiring test only asserts JSON literals and file existence, so it cannot catch a wrong base directory.",
+                         "trigger":  "Installing/loading the .minimax-plugin manifest in mcode: if paths resolve against the manifest directory, zero skills load; if against the plugin/ marketplace root, the MCP config is not found.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/.minimax-plugin/plugin.json:15-24",
+                                              "observation":  "mcpServers: [\"c3.mcp.json\"]; skills: [\"skills/consult/SKILL.md\", ...] - no common prefix."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/hook_mcode.rs:419-422,443-444",
+                                              "observation":  "Test comment \u0027the plugin root is the repository\u0027s plugin/ tree\u0027; asserts plugin.join(skill).is_file() and that .minimax-plugin/skills and /templates do not exist."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Glob plugin/** and Grep c3.mcp.json|mcp_config.json in plugin/",
+                                              "observation":  "c3.mcp.json exists only at plugin/.minimax-plugin/c3.mcp.json; grok and zcode manifests use \"./mcp_config.json\" which resolves at plugin/ root."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/mcode-host-diff/handoffs/01-mcode-diff-review.md Evidence section",
+                                              "observation":  "Live evidence covers env injection in a project .mcp.json stdio child and detach breakaway; it does not report the .minimax-plugin manifest loading (skills/MCP) in mcode, and hook strings are absent from the installed bundle."
+                                          }
+                                      ],
+                         "verification":  "RC1: install/assemble the plugin into mcode 0.8.5, start a session, and observe whether the five c3:* skills and the c3 MCP server both load.",
+                         "remedy":  "Align both references to one documented base: either reference the MCP config the way grok/zcode do (a file at the plugin/ root, e.g. \"./.minimax-plugin/c3.mcp.json\" if mcode resolves from the marketplace root) or document an assembly step (as vibe\u0027s Copy-Item recipe) that places skills/ next to the manifest; then prove the load live and extend the wiring test to check the resolved paths, not just literals.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-reply.md",
+                                        "thread":  "0e34d6d5-b89c-41de-ab64-f5c6b3b71c7a",
+                                        "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                        "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T10:04:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T10:14:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Same defect as F02-1 (duplicate from the second reviewer). Fixed: c3.mcp.json at the package root per the official package layout; wiring test asserts resolution from the package root - hook_mcode 3 passed.",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "de81acb360a02c9cb5c3bc4bd0a12a5d36566cf40c8c33c32f39930478893d46"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  277
+                                           }
+                                       ],
+                         "claim":  "The innermost-host claim only holds for mcode-inside-X, not X-inside-mcode: because mcode injects __MAVIS_MCODE_TOOLS_* into every process it starts, a nested coordinator of another host (e.g. claude-code launched from an mcode session) inherits the markers and is detected as mcode, since the mcode check precedes CLAUDECODE. The coordinator record and waiting notice would then name the wrong host.",
+                         "trigger":  "Running a claude-code (or codex/kimi/...) coordinator session as a child of an mcode session without C3_HOST set.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:269-288",
+                                              "observation":  "mcode markers checked before CLAUDECODE/CLAUDE_CODE_ENTRYPOINT; comment claims \u0027the innermost host is the coordinator\u0027 for mcode started inside another host."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "host.rs:103-115 comment + brief invariant",
+                                              "observation":  "mcode exports the markers to EVERY process it starts, so a nested foreign coordinator carries them too; the same trade-off was accepted for vibe (VIBE_SESSION) and zcode."
+                                          }
+                                      ],
+                         "verification":  "From an mcode shell, start a claude-code session and run a c3 command that records the coordinator (e.g. c3 consult --dry-run or a real consult); observe coordinator.host in the ledger is mcode despite CLAUDECODE=1.",
+                         "remedy":  "Document the limitation and the C3_HOST override in docs/hosts.md when it lands (as done for grok-inside-zcode); no code change required given the precedent.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-reply.md",
+                                        "thread":  "0e34d6d5-b89c-41de-ab64-f5c6b3b71c7a",
+                                        "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                        "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T10:04:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T10:14:16+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "Documented in docs/hosts.md detection item 5: the precedence cuts one way (a foreign coordinator session started from an mcode session is read as mcode; C3_HOST overrides), the same trade-off as Grok inside Z Code. No code change, per the finding\u0027s own remedy.",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "de81acb360a02c9cb5c3bc4bd0a12a5d36566cf40c8c33c32f39930478893d46"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  133
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  717
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  726
+                                           }
+                                       ],
+                         "claim":  "The mcode waiting notice states \u0027Compaction does not rehydrate this hook\u0027, but run_mcode accepts any event source and adds the R30 re-hydration line for source=compact (asserted by hook_mcode.rs:209-219). If mcode ever fires SessionStart with source=compact, the notice\u0027s claim is false while the hook does rehydrate; if it never does, the compact branch is reachable only via the --source fallback. Harmless (belt-and-braces) but the two statements disagree.",
+                         "trigger":  "An mcode build that fires SessionStart with source=compact, or an operator passing --source compact.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:133,711-734",
+                                              "observation":  "Notice says compaction does not rehydrate; run_mcode uses unfiltered extract_hook_source (unlike vibe\u0027s allow-list) and collect_lines adds R30 for compact."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/hook_mcode.rs:209-219",
+                                              "observation":  "Test asserts a compact event produces \u0027after compaction - coordinator ... recorded\u0027."
+                                          }
+                                      ],
+                         "verification":  "Compare the notice text with the hook\u0027s compact behaviour; optionally run c3 hook --host mcode with a compact event and read both outputs.",
+                         "remedy":  "Soften the notice to \u0027compaction is not known to re-fire this hook\u0027 (matching detach.rs\u0027s \u0027not documented\u0027 wording), or filter mcode sources to an allow-list as vibe does; keep the lenient compact handling either way.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-reply.md",
+                                        "thread":  "0e34d6d5-b89c-41de-ab64-f5c6b3b71c7a",
+                                        "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                        "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-08T10:04:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "fc09a3a1589d500e99e17368d6fcd989b0fdffa32fc73555c10252cee397619e"
+                                         },
+                                         {
+                                             "when":  "2026-12-08T10:14:17+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "MCODE_WAITING_NOTICE (both platform variants) now says compaction is not known to re-fire this hook; run_mcode still honours a compact source, so the two statements agree.",
+                                             "evidence":  "",
+                                             "base_commit":  "50d1272c37aed70e4912197be50bdcd318384bef",
+                                             "tree_sha256":  "de81acb360a02c9cb5c3bc4bd0a12a5d36566cf40c8c33c32f39930478893d46"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "4982cb91-a0a0-4807-a794-8a18b41c5e8a",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T09:57:14+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-08T10:14:19+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796721259
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "d5104a5b-1cde-4ee8-b88d-8f06188b5061",
+                        "lineage":  "alibaba-claude :: qwen4-max [claude]",
+                        "provider":  "alibaba-claude",
+                        "model":  "qwen4-max",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-08T09:57:45+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-08T10:14:20+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796721260
+                    }
+                ]
+}

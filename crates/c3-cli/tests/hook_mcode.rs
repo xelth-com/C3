@@ -423,12 +423,24 @@ fn the_plugin_wires_mcode_over_the_shared_skills_without_duplicating_them() {
 
     // the MCP server: the same stdio `c3 mcp` in MiniMax Code's `*.mcp.json` shape. No C3_HOST
     // override: measured live, MiniMax Code injects its session markers into stdio MCP servers.
-    let mcp = read(".minimax-plugin/c3.mcp.json");
+    // MiniMax Code resolves `mcpServers` and `skills` as relative paths inside the PACKAGE - the
+    // directory that holds `.minimax-plugin/` (Plugin Development and Submission Guide, sections
+    // 2 and 3: `research.mcp.json` and `skills/` sit at the package root, the manifest inside
+    // `.minimax-plugin/`). So `c3.mcp.json` lives at the package root beside `skills/`, never
+    // inside `.minimax-plugin/`.
+    let mcp = read("c3.mcp.json");
     assert_eq!(mcp["schemaVersion"], 1);
     assert_eq!(mcp["mcpServers"]["c3"]["type"], "stdio");
     assert_eq!(mcp["mcpServers"]["c3"]["command"], "c3");
     assert_eq!(mcp["mcpServers"]["c3"]["args"], json!(["mcp"]));
     assert!(mcp["mcpServers"]["c3"].get("env").is_none(), "{mcp}");
+
+    // every manifest path resolves from the package root - the base MiniMax Code documents
+    for entry in manifest["mcpServers"].as_array().expect("mcpServers array") {
+        let p = entry.as_str().expect("mcp path");
+        assert!(plugin.join(p).is_file(), "mcpServers {p}");
+    }
+    assert!(!plugin.join(".minimax-plugin").join("c3.mcp.json").exists());
 
     // the SessionStart hook config, in the shape of a user/project `hooks.json`
     let hooks = read("hooks/mcode.json");
