@@ -14,8 +14,10 @@
 //! switch, default ON: `C3_MODEL_RANKING=off` - no download, and the table is not read either
 //! (every acceptor ranks equal; the draw line says `switched off`).
 //!
-//! The pages are read until the split's `num_rows_total` or a page with no row at all - never until
-//! a page whose rows were all left out (a category's rows may come in any order).
+//! The pages are read until the split's `num_rows_total` as page 1 reports it - never until a page
+//! whose rows were all left out (a category's rows may come in any order). Every page must report
+//! that same total and hold exactly the rows left before it (at most [`PAGE_ROWS`]); a page that is
+//! short, empty or reports another total before the end fails the download.
 //!
 //! The answer is UNTRUSTED: at most [`MAX_PAGES`] pages of at most [`PAGE_CAP`] bytes and
 //! [`PAGE_ROWS`] rows each; a row
@@ -126,18 +128,47 @@ pub fn refresh(env: &dyn Env, dir: &Path, now: DateTime<Utc>, on: bool) -> Refre
             Ok(p) => p,
             Err(why) => return Refresh::Failed(format!("page {}: {why}", page + 1)),
         };
-        let t = *total.get_or_insert(p.total);
-        if t > MAX_PAGES * PAGE_ROWS {
-            return Refresh::Failed(format!(
-                "the split holds {t} rows, more than {MAX_PAGES} pages"
-            ));
+        // (F08-1) the total is latched on page 1; every later page must report the same one
+        let t = match total {
+            None => {
+                if p.total > MAX_PAGES * PAGE_ROWS {
+                    return Refresh::Failed(format!(
+                        "the split holds {} rows, more than {MAX_PAGES} pages",
+                        p.total
+                    ));
+                }
+                *total.insert(p.total)
+            }
+            Some(t) if t != p.total => {
+                return Refresh::Failed(format!(
+                    "page {} reports {} rows in the split, page 1 reported {t}",
+                    page + 1,
+                    p.total
+                ));
+            }
+            Some(t) => t,
+        };
+        // (F08-1) every page holds exactly the rows left before the total, at most PAGE_ROWS: an
+        // empty, short or overlong page before the end is an inconsistent answer, never the end
+        let want = PAGE_ROWS.min(t.saturating_sub(offset));
+        if p.raw != want {
+            return Refresh::Failed(match p.raw {
+                0 => format!(
+                    "page {} holds no row at row {offset} of {t} (the answer ended early)",
+                    page + 1
+                ),
+                n => format!(
+                    "page {} holds {n} rows at row {offset} of {t}, {want} expected",
+                    page + 1
+                ),
+            });
         }
         kept.extend(p.kept);
         offset += PAGE_ROWS;
-        // (F05-1) the end of the split is the total or a page that holds no row at all - never a
-        // page whose rows were all left out (another category, a dropped row): the rows of a
-        // category may come in any order
-        if offset >= t || p.raw == 0 {
+        // (F05-1, F08-1) the split ends at its total only - never at a page whose rows were all
+        // left out (another category, a dropped row): the rows of a category may come in any
+        // order. A total that is a multiple of PAGE_ROWS ends here without asking for another page.
+        if offset >= t {
             return finish(dir, now, kept);
         }
     }
@@ -508,8 +539,7 @@ mod tests {
     }
 
     /// (F05-1) A page whose rows are all of another category does not end the download: the split
-    /// ends at its total (or at a page with no row at all), so `overall` rows after such a page
-    /// are read and written.
+    /// ends at its total, so `overall` rows after such a page are read and written.
     #[test]
     fn a_page_without_an_overall_row_does_not_end_the_download() {
         let mut first: Vec<Value> = (0..15)
@@ -567,22 +597,149 @@ mod tests {
                 .count(),
             10
         );
-        // a page with no row at all ends the split before its total
-        let dir2 = temp_dir("short");
-        let rows: Vec<Value> = (0..25)
-            .map(|i| row(&format!("Model {i}"), 1500.0, "overall", "2026-12-08"))
-            .collect();
-        let env = fake(vec![
-            (0, 200, page(rows, 300)),
-            (100, 200, page(vec![], 300)),
-        ]);
-        assert!(matches!(
-            refresh(&env, &dir2, now(), true),
-            Refresh::Written { rows: 25, .. }
-        ));
-        assert_eq!(env.seen.borrow().len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    /// `n` `overall` rows of 2026-12-08 named `<prefix> <i>`.
+    fn overall(prefix: &str, n: usize) -> Vec<Value> {
+        (0..n)
+            .map(|i| {
+                row(
+                    &format!("{prefix} {i}"),
+                    1500.0 + i as f64,
+                    "overall",
+                    "2026-12-08",
+                )
+            })
+            .collect()
+    }
+
+    /// (F08-1) An inconsistent answer fails and leaves the old file byte for byte - never a
+    /// truncated table: an empty page before the total, a short non-final page, a short or long
+    /// last page, a page that reports another total than page 1.
+    #[test]
+    fn an_inconsistent_answer_fails_and_keeps_the_old_file() {
+        let old = b"{\"format\":1,\"old\":true}\n".to_vec();
+        // a full first page: 25 `overall` rows and 75 of another category
+        let full = || {
+            let mut r = overall("Model", 25);
+            r.extend((0..75).map(|i| row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08")));
+            r
+        };
+        // (what, the pages served, a word of the reason, the requests made)
+        type Pages = Vec<(usize, u16, String)>;
+        let cases: Vec<(&str, Pages, &str, usize)> = vec![
+            (
+                "25 rows of 300, then an empty page",
+                vec![
+                    (0, 200, page(overall("Model", 25), 300)),
+                    (100, 200, page(vec![], 300)),
+                ],
+                "holds 25 rows at row 0 of 300, 100 expected",
+                1,
+            ),
+            (
+                "a full page of 300, then an empty page",
+                vec![(0, 200, page(full(), 300)), (100, 200, page(vec![], 300))],
+                "page 2 holds no row at row 100 of 300 (the answer ended early)",
+                2,
+            ),
+            (
+                "50 rows of 200",
+                vec![(0, 200, page(overall("Model", 50), 200))],
+                "holds 50 rows at row 0 of 200, 100 expected",
+                1,
+            ),
+            (
+                "a short last page",
+                vec![
+                    (0, 200, page(full(), 150)),
+                    (100, 200, page(overall("Late", 30), 150)),
+                ],
+                "page 2 holds 30 rows at row 100 of 150, 50 expected",
+                2,
+            ),
+            (
+                "a last page longer than the rows left",
+                vec![
+                    (0, 200, page(full(), 150)),
+                    (100, 200, page(overall("Late", 60), 150)),
+                ],
+                "page 2 holds 60 rows at row 100 of 150, 50 expected",
+                2,
+            ),
+            (
+                "a total of 200, then 100",
+                vec![
+                    (0, 200, page(full(), 200)),
+                    (100, 200, page(overall("Late", 100), 100)),
+                ],
+                "page 2 reports 100 rows in the split, page 1 reported 200",
+                2,
+            ),
+            (
+                "a total of 200, then 300",
+                vec![
+                    (0, 200, page(full(), 200)),
+                    (100, 200, page(overall("Late", 100), 300)),
+                ],
+                "page 2 reports 300 rows in the split, page 1 reported 200",
+                2,
+            ),
+        ];
+        for (what, pages, reason, requests) in cases {
+            let dir = temp_dir("inconsistent");
+            std::fs::write(dir.join("arena.json"), &old).unwrap();
+            let env = fake(pages);
+            let r = refresh(&env, &dir, now(), true);
+            match &r {
+                Refresh::Failed(why) => assert!(why.contains(reason), "{what}: {why}"),
+                other => panic!("{what}: {other:?}"),
+            }
+            assert!(r.line().ends_with(" - the old file stays"), "{what}");
+            assert_eq!(env.seen.borrow().len(), requests, "{what}");
+            assert_eq!(
+                std::fs::read(dir.join("arena.json")).unwrap(),
+                old,
+                "{what}"
+            );
+            assert!(!dir.join("arena.json.tmp").exists(), "{what}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// (F08-1) A split whose total is a multiple of [`PAGE_ROWS`] ends with its last full page:
+    /// no further page is asked for.
+    #[test]
+    fn a_total_of_whole_pages_ends_without_another_request() {
+        let mut first = overall("Model", 25);
+        first.extend((0..75).map(|i| row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08")));
+        let second: Vec<Value> = (75..175)
+            .map(|i| row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08"))
+            .collect();
+        let dir = temp_dir("whole");
+        // the third page would be refused if it were asked for (another total)
+        let env = fake(vec![
+            (0, 200, page(first, 200)),
+            (100, 200, page(second, 200)),
+            (200, 200, page(overall("Extra", 30), 999)),
+        ]);
+        let r = refresh(&env, &dir, now(), true);
+        assert_eq!(
+            r,
+            Refresh::Written {
+                publish_date: "2026-12-08".into(),
+                rows: 25
+            }
+        );
+        let urls: Vec<String> = env
+            .seen
+            .borrow()
+            .iter()
+            .map(|(u, _, _)| u.clone())
+            .collect();
+        assert_eq!(urls, vec![page_url(0), page_url(100)]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

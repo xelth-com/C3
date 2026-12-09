@@ -86,6 +86,14 @@
                                                      "note":  "run_report prints the status line and reads arena.json only when `roster.active_entries().any(|e| e.acceptor)` (maintain/mod.rs:2011-2016); the maintain test asserts no line and no request for an unmarked roster.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "run_report in crates/c3/src/maintain/mod.rs:2011-2018 now checks roster.active_entries().any(|e| e.acceptor) before calling arena::load or printing the status line.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -169,6 +177,14 @@
                                                      "note":  "`acceptor_draw_note` appends \u0027; acceptance and core-contract draw an acceptor first (c3 router explain --purpose acceptance)\u0027 to the would-select line, and only for a roster with an active acceptor (providers.rs:2659); unit and e2e tests cover both cases.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/providers.rs:2882 appends acceptor_draw_note(\u0026ctx.roster) to the `would select` line for marked rosters; verified by acceptor_routing.rs:293.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -252,6 +268,14 @@
                                                      "note":  "parse_table/table_row now enforce clean names and orgs, ratings 300..4000, an 8 MiB cap, 4000 rows and clean metadata, so a hand-edited arena.json can no longer put a control character or an unbounded rating into `c3 router explain`.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/router/arena.rs:161-272 enforces MAX_FILE_BYTES (8 MiB), MAX_ROWS (4000), clean_name, clean_org, clean_text on metadata, and rating_ok (300..=4000); tested by the_reader_applies_the_download_rules.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -397,6 +421,14 @@
                                                      "note":  "Same fix as F02-2: the would-select line now says the standing purposes draw an acceptor first, and the rows carry `[acceptor]` / `[stand-in for #n]`.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Resolved together with F02-2 via acceptor_draw_note(\u0026ctx.roster) in crates/c3/src/providers.rs:2882.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -484,6 +516,14 @@
                                                      "note":  "seat_marks returns the resolved identity models and acceptor_lines matches rows on them, falling back to the declared model only when the identity does not resolve (cli/router.rs:289-294, 1725); e2e test 8 covers a codex entry without `model`.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/cli/router.rs:580-597 now resolves models via ResolvedModels (falling back to e.model only if unresolved); tested by router_explain_matches_an_acceptor_row_on_its_resolved_model.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -562,6 +602,14 @@
                                                      "note":  "Metadata strings are cleaned, a `fetched_at` more than a day ahead is refused and the file size is capped in load_from; the staleness rule still applies.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/router/arena.rs:161-253 validates metadata strings via clean_text, rejects fetched_at \u003e 1 day in the future, and enforces MAX_FILE_BYTES; tested by the_reader_applies_the_download_rules.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -640,6 +688,14 @@
                                                      "note":  "Same guard as F02-1, plus the maintain test that re-reads the report after the marks are removed.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Resolved together with F02-1 and F06-4 in crates/c3/src/maintain/mod.rs:2011-2026.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -718,6 +774,14 @@
                                                      "note":  "The record now keeps `ext.c3.seating` whenever the acceptor tier was in force (`lab_rule \u0026\u0026 (labs_shared || tier_seated || acceptor_tier)`), with `tier_kind` and `tier_weights`, and replay reads them; a plan test replays the tier-in-force-without-a-seat case.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/panel/plan.rs:1414 now records ext.c3.seating whenever lab_rule \u0026\u0026 (labs_shared || tier_seated || acceptor_tier).",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -791,6 +855,14 @@
                                                      "note":  "Accepted as designed: the module doc and the CHANGELOG now state that the same model at an effort the board does not list takes its highest-rated variant row, and that different models never match. Only the lab-word retry is fuzzy, and it can only join names that differ by a lab word.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Spec/doc contradiction resolved: crates/c3/src/router/arena.rs:23-27, 405-407 and CHANGELOG.md:17 explicitly specify that an unlisted effort level of the same model takes its highest-rated variant row, pinned by test at lines 787-791.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -922,6 +994,14 @@
                                                      "note":  "The weighting is now exercised: a unit test tallies 2000 draws of acceptor_weights + weighted_pick (80/20 and 20/80 shares), a unit test draws through route_acceptor_default with the shipped fixture, and e2e tests 6 and 7 cover a real arena.json and an acceptor that is also a stand-in. The e2e test still does not assert that the lower-ranked acceptor is ever picked, but the frequency test would fail for constant weights.",
                                                      "base_commit":  "e914b1229460e2b9403b1c3d074e0d810c666301",
                                                      "tree_sha256":  "23d04d572026c4e34fb49309c64c5301d9ce4ab15d03de60cad7ff96064b86f7"
+                                                 },
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3-cli/tests/acceptor_routing.rs:438-507 adds the_ranking_table_weighs_the_acceptor_draw (with arena.json) and an_acceptor_standing_in_for_an_available_primary_is_never_drawn.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
                                                  }
                                              ]
                      },
@@ -989,7 +1069,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/maintain/ranking.rs:125-188 uses Page { kept, total, raw } and terminates on offset \u003e= t || p.raw == 0 instead of kept.len() == 0, with 3-page test a_page_without_an_overall_row_does_not_end_the_download.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 }
                                              ]
                      },
                      {
@@ -1052,7 +1139,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/router/arena.rs:362-394, 449-466 replaces lab_words with agreed_lab_words requiring org/lab agreement (aliases moonshot/kimi, zai/zhipu), rejecting empty org/labs from retry, with all negative and positive tests added.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 }
                                              ]
                      },
                      {
@@ -1119,7 +1213,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/panel/run.rs:3150-3166 honors --panel-order roster by returning found.passed[0] with a no-draw line, covered by panel_order_roster_takes_the_first_available_acceptor and documented in CHANGELOG.md:15.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 }
                                              ]
                      },
                      {
@@ -1312,6 +1413,138 @@
                                          }
                                      ],
                          "reviewer_checks":  [
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-10T00:31:14+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "crates/c3/src/maintain/mod.rs:2019-2026 filters out stored notes starting with `ranking table` when !acceptors, tested in crates/c3-cli/tests/maintain.rs:2464-2472 and documented in CHANGELOG.md:18.",
+                                                     "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                                     "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/maintain/ranking.rs",
+                                               "line":  129
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/ranking.rs",
+                                               "line":  140
+                                           }
+                                       ],
+                         "claim":  "ranking::refresh writes a truncated or torn Arena table as Refresh::Written (overwriting a valid prior arena.json) when a multi-page response yields an empty page before num_rows_total (p.raw == 0 with offset \u003c t), a short non-final page (0 \u003c p.raw \u003c PAGE_ROWS skipped by offset += PAGE_ROWS), or a num_rows_total that increases after page 1, whenever earlier pages already contained at least MIN_ROWS (20) overall rows.",
+                         "trigger":  "A multi-page HF datasets-server response where page 0 has \u003e= 20 overall rows and num_rows_total \u003e 100, followed by either an empty page (rows: []), a short non-final page (0 \u003c rows.len() \u003c 100), or a higher num_rows_total on page 2.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/ranking.rs:129-142",
+                                              "observation":  "total is latched only on page 1 via total.get_or_insert(p.total); offset always increments by PAGE_ROWS regardless of p.raw; and if offset \u003e= t || p.raw == 0 immediately returns finish(dir, now, kept) instead of failing on premature p.raw == 0."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/ranking.rs:570-583",
+                                              "observation":  "The new test explicitly asserts Refresh::Written { rows: 25 } when page 0 returns 25 rows with num_rows_total: 300 and page 1 returns [] with num_rows_total: 300."
+                                          }
+                                      ],
+                         "verification":  "Add unit test cases in crates/c3/src/maintain/ranking.rs with an existing arena.json on disk for (a) page 0 with 25 overall rows and total 300 followed by page 1 with rows: [], (b) page 0 with 50 rows and total 200, and (c) total changing from 100 to 200 across pages; verify Refresh::Failed and byte-identical old arena.json.",
+                         "remedy":  "Verify p.total == t on subsequent pages, fail with Refresh::Failed if p.raw == 0 while offset_before \u003c t (or if p.raw \u003c (t - offset_before).min(PAGE_ROWS)), and update the short-page test and CHANGELOG wording so inconsistent or truncated pages leave the prior arena.json untouched.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-agy-acceptance-delta-neon.md",
+                                        "thread":  "02e7ab19-4d95-4865-9897-472d186bc86e",
+                                        "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                        "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-10T00:31:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                             "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                         },
+                                         {
+                                             "when":  "2026-12-10T00:43:31+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "refresh latches the total of page 1; a later page reporting another total, an empty page before the end, a short page or a page with more rows than are left fails and keeps the old file; ends only at offset \u003e= total (no extra request for a whole-page total); tests an_inconsistent_answer_fails_and_keeps_the_old_file (7 cases) and a_total_of_whole_pages_ends_without_another_request",
+                                             "evidence":  "",
+                                             "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                             "tree_sha256":  "fdf216fd393c8e6b26f47284d44505ba0f90f7886b95132a8ebf416eaa375056"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/router/arena.rs",
+                                               "line":  447
+                                           }
+                                       ],
+                         "claim":  "In router::arena::match_row, the lab-retry pass pools prefix_forms(\u0026mk.full) and prefix_forms(\u0026mk.stripped) together and sets effort = \u0026mk.effort unconditionally, whereas the direct pass checks mk.full before falling back to mk.stripped. If a same-lab model whose name genuinely ends in an effort word (e.g., -max) requires lab-prefix stripping and the board contains both \u003cbase\u003e-Max and \u003cbase\u003e (Max) under that same org, the effort variant of \u003cbase\u003e can beat \u003cbase\u003e-Max.",
+                         "trigger":  "A roster model needing lab-prefix stripping whose real name ends in an effort suffix (e.g., zai-glm-5-max with lab zhipu) against a board containing both GLM-5-Max (org zai) and GLM-5 (Max) (org zai).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/arena.rs:441-466",
+                                              "observation":  "Direct pass (lines 441-446) runs direct(\u0026mk.full) first and only tries direct(\u0026mk.stripped) with effort = \u0026mk.effort when full hits are empty; lab-retry pass (lines 447-466) combines both prefix_forms(\u0026mk.full, \u0026words) and prefix_forms(\u0026mk.stripped, \u0026words) into mine in one pass with effort = \u0026mk.effort."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test in crates/c3/src/router/arena.rs with synthetic same-org rows GLM-5-Max (rating 1600) and GLM-5 (Max) (rating 1700), call match_row for zai-glm-5-max with lab zhipu, and verify GLM-5-Max is returned.",
+                         "remedy":  "Mirror the direct pass in the lab retry: match prefix_forms(\u0026mk.full, \u0026words) first (leaving effort empty) and only fall back to prefix_forms(\u0026mk.stripped, \u0026words) with effort = \u0026mk.effort when full-key lab-retry hits are empty.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-agy-acceptance-delta-neon.md",
+                                        "thread":  "02e7ab19-4d95-4865-9897-472d186bc86e",
+                                        "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                        "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-10T00:31:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                             "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                         },
+                                         {
+                                             "when":  "2026-12-10T00:43:31+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "lab retry tries the name as written first (no effort preference), then the name without its effort suffix with the effort picking the variant; test the_lab_retry_tries_the_name_as_written_first",
+                                             "evidence":  "",
+                                             "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
+                                             "tree_sha256":  "fdf216fd393c8e6b26f47284d44505ba0f90f7886b95132a8ebf416eaa375056"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
 
                                              ]
                      }
@@ -1408,6 +1641,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1796857698
+                    },
+                    {
+                        "n":  5,
+                        "consult_id":  "3ae2111b-cc34-4bcb-afeb-ee12b10d86e7",
+                        "lineage":  "gemini :: gemini-4-neon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-10T00:26:14+01:00",
+                        "useful":  "yes",
+                        "note":  "Neon delta ACCEPT: checked every prior finding against the code with locations; F08-1 (inconsistent pages written as a truncated table) and F08-2 (lab retry pools full/stripped keys) are real and verified in ranking.rs/arena.rs.",
+                        "when":  "2026-12-10T00:34:04+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796859244
                     }
                 ]
 }

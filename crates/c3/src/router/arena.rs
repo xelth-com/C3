@@ -398,8 +398,9 @@ fn agreed_lab_words(org: &str, labs: &[String]) -> Option<Vec<String>> {
 /// `ext.c3.arena` (then only the row of exactly that name, case-insensitive and trimmed, matches).
 /// The exact keys first (the name as written, then without its effort suffix); then the lab retry
 /// (F05-2): a row whose `org` agrees with one of `labs` ([`agreed_lab_words`], aliases counted) is
-/// compared with that lab's words stripped from the front of either key - a row of another lab, a
-/// row without an org, or an entry without a lab gets no retry.
+/// compared with that lab's words stripped from the front of both keys, in the same order (F08-2:
+/// the name as written first, then without its effort suffix) - a row of another lab, a row without
+/// an org, or an entry without a lab gets no retry.
 /// Several matching rows - the variants of one model, whose keys are equal once the variant tag is
 /// dropped: the one whose variant tag's first word equals the model's effort suffix, else the
 /// highest rating (the first on a tie). So the SAME model at an effort level the board does not list
@@ -444,25 +445,30 @@ pub fn match_row<'a>(
         hits = direct(&mk.stripped);
         effort = &mk.effort;
     }
-    if hits.is_empty() {
-        effort = &mk.effort;
-        hits = keyed
+    // (F05-2) the lab retry: only rows whose org agrees with one of the entry's labs, that lab's
+    // words stripped from the front of both keys
+    let retry = |key: &str| -> Vec<(&ArenaRow, String)> {
+        keyed
             .iter()
             .filter(|(r, bk, _)| {
                 let Some(words) = agreed_lab_words(&r.org, labs) else {
                     return false;
                 };
-                let board = prefix_forms(bk, &words);
-                let mut mine = prefix_forms(&mk.full, &words);
-                for f in prefix_forms(&mk.stripped, &words) {
-                    if !mine.contains(&f) {
-                        mine.push(f);
-                    }
-                }
-                board.iter().any(|b| mine.contains(b))
+                let mine = prefix_forms(key, &words);
+                prefix_forms(bk, &words).iter().any(|b| mine.contains(b))
             })
             .map(|(r, _, v)| (*r, v.clone()))
-            .collect();
+            .collect()
+    };
+    // (F08-2) in the direct pass's order: the name as written first, then without its effort
+    // suffix - a row named with the suffix wins over a variant row of the bare name
+    if hits.is_empty() {
+        effort = "";
+        hits = retry(&mk.full);
+        if hits.is_empty() && mk.stripped != mk.full {
+            hits = retry(&mk.stripped);
+            effort = &mk.effort;
+        }
     }
     if hits.is_empty() {
         return None;
@@ -788,6 +794,36 @@ mod tests {
         assert_eq!(
             match_row(&t, "claude-sonnet-5-5-low", &none, None).map(|r| r.rating),
             Some(1772.0)
+        );
+    }
+
+    /// (F08-2) The lab retry keeps the direct pass's order: the name as written first (a row NAMED
+    /// with the suffix), then without its effort suffix (the variant rows, the effort's first).
+    #[test]
+    fn the_lab_retry_tries_the_name_as_written_first() {
+        let mut t = fixture();
+        let row = |name: &str, rating: f64| ArenaRow {
+            name: name.to_string(),
+            org: "zai".to_string(),
+            rating,
+            votes: 100,
+        };
+        let zhipu = vec!["zhipu".to_string()];
+        t.rows = vec![row("GLM-5-Max", 1600.0), row("GLM-5 (Max)", 1700.0)];
+        assert_eq!(
+            match_row(&t, "zai-glm-5-max", &zhipu, None).map(|r| r.name.as_str()),
+            Some("GLM-5-Max")
+        );
+        // without a row of that name: the variant row of the effort, not the higher rating
+        t.rows = vec![row("GLM-5 (Max)", 1700.0), row("GLM-5 (High)", 1750.0)];
+        assert_eq!(
+            match_row(&t, "zai-glm-5-max", &zhipu, None).map(|r| r.name.as_str()),
+            Some("GLM-5 (Max)")
+        );
+        // ... and the highest rating when the board lists no row of that effort
+        assert_eq!(
+            match_row(&t, "zai-glm-5-low", &zhipu, None).map(|r| r.name.as_str()),
+            Some("GLM-5 (High)")
         );
     }
 
