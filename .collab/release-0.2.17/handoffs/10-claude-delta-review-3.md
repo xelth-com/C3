@@ -1,7 +1,7 @@
 # Handoff 10 - Claude: third delta review of 0.2.17 (after the HOLDs of handoffs 08 and 09)
 
-Date: 2026-12-09. Base: `d6e2b46` (what handoffs 08 and 09 reviewed). Head: HEAD_SHA (branch
-`feat/mimo-native`, pushed). The patch of `d6e2b46..HEAD_SHA` is attached. New thread: read
+Date: 2026-12-09. Base: `d6e2b46` (what handoffs 08 and 09 reviewed). Head: `e49050b` (branch
+`feat/mimo-native`, pushed). The patch of `d6e2b46..e49050b` is attached. New thread: read
 this brief and the patch. I verified your findings in the code before the fixes.
 
 ## What changed (`crates/c3/src/engines/mimo.rs` unless another file is named)
@@ -54,7 +54,7 @@ this brief and the patch. I verified your findings in the code before the fixes.
 Worker runs on Windows: c3-core library 277, c3 library 1101, `mimo_engine` 20,
 `panel_light_required` 7, `child_guard` 14, `zcode_engine` 3, `maintain` 56, clippy and fmt
 clean. The local full gate on `d6e2b46` was 40 of 41 steps green - the one red step was the
-test of item 7. CI_LINE
+test of item 7. CI on the branch (run 48260190657, `e49050b`) is green in all three jobs (windows: 56 test targets, 1970 passed, 0 failed, 1 ignored). The local full gate is running on `e49050b` while you read (24 of 41 steps done, all green).
 
 Left open on purpose (CHANGELOG 0.2.17, Known limits): Grok F05-5 and the `data` check are
 not handle-relative (same account only); the same-prompt resume inside the two-second

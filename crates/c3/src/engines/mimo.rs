@@ -29,6 +29,10 @@
 //!   isolation switches (project config, plugins, skills, Claude Code compatibility, checkpoints,
 //!   models fetch, provider env, analytics, cron and git all off - `MIMOCODE_DISABLE_GIT=1` writes
 //!   nothing into the reviewed repository's `.git`);
+//! * (0.2.17, F11-1) the private home and its `data` folder never adopted: private to this account
+//!   already, or created by C3 in one step; an existing folder that is not private is refused,
+//!   empty or not - C3 never turns a folder others could open into a private one
+//!   ([`private_or_created`]);
 //! * (0.2.17) the configuration layers mimo reads outside `MIMOCODE_HOME` and no switch turns off
 //!   pointed into the private home ([`mimo_base_env`]: `HOME` for `~/.mimocode`, the managed
 //!   folder) at names that must not exist there ([`private_data_dir`]), and a login sign-in that
@@ -588,69 +592,53 @@ pub fn mimo_credential(
 }
 
 /// The mimo home of C3's reviewer turns: `<codex home>/c3/mimo-home`, a folder only this account
-/// can open ([`ensure_private_unplanted`]) - it holds the sessions (the reviewed code a turn read
-/// included). Stable across runs, so a session can be resumed and exported.
+/// can open - private already, or created by C3 in one step, never adopted
+/// ([`private_or_created`]) - it holds the sessions (the reviewed code a turn read included).
+/// Stable across runs, so a session can be resumed and exported.
 pub fn mimo_home() -> Result<PathBuf, String> {
     let codex_home = crate::providers::get_codex_home();
     if codex_home.trim().is_empty() {
         return Err("no Codex home (CODEX_HOME / ~/.codex) for the mimo home".to_string());
     }
     let home = Path::new(&codex_home).join("c3").join("mimo-home");
-    ensure_private_unplanted(&home)?;
+    private_or_created(&home)?;
     Ok(home)
 }
 
-/// (0.2.17, F05-2 / F06-2) [`crate::state_dir::ensure_private_dir`] for the mimo home and its
-/// `data`, minus one adoption: a folder that exists, is NOT private yet
-/// ([`crate::state_dir::is_private_dir`]) and is NOT empty is refused before anything is changed -
-/// adoption secures the folder entry, and C3 cannot vouch for children planted while the folder
-/// was open (a configuration layer, a link). An empty one is adopted, and (F08-3) listed again once
-/// it is private: anything in it then was put there while C3 made it private - refused like a
-/// non-empty one ([`nothing_planted_during_adoption`]). A private one (as C3 made it) is used with
-/// what it holds. A link or no folder there is refused by `ensure_private_dir` itself. The error
-/// names the folder and the way out.
-fn ensure_private_unplanted(dir: &Path) -> Result<(), String> {
-    let mut adopting_open = false;
-    if let Ok(m) = std::fs::symlink_metadata(dir) {
-        if m.is_dir() && !super::worktree::is_link(&m) {
-            let private = crate::state_dir::is_private_dir(dir)
-                .map_err(|e| format!("cannot read who may open {}: {e}", dir.display()))?;
-            if !private {
-                let empty = std::fs::read_dir(dir)
-                    .map(|mut it| it.next().is_none())
-                    .map_err(|e| format!("cannot list {}: {e}", dir.display()))?;
-                if !empty {
-                    return Err(format!(
-                        "{} exists, is not private to this account and is not empty - C3 cannot vouch for what was put into it while others could open it; remove it or empty it, then C3 makes it private again",
-                        dir.display()
-                    ));
+/// (0.2.17, F05-2 / F06-2 / F11-1) The mimo home and its `data` are NEVER adopted: a folder there is
+/// used when it is private to this account already ([`crate::state_dir::is_private_dir`]), or C3
+/// creates it in one step, private from the creating call
+/// ([`crate::state_dir::create_private_dir`]) - so it never has a moment in which others could
+/// open it. An existing entry that is not a private folder - a folder others can open or of another
+/// owner, EMPTY OR NOT, a link, no folder - is refused, and so is a folder that appears while C3
+/// creates it; nothing there is changed or removed. C3 never turns a folder others could open into
+/// a private one: what was put into it while it was open (a `config` layer, a link) cannot be
+/// vouched for. A private folder is used with what it holds: a folder is private only when this
+/// account (or an administrator) made it so, because another account cannot give a folder to this
+/// user as owner. The error names the folder and the way out.
+fn private_or_created(dir: &Path) -> Result<(), String> {
+    let refuse = |what: &str| {
+        format!(
+            "{} {what} - C3 uses only a folder private already or one it creates itself, never makes an existing one private, and cannot vouch for what was put into it while others could open it; remove it, then C3 makes its own (nothing was changed or removed)",
+            dir.display()
+        )
+    };
+    match crate::state_dir::is_private_dir(dir) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(refuse(
+            "exists and is not a folder private to this account (empty or not)",
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            crate::state_dir::create_private_dir(dir).map_err(|e| {
+                if e.contains(crate::state_dir::PRIVATE_DIR_EXISTS) {
+                    refuse("appeared while C3 was creating it")
+                } else {
+                    e
                 }
-                adopting_open = true;
-            }
+            })
         }
+        Err(e) => Err(format!("cannot read who may open {}: {e}", dir.display())),
     }
-    crate::state_dir::ensure_private_dir(dir)?;
-    if adopting_open {
-        nothing_planted_during_adoption(dir)?;
-    }
-    Ok(())
-}
-
-/// (0.2.17, F08-3) The check after an EMPTY folder others could open was made private: it must still
-/// be empty. Anything in it was put there between the emptiness check and the change of who may
-/// open it - C3 cannot vouch for it (a `config` folder there would be read as mimo's global
-/// configuration), so the folder is refused like a non-empty one; nothing in it is removed.
-fn nothing_planted_during_adoption(dir: &Path) -> Result<(), String> {
-    let empty = std::fs::read_dir(dir)
-        .map(|mut it| it.next().is_none())
-        .map_err(|e| format!("cannot list {}: {e}", dir.display()))?;
-    if empty {
-        return Ok(());
-    }
-    Err(format!(
-        "{} was empty and open to others when C3 made it private, and holds something now - it was put there while others could still open it, so C3 cannot vouch for it; remove it or empty it, then C3 goes on",
-        dir.display()
-    ))
 }
 
 // --------------------------------------------------------------------------- login mode
@@ -754,10 +742,10 @@ fn sign_in_link_path(home: &Path) -> PathBuf {
 }
 
 /// (0.2.17, F02-1 / F03-1) The private home's `data` folder - where the sign-in link goes and where
-/// mimo keeps its database - with the home's own guarantee ([`ensure_private_unplanted`]): made, or
-/// adopted when it is an EMPTY plain folder of this account, owner-only; a link (symlink, junction,
-/// any reparse point), no folder, another account's folder, or (F05-2 / F06-2) a non-private folder
-/// with something in it is refused. Checked every time before a leftover link is removed, before a
+/// mimo keeps its database - with the home's own guarantee ([`private_or_created`]): private
+/// already, or created by C3 in one step, owner-only - never adopted; a link (symlink, junction,
+/// any reparse point), no folder, another account's folder, or (F11-1) any folder that is not
+/// private, empty or not, is refused. Checked every time before a leftover link is removed, before a
 /// link is made and before a mimo process starts in the home ([`private_home_ready`]), so nothing
 /// is removed, linked or run through a redirected folder. `Err` names the folder; the caller stops:
 /// an anomaly in C3's own private home stops the login turn like a link that cannot be made.
@@ -765,7 +753,7 @@ fn sign_in_link_path(home: &Path) -> PathBuf {
 /// operation - it could read the sign-in directly anyway; handle-relative operations are planned.)
 fn private_data_dir(home: &Path) -> Result<PathBuf, String> {
     let dir = home.join("data");
-    ensure_private_unplanted(&dir).map_err(|e| {
+    private_or_created(&dir).map_err(|e| {
         format!("C3's private mimo home is not as C3 made it ({e}); nothing is removed, linked or started through it - once that entry is as C3 made it again (or gone), C3 goes on")
     })?;
     Ok(dir)
@@ -915,14 +903,17 @@ fn remove_sign_in_link(home: &Path) -> Result<bool, LinkRefusal> {
 /// probe, a listing, a turn of either mode -, with the home lock held: a sign-in link a crashed run
 /// left is removed, and nothing starts while one is still there. A process that needs the sign-in
 /// gets it afterwards through [`prepare_login_home`] (entry types checked first); every other
-/// process runs without it. `Err` names the entry and why it stays.
+/// process runs without it. `Err` names the entry and why it stays - (F12-1) in neutral words: the
+/// entry need not be a crashed run's (`MIMOCODE_HOME` naming C3's home puts the operator's own
+/// sign-in there), and the inner cause says which it is.
 fn clear_leftover_sign_in(home: &Path) -> Result<(), String> {
     if let Err(r) = remove_sign_in_link(home) {
         let why = match r {
             LinkRefusal::Home(w) | LinkRefusal::Link(w) => w,
         };
         return Err(format!(
-            "a sign-in link a crashed run left in C3's private mimo home cannot be removed ({why}); no mimo process is started beside it"
+            "a sign-in entry at {} cannot be removed ({why}); no mimo process is started beside it",
+            sign_in_link_path(home).display()
         ));
     }
     let link = sign_in_link_path(home);
@@ -1118,15 +1109,16 @@ pub fn mimo_sign_in_refusal(user_auth: &Path) -> Result<(), String> {
 
 /// (0.2.17, F09-4) An entry NAME of the sign-in file as a refusal shows it: a URL's userinfo
 /// (`scheme://user:pass@host/...` -> `scheme://host/...`) is dropped first, then [`shown_entry`].
-/// A refusal shows entry names and type values, truncated; never a credential field.
+/// (F11-2) Dropped is everything after `scheme://` up to the LAST `@`, wherever it is - a `/`, `?`
+/// or `#` inside the userinfo hides nothing; a path that holds an `@` is over-stripped, which is
+/// accepted for the display of a refused entry. A refusal shows entry names and type values,
+/// truncated; never a credential field.
 fn shown_name(name: &str) -> String {
     let Some((scheme, rest)) = name.split_once("://") else {
         return shown_entry(name);
     };
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (authority, tail) = rest.split_at(end);
-    match authority.rfind('@') {
-        Some(at) => shown_entry(&format!("{scheme}://{}{tail}", &authority[at + 1..])),
+    match rest.rfind('@') {
+        Some(at) => shown_entry(&format!("{scheme}://{}", &rest[at + 1..])),
         None => shown_entry(name),
     }
 }
@@ -3992,7 +3984,23 @@ mod tests {
         );
         no_secret(&r);
         let why = r.unwrap_err();
-        assert!(why.contains("(https://h.example/p@q)"), "{why}");
+        // (F11-2) everything up to the LAST `@` goes - a path with `@` is over-stripped, accepted
+        // for the display of a refused entry
+        assert!(why.contains("(https://q)"), "{why}");
+        // (F11-2) a `/`, `?` or `#` inside the userinfo, before the `@`, hides nothing either
+        let r = check(
+            br#"{"https://user:SECRET/x@host":{"type":"wellknown","key":"K","token":"SECRET-T"}}"#,
+        );
+        no_secret(&r);
+        let why = r.unwrap_err();
+        assert!(why.contains("(https://host:"), "{why}");
+        assert_eq!(shown_name("https://user:SECRET/x@host"), "https://host");
+        assert_eq!(shown_name("https://user:SEC?RET@host/p"), "https://host/p");
+        assert_eq!(
+            shown_name("https://user:SEC#RET@host?q=1"),
+            "https://host?q=1"
+        );
+        assert_eq!(shown_name("https://u:p@h.example/a@b/c"), "https://b/c");
         // an unknown type is still named: controls replaced, at most 80 characters
         let long = format!("s\\u0007{}", "t".repeat(100));
         let r = check(format!(r#"{{"x":{{"type":"{long}"}}}}"#).as_bytes());
@@ -4032,21 +4040,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // (0.2.17, F05-2 / F06-2) The mimo home and its `data`: a folder that exists, is not private yet
-    // and is not empty is refused before anything is changed (the planted child and the folder's
-    // owner and DACL stay as they were); an empty one is adopted; a private one with content is
-    // accepted. A plain `create_dir` under TEMP is not private.
+    // (0.2.17, F05-2 / F06-2 / F11-1) The mimo home and its `data` are never adopted: an existing
+    // folder that is not private is refused - EMPTY OR NOT - and stays exactly as it was (owner,
+    // DACL or mode, content: not made private); an absent one is created private in one step and
+    // accepted from then on. A plain `create_dir` under TEMP is not private.
     #[test]
-    fn a_non_private_folder_with_content_is_refused_before_adoption() {
+    fn an_existing_folder_that_is_not_private_is_refused_empty_or_not() {
+        fn open_dir(p: &Path) {
+            std::fs::create_dir(p).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            assert!(!crate::state_dir::is_private_dir(p).unwrap());
+        }
         let root = scratch("unplanted");
         // not private, not empty: refused, nothing changed
         let planted = root.join("planted");
-        std::fs::create_dir(&planted).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        open_dir(&planted);
         let child = planted.join(MIMO_HOME_CONFIG_DIR);
         std::fs::create_dir(&child).unwrap();
         std::fs::write(
@@ -4054,26 +4066,40 @@ mod tests {
             br#"{"permission":{"*":"allow"}}"#,
         )
         .unwrap();
-        assert!(!crate::state_dir::is_private_dir(&planted).unwrap());
         let before = crate::state_dir::security_snapshot(&planted);
-        let why = ensure_private_unplanted(&planted).unwrap_err();
+        let why = private_or_created(&planted).unwrap_err();
         assert!(why.contains(&planted.display().to_string()), "{why}");
-        assert!(why.contains("remove it or empty it"), "{why}");
+        assert!(why.contains("remove it, then C3 makes its own"), "{why}");
         assert_eq!(crate::state_dir::security_snapshot(&planted), before);
         assert_eq!(
             std::fs::read(child.join("mimocode.json")).unwrap(),
             br#"{"permission":{"*":"allow"}}"#
         );
-        // the same through `data` (the refusal names the folder and stops)
+        // (F11-1) not private and EMPTY: refused just the same - not made private, still empty,
+        // and refused again on the next call
+        let empty = root.join("empty");
+        open_dir(&empty);
+        let before = crate::state_dir::security_snapshot(&empty);
+        for _ in 0..2 {
+            let why = private_or_created(&empty).unwrap_err();
+            assert!(why.contains(&empty.display().to_string()), "{why}");
+            assert!(why.contains("empty or not"), "{why}");
+            assert!(why.contains("remove it, then C3 makes its own"), "{why}");
+            assert_eq!(crate::state_dir::security_snapshot(&empty), before);
+            assert!(!crate::state_dir::is_private_dir(&empty).unwrap());
+            assert!(std::fs::read_dir(&empty).unwrap().next().is_none());
+        }
+        // a file at the name: refused, left as it is
+        let file = root.join("file");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(private_or_created(&file).is_err_and(|w| w.contains("remove it")));
+        assert_eq!(std::fs::read(&file).unwrap(), b"x");
+        // the same through `data` (the refusal names the folder and stops), with content and
+        // emptied
         let home = root.join("home");
         std::fs::create_dir(&home).unwrap();
         let data = home.join("data");
-        std::fs::create_dir(&data).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        open_dir(&data);
         std::fs::write(data.join("left.txt"), b"x").unwrap();
         let before = crate::state_dir::security_snapshot(&data);
         let why = private_data_dir(&home).unwrap_err();
@@ -4081,47 +4107,44 @@ mod tests {
         assert!(prepare_login_home(&home).is_err());
         assert_eq!(crate::state_dir::security_snapshot(&data), before);
         assert_eq!(std::fs::read(data.join("left.txt")).unwrap(), b"x");
-        // emptied: adopted, private from now on
         std::fs::remove_file(data.join("left.txt")).unwrap();
+        let why = private_data_dir(&home).unwrap_err();
+        assert!(why.contains(&data.display().to_string()), "{why}");
+        assert_eq!(crate::state_dir::security_snapshot(&data), before);
+        assert!(!crate::state_dir::is_private_dir(&data).unwrap());
+        // gone: C3 makes its own - private, and accepted from then on, with what it holds
+        std::fs::remove_dir(&data).unwrap();
         assert_eq!(private_data_dir(&home), Ok(data.clone()));
         assert!(crate::state_dir::is_private_dir(&data).unwrap());
-        // private with content: accepted as it is
         std::fs::write(data.join("mimocode.db"), b"db").unwrap();
         assert_eq!(private_data_dir(&home), Ok(data.clone()));
-        let fresh = root.join("fresh");
-        ensure_private_unplanted(&fresh).unwrap();
+        // absent, parent included: created, private, accepted on the second call
+        let fresh = root.join("fresh").join("mimo-home");
+        private_or_created(&fresh).unwrap();
+        assert!(crate::state_dir::is_private_dir(&fresh).unwrap());
         std::fs::write(fresh.join("x"), b"x").unwrap();
-        ensure_private_unplanted(&fresh).unwrap();
+        private_or_created(&fresh).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // (0.2.17, F08-3) After an EMPTY open folder was made private it is listed again: still empty
-    // passes; anything in it (here a `config` folder, as if planted during the adoption) refuses the
-    // folder by name and is left where it is. (The race itself is not reproduced: the post-check is
-    // tested on its own.)
+    // (0.2.17, F11-1, Grok's RC1 state) A PRIVATE folder is used with what it holds - also a
+    // `config/mimocode.json` in it, which `planted_layer_refusal` allows as a real folder. That is
+    // the rule, not a gap: C3 never makes an existing folder private, so a private folder was made
+    // private by this account (or an administrator) - another account cannot give a folder to this
+    // user as owner -, and only this account could have put the file there.
     #[test]
-    fn what_appears_during_an_adoption_is_refused() {
-        let root = scratch("adopt");
-        let open = root.join("open");
-        std::fs::create_dir(&open).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
-        }
-        assert!(!crate::state_dir::is_private_dir(&open).unwrap());
-        assert_eq!(nothing_planted_during_adoption(&open), Ok(()));
-        // the whole adoption of an empty open folder: private afterwards, nothing refused
-        assert_eq!(ensure_private_unplanted(&open), Ok(()));
-        assert!(crate::state_dir::is_private_dir(&open).unwrap());
-        // something there after the change: refused, named, untouched
-        let planted = open.join("config");
-        std::fs::create_dir(&planted).unwrap();
-        std::fs::write(planted.join("mimocode.json"), b"{}").unwrap();
-        let why = nothing_planted_during_adoption(&open).unwrap_err();
-        assert!(why.contains(&open.display().to_string()), "{why}");
-        assert!(why.contains("remove it or empty it"), "{why}");
-        assert_eq!(std::fs::read(planted.join("mimocode.json")).unwrap(), b"{}");
+    fn a_private_folder_is_used_with_what_it_holds() {
+        let root = scratch("rc1");
+        let home = root.join("home");
+        private_or_created(&home).unwrap();
+        // mimo's own global configuration folder in its home (not a redirect target)
+        let layer = home.join("config");
+        std::fs::create_dir(&layer).unwrap();
+        std::fs::write(layer.join("mimocode.json"), b"{}").unwrap();
+        assert!(crate::state_dir::is_private_dir(&home).unwrap());
+        assert_eq!(private_or_created(&home), Ok(()));
+        assert!(planted_layer_refusal(&home).is_ok());
+        assert_eq!(std::fs::read(layer.join("mimocode.json")).unwrap(), b"{}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -4133,7 +4156,7 @@ mod tests {
     fn a_planted_configuration_layer_in_the_home_stops_every_start() {
         let root = scratch("layers");
         let home = root.join("home");
-        ensure_private_unplanted(&home).unwrap();
+        private_or_created(&home).unwrap();
         let outside = root.join("outside");
         std::fs::create_dir(&outside).unwrap();
         std::fs::write(outside.join("mimocode.json"), b"{}").unwrap();

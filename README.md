@@ -208,8 +208,9 @@ passes; the built-in models take no effort levels, `--variant` is silently ignor
   before any mimo process starts - move the codex home to the sign-in's volume, or use
   `"auth": "endpoint"`; c3 never runs a mimo turn in the user's own mimo home (its global config
   could widen the child: measured, a global `permission` naming `"*"` re-allowed write and bash).
-  The private home and its `data` folder must be as c3 made them: a link or junction there, or an
-  existing folder that is not private yet and not empty, stops the turn with an error naming it.
+  The private home and its `data` folder are never adopted: private to this account already, or
+  created by c3 in one step; a link or junction there, or an existing folder that is not private
+  (empty or not), stops the turn with an error naming it - remove it, c3 then makes its own.
   A missing sign-in fails in-stream 401 `Invalid API Key` (class `auth`) with the operator's
   sign-in step.
 - **Auth `endpoint` (explicit only).** `"auth": "endpoint"` + `endpoint {base_url, env_key}` in

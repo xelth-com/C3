@@ -258,7 +258,8 @@ user's Xiaomi MiMo Token Plan. Reviewer use only - `c3 work` (write mode) is out
    reads only the entry types) -
    remove it with `mimo providers logout` or use auth `endpoint`. Anything at
    `mimo-home/.mimocode`, `/managed` or `/programdata`, a link at `mimo-home/config`, or a
-   `mimo-home` / `mimo-home/data` that is not private and not empty stops the turn, naming it.
+   `mimo-home` / `mimo-home/data` that exists and is not private (empty or not; c3 never adopts
+   them - remove it, c3 creates its own) stops the turn, naming it.
 7. **Check:** `c3 providers` shows the mimo row `engine mimo` with `ok: signed in (Token Plan
    provider ...)`. Then a dry run: `c3 consult --task setup-check --prompt ping --dry-run --engine
    mimo --model mimo-v2.6-flash` - its `preflight :`, `child env :` and `command :` lines (`-m

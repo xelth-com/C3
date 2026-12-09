@@ -154,8 +154,8 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   config could widen the child - measured). A sign-in naming a remote configuration (`mimo
   providers login <url>`, type `wellknown`), an entry of a type other than `api`/`oauth` or a name
   twice in one object is refused before any link and any mimo process; a link or junction at c3's
-  `mimo-home/data`, or a non-private `mimo-home` or `data` that is not empty (or holds something
-  right after c3 made it private), stops the turn too. Two
+  `mimo-home/data`, or an existing `mimo-home` or `data` that is not private (empty or not - c3
+  never adopts them, it uses a private one or creates its own), stops the turn too. Two
   mimo processes on one home collide on its SQLite database, so mimo members are one
   scheduling group and a turn holds the home's lock. Enforces the zero-tool review guard plus
   `read-insist`. Reviewer use only (no `c3 work`).

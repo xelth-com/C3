@@ -522,8 +522,11 @@ fn mimo_not_signed_in_is_missing_and_a_present_sign_in_names_the_provider() {
     assert!(pt.contains("no mimo sign-in file"), "{pt}");
 
     // a leftover link of a crashed run is removed by the check; a sign-in file plus the CLI's own
-    // `mimo models` (the sign-in linked for the listing only) names the Token Plan provider
-    std::fs::create_dir_all(e.link().parent().unwrap()).unwrap();
+    // `mimo models` (the sign-in linked for the listing only) names the Token Plan provider.
+    // (0.2.17, F11-1) The first check created the home and its `data` private; no plain
+    // `create_dir_all` here - C3 never adopts a folder it did not create.
+    let data = e.link().parent().unwrap().to_path_buf();
+    assert!(c3::state_dir::is_private_dir(&data).unwrap(), "{pt}");
     std::fs::write(e.link(), b"left over").unwrap();
     e.sign_in();
     let prov = e.run(&["providers"], &[("CODEX_CONSULT_ROSTER", &rp)]);

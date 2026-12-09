@@ -2593,6 +2593,45 @@ pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("cannot make the private folder {}: {e}", dir.display()))
 }
 
+/// (0.2.17, F11-1) What [`create_private_dir`]'s error says when something is at the name already
+/// (a caller that words its own refusal looks for it).
+pub const PRIVATE_DIR_EXISTS: &str = "it exists already; refusing to use what C3 did not create";
+
+/// (0.2.17, F11-1) Create `dir` as a private folder in ONE step - never adopt one: the CREATE step
+/// of [`ensure_private_dir`] alone (unix `mkdir` with mode `0700`, then `chmod 0700` against the
+/// umask; Windows `CreateDirectoryW` with the owner-only descriptor - the current user as owner and
+/// the protected one-entry DACL from the creating call), so the folder never has a moment in which
+/// another account could open it. Anything at the name already - a folder (empty or not, private or
+/// not), a file, a link - is an error ([`PRIVATE_DIR_EXISTS`]) and is left as it was. The new
+/// folder is read back with [`is_private_dir`]. The parent is created as usual.
+pub fn create_private_dir(dir: &Path) -> Result<(), String> {
+    if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    private::create_dir(dir).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "cannot create the private folder {}: {PRIVATE_DIR_EXISTS}",
+                dir.display()
+            )
+        } else {
+            format!("cannot create the private folder {}: {e}", dir.display())
+        }
+    })?;
+    match is_private_dir(dir) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!(
+            "{} was created but is not private to this account; refusing to use it",
+            dir.display()
+        )),
+        Err(e) => Err(format!(
+            "{} was created but who may open it cannot be read: {e}",
+            dir.display()
+        )),
+    }
+}
+
 /// (0.2.17, F05-2 / F06-2) Whether `dir` already is a private folder as [`ensure_private_dir`]
 /// makes it - read only, nothing is changed: a real folder (no link) whose owner is the current
 /// user and that only the owner can open (Windows: a protected DACL with exactly the user's one
@@ -2652,9 +2691,17 @@ mod private {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
     use std::path::Path;
 
+    /// (0.2.17, F11-1) The CREATE step: a new folder, mode `0700` from the creating call, then
+    /// exactly `0700` again (the umask may have cleared bits). `AlreadyExists` when anything is at
+    /// the name - nothing is changed then.
+    pub(super) fn create_dir(dir: &Path) -> io::Result<()> {
+        std::fs::DirBuilder::new().mode(0o700).create(dir)?;
+        restrict(dir)
+    }
+
     pub(super) fn make_dir(dir: &Path) -> io::Result<()> {
-        match std::fs::DirBuilder::new().mode(0o700).create(dir) {
-            Ok(()) => {}
+        match create_dir(dir) {
+            Ok(()) => return Ok(()),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                 let m = std::fs::symlink_metadata(dir)?;
                 if super::is_link(&m) || !m.is_dir() {
@@ -2665,9 +2712,12 @@ mod private {
             }
             Err(e) => return Err(e),
         }
-        // The umask may have cleared bits at creation, and an adopted folder may allow more:
-        // `chmod` puts back exactly 0700 - and only the owner may, so another account's folder
-        // stops here.
+        // An adopted folder may allow more: `chmod` puts back exactly 0700 - and only the owner
+        // may, so another account's folder stops here.
+        restrict(dir)
+    }
+
+    fn restrict(dir: &Path) -> io::Result<()> {
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| {
             io::Error::new(
                 e.kind(),
@@ -2896,7 +2946,12 @@ mod private {
         Ok(Owner::Other)
     }
 
-    pub(super) fn make_dir(dir: &Path) -> io::Result<()> {
+    /// (0.2.17, F11-1) The CREATE step: `CreateDirectoryW` with the owner-only descriptor - the
+    /// user as owner (named explicitly, so an elevated process's default owner, the
+    /// Administrators group, never applies) and the protected one-entry DACL - from the creating
+    /// call. `ERROR_ALREADY_EXISTS` (`AlreadyExists`) when anything is at the name - nothing is
+    /// changed then.
+    pub(super) fn create_dir(dir: &Path) -> io::Result<()> {
         let user = UserSid::current()?;
         let mut sec = owner_only(&user, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)?;
         let sa = attributes(&mut sec);
@@ -2905,10 +2960,18 @@ mod private {
         if unsafe { CreateDirectoryW(w.as_ptr(), &sa) } != 0 {
             return Ok(());
         }
-        let e = io::Error::last_os_error();
-        if e.raw_os_error() != Some(ERROR_ALREADY_EXISTS as i32) {
-            return Err(e);
+        Err(io::Error::last_os_error())
+    }
+
+    pub(super) fn make_dir(dir: &Path) -> io::Result<()> {
+        match create_dir(dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.raw_os_error() == Some(ERROR_ALREADY_EXISTS as i32) => {}
+            Err(e) => return Err(e),
         }
+        let user = UserSid::current()?;
+        let mut sec = owner_only(&user, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)?;
+        let w = wide(dir);
         let m = std::fs::symlink_metadata(dir)?;
         if super::is_link(&m) || !m.is_dir() {
             return Err(io::Error::other(
@@ -3156,6 +3219,71 @@ mod private_tests {
             std::os::unix::fs::symlink(&real, &link).unwrap();
             assert!(ensure_private_dir(&link).is_err());
         }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // (0.2.17, F11-1) `create_private_dir` creates in one step and never adopts: a new folder
+    // (parent included) is private from the creating call - on Windows owned by the USER, also in
+    // an elevated process (the Windows CI runner), whose default owner is the Administrators group;
+    // anything at the name already - an empty folder, a non-empty one, a private one, a file - is
+    // an error and stays exactly as it was.
+    #[test]
+    fn create_private_dir_creates_and_never_adopts() {
+        let root = scratch("create");
+        let dir = root.join("c3").join("mimo-home");
+        create_private_dir(&dir).unwrap();
+        assert!(is_private_dir(&dir).unwrap());
+        #[cfg(windows)]
+        {
+            let user = private::UserSid::current().unwrap();
+            assert_eq!(
+                private::owner_kind(&dir, &user).unwrap(),
+                private::Owner::User,
+                "the creating call names the user as owner"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700, "folder mode {mode:o}");
+        }
+        let refused = |p: &Path| {
+            let why = create_private_dir(p).unwrap_err();
+            assert!(why.contains(PRIVATE_DIR_EXISTS), "{why}");
+            assert!(why.contains(&p.display().to_string()), "{why}");
+        };
+        // private already (C3's own): still an error, nothing changed
+        let before = security_snapshot(&dir);
+        refused(&dir);
+        assert_eq!(security_snapshot(&dir), before);
+        assert!(is_private_dir(&dir).unwrap());
+        // an empty plain folder: not made private
+        let empty = root.join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&empty, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let before = security_snapshot(&empty);
+        refused(&empty);
+        assert_eq!(security_snapshot(&empty), before);
+        assert!(!is_private_dir(&empty).unwrap());
+        assert!(std::fs::read_dir(&empty).unwrap().next().is_none());
+        // a non-empty one: content and descriptor as they were
+        let full = root.join("full");
+        std::fs::create_dir(&full).unwrap();
+        std::fs::write(full.join("x"), b"x").unwrap();
+        let before = security_snapshot(&full);
+        refused(&full);
+        assert_eq!(security_snapshot(&full), before);
+        assert_eq!(std::fs::read(full.join("x")).unwrap(), b"x");
+        // a file at the name
+        let file = root.join("file");
+        std::fs::write(&file, b"f").unwrap();
+        refused(&file);
+        assert_eq!(std::fs::read(&file).unwrap(), b"f");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
