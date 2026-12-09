@@ -3255,37 +3255,45 @@ mod tests {
     #[test]
     fn the_user_auth_path_follows_the_cli_resolution() {
         use std::ffi::OsStr;
-        let d = |h: Option<&OsStr>, x: Option<&OsStr>, u: Option<&OsStr>| user_data_dir(h, x, u);
+        // Absolute paths of this platform: `C:\home` is a relative name outside Windows.
+        #[cfg(windows)]
+        let (home, xdg, user) = (r"C:\home", r"D:\xdg", r"C:\u");
+        #[cfg(not(windows))]
+        let (home, xdg, user) = ("/c3-home", "/c3-xdg", "/c3-u");
+        let d = |h: Option<&str>, x: Option<&str>, u: Option<&str>| {
+            user_data_dir(h.map(OsStr::new), x.map(OsStr::new), u.map(OsStr::new))
+        };
         assert_eq!(
-            d(
-                Some(OsStr::new("C:\\home")),
-                None,
-                Some(OsStr::new("C:\\u"))
-            ),
-            Some(PathBuf::from("C:\\home").join("data"))
+            d(Some(home), None, Some(user)),
+            Some(PathBuf::from(home).join("data"))
         );
         assert_eq!(
-            d(
-                Some(OsStr::new("relative\\home")),
-                Some(OsStr::new("D:\\xdg")),
-                Some(OsStr::new("C:\\u"))
-            ),
-            Some(PathBuf::from("D:\\xdg").join("mimocode"))
+            d(Some("relative-home"), Some(xdg), Some(user)),
+            Some(PathBuf::from(xdg).join("mimocode"))
         );
         assert_eq!(
-            d(None, Some(OsStr::new("D:\\xdg")), Some(OsStr::new("C:\\u"))),
-            Some(PathBuf::from("D:\\xdg").join("mimocode"))
+            d(None, Some(xdg), Some(user)),
+            Some(PathBuf::from(xdg).join("mimocode"))
         );
         assert_eq!(
-            d(None, None, Some(OsStr::new("C:\\u"))),
+            d(None, Some("relative-xdg"), Some(user)),
             Some(
-                PathBuf::from("C:\\u")
+                PathBuf::from(user)
                     .join(".local")
                     .join("share")
                     .join("mimocode")
             )
         );
-        assert_eq!(d(None, None, Some(OsStr::new(""))), None);
+        assert_eq!(
+            d(None, None, Some(user)),
+            Some(
+                PathBuf::from(user)
+                    .join(".local")
+                    .join("share")
+                    .join("mimocode")
+            )
+        );
+        assert_eq!(d(None, None, Some("")), None);
         assert_eq!(d(None, None, None), None);
     }
 
