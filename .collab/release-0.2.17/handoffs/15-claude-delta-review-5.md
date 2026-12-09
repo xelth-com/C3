@@ -1,10 +1,10 @@
 # Handoff 15 - Claude: fifth delta review of 0.2.17 (after handoffs 11, 12 and 14)
 
 Date: 2026-12-09. Base: `e49050b` (what handoff 11 - Grok, HOLD on F11-1 - and handoff 12
-reviewed). Head: HEAD_SHA (branch `feat/mimo-native`, pushed). The patch of
-`e49050b..HEAD_SHA` is attached: two commits - `9c87857` (the answer to F11-1, F11-2,
+reviewed). Head: `d8c0881` (branch `feat/mimo-native`, pushed). The patch of
+`e49050b..d8c0881` is attached: two commits - `9c87857` (the answer to F11-1, F11-2,
 F12-1; Qwen reviewed it alone in handoff 14 while Grok was out on its usage limit: ACCEPT,
-findings F14-1 minor and F14-2 note) and HEAD_SHA (the answer to handoff 14). New thread:
+findings F14-1 minor and F14-2 note) and `d8c0881` (the answer to handoff 14). New thread:
 read this brief and the patch.
 
 ## What changed since `e49050b`
@@ -29,8 +29,8 @@ read this brief and the patch.
    "exists"). Your RC1 state is a test on purpose: a PRIVATE home holding
    `config/mimocode.json` is accepted (`a_private_folder_is_used_with_what_it_holds`) - only
    this account could have put it there, the documented same-account limit.
-2. **Qwen F14-2 (note), in HEAD_SHA.** Losing the creation to something that got there
-   first: `created_or_private_by_now` (l.637) uses the folder when it is private by then
+2. **Qwen F14-2 (note), in `d8c0881`.** Losing the creation to something that got there
+   first: `created_or_private_by_now` (l.647) uses the folder when it is private by then
    (another C3 process of this account created it at the same moment - the same rule as
    above), and refuses everything else as before. Test
    `a_folder_another_c3_process_just_created_is_used`.
@@ -50,7 +50,7 @@ c3 library 1103 on Windows (the engine's 31 unit tests re-run after the last cha
 `mimo_engine` 20, `zcode_engine` 3, `maintain` 56, `child_guard` 14, clippy and fmt clean.
 On `9c87857`: CI green in all three jobs (windows, elevated runner: 56 targets, 1971
 passed; the owner assertion of `create_private_dir` passed there) and 39 of 41 local gate
-steps green before the follow-up commit replaced it. CI_LINE
+steps green before the follow-up commit replaced it. CI on the branch (run 48282804166, `d8c0881`) is green in all three jobs (windows, elevated runner: 56 test targets, 1972 passed, 0 failed, 1 ignored). The local full gate is running on `d8c0881` while you read (23 of 41 steps done, all green).
 
 Known limits unchanged otherwise: same-account path swaps (F05-5 family), the same-prompt
 resume inside the slack, a home made private by an unreleased branch build, Windows-only

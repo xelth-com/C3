@@ -124,6 +124,22 @@
                                                      "note":  "data is reparse- and privacy-checked via private_or_created on every removal and link (mimo.rs:876, 973); the residual check-then-use swap race is an explicit CHANGELOG known limit (same-account).",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "private_data_dir -\u003e private_or_created refuses any link/non-private data before removal or linking (mimo.rs:772, 891-894); residual same-account check-then-use swap is the documented Known limit.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "private_data_dir (mimo.rs:892) runs private_or_created before every removal; a link at data is Ok(false) in is_private_dir (state_dir.rs:2641-2647), so nothing is removed through it.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -254,6 +270,22 @@
                                                      "note":  "turn_from_export selects the LAST user in the window (rposition, 2393), requires the prompt (2404), breaks at the next user (2419) and needs text (2462); only the same-prompt resume inside the 2s slack remains, documented as a known limit.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "turn_from_export requires the selected user row\u0027s non-synthetic text to equal the prompt and breaks at the next user message (mimo.rs:2420, 2435); same-prompt resume inside the 2s slack remains a documented Known limit.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "turn_from_export takes the last user row of the window and stops at the next user message (mimo.rs:2407-2409, 2435).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -385,6 +417,22 @@
                                                      "note":  "link_sign_in and remove_sign_in_link go through private_data_dir → private_or_created; a junction at data is refused (Ok(false) via the reparse bit), nothing removed or linked through it; junction test in mimo_engine.rs:1057.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "is_private_dir returns false for any reparse point at data (state_dir.rs:2642-2644), so link_sign_in/remove_sign_in_link refuse before touching it.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "link_sign_in checks data through private_data_dir first (mimo.rs:989-991); the folder is never adopted now (state_dir.rs:2607).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -512,6 +560,22 @@
                                                      "note":  "mimo_version takes try_lock_home_now (mimo.rs:454) and returns MIMO_HOME_BUSY while a turn holds the home; no version process beside a turn.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo_version takes try_lock_home_now and starts nothing while a turn holds the home (mimo.rs:454-456, MIMO_HOME_BUSY).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo_version takes the home lock without waiting (mimo.rs:454).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -639,6 +703,22 @@
                                                      "note":  "turn_from_export returns None without assistant text (2462); export_replaces_stream (2473) replaces only when completed or the stream lacks an answer, never dropping a stream answer for an export without one.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "turn_from_export returns None without assistant text (mimo.rs:2478); export_replaces_stream never drops a stream answer for an export with empty final_text (2490-2495).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The export replaces the stream only through export_replaces_stream (mimo.rs:1920-1925, 2489-2496) and only for a user row that carries the prompt (2420).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -753,6 +833,22 @@
                                                      "note":  "mimo_sign_in_refusal runs in-process before any link in prepare_login_home (1021) and the sign-in check (1334); no mimo process starts with a wellknown entry linked.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo_wellknown_refusal is gone; mimo_sign_in_refusal reads entry types in-process before any link or process (mimo.rs:1037, 1058).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Decided in-process: mimo_sign_in_refusal runs before the link and before any process (mimo.rs:1037, 1350); no providers list process is started any more (starts: 459, 1214, 1662).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -867,6 +963,22 @@
                                                      "note":  "mimo home/data are never adopted; zcode-prov adoption sets owner+DACL in one call, refuses on failure and reads the owner back (state_dir.rs:2992-3014). The unchecked-ancestor part of the old claim is re-filed as finding #1.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo home/data are never adopted; ensure_private_dir (zcode-prov) sets owner+DACL in one call for ProcessDefault, refuses on failure and reads the owner back (state_dir.rs:2992-3014). Path-based SetFileSecurityW TOCTOU for zcode remains in the same-account/administrator documented family.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The mimo home and data are never adopted (private_or_created, mimo.rs:619); for zcode-prov the adoption sets owner and DACL in one call and reads the owner back (state_dir.rs:2992-3014). The path-based swap stays the documented same-account limit.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -977,6 +1089,22 @@
                                                      "note":  "Empty said is refused (2404); export_replaces_stream never drops a stream answer (2476); prompt_key whitespace/quote equivalence inside the slack is covered by the documented same-prompt limit.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Prompt comparison is mandatory even for empty text (mimo.rs:2420); prompt_key whitespace/quote normalization is the measured CLI form; same-prompt-in-slack documented.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A user row without non-synthetic text is None (mimo.rs:2417-2421); whitespace-insensitive prompt_key is by design; the same-prompt resume inside the slack stays the documented limit.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -1087,12 +1215,28 @@
                                                      "note":  "planted_layer_refusal (778) refuses anything at .mimocode/managed/programdata and a link at config, checked in private_home_ready before every process; the targets are never created by C3.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "planted_layer_refusal refuses anything at .mimocode/managed/programdata and a non-real config on every private_home_ready (mimo.rs:794-823); C3 never creates those names.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "planted_layer_refusal refuses anything at .mimocode, managed, programdata and a link at config (mimo.rs:794-822), before every process.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
                      {
                          "id":  "F05-5",
-                         "status":  "proposed",
+                         "status":  "wontfix",
                          "severity":  "note",
                          "locations":  [
                                            {
@@ -1133,6 +1277,15 @@
                                              "evidence":  "",
                                              "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
                                              "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T12:59:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Not in 0.2.17, on purpose: the lock file and the data folder are checked and then used by path (same account only). CHANGELOG Known limits; handle-relative operations are wave A (tech-debt file).",
+                                             "evidence":  "",
+                                             "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                             "tree_sha256":  "376bf645743a7ff84b2d4a39bb87e60b6424bd97d38524ee3cfb816db248ec97"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -1175,6 +1328,22 @@
                                                      "note":  "open_home_lock (1463) still opens by path after symlink_metadata; the swap race is now an explicit CHANGELOG known limit with handle-relative operations planned. Not re-filed.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "open_home_lock is still symlink_metadata-then-open by path (mimo.rs:1479-1495); explicitly a Known limit pending handle-relative operations.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "open_home_lock is unchanged (mimo.rs:1479-1495): symlink_metadata, then an open by path. Documented under Known limits as the same-account family.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -1295,6 +1464,22 @@
                                                      "note":  "The listing links the sign-in only through prepare_login_home after mimo_sign_in_refusal (1233→1021, 1352→1021); a wellknown entry is refused before any process.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo_login_providers locks, checks the home, clears leftovers, then prepare_login_home runs the in-process type check before the listing link (mimo.rs:1243-1250); no process runs beside a wellknown sign-in.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "No mimo providers list process is started any more; the remote-configuration check is in-process before the link (mimo.rs:1037, 1350).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -1415,6 +1600,22 @@
                                                      "note":  "Home/data never adopted, so no planted children survive adoption there; layer folders are refused if present. zcode-prov still adopts this account\u0027s folder with its contents — documented known limit.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Never-adopt removes the mimo adoption surface; redirect-target layers are refused every start; a private home\u0027s content is the documented same-account limit (test a_private_folder_is_used_with_what_it_holds).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The mimo home and data are never adopted, so nothing planted before an adoption survives through C3 (state_dir.rs:2607-2633, mimo.rs:619-638); zcode-prov still adopts, as documented.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -1530,6 +1731,22 @@
                                                      "note":  "export_replaces_stream: stream_has \u0026\u0026 !export_has → false (2476), so a completed export with empty final_text never replaces a stream that holds the answer.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "export_replaces_stream returns false when the stream has an answer and the export\u0027s final_text is empty, completed or not (mimo.rs:2490-2494).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "export_replaces_stream returns false when the stream has an answer and the export\u0027s usable reply is empty (mimo.rs:2490-2495).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -1636,6 +1853,22 @@
                                                      "note":  "said.trim().is_empty() → None (2404); a synthetic-only user row can no longer carry the turn.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A user row without non-synthetic text is rejected (said.trim().is_empty() -\u003e None, mimo.rs:2420); F09-5 measurement recorded in the doc comment.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A user row without non-synthetic text is never this turn\u0027s record (mimo.rs:2417-2421).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -1757,6 +1990,22 @@
                                                      "note":  "mimo_version: reading-child guard, non-waiting lock, private_home_ready, clear_leftover_sign_in (449-458); maintain\u0027s installed_version_of uses Env::mimo_version → the engine probe (engine.rs:107-110, env.rs:135-136), no run_clean launcher probe.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo_version is the one isolated probe (lock, home checks, leftover removal, engine env, reading-child guard); maintain calls it via Env::mimo_version (maintain/engine.rs:107-113).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo_version takes the lock, then runs private_home_ready and clear_leftover_sign_in before --version (mimo.rs:453-458); c3 maintain uses that probe (maintain/engine.rs:107-110, maintain/env.rs:135-136).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -1852,6 +2101,22 @@
                                                      "note":  "sign_in_entry_types refuses a name twice via SignInFileError::RepeatedName (c3-core/mimo.rs:172-189, 289-303); test at line 368 covers the wellknown-then-api example.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "sign_in_entry_types refuses repeated top-level names and repeated fields via BTreeSet checks (c3-core/src/mimo.rs:221-226, 266-271).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A repeated entry name or field is RepeatedName (c3-core/src/mimo.rs:196-225, 241-270).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -2069,6 +2334,22 @@
                                                      "note":  "maintain no longer starts the launcher with only MIMOCODE_HOME; the engine probe carries the lock, the home checks, the leftover removal and the full isolation environment; busy/refused is \u0027version unknown\u0027.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "installed_version_of routes mimo to env.mimo_version -\u003e engines::mimo::mimo_version; no run_clean of the launcher (maintain/engine.rs:102-114, env.rs:135-136).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "installed_version_of asks Env::mimo_version, the engine\u0027s own probe (maintain/engine.rs:107-110); no launcher start with only MIMOCODE_HOME.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -2168,6 +2449,22 @@
                                                      "note":  "clear_leftover_sign_in runs in mimo_version (458) before the version process; a leftover that cannot be removed starts nothing.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo_version calls clear_leftover_sign_in before starting the process (mimo.rs:458); a leftover that cannot be removed starts nothing.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "clear_leftover_sign_in runs before the version process (mimo.rs:458).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -2343,6 +2640,22 @@
                                                      "note":  "Contract wording corrected: the CHANGELOG and mimo.rs:1040-1041 now state a refusal shows entry names and type values (truncated, URL userinfo dropped), never a credential field.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Contract wording now states refusals show entry names and type values (truncated), never credential fields, URL names without userinfo; shown_name strips to the last @ (F11-2). Names/types are shown by design, no key/token materialised.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The CHANGELOG now says a refusal shows entry names and type values, truncated, never a credential field; shown_name drops a URL\u0027s userinfo (mimo.rs:1126-1140).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -2507,6 +2820,22 @@
                                                      "note":  "Adoption removed: private_or_created + create_private_dir (create-only, PRIVATE_DIR_EXISTS on any existing entry, is_private_dir readback); empty non-private folder refused twice with snapshot unchanged; private-with-content acceptance is the documented same-account limit. Residual ancestor gap re-filed as finding #1.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "This diff: private_or_created + create_private_dir never adopt; non-private folders refused empty or not, nothing changed; tests an_existing_folder_that_is_not_private_is_refused_empty_or_not and create_private_dir_creates_and_never_adopts.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Adoption is gone: an existing entry that is not private is refused on every call and left as it is (mimo.rs:619-638); a folder C3 creates is private from the creating call (state_dir.rs:2607-2633). The state can still exist from an unreleased branch build, as the Known limit says.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -2581,6 +2910,22 @@
                                                      "note":  "shown_name strips to the LAST @ anywhere in the rest (1120); tests assert https://user:SECRET/x@host shows https://host; over-stripping a path @ is documented and accepted.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "This diff: shown_name drops everything up to the LAST @ wherever /,?,# stand (mimo.rs:1130-1140 region); over-stripping a path @ accepted and tested.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "shown_name strips everything up to the LAST @ of the name (mimo.rs:1132-1140); tests at 4000-4022.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -2655,6 +3000,22 @@
                                                      "note":  "clear_leftover_sign_in now says \u0027a sign-in entry at \u003cpath\u003e cannot be removed (\u003cwhy\u003e)\u0027 (915); the inner cause names the MIMOCODE_HOME case.",
                                                      "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                                      "tree_sha256":  "b216cf728fa48e8386e25d25519778406363d9d01308083d75b6629f4f901993"
+                                                 },
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "This diff: clear_leftover_sign_in words the refusal neutrally (\u0027a sign-in entry at \u003cpath\u003e\u0027), inner cause names MIMOCODE_HOME (mimo.rs:925-933).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "clear_leftover_sign_in says \u0027a sign-in entry at \u003cpath\u003e cannot be removed\u0027 and leaves the cause to the inner message (mimo.rs:925-934).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
                                                  }
                                              ]
                      },
@@ -2804,6 +3165,245 @@
                                              "evidence":  "",
                                              "base_commit":  "9c8785791f50aafbd3d4886fa06a12d529621a8b",
                                              "tree_sha256":  "ae59b97eefe16eb464c9ab639bf36d7dc6a63389f0633ecaa2f7ea0fcf5de72b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  11,
+                                                     "when":  "2026-12-09T12:15:43+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "This diff: created_or_private_by_now uses a folder private by now, refuses everything else; test a_folder_another_c3_process_just_created_is_used.",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 },
+                                                 {
+                                                     "consult":  12,
+                                                     "when":  "2026-12-09T12:53:02+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "created_or_private_by_now uses a folder that is private by then and refuses the rest (mimo.rs:647-657).",
+                                                     "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                                     "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F17-1",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  650
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2598
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2612
+                                           }
+                                       ],
+                         "claim":  "created_or_private_by_now decides that something got to the name first by substring-matching the PRIVATE_DIR_EXISTS literal in create_private_dir\u0027s error String. The parent-creation error (\u0027cannot create {parent}: {e}\u0027) embeds the operator-controlled parent path; a CODEX_HOME whose text contains that literal makes a parent-creation failure classify as AlreadyExists, so the refusal says \u0027appeared while C3 was creating it\u0027 although nothing appeared. Fail-closed (is_private_dir on the absent dir errs -\u003e Err(None) -\u003e refusal), but the coupling is fragile and the wording misattributes the cause.",
+                         "trigger":  "CODEX_HOME (or any ancestor path) literally contains \u0027it exists already; refusing to use what C3 did not create\u0027 and the parent creation fails (e.g. \u003ccodex home\u003e/c3 is a file).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:647-658",
+                                              "observation":  "Err(e) if e.contains(crate::state_dir::PRIVATE_DIR_EXISTS) =\u003e is_private_dir(dir) ... _ =\u003e Err(None); no typed distinction between AlreadyExists and other creation failures."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:2607-2621",
+                                              "observation":  "create_private_dir formats both the parent create_dir_all error (with the parent path in the text) and the AlreadyExists error (with the constant) into plain Strings."
+                                          }
+                                      ],
+                         "verification":  "Unit: call created_or_private_by_now on a path whose parent is a file and whose parent\u0027s display contains the PRIVATE_DIR_EXISTS literal; observe the caller\u0027s \u0027appeared while C3 was creating it\u0027 refusal instead of the parent-creation error.",
+                         "remedy":  "Return a typed error from create_private_dir (e.g. preserve io::ErrorKind::AlreadyExists or a small enum) and match on that in created_or_private_by_now instead of the message substring.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/17-claudecode-delta-review-5-alibaba-claude.md",
+                                        "thread":  "b8b0df06-b9cc-4a6d-b3ff-df649b65fba0",
+                                        "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                        "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T12:15:43+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                             "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T12:31:22+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Fail-closed and needs a Codex home path that contains the refusal sentence; a typed error from create_private_dir instead of the substring match goes with the handle-relative rework of state_dir (wave A, tech-debt file).",
+                                             "evidence":  "",
+                                             "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                             "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F18-1",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2622
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  628
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  656
+                                           }
+                                       ],
+                         "claim":  "On a volume that stores no owner and no DACL (exFAT or FAT32, some network shares), create_private_dir succeeds in creating the folder but its read-back refuses it (is_private_dir false or unreadable) and the folder is left there; from then on every start of a mimo process refuses with \u0027remove it, then C3 makes its own\u0027, which cannot succeed on that volume. Before this delta the same volume got a folder that passed without a read-back, so the new behaviour is the safer one; only the dead end and its advice are wrong.",
+                         "trigger":  "CODEX_HOME on a drive or share without owner/DACL support, first use of the mimo engine (c3 providers, a consult, or c3 maintain\u0027s version probe).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:2607-2633",
+                                              "observation":  "create_private_dir runs create_dir, then is_private_dir; Ok(false) and Err both return an error naming the folder, and nothing removes the folder just created."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:620-630, 647-657",
+                                              "observation":  "The read-back error is Err(Some(..)) and is shown as is; the next call takes the Ok(false) arm, whose text says \u0027remove it, then C3 makes its own\u0027."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/state_dir.rs:2741, 2919-2947, 3021-3030",
+                                              "observation":  "Private means an owner equal to the current user and nothing else allowed; a file system that keeps neither owner nor ACL cannot satisfy it, so the read-back refuses."
+                                          }
+                                      ],
+                         "verification":  "RC4: point CODEX_HOME at an exFAT or FAT32 volume and run c3 providers twice; read both messages.",
+                         "remedy":  "When the read-back refuses a folder C3 just created, remove it while it is still empty (remove_dir fails on content) and word the error as a property of the volume: this volume stores no owner or ACL, C3 cannot make a private folder there - move the codex home. Keep that apart from the wording for a folder C3 did not create.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/18-zcode-delta-review-5-standin-zai.md",
+                                        "thread":  "sess_aa8b591a-f386-4b76-aab2-9a06a8c79e83",
+                                        "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                        "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T12:53:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                             "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T12:59:30+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "A Codex home on a volume without owner or access list (exFAT, FAT32, some shares): refusing is right; the dead-end advice is named in CHANGELOG Known limits; removing the folder C3 just created and a clearer message go to the tech-debt file.",
+                                             "evidence":  "",
+                                             "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                             "tree_sha256":  "376bf645743a7ff84b2d4a39bb87e60b6424bd97d38524ee3cfb816db248ec97"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F18-2",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  29
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  989
+                                           }
+                                       ],
+                         "claim":  "The F14-1 Known limit is acceptable for this release but misworded: \u0027closed with the handle-relative operations\u0027 reads as done, and the text says \u0027redirect or swap the path\u0027 without the consequence. An account that can write and delete in \u003ccodex home\u003e/c3 could swap the home for a link in the path-based window between private_data_dir\u0027s check and the hard link (or a removal), and the operator\u0027s mimo sign-in would then be linked into a folder that account reads. The default homes do not allow it (Unix 0755, Windows profile ACL of user, SYSTEM and Administrators), and such an account already holds the Codex home\u0027s own contents.",
+                         "trigger":  "A Codex home, or its c3 folder, that another account can write, plus winning the check-then-use race in link_sign_in, remove_sign_in_link or the home check.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:29",
+                                              "observation":  "\u0027(F14-1; closed with the handle-relative operations)\u0027 and \u0027lets that account redirect or swap the path\u0027 with no consequence named."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:989-1000, 891-915",
+                                              "observation":  "private_data_dir is checked by path, then hard_link or remove_file runs on the path again: nothing ties the operation to the folder that was checked."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:2608-2611",
+                                              "observation":  "The parent \u003ccodex home\u003e/c3 is made by create_dir_all, an ordinary folder that inherits the Codex home\u0027s mode or ACL."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/state_dir.rs:2954-2964, 3021-3030",
+                                              "observation":  "The home itself is owner-only, so the swap needs rights on the parent c3 folder; the exposure is possible only while the Codex home grants them."
+                                          }
+                                      ],
+                         "verification":  "Read the Known limit text: it must say the operations are planned, not done, and name what a swap would expose.",
+                         "remedy":  "Reword to \u0027to be closed with handle-relative operations\u0027 and add that with such a Codex home the operator\u0027s mimo sign-in can be exposed to that account, so a shared Codex home must not be used with auth login.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/18-zcode-delta-review-5-standin-zai.md",
+                                        "thread":  "sess_aa8b591a-f386-4b76-aab2-9a06a8c79e83",
+                                        "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                        "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T12:53:02+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                             "tree_sha256":  "cc8c1cd4f40bfb76eed23efc5f1392e5c623121c0f9edcc3d901f88cd13307b7"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T12:59:30+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "CHANGELOG Known limits reworded: not fixed in this release, goes with the planned handle-relative operations; the consequence is named (the sign-in linked into a folder that account reads).",
+                                             "evidence":  "",
+                                             "base_commit":  "d8c088141db11bc6ee1f525951d6a341e5062015",
+                                             "tree_sha256":  "376bf645743a7ff84b2d4a39bb87e60b6424bd97d38524ee3cfb816db248ec97"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -3018,6 +3618,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1796812521
+                    },
+                    {
+                        "n":  11,
+                        "consult_id":  "e55f169c-05ac-43dd-af1c-a417fd17ac07",
+                        "lineage":  "alibaba-claude :: qwen4-max [claude]",
+                        "provider":  "alibaba-claude",
+                        "model":  "qwen4-max",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T12:11:38+01:00",
+                        "useful":  "yes",
+                        "note":  "Final pass on d8c0881 (Grok failed: usage balance exhausted): ACCEPT; checked the ownership argument of the never-adopt rule on both platforms and that created_or_private_by_now accepts only what satisfies the same invariant; F17-1 is a fair fragility note (substring match on an error text, fail-closed).",
+                        "when":  "2026-12-09T12:31:21+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796815881
+                    },
+                    {
+                        "n":  12,
+                        "consult_id":  "837ed4e1-0cf3-4627-b41c-17ec4175e7f9",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T12:33:08+01:00",
+                        "useful":  "yes",
+                        "note":  "Stand-in for Grok on d8c0881 (Grok: usage balance exhausted): ACCEPT; traced the never-adopt rule to the owner check on both platforms, confirmed created_or_private_by_now adds no open moment; two fair notes - the dead end on a volume without owner/DACL (F18-1) and the wording of the F14-1 limit (F18-2).",
+                        "when":  "2026-12-09T12:59:29+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796817569
                     }
                 ]
 }
