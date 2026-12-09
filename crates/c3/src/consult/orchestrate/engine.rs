@@ -31,6 +31,7 @@ pub(super) fn engine_kind_of(engine: &str) -> EngineKind {
         "mcode" => EngineKind::Mcode,
         "zcode" => EngineKind::Zcode,
         "mimo" => EngineKind::Mimo,
+        "qwen" => EngineKind::Qwen,
         "http" => EngineKind::Http,
         _ => EngineKind::Codex,
     }
@@ -494,6 +495,31 @@ pub(super) fn zcode_detail(t: &crate::engines::zcode::ZcodeTurn) -> EngineDetail
 }
 
 pub(super) fn mimo_detail(t: &crate::engines::mimo::MimoTurn) -> EngineDetail {
+    EngineDetail {
+        turn_outcome: t.outcome.clone(),
+        forced_class: t.class.clone(),
+        denied_empty: false,
+        denial_line: String::new(),
+        permission: String::new(),
+        tool_name: String::new(),
+        denied_action: String::new(),
+        agy_tool_names: Vec::new(),
+        agy_writing_tools: Vec::new(),
+        thread_candidate: t.thread_candidate.clone(),
+        thread: t.thread.clone(),
+        reply: t.reply.clone(),
+        tool_calls: t.tool_calls,
+        review_guard: t.review_guard_fired,
+        warnings: t.warnings.clone(),
+        msp_schema_version: None,
+        http_provider_config: None,
+        http_secondary: None,
+        claude: None,
+        primary_wall: t.wall_seconds,
+    }
+}
+
+pub(super) fn qwen_detail(t: &crate::engines::qwen::QwenTurn) -> EngineDetail {
     EngineDetail {
         turn_outcome: t.outcome.clone(),
         forced_class: t.class.clone(),

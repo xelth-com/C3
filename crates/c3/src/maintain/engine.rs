@@ -38,7 +38,7 @@ pub struct Caps {
 
 /// The engines a pass walks, in order.
 pub const ENGINES: &[&str] = &[
-    "codex", "grok", "kimi", "agy", "muse", "claude", "vibe", "mcode", "zcode", "mimo",
+    "codex", "grok", "kimi", "agy", "muse", "claude", "vibe", "mcode", "zcode", "mimo", "qwen",
 ];
 
 /// Resolve `npm` to a runnable launcher. On Windows the node install ships `npm.ps1`, `npm.cmd`
@@ -71,7 +71,8 @@ pub fn caps(name: &str) -> Caps {
             has_rollback: false,
         },
         // muse and claude update themselves; C3 records the version and never updates. (C3) mimo
-        // too: its `mimo upgrade` was not measured, so a pass only records the version.
+        // too: its `mimo upgrade` was not measured, so a pass only records the version. (C3) qwen
+        // too: C3 has no update logic for it (its own auto-update is off in C3's settings layer).
         _ => Caps {
             updatable: false,
             has_check: false,
@@ -103,11 +104,18 @@ pub fn installed_version(env: &dyn Env, launcher: &str) -> Option<CliVersion> {
 /// engine's own probe ([`Env::mimo_version`]: C3's private mimo home, its lock without waiting, the
 /// home checks, no sign-in, the engine's environment) - never a `run_clean` of the launcher, whose
 /// inherited `HOME` / `ProgramData` would let the operator's configuration layers load. A busy home
-/// or a refusal is "version unknown" for this pass.
+/// or a refusal is "version unknown" for this pass. (C3) qwen's likewise ([`Env::qwen_version`]:
+/// MEASURED, the version a qwen home reports is the home's, so it is probed in C3's).
 pub fn installed_version_of(env: &dyn Env, name: &str, launcher: &str) -> Option<CliVersion> {
     if name == "mimo" {
         return env
             .mimo_version(launcher)
+            .ok()
+            .and_then(|v| parse_cli_version(&v));
+    }
+    if name == "qwen" {
+        return env
+            .qwen_version(launcher)
             .ok()
             .and_then(|v| parse_cli_version(&v));
     }
@@ -518,6 +526,13 @@ mod tests {
             "9.9.9"
         );
         assert_eq!(other.ran.borrow().len(), 1);
+        // (C3) qwen too: the trait's default probe starts nothing and knows no version
+        let q = MimoProbeEnv {
+            ran: std::cell::RefCell::new(Vec::new()),
+            mimo: Some(Ok("0.1.18".to_string())),
+        };
+        assert!(installed_version_of(&q, "qwen", "C:\\x\\qwen.cmd").is_none());
+        assert!(q.ran.borrow().is_empty(), "{:?}", q.ran.borrow());
     }
 
     #[test]

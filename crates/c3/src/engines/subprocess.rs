@@ -173,6 +173,10 @@ pub enum TurnStop {
     /// (C3 0.2.4) The sub-agent guard fired: the run spawned a sub-agent although sub-agents are
     /// off, and the tree was killed.
     Subagent,
+    /// (C3, qwen) The engine's stream guard ([`run_turn_guarded`]) refused a line of the event
+    /// stream and the tree was killed (or the child had exited already: nothing to kill); the reason
+    /// is [`TurnResult::guard`].
+    Guard,
 }
 
 /// The result of one subprocess turn.
@@ -214,6 +218,8 @@ pub struct TurnResult {
     pub budget: Option<c3_core::quota::PrimaryWindow>,
     /// (C3 0.2.4) The sub-agent the guard saw when it stopped the turn ([`TurnStop::Subagent`]).
     pub subagent: Option<c3_core::quota::SubagentSignal>,
+    /// (C3, qwen) Why the engine's stream guard stopped the turn ([`TurnStop::Guard`]).
+    pub guard: Option<String>,
 }
 
 impl TurnResult {
@@ -235,6 +241,7 @@ impl TurnResult {
             error: Some(error),
             budget: None,
             subagent: None,
+            guard: None,
         }
     }
 }
@@ -608,6 +615,16 @@ pub fn apply_launcher_args_quoted(cmd: &mut Command, launcher: &str, argv: &[Str
 pub const ENGINE_OWN_MARKER_VARS: &[&str] = &[
     "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE",
     "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE",
+    // (C3) the qwen engine's own settings (`engines::qwen::qwen_forced_env`): `QWEN_CODE_` is a
+    // marker prefix, so the scrub removes the coordinator's values and the engine sets C3's own
+    "QWEN_CODE_SYSTEM_SETTINGS_PATH",
+    "QWEN_CODE_SYSTEM_DEFAULTS_PATH",
+    "QWEN_CODE_TRUSTED_FOLDERS_PATH",
+    "QWEN_CODE_SAFE_MODE",
+    "QWEN_CODE_SKIP_UPDATE_CHECK_ONCE",
+    "QWEN_CODE_MODELS_DEV_REFRESH",
+    "QWEN_CODE_DISABLE_CRON",
+    "QWEN_CODE_LANG",
 ];
 
 /// (0.2.16, F03-5) Whether a [`SpawnRequest::extra_env`] pair named `name` is applied: never the
@@ -635,6 +652,85 @@ pub fn run_turn(req: &SpawnRequest) -> TurnResult {
 /// (0.2.16) [`run_turn`] for a child of the given role (`C3_CHILD_ROLE`): `c3 work` starts its
 /// worker as [`super::ChildRole::Worker`].
 pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
+    run_turn_inner(req, role, None)
+}
+
+/// (C3, qwen) A stream guard: told every COMPLETE line of the child's event stream, in order, while
+/// the child runs (and the lines left once it exited); `Some(reason)` stops the turn at once
+/// ([`TurnStop::Guard`]). An over-long line (> 1 MiB without a line end) is told as its first
+/// 1 MiB, then skipped to its end.
+pub type StreamGuard<'g> = &'g mut dyn FnMut(&str) -> Option<String>;
+
+/// (C3, qwen) [`run_turn`] with a stream guard: the event stream is read on every poll of the wait
+/// loop (50 ms) and each new line goes through `guard`; the first line it refuses kills the tree
+/// ([`TurnStop::Guard`], the reason in [`TurnResult::guard`]). The lines a child wrote between
+/// the last poll and its exit are judged too (nothing is killed then; the stop is still
+/// [`TurnStop::Guard`]). A reviewer child.
+pub fn run_turn_guarded(req: &SpawnRequest, guard: StreamGuard<'_>) -> TurnResult {
+    run_turn_inner(req, super::ChildRole::Reviewer, Some(guard))
+}
+
+/// (C3, qwen) The new lines of the event stream since `offset` for the stream guard: COMPLETE lines
+/// (trimmed, empty ones dropped); the text after the last line end is carried in `carry` (capped
+/// like [`read_stream_growth`]'s carry: a longer unfinished line is returned as its first
+/// [`STREAM_CARRY_CAP`] bytes once, then skipped to its end).
+fn read_guard_lines(
+    path: &Path,
+    offset: &mut u64,
+    carry: &mut String,
+    discarding: &mut bool,
+) -> Vec<String> {
+    use std::io::{Seek, SeekFrom};
+    let mut out = Vec::new();
+    let Ok(mut f) = File::open(path) else {
+        return out;
+    };
+    let Ok(len) = f.metadata().map(|m| m.len()) else {
+        return out;
+    };
+    if len <= *offset || f.seek(SeekFrom::Start(*offset)).is_err() {
+        return out;
+    }
+    let mut buf = Vec::new();
+    let Ok(n) = f.read_to_end(&mut buf) else {
+        return out;
+    };
+    *offset += n as u64;
+    let mut chunk = String::from_utf8_lossy(&buf).into_owned();
+    if *discarding {
+        match chunk.find('\n') {
+            Some(nl) => {
+                *discarding = false;
+                chunk = chunk[nl + 1..].to_string();
+            }
+            None => return out,
+        }
+    }
+    carry.push_str(&chunk);
+    while let Some(nl) = carry.find('\n') {
+        let line: String = carry.drain(..=nl).collect();
+        let line = line.trim();
+        if !line.is_empty() {
+            out.push(line.to_string());
+        }
+    }
+    if carry.len() > STREAM_CARRY_CAP {
+        let mut cut = STREAM_CARRY_CAP;
+        while !carry.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        out.push(carry[..cut].to_string());
+        carry.clear();
+        *discarding = true;
+    }
+    out
+}
+
+fn run_turn_inner(
+    req: &SpawnRequest,
+    role: super::ChildRole,
+    mut guard: Option<StreamGuard<'_>>,
+) -> TurnResult {
     let stdout_file = match File::create(req.events_path) {
         Ok(f) => f,
         Err(e) => return TurnResult::not_started(format!("could not open the events file: {e}")),
@@ -728,6 +824,11 @@ pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
     let mut budget_hit: Option<c3_core::quota::PrimaryWindow> = None;
     // (C3 0.2.4) the sub-agent the guard saw ([`TurnStop::Subagent`]).
     let mut subagent_hit: Option<c3_core::quota::SubagentSignal> = None;
+    // (C3, qwen) the stream guard's own read position, carry and refusal
+    let mut guard_offset: u64 = 0;
+    let mut guard_carry = String::new();
+    let mut guard_discarding = false;
+    let mut guard_hit: Option<String> = None;
     let mut budget_thread = String::new();
     let mut budget_rollout: Option<std::path::PathBuf> = None;
     let mut next_budget_ms: u64 = req.budget.map(|b| b.poll_ms).unwrap_or(0);
@@ -786,6 +887,21 @@ pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
                             (survivors, kill_check) = kill_now(&mut child);
                             stop = TurnStop::Kick;
                             acknowledge_taken_kick(kp, kill_check.as_ref());
+                            break None;
+                        }
+                    }
+                    // (C3, qwen) the engine's stream guard: every new line, before anything else
+                    if let Some(g) = guard.as_mut() {
+                        let lines = read_guard_lines(
+                            req.events_path,
+                            &mut guard_offset,
+                            &mut guard_carry,
+                            &mut guard_discarding,
+                        );
+                        if let Some(why) = lines.iter().find_map(|l| g(l)) {
+                            guard_hit = Some(why);
+                            (survivors, kill_check) = kill_now(&mut child);
+                            stop = TurnStop::Guard;
                             break None;
                         }
                     }
@@ -902,6 +1018,7 @@ pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
                         error: Some(format!("waiting on the child failed: {e}")),
                         budget: None,
                         subagent: None,
+                        guard: None,
                     };
                 }
             }
@@ -923,6 +1040,26 @@ pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
                     subagent_hit = Some(sig);
                     stop = TurnStop::Subagent;
                 }
+            }
+        }
+    }
+    // (C3, qwen) the lines the child wrote between the last poll and its exit go through the stream
+    // guard too (with the unfinished last line): the child is gone, so nothing is killed.
+    if stop == TurnStop::Exited {
+        if let Some(g) = guard.as_mut() {
+            let mut lines = read_guard_lines(
+                req.events_path,
+                &mut guard_offset,
+                &mut guard_carry,
+                &mut guard_discarding,
+            );
+            let tail = guard_carry.trim();
+            if !tail.is_empty() && !guard_discarding {
+                lines.push(tail.to_string());
+            }
+            if let Some(why) = lines.iter().find_map(|l| g(l)) {
+                guard_hit = Some(why);
+                stop = TurnStop::Guard;
             }
         }
     }
@@ -962,6 +1099,7 @@ pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
         error: None,
         budget: budget_hit,
         subagent: subagent_hit,
+        guard: guard_hit,
     }
 }
 

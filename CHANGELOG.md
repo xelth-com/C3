@@ -7,6 +7,22 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- **The `qwen` reviewer engine (Alibaba Qwen Code CLI): internal part and first draft - not yet shown live with a model's answer.** `--engine qwen` / `"engine": "qwen"` runs one `qwen -o stream-json` turn per consultation in a throwaway worktree, reviewer use only. Two modes, as `mimo`. `login` (the default) is the CLI's own stored sign-in: C3 points the CLI's lowest settings layer (`QWEN_CODE_SYSTEM_DEFAULTS_PATH`) at the user's own `settings.json`, so the CLI itself reads its provider entries and the key it keeps there; the child gets no key variable, and of that file C3 reads only `$version`, `security.auth.selectedType` and each provider entry's `id`, `envKey` and the host of `baseUrl` - never the `env` object. A file whose `$version` is not 4 is refused (the CLI would rewrite it), and so is a Qwen OAuth sign-in, with the step to take. `endpoint` is explicit (`"auth": "endpoint"` with `endpoint {base_url, env_key}`, or `--base-url` with `--key-env`): the key is named, and its value goes only into the child's environment. Isolation: a home of C3's own (`<codex home>/c3/qwen-home`: private already or created by C3, never adopted; a settings file, `.env`, `.qwen`, `.agents`, `QWEN.md` or `AGENTS.md` found in it stops every start), `HOME`, `USERPROFILE` and the system settings layer redirected into it, the reviewed folder treated as untrusted (its `.env`, `.qwen/.env`, `.qwen/settings.json` and every parent folder's `.env` stay out), an allow list for the child's environment (no inherited `QWEN_*`, `OPENAI_*` or Alibaba key), `--safe-mode`, plan mode and an exclusion list. Billing guard: a login entry or an endpoint that is not one of the CLI's flat-plan presets is refused unless the roster entry says `"ext": {"c3": {"api_billing": "accepted"}}`. `c3 providers` shows the sign-in from the same read, and the CLI's version is probed in C3's home (it can differ from the copy an interactive CLI updated itself to). Measured offline on qwen 0.29.5 (a local stand-in endpoint, fabricated keys, scratch homes).
+- **A guard on a reviewer's event stream (`run_turn_guarded`); the qwen engine checks read-only on every turn.** The qwen turn is stopped, its process tree killed, unless the CLI's `init` event shows no tool beyond `read_file`, `grep_search`, `glob` and `list_directory`, no MCP server, the requested model (the CLI falls back from an unknown id without an error) and plan mode; a stream that answers before any `init` event is refused too. A tool C3 does not know - a new CLI version - therefore fails closed, and the message names it.
+
+### Changed
+
+- `private_or_created` and `created_or_private_by_now` (a private folder is used or created, never adopted) moved from the mimo engine to `state_dir`; mimo's behaviour and messages are unchanged. The roster's messages about `auth` and `endpoint` name `qwen` beside `claude` and `mimo`.
+
+### Known limits (unreleased)
+
+- **The qwen engine has no live proof of a usable reply yet.** On 2026-12-09 both modes reached the vendor and passed the init guard, but the plan's monthly allowance was spent (recorded as `quota`), so a reply that reads files, a resume and a write attempt have run only against the fake CLI and a local stand-in endpoint. No release before they are shown live.
+- The CLI ignores `--core-tools` under `--safe-mode`: the tool set rests on the exclusion list and plan mode, and on the init guard that checks the result. Effort levels are not passed. Two qwen processes in one home are not measured (C3 serialises its own turns with a home lock). The CLI retries a rate-limit 429 up to ten times a minute apart; C3 only warns when such a turn is stopped. A reset time named in the plan's quota error is not parsed: the reviewer is out for 60 minutes and then asked again.
+
 ## [0.2.17] - 2026-12-09
 
 ### Added

@@ -74,6 +74,13 @@ pub enum EngineKind {
     /// child's environment (`MIMOCODE_CONFIG_CONTENT`, `MIMOCODE_PERMISSION`), and sessions
     /// (`ses_*`) resume with `-s <id>`; a resumed turn's outcome is read with `mimo export`.
     Mimo,
+    /// (C3) Alibaba Qwen Code CLI headless (`qwen -o stream-json --safe-mode --approval-mode plan
+    /// --exclude-tools ... -m <model>`): a reviewer turn on a flat Alibaba plan, through the CLI's
+    /// own sign-in (login) or the endpoint the roster entry names (endpoint). The prompt travels on
+    /// stdin, the schema is prompt-only, C3's settings layer (provider, restrictions) travels as a
+    /// file in C3's private qwen home, a new session gets `--session-id <uuid>` and a continuation
+    /// `--resume <uuid>`.
+    Qwen,
     Http,
 }
 
@@ -251,6 +258,21 @@ pub fn capabilities(kind: EngineKind) -> Capabilities {
             sandbox: true,
             file_prefix: "mimo",
         },
+        EngineKind::Qwen => Capabilities {
+            threads: true,
+            fork: false,
+            resume: true,
+            prompt_delivery: PromptDelivery::Stdin,
+            schema_transport: vec![SchemaTransport::PromptOnly],
+            // qwen has no effort flag (measured on 0.29.5): nothing is sent
+            effort_vocabulary: "model-tier",
+            // --safe-mode, --approval-mode plan, --exclude-tools (every writing, executing,
+            // delegating or networked tool), C3's system settings layer with folder trust on, the
+            // per-turn init guard (tools, MCP servers, model, permission mode) + throwaway worktree
+            // and tree_check enforcement.
+            sandbox: true,
+            file_prefix: "qwen",
+        },
         EngineKind::Http => Capabilities {
             threads: false,
             fork: false,
@@ -379,6 +401,7 @@ fn engine_token(kind: EngineKind) -> &'static str {
         EngineKind::Mcode => "mcode",
         EngineKind::Zcode => "zcode",
         EngineKind::Mimo => "mimo",
+        EngineKind::Qwen => "qwen",
         EngineKind::Http => "http",
     }
 }
@@ -1756,6 +1779,90 @@ impl SubprocessEngine {
         })
     }
 
+    /// (C3) The tools a qwen reviewer turn may have: the read-only file tools. `list_directory` is
+    /// off by default in qwen 0.29.5 ("disabled by default because glob covers directory listing")
+    /// and switched on by C3's settings layer (`tools.listDirectory.enabled`).
+    pub const QWEN_CORE_TOOLS: [&'static str; 4] =
+        ["read_file", "grep_search", "glob", "list_directory"];
+
+    /// (C3) The tools a qwen reviewer turn excludes by name (`--exclude-tools`): every writing,
+    /// executing, delegating, networked, memory or scheduling tool of qwen 0.29.5 (measured: with
+    /// this list and `--safe-mode` the registry is `read_file`, `grep_search`, `glob`; a call of an
+    /// excluded tool is answered "permission was declined. Matching deny rule").
+    pub const QWEN_EXCLUDED_TOOLS: [&'static str; 26] = [
+        "agent",
+        "skill",
+        "web_fetch",
+        "web_search",
+        "manage_memory",
+        "search_memory",
+        "enter_worktree",
+        "exit_worktree",
+        "record_artifact",
+        "report_findings",
+        "cron_create",
+        "cron_list",
+        "cron_delete",
+        "loop_wakeup",
+        "send_message",
+        "tool_call",
+        "tool_search",
+        "read_mcp_resource",
+        "list_agents",
+        "task_stop",
+        "update_goal",
+        "get_goal",
+        "zoom_image",
+        "run_shell_command",
+        "edit",
+        "write_file",
+    ];
+
+    /// (C3) The `--allowed-mcp-server-names` value of a qwen turn: a name no server has (with
+    /// `--safe-mode` no MCP server starts at all; the init guard also requires none).
+    pub const QWEN_NO_MCP_SERVER: &'static str = "none";
+
+    /// (C3) Build argv for an Alibaba Qwen Code CLI headless reviewer turn:
+    /// `qwen -o stream-json --safe-mode --approval-mode plan --core-tools <read tools>
+    /// --exclude-tools <...> --allowed-mcp-server-names none -m <model> [--resume <session>]`, the
+    /// prompt on stdin. A NEW turn's `--session-id <uuid>` is added by the runtime adapter (the id is
+    /// made per turn). `--core-tools` is ignored under `--safe-mode` (the CLI says so on stderr) and
+    /// kept as the second line. No effort flag, no fork.
+    fn plan_qwen(&self, r: &Request) -> Result<Argv, EngineError> {
+        if let Mode::Fork { .. } = r.mode {
+            return Err(EngineError::UnsupportedMode {
+                engine: EngineKind::Qwen,
+                mode: "fork",
+            });
+        }
+        if r.model.is_empty() {
+            return Err(EngineError::MissingField("model"));
+        }
+        let mut a: Vec<String> = vec![
+            "-o".into(),
+            "stream-json".into(),
+            "--safe-mode".into(),
+            "--approval-mode".into(),
+            "plan".into(),
+            "--core-tools".into(),
+            Self::QWEN_CORE_TOOLS.join(","),
+            "--exclude-tools".into(),
+            Self::QWEN_EXCLUDED_TOOLS.join(","),
+            "--allowed-mcp-server-names".into(),
+            Self::QWEN_NO_MCP_SERVER.into(),
+            "-m".into(),
+            r.model.clone(),
+        ];
+        if let Mode::Resume { thread, .. } = &r.mode {
+            a.push("--resume".into());
+            a.push(thread.clone());
+        }
+        Ok(Argv {
+            command: "qwen".into(),
+            args: a,
+        })
+    }
+
     fn plan_http(&self, r: &Request) -> Result<HttpPlan, EngineError> {
         if r.model.is_empty() {
             return Err(EngineError::MissingField("model"));
@@ -1788,6 +1895,7 @@ impl Engine for SubprocessEngine {
             EngineKind::Mcode => Ok(LaunchPlan::Subprocess(self.plan_mcode(request)?)),
             EngineKind::Zcode => Ok(LaunchPlan::Subprocess(self.plan_zcode(request)?)),
             EngineKind::Mimo => Ok(LaunchPlan::Subprocess(self.plan_mimo(request)?)),
+            EngineKind::Qwen => Ok(LaunchPlan::Subprocess(self.plan_qwen(request)?)),
             EngineKind::Http => Ok(LaunchPlan::Http(self.plan_http(request)?)),
         }
     }
@@ -2552,5 +2660,68 @@ mod tests {
         assert_eq!(mimo_title(""), "c3-review");
         let long = format!("Consultation id: {}", "z".repeat(100));
         assert_eq!(mimo_title(&long).len(), 3 + 64);
+    }
+
+    #[test]
+    fn qwen_argv_new_and_resume() {
+        let mut r = base_request();
+        r.engine = EngineKind::Qwen;
+        r.model = "qwen4-max".into();
+        r.effort = Some("high".into());
+        r.prompt = "Read the brief.\nConsultation id: abc".into();
+        let a = subprocess_argv(EngineKind::Qwen, &r);
+        assert_eq!(a.command, "qwen");
+        let cmd = a.to_command_string();
+        assert!(
+            cmd.starts_with("qwen -o stream-json --safe-mode --approval-mode plan --core-tools read_file,grep_search,glob,list_directory --exclude-tools agent,skill,"),
+            "{cmd}"
+        );
+        assert!(
+            cmd.ends_with(
+                ",run_shell_command,edit,write_file --allowed-mcp-server-names none -m qwen4-max"
+            ),
+            "{cmd}"
+        );
+        // no effort flag, the prompt never rides in argv, no session id in the plan
+        assert!(!cmd.contains("high"), "{cmd}");
+        assert!(!a.args.iter().any(|x| x.contains("Read the brief")));
+        assert!(!cmd.contains("--session-id"), "{cmd}");
+
+        r.mode = Mode::Resume {
+            thread: "0b1c2d3e-aaaa-4bbb-8ccc-1234567890ab".into(),
+            lineage: r.lineage(),
+        };
+        let resume = subprocess_argv(EngineKind::Qwen, &r).to_command_string();
+        assert!(
+            resume.ends_with("-m qwen4-max --resume 0b1c2d3e-aaaa-4bbb-8ccc-1234567890ab"),
+            "{resume}"
+        );
+
+        r.mode = Mode::Fork {
+            thread: "x".into(),
+            lineage: r.lineage(),
+        };
+        assert_eq!(
+            SubprocessEngine::new(EngineKind::Qwen)
+                .plan(&r)
+                .unwrap_err(),
+            EngineError::UnsupportedMode {
+                engine: EngineKind::Qwen,
+                mode: "fork",
+            }
+        );
+        r.mode = Mode::New;
+        r.model = String::new();
+        assert_eq!(
+            SubprocessEngine::new(EngineKind::Qwen)
+                .plan(&r)
+                .unwrap_err(),
+            EngineError::MissingField("model")
+        );
+        let caps = capabilities(EngineKind::Qwen);
+        assert_eq!(caps.file_prefix, "qwen");
+        assert!(!caps.fork);
+        assert!(caps.resume);
+        assert_eq!(caps.prompt_delivery, PromptDelivery::Stdin);
     }
 }

@@ -1158,14 +1158,15 @@ pub(crate) fn stand_in_light_members(members: &mut [PanelMemberRow]) {
 
 impl Ctx {
     /// `Resolve-ReviewerIdentity` of a roster entry: (0.6.0, wave 29) with its `auth` and - auth
-    /// endpoint - its `endpoint` (the claude and (C3) mimo engines; every other engine ignores both).
+    /// endpoint - its `endpoint` (the claude and (C3) mimo and qwen engines; every other engine
+    /// ignores both).
     pub(crate) fn entry_identity(
         &self,
         e: &RosterEntry,
         engine: &str,
         launcher: &str,
     ) -> ReviewerIdentity {
-        let auth = if engine == "claude" || engine == "mimo" {
+        let auth = if engine == "claude" || engine == "mimo" || engine == "qwen" {
             e.auth.as_str()
         } else {
             ""
@@ -1183,10 +1184,14 @@ impl Ctx {
     }
 
     /// [`Ctx::engine_launch_block`] for one roster entry: (C3) a mimo entry's billing guard, model
-    /// id and endpoint ([`mimo_entry_block`]) besides the engine-wide blocks.
+    /// id and endpoint ([`mimo_entry_block`]) - and a qwen entry's ([`qwen_entry_block`]) - besides
+    /// the engine-wide blocks.
     fn entry_launch_block(&self, engine: &str, e: &RosterEntry) -> String {
         if engine == "mimo" {
             return mimo_entry_block(e);
+        }
+        if engine == "qwen" {
+            return qwen_entry_block(e);
         }
         self.engine_launch_block(engine)
     }
@@ -1557,6 +1562,23 @@ impl Ctx {
                     crate::engines::mimo::MimoCheck::NotChecked
                 } else {
                     crate::engines::mimo::MimoCheck::Probe
+                },
+            )
+        } else if engine == "qwen" {
+            // (C3) qwen: auth login - the user's settings through the visitor (no process); auth
+            // endpoint - the key variable by NAME; both plus `qwen --version` in C3's home; never a
+            // live request. With the network off nothing is started or read.
+            crate::engines::qwen::qwen_credential(
+                launcher,
+                id.endpoint.as_ref(),
+                &id.model,
+                health
+                    .and_then(|h| h.recent_usable.as_ref())
+                    .map(|r| r.age_minutes),
+                if self.no_network {
+                    crate::engines::qwen::QwenCheck::NotChecked
+                } else {
+                    crate::engines::qwen::QwenCheck::Probe
                 },
             )
         } else if engine != "codex" {
@@ -2048,7 +2070,7 @@ impl Ctx {
                     openai_base_url: "",
                     engine,
                     launcher: &engine_launcher,
-                    auth: if engine == "claude" || engine == "mimo" {
+                    auth: if engine == "claude" || engine == "mimo" || engine == "qwen" {
                         e.auth.as_str()
                     } else {
                         ""
@@ -2083,7 +2105,7 @@ impl Ctx {
             .map(|c| c.detail.clone())
             .unwrap_or_else(|| "not checked (identity unresolved)".into());
         let mut verdict = format_row_verdict(&v, engine);
-        // (C3) mimo: the billing guard and the model id of the label's first entry, as the run
+        // (C3) mimo and qwen: the billing guard and the model id of the label's first entry, as the run
         // refuses them before launch
         let launch_block = match &first_entry {
             Some(e) => self.entry_launch_block(engine, e),
@@ -2140,11 +2162,16 @@ impl Ctx {
         } else {
             // (wave 29b, E3) a claude endpoint row names its base URL
             let route = match &first_entry {
-                Some(e) if (engine == "claude" && e.auth == "endpoint") || engine == "mimo" => e
-                    .endpoint
-                    .as_ref()
-                    .map(|ep| format!(" endpoint {}", ep.base_url))
-                    .unwrap_or_default(),
+                Some(e)
+                    if (engine == "claude" && e.auth == "endpoint")
+                        || engine == "mimo"
+                        || engine == "qwen" =>
+                {
+                    e.endpoint
+                        .as_ref()
+                        .map(|ep| format!(" endpoint {}", ep.base_url))
+                        .unwrap_or_default()
+                }
                 _ => String::new(),
             };
             format!(
@@ -3908,6 +3935,32 @@ pub(crate) fn mimo_entry_block(e: &RosterEntry) -> String {
     String::new()
 }
 
+/// (C3) Why a qwen roster entry would be refused before launch (`""` = it would not): a model id
+/// of another shape, or the billing guard without `ext.c3.api_billing: "accepted"` - auth
+/// endpoint: a host that is not one of the installed plan presets; auth login: the user's settings
+/// entry for the model (read through the visitor; never in a reading child) on such a host. A login
+/// entry whose settings cannot be read or define no such model is the credential's `missing`, not a
+/// row block.
+pub(crate) fn qwen_entry_block(e: &RosterEntry) -> String {
+    let mp = c3_core::qwen::model_problem(&e.model);
+    if !mp.is_empty() {
+        return format!("the qwen model {mp}");
+    }
+    let why = match e.endpoint.as_ref().filter(|_| e.auth == "endpoint") {
+        Some(ep) => c3_core::qwen::billing_problem(&ep.host_name, e.api_billing_accepted, true),
+        None if crate::budget::in_reading_child() => String::new(),
+        None => crate::engines::qwen::qwen_user_settings_path()
+            .and_then(|p| crate::engines::qwen::read_user_sign_in(&p).ok())
+            .and_then(|s| {
+                c3_core::qwen::login_entry(&s, &e.model).ok().map(|entry| {
+                    c3_core::qwen::login_billing_problem(entry, e.api_billing_accepted, true)
+                })
+            })
+            .unwrap_or_default(),
+    };
+    why.trim_end_matches('.').to_string()
+}
+
 pub(crate) fn get_muse_launch_block() -> String {
     const SHOWN: &str = "~/.config/muse/auth.json";
     for name in ["META_API_KEY", "MODEL_API_KEY"] {
@@ -3952,7 +4005,8 @@ fn local_engine_sign_in(engine: &str) -> CredentialResult {
         get_muse_sign_in()
     } else {
         // (C3) mimo has no local sign-in file: its endpoint's key variable is checked by
-        // `crate::engines::mimo::mimo_credential` before this dispatch is reached
+        // `crate::engines::mimo::mimo_credential` before this dispatch is reached (qwen likewise:
+        // `crate::engines::qwen::qwen_credential`)
         CredentialResult::unknown(format!("no local sign-in check for engine '{engine}'"))
     }
 }
@@ -4239,6 +4293,15 @@ pub(crate) fn get_mimo_harness(launcher: &str) -> String {
     }
 }
 
+/// (C3) `qwen <version>` from `qwen --version` (run with C3's qwen home, its settings layers and
+/// the reviewer environment, never the operator's own home), else `qwen (version unknown)`.
+pub(crate) fn get_qwen_harness(launcher: &str) -> String {
+    match crate::engines::qwen::qwen_version(launcher) {
+        Ok(v) => format!("qwen {v}"),
+        Err(_) => "qwen (version unknown)".to_string(),
+    }
+}
+
 /// `Get-ZcodeHarness`: `zcode <version>` from `zcode --version` (wrapping `.cjs` with `node`),
 /// else `zcode (version unknown)`.
 pub(crate) fn get_zcode_harness(launcher: &str) -> String {
@@ -4427,6 +4490,23 @@ pub(crate) fn engine_consult_credential(
             },
         );
     }
+    // (C3) qwen: the user's settings through the visitor, or the endpoint's key variable by NAME
+    // (the run's harness already ran `--version`); a reading child's preflight checks nothing
+    if engine == "qwen" {
+        return crate::engines::qwen::qwen_credential(
+            launcher,
+            id.endpoint.as_ref(),
+            &id.model,
+            health
+                .and_then(|h| h.recent_usable.as_ref())
+                .map(|r| r.age_minutes),
+            if crate::budget::in_reading_child() {
+                crate::engines::qwen::QwenCheck::NotChecked
+            } else {
+                crate::engines::qwen::QwenCheck::Local
+            },
+        );
+    }
     let spec = match engine_spec(engine) {
         Some(s) => s,
         None => {
@@ -4490,6 +4570,9 @@ pub(crate) fn engine_harness(
     }
     if engine == "mimo" {
         return get_mimo_harness(launcher);
+    }
+    if engine == "qwen" {
+        return get_qwen_harness(launcher);
     }
     // (0.6.0, wave 29) claude: `<launcher> --version` in the child environment (`Get-ClaudeHarness`);
     // (wave 4g, F32-1) in the entry's probe environment - the endpoint preflight's probe
@@ -4622,6 +4705,27 @@ mod mimo_entry_tests {
         let mut bad_model = login.clone();
         bad_model.model = "gpt-6".to_string();
         assert!(mimo_entry_block(&bad_model).starts_with("the mimo model"));
+    }
+
+    // (C3) a qwen entry's launch block: the model id shape, and the endpoint route's billing guard
+    // on its host (a plan host of the installed presets, else the acceptance).
+    #[test]
+    fn a_qwen_entry_is_blocked_by_its_endpoint_host_or_model() {
+        let plan = entry(
+            r#"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","auth":"endpoint","endpoint":{"base_url":"https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1","env_key":"ALIBABA_API_KEY"}}]}"#,
+        );
+        assert_eq!(qwen_entry_block(&plan), "");
+        let api = entry(
+            r#"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","auth":"endpoint","endpoint":{"base_url":"https://dashscope-intl.aliyuncs.com/compatible-mode/v1","env_key":"DASHSCOPE_API_KEY"}}]}"#,
+        );
+        assert!(qwen_entry_block(&api).contains("api_billing"));
+        let accepted = entry(
+            r#"{"roster_version":1,"reviewers":[{"provider":"qwen","engine":"qwen","model":"qwen4-max","auth":"endpoint","endpoint":{"base_url":"https://dashscope-intl.aliyuncs.com/compatible-mode/v1","env_key":"DASHSCOPE_API_KEY"},"ext":{"c3":{"api_billing":"accepted"}}}]}"#,
+        );
+        assert_eq!(qwen_entry_block(&accepted), "");
+        let mut bad_model = plan.clone();
+        bad_model.model = "qwen 4".to_string();
+        assert!(qwen_entry_block(&bad_model).starts_with("the qwen model"));
     }
 }
 

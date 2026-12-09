@@ -58,8 +58,9 @@ mod tree;
 use engine::{
     agy_detail, claude_detail, claude_engine, claude_engine_run_extra, engine_kind_of, engine_turn,
     entry_engine, fix_claude_lineage, grok_detail, kimi_detail, make_live_request_engine,
-    mcode_detail, mimo_detail, muse_detail, muse_msp_version, resolve_engine_exe_binding,
-    vibe_detail, zcode_detail, ClaudeRunDetail, ClaudeTurnFields, EngineDetail,
+    mcode_detail, mimo_detail, muse_detail, muse_msp_version, qwen_detail,
+    resolve_engine_exe_binding, vibe_detail, zcode_detail, ClaudeRunDetail, ClaudeTurnFields,
+    EngineDetail,
 };
 use kill::{
     format_kill_text, kept_kill, kept_record, kept_what, kill_check_warning, kill_record_warning,
@@ -2107,12 +2108,12 @@ fn build_context(
         };
         (a, ep)
     };
-    // (C3) mimo: auth login (the default: the mimo CLI's own sign-in, no endpoint, no key variable)
+    // (C3) mimo and qwen: auth login (the default: the CLI's own sign-in, no endpoint, no key variable)
     // or auth endpoint - explicit only: the roster entry's `"auth": "endpoint"` with its `endpoint`
     // (and the entry's billing acceptance), or - a direct run - `--base-url` with `--key-env` (both;
     // never mixed with an entry's own endpoint). The billing acceptance of a login entry is kept.
     let (engine_auth, engine_endpoint, engine_endpoint_from_roster, engine_api_billing_accepted) =
-        if engine_name == "mimo" {
+        if engine_name == "mimo" || engine_name == "qwen" {
             let entry = roster_entry
                 .as_ref()
                 .filter(|e| entry_engine(e) == engine_name);
@@ -2122,12 +2123,12 @@ fn build_context(
                 (engine_auth, engine_endpoint, entry.is_some(), accepted)
             } else if engine_endpoint.is_some() {
                 return Err((
-                    "--base-url / --key-env name the endpoint of a direct mimo run; this roster entry names its own \"endpoint\" (change it there).".to_string(),
+                    format!("--base-url / --key-env name the endpoint of a direct {engine_name} run; this roster entry names its own \"endpoint\" (change it there)."),
                     1,
                 ));
             } else if bu.is_empty() || ke.is_empty() {
                 return Err((
-                    "a direct mimo run names its endpoint with both --base-url <https URL> and --key-env <VARIABLE NAME> (without them it uses the mimo CLI's own sign-in).".to_string(),
+                    format!("a direct {engine_name} run names its endpoint with both --base-url <https URL> and --key-env <VARIABLE NAME> (without them it uses the {engine_name} CLI's own sign-in)."),
                     1,
                 ));
             } else {
@@ -2289,8 +2290,10 @@ fn build_context(
 
     // (M7b-b) --key-env / --base-url configure the http engine only; on an http run --base-url
     // must be https:// and the reviewer needs a provider label (from -Provider or the roster).
-    // (C3) a direct mimo run names its endpoint with --key-env / --base-url too (taken above).
-    if ((!o.key_env.trim().is_empty() || !o.base_url.trim().is_empty()) && engine_name != "mimo"
+    // (C3) a direct mimo or qwen run names its endpoint with --key-env / --base-url too (taken above).
+    if ((!o.key_env.trim().is_empty() || !o.base_url.trim().is_empty())
+        && engine_name != "mimo"
+        && engine_name != "qwen"
         || o.pack_budget != -1)
         && engine_name != "http"
     {
@@ -2450,6 +2453,42 @@ fn build_context(
         let mp = c3_core::mimo::model_problem(&identity.model);
         if identity.model_source != "unknown" && !mp.is_empty() {
             return Err((format!("the mimo model {mp}; nothing was started."), 1));
+        }
+    }
+    // (C3) qwen: the model id shape and the billing guard (auth endpoint: a plan host of the
+    // installed presets - else a roster entry that accepted per-token billing; auth login: the
+    // user's settings read through the visitor - never on a dry run or in a reading child, and a
+    // file that cannot be read is left to the engine, which refuses it as an `auth` failure with
+    // the user's step), refused before anything is started
+    if engine_name == "qwen" {
+        let mp = c3_core::qwen::model_problem(&identity.model);
+        if identity.model_source != "unknown" && !mp.is_empty() {
+            return Err((format!("the qwen model {mp}; nothing was started."), 1));
+        }
+        let why = match engine_endpoint.as_ref() {
+            Some(ep) => c3_core::qwen::billing_problem(
+                &ep.host_name,
+                engine_api_billing_accepted,
+                engine_endpoint_from_roster,
+            ),
+            None if o.dry_run || crate::budget::in_reading_child() => String::new(),
+            None => crate::engines::qwen::qwen_user_settings_path()
+                .and_then(|p| crate::engines::qwen::read_user_sign_in(&p).ok())
+                .map(|s| {
+                    c3_core::qwen::login_problem(
+                        &s,
+                        &identity.model,
+                        engine_api_billing_accepted,
+                        engine_endpoint_from_roster,
+                    )
+                })
+                .unwrap_or_default(),
+        };
+        if !why.is_empty() {
+            return Err((
+                format!("{}; nothing was started.", why.trim_end_matches('.')),
+                1,
+            ));
         }
     }
 
@@ -3212,12 +3251,12 @@ fn build_context(
         context_line: context_line.clone(),
         prev_reply_line: prev_reply_line.clone(),
         reread_line: prompt::reread_line(context_tokens, &brief_ref, &o.prompt),
-        // (C3) grok/kimi/vibe/mcode/zcode/mimo count tool calls: on a reviewing purpose the tool-reading
+        // (C3) grok/kimi/vibe/mcode/zcode/mimo/qwen count tool calls: on a reviewing purpose the tool-reading
         // is mandatory (a zero-tool-call reply is rejected and re-asked). Never for codex (byte-parity).
         tool_reading_required: code_review
             && matches!(
                 engine_name.as_str(),
-                "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo"
+                "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo" | "qwen"
             ),
         // (C3) grok on a non-raw, NON-review purpose carries the reading-duty paragraph: it answers
         // without opening a file otherwise (the zero-tool guard then rejects the reply and the
@@ -5042,6 +5081,29 @@ fn run_primary_turn(
                 .run_detailed(&turn)
                 .map_err(|e| format!("the mimo run could not be planned: {e:?}"))?;
             Ok((run.outcome, mimo_detail(&run.turn)))
+        }
+        "qwen" => {
+            let eng = crate::engines::qwen::QwenEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary,
+                secondary: TurnFiles::default(),
+                stall_sec: ctx.stall_sec,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: Some(ctx.kick_path.clone()),
+                on_running,
+                on_kill,
+                resume_note: ctx.resume_note(),
+                endpoint: ctx.engine_endpoint.clone(),
+                api_billing_accepted: ctx.engine_api_billing_accepted,
+                endpoint_from_roster: ctx.engine_endpoint_from_roster,
+            };
+            let mode = resolved_mode(&ctx.effective_mode, &ctx.parent_thread, &ctx.identity);
+            let turn = engine_turn(ctx, make_live_request_engine(ctx, mode), TurnKind::Primary);
+            let run = eng
+                .run_detailed(&turn)
+                .map_err(|e| format!("the qwen run could not be planned: {e:?}"))?;
+            Ok((run.outcome, qwen_detail(&run.turn)))
         }
         "claude" => {
             let eng = claude_engine(
@@ -7468,6 +7530,8 @@ fn turn_salvage(engine: &str, events_text: &str) -> super::secondary::Salvage {
         crate::engines::zcode::zcode_turn_salvage(events_text)
     } else if engine == "mimo" {
         crate::engines::mimo::mimo_turn_salvage(events_text)
+    } else if engine == "qwen" {
+        crate::engines::qwen::qwen_turn_salvage(events_text)
     } else {
         super::secondary::read_codex_salvage(events_text)
     }
@@ -7554,7 +7618,7 @@ pub(crate) fn identity_display(id: &ReviewerIdentity) -> String {
     // variable NAME. The http engine (C3's own) names its provider table's endpoint below.
     if matches!(
         id.engine.as_str(),
-        "agy" | "muse" | "claude" | "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo"
+        "agy" | "muse" | "claude" | "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo" | "qwen"
     ) {
         let launcher = id
             .provider_config
@@ -7990,7 +8054,8 @@ mod engine_tests {
     fn a_changed_bound_input_withholds_the_reply_of_every_live_tree_engine() {
         use super::tree::{bound_inputs_changed, bound_inputs_withhold};
         for engine in [
-            "agy", "muse", "grok", "claude", "kimi", "vibe", "mcode", "zcode", "mimo", "codex",
+            "agy", "muse", "grok", "claude", "kimi", "vibe", "mcode", "zcode", "mimo", "qwen",
+            "codex",
         ] {
             assert!(bound_inputs_withhold(engine, false), "{engine}");
             assert!(!bound_inputs_withhold(engine, true), "{engine} isolated");

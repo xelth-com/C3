@@ -120,6 +120,16 @@ pub trait Env {
         let _ = launcher;
         Err("no mimo probe in this environment".to_string())
     }
+
+    /// (C3) qwen's installed version through the ENGINE's own probe
+    /// ([`crate::engines::qwen::qwen_version`]: C3's private qwen home, its lock without waiting,
+    /// the planted-layer check, the engine's child environment and settings layers) - a pass never
+    /// starts a qwen process of its own. `Err` = the version is unknown for this pass. The default
+    /// starts nothing and knows no version; [`SystemEnv`] runs the engine's probe.
+    fn qwen_version(&self, launcher: &str) -> Result<String, String> {
+        let _ = launcher;
+        Err("no qwen probe in this environment".to_string())
+    }
 }
 
 /// The production environment: a real `std::process::Command` (host markers scrubbed from the
@@ -134,6 +144,10 @@ impl Env for SystemEnv {
 
     fn mimo_version(&self, launcher: &str) -> Result<String, String> {
         crate::engines::mimo::mimo_version(launcher)
+    }
+
+    fn qwen_version(&self, launcher: &str) -> Result<String, String> {
+        crate::engines::qwen::qwen_version(launcher)
     }
 
     fn run(

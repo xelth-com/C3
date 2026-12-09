@@ -259,7 +259,8 @@ impl CodexEngine {
                     wall_seconds: result.wall_seconds,
                 });
             }
-            TurnStop::Exited => {}
+            // (C3) a codex turn never runs with a stream guard (`run_turn_guarded`)
+            TurnStop::Exited | TurnStop::Guard => {}
         }
 
         let usage = parse_usage(&events_text);

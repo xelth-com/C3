@@ -147,7 +147,8 @@ pub(crate) static VENDORS: [Vendor; 12] = [
     Vendor {
         class: "alibaba",
         hosts: &["aliyuncs.com"],
-        engine: "",
+        // (C3) the native Qwen Code CLI engine
+        engine: "qwen",
         builtin: "",
         models: &[
             "qwen3.8-max",
@@ -429,8 +430,9 @@ pub(crate) fn vendor_of_reviewer(engine: &str, provider_config: &Value) -> Optio
 // --------------------------------------------------------------------------- the reviewer
 
 /// The engines an event may name (`$script:EngineNames` plus C3's `http`); anything else `other`.
-pub(crate) const ENGINES: [&str; 11] = [
-    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "mimo", "http",
+pub(crate) const ENGINES: [&str; 12] = [
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "mimo", "qwen",
+    "http",
 ];
 
 /// `$script:ConsultPurposes`: the purposes an event may name; anything else `other`, none `none`.

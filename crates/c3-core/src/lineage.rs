@@ -16,14 +16,15 @@ use crate::sha256_hex;
 /// validation and launcher discovery iterate this list), but it does have a lineage row -
 /// see [`ALL_ENGINE_NAMES`] and [`engine_spec`], which know `http` too (F03-8, F08-7).
 pub const ENGINE_NAMES: &[&str] = &[
-    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "mimo",
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "mimo", "qwen",
 ];
 
 /// Every engine kind that has an identity/lineage row, including the non-subprocess `http`
 /// engine. The single source that keeps `engine.rs`'s `EngineKind` (four) and the lineage
 /// table (previously three) in agreement (F08-7).
 pub const ALL_ENGINE_NAMES: &[&str] = &[
-    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "mimo", "http",
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "mimo", "qwen",
+    "http",
 ];
 
 /// A row of the engine table (the fields providers/preflight need).
@@ -176,6 +177,14 @@ pub fn launcher_names(engine: &str) -> Vec<&'static str> {
                 vec!["mimo"]
             }
         }
+        // (C3) qwen (`@qwen-code/qwen-code`, an npm package): npm puts `qwen.cmd` on PATH
+        "qwen" => {
+            if win {
+                vec!["qwen.cmd", "qwen.exe", "qwen"]
+            } else {
+                vec!["qwen"]
+            }
+        }
         _ => vec![],
     }
 }
@@ -216,6 +225,13 @@ pub fn install_launchers(engine: &str) -> Vec<(&'static str, &'static str)> {
         // `%USERPROFILE%\.mimocode\bin\mimo.exe` (`$HOME/.mimocode/bin/mimo` elsewhere).
         "mimo" if cfg!(windows) => vec![("USERPROFILE", ".mimocode\\bin\\mimo.exe")],
         "mimo" => vec![("HOME", ".mimocode/bin/mimo")],
+        // qwen (`npm install -g @qwen-code/qwen-code`) installs `%APPDATA%\npm\qwen.cmd`
+        // (`$HOME/.npm-global/bin/qwen` or `$HOME/.local/bin/qwen` for a user prefix elsewhere).
+        "qwen" if cfg!(windows) => vec![("APPDATA", "npm\\qwen.cmd")],
+        "qwen" => vec![
+            ("HOME", ".npm-global/bin/qwen"),
+            ("HOME", ".local/bin/qwen"),
+        ],
         _ => vec![],
     }
 }
@@ -606,6 +622,49 @@ pub fn engine_spec(name: &str) -> Option<EngineSpec> {
             default_mode: "new",
             fork: false,
             auth_modes: &crate::mimo::AUTH_MODES,
+            mints_thread: false,
+            max_prompt_bytes: 0,
+            parallel_scope_engine: true,
+            add_dirs: false,
+            crt_quote: true,
+            inline_brief: false,
+            worktree_isolated: true,
+        }),
+        // (C3) Alibaba Qwen Code CLI headless (`qwen -o stream-json --safe-mode --approval-mode plan
+        // --exclude-tools ... -m <model>`). Two auth modes (the roster's `auth`, as mimo's): `login`
+        // (the default) - the CLI's own sign-in (the user's settings file as the lowest settings
+        // layer), no key variable in the child; `endpoint` - the endpoint the roster entry names
+        // (`endpoint {base_url, env_key}`; `--base-url`/`--key-env` on a direct run), one provider
+        // entry naming the key variable (`envKey`, never the key) in C3's settings layer. The prompt
+        // travels on stdin; every turn runs in a throwaway worktree, in C3's private qwen home, with
+        // folder trust on (the reviewed repository's settings and `.env` stay out) and the init
+        // guard. One engine-wide scheduling group: one home, one lock.
+        "qwen" => Some(EngineSpec {
+            name: "qwen",
+            command: "qwen",
+            exe_env: "CODEX_CONSULT_QWEN_EXE",
+            host_name: "engine:qwen",
+            compat_string: "cc-engine-v1|qwen",
+            default_provider: "qwen",
+            model_example: "qwen4-max",
+            local_sign_in: true,
+            label: "Alibaba Qwen Code (qwen)",
+            prefix: "qwen",
+            schema_flag: "",
+            reply_source: "the result event of the -o stream-json stream (else the text of the last assistant message)",
+            thread_flag: "--resume",
+            thread_noun: "session",
+            read_only_note: "qwen runs in a throwaway worktree of HEAD with --safe-mode, --approval-mode plan and only read_file, grep_search, glob and list_directory; the init guard stops any other tool; any write fails the run",
+            sandbox_record: "read-only (qwen runs in a throwaway worktree of HEAD in C3's private qwen home: --safe-mode, --approval-mode plan, --exclude-tools for every writing, executing, delegating or networked tool, folder trust on; the init guard requires read_file, grep_search, glob, list_directory only, no MCP server, the requested model and plan mode; any write fails the run)",
+            tools_line: "Tools: you may read, grep, glob and list files of the repository; you have NO shell, write or web tools in this consultation; make NO file changes; a check that needs a command belongs under `## Requested checks`.",
+            steps_flag: "",
+            denial_retry: false,
+            has_usage: true,
+            prompt_by_file: false,
+            transports: &["prompt-only"],
+            default_mode: "new",
+            fork: false,
+            auth_modes: &crate::qwen::AUTH_MODES,
             mints_thread: false,
             max_prompt_bytes: 0,
             parallel_scope_engine: true,
@@ -1150,7 +1209,7 @@ fn resolve_engine_identity(
     }
     // (C3) mimo: `credential_mechanism` = the auth mode (`login` | `endpoint`); auth endpoint adds the
     // base URL (as written), the key variable's NAME (never its value) and the plan (null without one).
-    if engine == "mimo" {
+    if engine == "mimo" || engine == "qwen" {
         let mut pc = serde_json::Map::new();
         pc.insert(
             "engine".into(),
@@ -1195,7 +1254,7 @@ fn resolve_engine_identity(
                 ep.map(|e| e.canonical.as_str()).unwrap_or(""),
                 ep.map(|e| e.env_key.as_str()).unwrap_or("")
             )
-        } else if engine == "mimo" {
+        } else if engine == "mimo" || engine == "qwen" {
             // (C3) the sign-in route: one account, whatever the model
             format!("{}|{}", spec.compat_string, id.auth)
         } else if !spec.auth_modes.is_empty() {
@@ -1262,6 +1321,8 @@ pub fn cli_credential_mechanism(engine: &str) -> &'static str {
         "mcode" | "zcode" => "login",
         // mimo: the default auth mode (the CLI's own sign-in); the identity records the entry's
         "mimo" => "login",
+        // qwen: likewise (login unless the entry says endpoint)
+        "qwen" => "login",
         _ => "unknown",
     }
 }
@@ -1340,7 +1401,8 @@ mod tests {
                     || *name == "vibe"
                     || *name == "mcode"
                     || *name == "zcode"
-                    || *name == "mimo",
+                    || *name == "mimo"
+                    || *name == "qwen",
                 "engine {name}"
             );
         }
@@ -1436,5 +1498,68 @@ mod tests {
         );
         assert_ne!(id.fingerprint, other.fingerprint);
         assert_ne!(id.fingerprint, login.fingerprint);
+    }
+
+    // (C3) qwen: like mimo - login by default (no endpoint), the endpoint route with the key's NAME
+    #[test]
+    fn qwen_identity_login_by_default_and_the_endpoint_route() {
+        let login = resolve_engine_identity(
+            ReviewerIdentity::blank(""),
+            "qwen",
+            "",
+            "qwen4-max",
+            "C:\\qwen.cmd",
+            "",
+            None,
+        );
+        assert!(login.resolved, "{}", login.error);
+        assert_eq!(login.auth, "login");
+        assert_eq!(login.compat_string, "cc-engine-v1|qwen|login");
+        assert_eq!(login.provider_config["credential_mechanism"], "login");
+        let missing = resolve_engine_identity(
+            ReviewerIdentity::blank(""),
+            "qwen",
+            "",
+            "qwen4-max",
+            "",
+            "endpoint",
+            None,
+        );
+        assert!(!missing.resolved);
+        let ep = crate::claude::endpoint_from_value(
+            &serde_json::json!({
+                "base_url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+                "env_key": "ALIBABA_API_KEY"
+            }),
+            "alibaba",
+        )
+        .unwrap();
+        let id = resolve_engine_identity(
+            ReviewerIdentity::blank(""),
+            "qwen",
+            "",
+            "qwen4-max",
+            "C:\\qwen.cmd",
+            "endpoint",
+            Some(&ep),
+        );
+        assert!(id.resolved, "{}", id.error);
+        assert!(id.compat_string.starts_with(
+            "cc-engine-v1|qwen|endpoint|https://token-plan.ap-southeast-1.maas.aliyuncs.com"
+        ));
+        assert!(id.compat_string.ends_with("|ALIBABA_API_KEY"));
+        assert_eq!(id.provider_config["engine"], "qwen");
+        assert_eq!(id.provider_config["env_key"], "ALIBABA_API_KEY");
+        assert_ne!(id.fingerprint, login.fingerprint);
+        let spec = engine_spec("qwen").unwrap();
+        assert_eq!(spec.exe_env, "CODEX_CONSULT_QWEN_EXE");
+        assert_eq!(spec.label, "Alibaba Qwen Code (qwen)");
+        if cfg!(windows) {
+            assert_eq!(launcher_names("qwen"), vec!["qwen.cmd", "qwen.exe", "qwen"]);
+            assert_eq!(
+                install_launchers("qwen"),
+                vec![("APPDATA", "npm\\qwen.cmd")]
+            );
+        }
     }
 }

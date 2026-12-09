@@ -218,6 +218,14 @@ pub fn caps(key: &str) -> Option<Caps> {
             models: Models::Any,
             schema_transport: "prompt-only",
         },
+        // (C3) the qwen engine (Alibaba Qwen Code CLI): no effort flag in qwen 0.29.5 (nothing is
+        // sent: `model-tier`, the model's own default), any model the engine takes
+        // ([`crate::qwen::model_ok`] is checked before launch); no schema flag (`prompt-only`).
+        "engine:qwen" => Caps {
+            vocabulary: "model-tier",
+            models: Models::Any,
+            schema_transport: "prompt-only",
+        },
         // (M7b-b) The http engine (OpenRouter / OpenAI-compatible): the OpenAI effort vocabulary
         // (low/medium/high/xhigh), any model, and prompt-only transport (the schema travels in the
         // pack; JSON mode is requested via `response_format`).

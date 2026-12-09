@@ -17,6 +17,7 @@ pub mod kimi;
 pub mod mcode;
 pub mod mimo;
 pub mod muse;
+pub mod qwen;
 pub mod subprocess;
 pub mod tree_check;
 pub mod vibe;
@@ -31,6 +32,7 @@ pub use kimi::KimiEngine;
 pub use mcode::McodeEngine;
 pub use mimo::MimoEngine;
 pub use muse::MuseEngine;
+pub use qwen::QwenEngine;
 pub use vibe::VibeEngine;
 pub use zcode::ZcodeEngine;
 
