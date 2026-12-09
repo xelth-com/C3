@@ -907,6 +907,17 @@ pub fn resolve_reviewer_identity_auth(q: &ReviewerIdentityQuery) -> ReviewerIden
         };
         if !set_problem.is_empty() {
             err = format!("the providers in {where_} could not be established, so {table_name} may be declared there - {set_problem}");
+        } else if name == "openai"
+            && !pt_found
+            && !openai_base_url.trim().is_empty()
+            && config::agreed_host(openai_base_url).is_none()
+        {
+            // (F02-1) Codex reads OPENAI_BASE_URL with a URL parser: a value on whose host that
+            // parser and the canonical reading disagree makes the built-in provider unusable
+            err = format!(
+                "the built-in provider openai is not usable - OPENAI_BASE_URL {}",
+                config::BASE_URL_SPLIT_WHY
+            );
         } else if name == "openai" && !pt_found {
             compat = "cc-provider-v1|builtin:openai".into();
             id.host = "builtin:openai".into();

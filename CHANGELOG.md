@@ -7,6 +7,21 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [0.2.18] - 2026-12-09
+
+### Fixed
+
+- **A base URL is read by one parser.** C3 validated an endpoint URL with one parser but took the host it guards, records and shows from a second, hand-written reading, so a crafted URL could pass the billing and plan checks on one host while the reviewer CLI sent the key to another; Codex provider tables and `OPENAI_BASE_URL` had the same split between the host C3 recorded and the host Codex connects to. C3 now uses a host only when both readings agree (`config::agreed_host`). An endpoint URL (the `claude` engine's `auth: endpoint`, the `mimo` engine's endpoint mode - by roster entry or by `--base-url`) must also be plain URL syntax: ASCII letters, digits, `-`, `_` and `.` or a bracketed IPv6 literal for the host, an optional port, and the path characters of RFC 3986. A backslash, whitespace, a control character, a `%`-escape outside the path, a non-ASCII host (write its `xn--` form) and a host that ends with a dot are refused - without the URL being echoed and before any process starts, also under `--skip-preflight`. A provider table or an `OPENAI_BASE_URL` on which the two readings disagree is unusable, and `c3 providers` shows the reason without the URL. The telemetry vendor class needs both readings to agree. For every URL that was accepted before and still is, the canonical string, the host and the lineage identity are byte-identical, so no thread loses its lineage. Affected: 0.2.17 and earlier, every route with an explicit base URL; the precondition is a crafted URL in the roster, in `config.toml` or on the command line. Found by Mistral (`mistral-large-4`) as F02-1 of the qwen engine's diff review.
+
+### Not changed
+
+- The `http` engine: the host its key variable is bound to and the request itself already came from one parse; a test now pins that.
+
+### Known limits
+
+- `--skip-preflight` still starts a Codex provider whose table is unusable for this reason, as it does for every other unusable table: the flag is the operator's own override of the preflight.
+- A Codex provider table with a non-ASCII host is now unusable until the host is written in its `xn--` form.
+
 ## [0.2.17] - 2026-12-09
 
 ### Added

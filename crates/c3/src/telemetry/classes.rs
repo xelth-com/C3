@@ -325,9 +325,12 @@ pub(crate) fn vendor_of_engine(engine: &str) -> Option<&'static Vendor> {
 }
 
 /// `Get-TelemetryVendorByHost`: the row of a base URL's HOST (the host equals one of a row's hosts
-/// or ends with `.` + one of them); `None` for any other host, an IPv6 literal or no host.
+/// or ends with `.` + one of them); `None` for any other host, an IPv6 literal or no host. (F02-1)
+/// One reading decides ([`c3_core::config::agreed_host`]): when the host `url::Url` reads - the one
+/// a CLI or the http engine connects to - is not the host `canonical_base_url` reads (a backslash
+/// before an `@`, say), or the URL does not parse, the URL has no vendor.
 pub(crate) fn vendor_by_host(base_url: &str) -> Option<&'static Vendor> {
-    let (_, host) = c3_core::config::canonical_base_url(base_url);
+    let host = c3_core::config::agreed_host(base_url)?;
     let host = host.trim_end_matches('.');
     if host.is_empty() || host.starts_with('[') {
         return None;
@@ -1187,6 +1190,17 @@ mod tests {
         // A look-alike host is no vendor's: the host must END with "." + the listed name.
         assert!(vendor_by_host("https://evilz.ai/v1").is_none());
         assert!(vendor_by_host("http://[::1]:8080/v1").is_none());
+        // (F02-1) a URL whose host the URL parser reads as another name than the lineage reading
+        // (a backslash before an `@`: evil.example to the parser, api.z.ai to the lineage) is no
+        // vendor's; userinfo both readings drop is still the host's
+        assert!(vendor_by_host("https://evil.example\\@api.z.ai/api/v1").is_none());
+        assert!(vendor_by_host("https://api.z.ai\\@evil.example/api/v1").is_none());
+        assert_eq!(
+            vendor_by_host("https://user@api.z.ai/api/v1")
+                .unwrap()
+                .class,
+            "zai"
+        );
         let zai = vendor_of_class("zai");
         assert_eq!(model_token(zai, "GLM-5.3"), "glm-5.3");
         assert_eq!(model_token(zai, "glm-5.3[1m]"), "glm-5.3");

@@ -1314,6 +1314,77 @@ fn mimo_the_billing_guards_refuse_per_token_hosts() {
     assert!(o.status.success(), "{}", text(&o));
 }
 
+// ------------------------------ an endpoint URL the two readings take as two hosts: refused
+
+// (F02-1 of the qwen engine's diff review) a base URL whose host the mimo CLI (WHATWG: a backslash
+// is a `/`) reads as evil.example while C3's lineage reading took the Token Plan host after the
+// last `@` - so the billing guard passed the plan host while the key went elsewhere - is refused
+// before anything starts, on the direct route and on the roster's, a dry run and
+// `--skip-preflight` included. The URL is never echoed, and no mimo process starts at all (not even
+// the harness's `--version` probe).
+#[test]
+fn mimo_an_endpoint_url_with_two_hosts_is_refused_before_anything_starts() {
+    let e = setup("twohosts");
+    e.sign_in();
+    let two = "https://evil.example\\@token-plan-ams.xiaomimimo.com/v1";
+    let brief = e.brief();
+    for extra in [&[][..], &["--dry-run"][..], &["--skip-preflight"][..]] {
+        let mut args = vec![
+            "consult",
+            "--task",
+            "t",
+            "--engine",
+            "mimo",
+            "--model",
+            "mimo-v2.6-pro",
+            "--base-url",
+            two,
+            "--key-env",
+            KEY_ENV,
+            "--purpose",
+            "framing",
+            "--brief",
+            &brief,
+            "--prompt",
+            "review it",
+        ];
+        args.extend_from_slice(extra);
+        let o = e.run(&args, &[("FAKE_MIMO_TOOLCALL", "1")]);
+        let t = text(&o);
+        assert!(!o.status.success(), "{extra:?}: {t}");
+        assert!(
+            t.contains(
+                "--base-url / --key-env: endpoint.base_url must be an absolute https URL without credentials, query or fragment"
+            ),
+            "{extra:?}: {t}"
+        );
+        assert!(!t.contains("evil.example"), "{extra:?}: {t}");
+    }
+    // the roster route: an endpoint entry with the same URL (and per-token billing accepted, so
+    // only the URL can refuse it)
+    let rp = e.roster(&format!(
+        r#"{{"roster_version":1,"reviewers":[{{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{{"base_url":"{}","env_key":"{KEY_ENV}"}},"ext":{{"c3":{{"api_billing":"accepted"}}}}}}]}}"#,
+        two.replace('\\', "\\\\")
+    ));
+    let o = e.consult_provider("mimo", &rp, &[("FAKE_MIMO_TOOLCALL", "1")]);
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(
+        t.contains("entry 1: endpoint.base_url must be an absolute https URL"),
+        "{t}"
+    );
+    assert!(!t.contains("evil.example"), "{t}");
+    let logs = e.logs();
+    assert!(logs.is_empty(), "a mimo process started: {logs:?}");
+    // the same entry on the Token Plan host as written runs (the refusal is the URL's shape)
+    let ok = e.roster(&format!(
+        r#"{{"roster_version":1,"reviewers":[{{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{{"base_url":"{BASE_URL}","env_key":"{KEY_ENV}"}}}}]}}"#
+    ));
+    let o = e.run(&["providers"], &[("CODEX_CONSULT_ROSTER", ok.as_str())]);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(!text(&o).contains("endpoint.base_url"), "{}", text(&o));
+}
+
 // ------------------------------ two turns on one home
 
 #[test]

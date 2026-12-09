@@ -189,6 +189,9 @@ pub struct ClaudeEndpoint {
     /// Lower-case scheme and host, the explicit port, the path without a trailing slash - the
     /// route fingerprint's part.
     pub canonical: String,
+    /// (F02-1) The host C3 guards, records and shows: the host `url::Url` reads from `base_url` -
+    /// the one the reviewer CLI connects to - lower-case, without the port; `canonical` names the
+    /// same host (an endpoint on which the two readings differ is refused).
     pub host_name: String,
     /// The NAME of the variable that holds the token - never its value.
     pub env_key: String,
@@ -199,7 +202,19 @@ pub struct ClaudeEndpoint {
 }
 
 /// The base-URL refusal (the value is never echoed: it could hold a pasted credential).
-pub const ENDPOINT_URL_WHY: &str = "endpoint.base_url must be an absolute https URL without credentials, query or fragment (e.g. \"https://api.z.ai/api/anthropic\"; the value is not shown)";
+pub const ENDPOINT_URL_WHY: &str = "endpoint.base_url must be an absolute https URL without credentials, query or fragment, in plain URL characters (an ASCII host name without a trailing dot or an [IPv6] literal, an optional port, a path of RFC 3986 characters - no backslash, blank, control character or %-escape outside the path) (e.g. \"https://api.z.ai/api/anthropic\"; the value is not shown)";
+/// (F02-1 of the qwen engine's diff review) The one shape of an endpoint base URL that both
+/// readings take alike - `url::Url` (WHATWG: how the reviewer CLIs read `base_url`) and
+/// [`crate::config::canonical_base_url`] (the hand-written reading of the lineage identity):
+/// `https://` in any case; a host of ASCII letters, digits, `_`, `-` and `.` that does not start
+/// with `-` or `.` (a punycode `xn--` label is such a name; 0.2.17 took an `_` and both readings
+/// agree on it), or a bracketed IPv6 literal; an optional `:port` of 1-5 digits; and an optional
+/// path of the characters RFC 3986 allows in one (`A-Z a-z 0-9 - . _ ~ ! $ & ' ( ) * + , ; = : @ /`,
+/// and `%` followed by two hex digits). Everything else is refused before either parser runs: a
+/// backslash (WHATWG reads it as `/`, the hand-written reading as part of the authority),
+/// whitespace and control characters (WHATWG drops a tab or a newline anywhere), userinfo or a
+/// second `@`, `%` in the host, a non-ASCII character, an empty port, a query and a fragment.
+const ENDPOINT_URL_RE: &str = r"^(?i:https)://(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?(?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*)?$";
 /// The env_key refusal.
 pub const ENDPOINT_KEY_WHY: &str = "endpoint.env_key must be the NAME of the environment variable that holds the token (capital letters, digits and _, at least 3 characters, starting with a letter - e.g. \"ZAI_API_KEY\"), never the token itself (the value is not shown)";
 
@@ -216,26 +231,34 @@ fn is_json_integer(v: &Value) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether `bu` is an absolute https URL without credentials, query or fragment (the plugin's
-/// `^(?i)https://[^/?#@]+` + `[Uri]::TryCreate` rules).
-fn base_url_ok(bu: &str) -> bool {
-    if bu.trim().is_empty() || bu.chars().any(|c| c.is_whitespace()) {
-        return false;
+/// (F02-1) The validation of an endpoint base URL (it replaces `base_url_ok`, whose prefix test and
+/// `url::Url` parse accepted a string whose host the lineage reading took from elsewhere) and its
+/// host - the host C3 guards (the billing guard, the plan of budget routing, the key a usage read
+/// sends), records and shows: the host of the same `url::Url` parse that validated the string,
+/// lower-case, without the port (`[...]` for an IPv6 literal).
+/// `None` - the URL is refused - when `bu` is not of [`ENDPOINT_URL_RE`]'s shape, when `url::Url`
+/// does not read it as an https URL with a host and without userinfo, query or fragment, when
+/// [`crate::config::agreed_host`] finds that [`crate::config::canonical_base_url`] reads another
+/// host from it (a non-canonical IPv6 or IPv4 spelling such as `0x7f.1`), or when the host ends
+/// with a dot: the string goes to the reviewer CLI as written, so the host C3 names must be the one
+/// that CLI connects to, spelled the way the exact comparisons expect, and the canonical URL of
+/// every accepted base URL - a part of the lineage identity - stays what it was.
+fn endpoint_url_host(bu: &str) -> Option<String> {
+    if !re(ENDPOINT_URL_RE).is_match(bu) {
+        return None;
     }
-    if !re(r"^(?i)https://[^/?#@]+").is_match(bu) || bu.contains('#') || bu.contains('?') {
-        return false;
+    let u = url::Url::parse(bu).ok()?;
+    if u.scheme() != "https"
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.query().is_some()
+        || u.fragment().is_some()
+    {
+        return None;
     }
-    match url::Url::parse(bu) {
-        Ok(u) => {
-            u.scheme() == "https"
-                && u.host_str().map(|h| !h.is_empty()).unwrap_or(false)
-                && u.username().is_empty()
-                && u.password().is_none()
-                && u.query().is_none()
-                && u.fragment().is_none()
-        }
-        Err(_) => false,
-    }
+    // a host that ends with a dot is the same DNS name, but the billing guard, the budget plan and
+    // the usage reads compare hosts exactly, and no documented endpoint is written that way
+    crate::config::agreed_host(bu).filter(|host| !host.ends_with('.'))
 }
 
 /// `ConvertFrom-ClaudeEndpointValue`: the endpoint object of a roster entry, or the refusal (without
@@ -253,9 +276,14 @@ pub fn endpoint_from_value(value: &Value, plan: &str) -> Result<ClaudeEndpoint, 
             ));
         }
     }
-    let bu = match obj.get("base_url").and_then(|v| v.as_str()) {
-        Some(s) if base_url_ok(s) => s.to_string(),
-        _ => return Err(ENDPOINT_URL_WHY.to_string()),
+    // (F02-1) one reading decides: the host that is guarded, recorded and shown is the host of the
+    // parse that accepted the URL
+    let (bu, host_name) = match obj.get("base_url").and_then(|v| v.as_str()) {
+        Some(s) => match endpoint_url_host(s) {
+            Some(host) => (s.to_string(), host),
+            None => return Err(ENDPOINT_URL_WHY.to_string()),
+        },
+        None => return Err(ENDPOINT_URL_WHY.to_string()),
     };
     let ek = match obj.get("env_key").and_then(|v| v.as_str()) {
         Some(s) if re(ENDPOINT_ENV_KEY_RE).is_match(s) => s.to_string(),
@@ -275,7 +303,7 @@ pub fn endpoint_from_value(value: &Value, plan: &str) -> Result<ClaudeEndpoint, 
         }
         tm = f as i64;
     }
-    let (canonical, host_name) = crate::config::canonical_base_url(&bu);
+    let (canonical, _) = crate::config::canonical_base_url(&bu);
     Ok(ClaudeEndpoint {
         base_url: bu,
         canonical,
@@ -970,6 +998,161 @@ mod tests {
         assert_eq!(
             endpoint_problem(None),
             "auth endpoint names no endpoint (the roster entry's \"endpoint\" object)"
+        );
+    }
+
+    /// (F02-1 of the qwen engine's diff review) One reading decides an endpoint's host: a base URL
+    /// is either accepted - and then the host `url::Url` reads (what the reviewer CLI connects to),
+    /// the recorded `host_name` and `canonical_base_url`'s host are one string - or refused with the
+    /// message that never echoes it.
+    #[test]
+    fn the_endpoint_host_is_the_host_the_url_parser_reads() {
+        // the defect's shape: WHATWG reads the backslash as `/` (host evil.example), the
+        // hand-written reading takes what follows the last `@` (host plan.example)
+        let two = "https://evil.example\\@plan.example/v1";
+        assert_eq!(
+            url::Url::parse(two).unwrap().host_str(),
+            Some("evil.example")
+        );
+        assert_eq!(crate::config::canonical_base_url(two).1, "plan.example");
+        let ep = |u: &str| endpoint_from_value(&json!({"base_url": u, "env_key": "ABC"}), "");
+        let accepted = [
+            ("https://api.z.ai/api/anthropic", "api.z.ai"),
+            ("HTTPS://API.Z.AI/api/anthropic/", "api.z.ai"),
+            ("https://plan.example", "plan.example"),
+            ("https://plan.example:8443/v1", "plan.example"),
+            ("https://plan.example:443/v1", "plan.example"),
+            ("https://my_plan.example/v1", "my_plan.example"),
+            ("https://_plan.example/v1", "_plan.example"),
+            ("https://[::1]:8443/v1", "[::1]"),
+            ("https://[::ABCD]/v1", "[::abcd]"),
+            ("https://127.0.0.1:9/seat/anthropic", "127.0.0.1"),
+            ("https://xn--bcher-kva.example/v1", "xn--bcher-kva.example"),
+            ("https://plan.example/v1@evil.example:443/x", "plan.example"),
+            ("https://plan.example/a%2Fb%5Cc%40d", "plan.example"),
+            ("https://api.kimi.ai/coding/", "api.kimi.ai"),
+            (
+                "https://token-plan-ams.xiaomimimo.com/v1",
+                "token-plan-ams.xiaomimimo.com",
+            ),
+        ];
+        for (u, host) in accepted {
+            let e = ep(u).unwrap_or_else(|why| panic!("{u:?}: {why}"));
+            assert_eq!(e.host_name, host, "{u:?}");
+            assert_eq!(url::Url::parse(u).unwrap().host_str(), Some(host), "{u:?}");
+            assert_eq!(crate::config::canonical_base_url(u).1, host, "{u:?}");
+            assert_eq!(e.base_url, u, "the URL is kept as written");
+        }
+        let refused = [
+            // a backslash: before an `@`, doubled, before the path, in place of the slashes
+            "https://evil.example\\@plan.example/v1",
+            "https://evil.example\\\\plan.example/v1",
+            "https://plan.example\\v1",
+            "https://plan.example/v1\\",
+            "https:\\\\evil.example/v1",
+            // userinfo, a second `@`
+            "https://user@plan.example/v1",
+            "https://user:pw@plan.example/v1",
+            "https://@plan.example/v1",
+            "https://a@b@plan.example/v1",
+            // a %-escape in the authority
+            "https://evil.example%40plan.example/v1",
+            "https://evil.example%2Fplan.example/v1",
+            "https://evil.example%5Cplan.example/v1",
+            "https://plan%2Eexample/v1",
+            // a tab, a CR, an LF, a blank (WHATWG drops the first three anywhere)
+            "https://evil.exa\tmple/v1",
+            "https://evil.example\r@plan.example/v1",
+            "https://evil.example\n@plan.example/v1",
+            "https://plan.example/v1\n",
+            "https://plan.example/v 1",
+            " https://plan.example/v1",
+            "https://plan.example/v1 ",
+            // non-ASCII in the host: a full-width dot, a Unicode name
+            "https://evil\u{FF0E}example/v1",
+            "https://b\u{fc}cher.example/v1",
+            // an empty host
+            "https://",
+            "https:///v1",
+            "https:///evil.example/v1",
+            "https://:443/v1",
+            // spellings the two readings normalise differently
+            "https://[0:0:0:0:0:0:0:1]/v1",
+            "https://0x7f.1/v1",
+            "https://2130706433/v1",
+            // a host that ends with a dot (the exact host comparisons would miss it)
+            "https://plan.example./v1",
+            "https://token-plan-ams.xiaomimimo.com./v1",
+            "https://api.z.ai.",
+            // the rest of the old rules
+            "http://plan.example/v1",
+            "https://plan.example/v1?",
+            "https://plan.example/v1?x=1",
+            "https://plan.example/v1#f",
+            "https://plan.example:99999/v1",
+            "https://plan.example:/v1",
+            "https://plan.example/%zz",
+            "https://xn--a.example/v1",
+            "/api/anthropic",
+        ];
+        for u in refused {
+            assert_eq!(ep(u).unwrap_err(), ENDPOINT_URL_WHY, "{u:?}");
+        }
+        assert!(!ENDPOINT_URL_WHY.contains("evil"));
+    }
+
+    /// (F02-1) The property behind the table: for a few hundred strings over a small alphabet of
+    /// the characters the two readings treat differently, whenever an endpoint is accepted the host
+    /// `url::Url` reads is the recorded `host_name` (and `canonical_base_url`'s host).
+    #[test]
+    fn whenever_an_endpoint_is_accepted_the_url_parser_reads_its_host() {
+        const ALPHABET: &[u8] = b"a.@\\/:%?#0123456789";
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let (mut accepted, mut refused, mut split) = (0, 0, 0);
+        for i in 0..800 {
+            let len = 1 + (next() % 14) as usize;
+            let tail: String = (0..len)
+                .map(|_| ALPHABET[(next() % ALPHABET.len() as u64) as usize] as char)
+                .collect();
+            // every other string starts with a host letter, so more of them pass
+            let bu = if i % 2 == 0 {
+                format!("https://{tail}")
+            } else {
+                format!("https://a{tail}")
+            };
+            match endpoint_from_value(&json!({"base_url": bu, "env_key": "ABC"}), "") {
+                Ok(ep) => {
+                    accepted += 1;
+                    let parsed = url::Url::parse(&bu).unwrap();
+                    assert_eq!(parsed.host_str(), Some(ep.host_name.as_str()), "{bu:?}");
+                    assert_eq!(
+                        crate::config::canonical_base_url(&bu).1,
+                        ep.host_name,
+                        "{bu:?}"
+                    );
+                }
+                Err(why) => {
+                    refused += 1;
+                    assert_eq!(why, ENDPOINT_URL_WHY, "{bu:?}");
+                    let parsed = url::Url::parse(&bu)
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_string));
+                    if parsed.is_some_and(|h| h != crate::config::canonical_base_url(&bu).1) {
+                        split += 1;
+                    }
+                }
+            }
+        }
+        // the alphabet does produce strings the two readings split (all of them refused)
+        assert!(
+            accepted >= 50 && refused >= 50 && split >= 10,
+            "{accepted} accepted, {refused} refused, {split} split: the property is not exercised"
         );
     }
 
