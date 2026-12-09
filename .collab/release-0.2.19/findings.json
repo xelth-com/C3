@@ -94,6 +94,14 @@
                                                      "note":  "run_report in crates/c3/src/maintain/mod.rs:2011-2018 now checks roster.active_entries().any(|e| e.acceptor) before calling arena::load or printing the status line.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`crates/c3/src/maintain/mod.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -185,6 +193,14 @@
                                                      "note":  "crates/c3/src/providers.rs:2882 appends acceptor_draw_note(\u0026ctx.roster) to the `would select` line for marked rosters; verified by acceptor_routing.rs:293.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`crates/c3/src/providers.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -276,6 +292,14 @@
                                                      "note":  "crates/c3/src/router/arena.rs:161-272 enforces MAX_FILE_BYTES (8 MiB), MAX_ROWS (4000), clean_name, clean_org, clean_text on metadata, and rating_ok (300..=4000); tested by the_reader_applies_the_download_rules.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`parse_table` in `crates/c3/src/router/arena.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -429,6 +453,14 @@
                                                      "note":  "Resolved together with F02-2 via acceptor_draw_note(\u0026ctx.roster) in crates/c3/src/providers.rs:2882.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`providers.rs`, `consult/orchestrate/mod.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -524,6 +556,14 @@
                                                      "note":  "crates/c3/src/cli/router.rs:580-597 now resolves models via ResolvedModels (falling back to e.model only if unresolved); tested by router_explain_matches_an_acceptor_row_on_its_resolved_model.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`cli/router.rs`, `panel/run.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -610,6 +650,14 @@
                                                      "note":  "crates/c3/src/router/arena.rs:161-253 validates metadata strings via clean_text, rejects fetched_at \u003e 1 day in the future, and enforces MAX_FILE_BYTES; tested by the_reader_applies_the_download_rules.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`parse_table` in `crates/c3/src/router/arena.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -696,6 +744,14 @@
                                                      "note":  "Resolved together with F02-1 and F06-4 in crates/c3/src/maintain/mod.rs:2011-2026.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`crates/c3/src/maintain/mod.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -782,6 +838,14 @@
                                                      "note":  "crates/c3/src/panel/plan.rs:1414 now records ext.c3.seating whenever lab_rule \u0026\u0026 (labs_shared || tier_seated || acceptor_tier).",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`crates/c3/src/panel/plan.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -863,6 +927,14 @@
                                                      "note":  "Spec/doc contradiction resolved: crates/c3/src/router/arena.rs:23-27, 405-407 and CHANGELOG.md:17 explicitly specify that an unlisted effort level of the same model takes its highest-rated variant row, pinned by test at lines 787-791.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Doc comment in `crates/c3/src/router/arena.rs:404-408` and `CHANGELOG.md` explicitly specify that the same model at an unlisted effort takes that model\u0027s highest-rated variant, matching `match_row` and tested in `the_lab_retry_tries_the_name_as_written_first`.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -1002,6 +1074,14 @@
                                                      "note":  "crates/c3-cli/tests/acceptor_routing.rs:438-507 adds the_ranking_table_weighs_the_acceptor_draw (with arena.json) and an_acceptor_standing_in_for_an_available_primary_is_never_drawn.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`crates/c3-cli/tests/acceptor_routing.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -1076,6 +1156,14 @@
                                                      "note":  "crates/c3/src/maintain/ranking.rs:125-188 uses Page { kept, total, raw } and terminates on offset \u003e= t || p.raw == 0 instead of kept.len() == 0, with 3-page test a_page_without_an_overall_row_does_not_end_the_download.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Verified in `crates/c3/src/maintain/ranking.rs:166-218`: `parse_page` tracks raw `rows.len()`, pagination continues across non-`overall` pages until `offset \u003e= t`, covered by `a_page_without_an_overall_row_does_not_end_the_download`.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -1146,6 +1234,14 @@
                                                      "note":  "crates/c3/src/router/arena.rs:362-394, 449-466 replaces lab_words with agreed_lab_words requiring org/lab agreement (aliases moonshot/kimi, zai/zhipu), rejecting empty org/labs from retry, with all negative and positive tests added.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Verified in `crates/c3/src/router/arena.rs:386-394,450-462`: `agreed_lab_words` requires the row\u0027s `org` to agree with one of the entry\u0027s `labs` and strips only that lab\u0027s words.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -1220,6 +1316,14 @@
                                                      "note":  "crates/c3/src/panel/run.rs:3150-3166 honors --panel-order roster by returning found.passed[0] with a no-draw line, covered by panel_order_roster_takes_the_first_available_acceptor and documented in CHANGELOG.md:15.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`crates/c3/src/panel/run.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -1420,6 +1524,14 @@
                                                      "note":  "crates/c3/src/maintain/mod.rs:2019-2026 filters out stored notes starting with `ranking table` when !acceptors, tested in crates/c3-cli/tests/maintain.rs:2464-2472 and documented in CHANGELOG.md:18.",
                                                      "base_commit":  "8a715bc98e05811ddc90d4e0e3796e3a006c47f2",
                                                      "tree_sha256":  "e71ff5017965d87c92093a11556197865134ee3ed809fe1d73d18aa4b32c69d6"
+                                                 },
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Outside delta 8a715bc..0162729 (`crates/c3/src/maintain/mod.rs`); not re-inspected in this consultation.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
                                                  }
                                              ]
                      },
@@ -1487,7 +1599,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Verified in `crates/c3/src/maintain/ranking.rs:131-175`: `refresh` latches page-1 `num_rows_total`, rejects changed totals and any page where `p.raw != PAGE_ROWS.min(t.saturating_sub(offset))`, ends only at `offset \u003e= t`, and keeps `arena.json` untouched on failure (covered by 7 cases in `an_inconsistent_answer_fails_and_keeps_the_old_file` plus `a_total_of_whole_pages_ends_without_another_request`).",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
+                                                 }
                                              ]
                      },
                      {
@@ -1545,7 +1664,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  6,
+                                                     "when":  "2026-12-10T00:48:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Verified in `crates/c3/src/router/arena.rs:450-472`: lab retry now tries `retry(\u0026mk.full)` with `effort = \"\"` before falling back to `retry(\u0026mk.stripped)` with `effort = \u0026mk.effort`, covered by `the_lab_retry_tries_the_name_as_written_first`.",
+                                                     "base_commit":  "01627297ebe127b464548fa8d0865a8cbd6c3c66",
+                                                     "tree_sha256":  "e9c3e827b9ab7ba47d3dc97fef15582b36e2fdd271db9b1a3d9090b903817030"
+                                                 }
                                              ]
                      }
                  ],
@@ -1664,6 +1790,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1796859244
+                    },
+                    {
+                        "n":  6,
+                        "consult_id":  "68617115-2e4f-484e-b61a-06c4fddc6753",
+                        "lineage":  "gemini :: gemini-4-neon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-10T00:45:46+01:00",
+                        "useful":  "yes",
+                        "note":  "Neon delta-2 ACCEPT: confirmed F08-1/F08-2 closed and that the stricter page rules accept well-formed datasets-server answers.",
+                        "when":  "2026-12-10T00:58:12+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796860692
                     }
                 ]
 }
