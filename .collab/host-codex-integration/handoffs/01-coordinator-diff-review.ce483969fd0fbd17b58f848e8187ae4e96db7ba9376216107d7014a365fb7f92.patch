@@ -1,0 +1,1140 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index 672b050..6758393 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "c3",
+-  "description": "Marketplace for the c3 plugin: the Rust `c3` binary as a read-only reviewer bridge for Claude Code and Antigravity (Codex, Gemini through agy, Meta Muse through muse, and an OpenAI-compatible API through a native http engine), recording every consultation as files; needs the `c3` binary on PATH.",
++  "description": "Marketplace for the c3 plugin: the Rust `c3` binary as a read-only reviewer bridge for Claude Code, Antigravity, Kimi Code and Codex CLI (Codex, Gemini through agy, Meta Muse through muse, and an OpenAI-compatible API through a native http engine), recording every consultation as files; needs the `c3` binary on PATH.",
+   "owner": {
+     "name": "xelth-com",
+     "url": "https://xelth.com"
+@@ -10,8 +10,8 @@
+       "name": "c3",
+       "source": "./plugin",
+       "displayName": "C3",
+-      "description": "Runs the `c3` binary as a read-only reviewer bridge from Claude Code and Antigravity and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id): a reviewer roster, a routed review panel, detached runs, member control, ratings and a scoreboard, sanitised packs, a local code index.",
+-      "version": "0.2.7",
++      "description": "Runs the `c3` binary as a read-only reviewer bridge from Claude Code, Antigravity, Kimi Code and Codex CLI and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id): a reviewer roster, a routed review panel, detached runs, member control, ratings and a scoreboard, sanitised packs, a local code index.",
++      "version": "0.2.8",
+       "author": {
+         "name": "xelth-com",
+         "url": "https://xelth.com"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 6030261..220940c 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,13 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
+ tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
+ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ 
++## [0.2.8] - 2026-12-07
++
++### Added
++
++- Codex CLI coordinator support, including native SessionStart hooks, shared skill discovery and a stdio MCP registration that forwards the C3 child marker. See [the host guide](docs/hosts.md).
++- Child environment filtering for Codex session and IPC markers, with Codex-specific waiting instructions for detached consultations and workers.
++
+ ## [0.2.7] - 2026-12-07
+ 
+ ### Added
+diff --git a/Cargo.lock b/Cargo.lock
+index 485a1c5..f1bf09f 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -470,7 +470,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "c3"
+-version = "0.2.7"
++version = "0.2.8"
+ dependencies = [
+  "base64 0.22.1",
+  "c3-core",
+@@ -499,7 +499,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "c3-cli"
+-version = "0.2.7"
++version = "0.2.8"
+ dependencies = [
+  "c3",
+  "c3-core",
+@@ -511,7 +511,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "c3-core"
+-version = "0.2.7"
++version = "0.2.8"
+ dependencies = [
+  "chrono",
+  "chrono-tz",
+diff --git a/Cargo.toml b/Cargo.toml
+index e7ed8de..e14e71a 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -3,7 +3,7 @@ resolver = "2"
+ members = ["crates/c3-core", "crates/c3", "crates/c3-cli"]
+ 
+ [workspace.package]
+-version = "0.2.7"
++version = "0.2.8"
+ edition = "2021"
+ authors = ["xelth-com"]
+ license = "MIT"
+diff --git a/README.md b/README.md
+index 04ac32f..e364c3c 100644
+--- a/README.md
++++ b/README.md
+@@ -15,9 +15,7 @@ SurrealDB behind the opt-in `index-surreal` feature), the **router** (milestone
+ `docs/port/m1-acceptance.md` (byte-for-byte against `codex-providers.ps1`) and the per-milestone
+ `m*-acceptance.md` / `m7-status.md` notes, plus `cargo test` (the c3 lib, `c3-core`, and the
+ `http_engine` integration suite incl. a seeded-secret grep of every written file) and
+-`cargo clippy -D warnings`. **Multi-host coordination:** C3 supports **Claude Code**,
+-**Antigravity**, and **Kimi Code** as coordinator hosts (plus Codex CLI / plain shells via
+-`C3_HOST` — see [docs/hosts.md](docs/hosts.md)).
++`cargo clippy -D warnings`. C3 supports Claude Code, Antigravity, Kimi Code and Codex CLI as coordinator hosts. See the [host guide](docs/hosts.md) for installation and waiting behavior.
+ The PowerShell plugin [`codex-consult`](https://github.com/xelth-com/claude-codex-consult)
+ remains installable (`/plugin marketplace add xelth-com/claude-codex-consult`, then
+ `/plugin install codex-consult@claude-codex-consult`) and its `.collab` files are byte-compatible
+diff --git a/crates/c3-cli/tests/compat_wave5.rs b/crates/c3-cli/tests/compat_wave5.rs
+index 4657268..2362a03 100644
+--- a/crates/c3-cli/tests/compat_wave5.rs
++++ b/crates/c3-cli/tests/compat_wave5.rs
+@@ -107,11 +107,7 @@ impl Env {
+                 || k.starts_with("FAKE_")
+                 || k.starts_with("C3_")
+                 || k.starts_with("CLAUDE")
+-                || k.starts_with("ANTIGRAVITY_")
+-                || k == "KIMI_CODE_SESSION_ID"
+-                || k == "KIMI_CODE_WORKSPACE_ID"
+-                || k == "CODEX_SESSION_ID"
+-                || k == "AI_AGENT"
++                || c3_core::host::is_host_marker(&k)
+             {
+                 cmd.env_remove(&k);
+             }
+@@ -412,6 +408,40 @@ fn the_coordinator_line_is_the_plugins() {
+     );
+ }
+ 
++#[test]
++fn codex_tool_call_identifies_the_host_and_ipc_is_recorded_by_name() {
++    let e = setup("codexhost");
++    let out = e.consult(
++        &["--reply-name", "codex-host"],
++        &[
++            ("CODEX_TOOL_CALL_ID", "call-fixture"),
++            ("CODEX_APP_TOOLS_PIPE_PATH", "pipe-fixture"),
++            ("BROWSER_USE_ACCESS_EXECUTOR_ID", "executor-fixture"),
++        ],
++    );
++    assert!(out.status.success(), "{}", text(&out));
++    let json = std::fs::read_to_string(e.collab().join("t/sessions.json")).unwrap();
++    let ledger: serde_json::Value = serde_json::from_str(&json).unwrap();
++    let entry = ledger["codex"]["consults"]
++        .as_array()
++        .unwrap()
++        .last()
++        .unwrap();
++    assert_eq!(entry["coordinator"]["host"], "codex");
++    assert_eq!(entry["coordinator"]["host_by"], "markers");
++    assert_eq!(
++        entry["child_env_scrubbed"],
++        serde_json::json!([
++            "BROWSER_USE_ACCESS_EXECUTOR_ID",
++            "CODEX_APP_TOOLS_PIPE_PATH",
++            "CODEX_TOOL_CALL_ID"
++        ])
++    );
++    for seed in ["call-fixture", "pipe-fixture", "executor-fixture"] {
++        assert!(!json.contains(seed));
++    }
++}
++
+ #[test]
+ fn antigravity_markers_record_host_and_scrub_names_without_agy_account() {
+     let e = setup("agyhost");
+@@ -540,3 +570,18 @@ fn kimi_detach_uses_kimi_notice_and_keeps_compact_hint() {
+         "Kimi supports /compact and must keep the wave-boundary hint: {stderr}"
+     );
+ }
++
++#[test]
++fn codex_detach_prints_a_reconnect_command_and_skips_claude_hints() {
++    let e = setup("codex-detach");
++    let o = e.consult(&["--detach"], &[("C3_HOST", "codex")]);
++    let stderr = String::from_utf8_lossy(&o.stderr);
++    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
++    assert!(text(&o).contains("c3 consult --task t --status --id "));
++    assert!(stderr.contains("waiting rule (Codex CLI):"), "{stderr}");
++    assert!(stderr.contains("--wait"), "{stderr}");
++    assert!(
++        !stderr.contains("ScheduleWakeup") && !stderr.contains("/compact"),
++        "{stderr}"
++    );
++}
+diff --git a/crates/c3-cli/tests/hook_antigravity.rs b/crates/c3-cli/tests/hook_antigravity.rs
+index abcd898..41aa895 100644
+--- a/crates/c3-cli/tests/hook_antigravity.rs
++++ b/crates/c3-cli/tests/hook_antigravity.rs
+@@ -26,13 +26,7 @@ fn git(repo: &Path, args: &[&str]) {
+     assert!(st.success(), "git {args:?}");
+ }
+ 
+-fn run_hook(
+-    cwd: &Path,
+-    home: &Path,
+-    args: &[&str],
+-    stdin_bytes: Option<&[u8]>,
+-    extra_env: &[(&str, &str)],
+-) -> Output {
++fn hook_command(cwd: &Path, home: &Path, args: &[&str]) -> Command {
+     let mut cmd = Command::new(c3_bin());
+     for (k, _) in std::env::vars() {
+         if k.starts_with("CODEX_CONSULT_")
+@@ -51,8 +45,21 @@ fn run_hook(
+         .env("USERPROFILE", home)
+         .env("C3_UPDATE_CHECK", "off")
+         .env("C3_CI_CHECK", "off")
++        .env("C3_MAINTAIN", "off")
+         .env("CODEX_CONSULT_TELEMETRY", "off")
+         .env("C3_PRIORS", "off");
++    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
++    cmd
++}
++
++fn run_hook(
++    cwd: &Path,
++    home: &Path,
++    args: &[&str],
++    stdin_bytes: Option<&[u8]>,
++    extra_env: &[(&str, &str)],
++) -> Output {
++    let mut cmd = hook_command(cwd, home, args);
+     for (k, v) in extra_env {
+         cmd.env(k, v);
+     }
+@@ -61,8 +68,6 @@ fn run_hook(
+     } else {
+         cmd.stdin(Stdio::null());
+     }
+-    cmd.stdout(Stdio::piped());
+-    cmd.stderr(Stdio::piped());
+     let mut child = cmd.spawn().expect("spawn c3 hook");
+     if let Some(bytes) = stdin_bytes {
+         let mut stdin = child.stdin.take().unwrap();
+@@ -209,50 +214,97 @@ fn antigravity_hook_switches_cwd_and_emits_inject_steps_json() {
+         "{default_stdout}"
+     );
+ 
+-    // Open stdin pipe with no EOF must degrade gracefully within the bounded stdin timeout.
+-    let mut open_cmd = Command::new(c3_bin());
+-    for (k, _) in std::env::vars() {
+-        if k.starts_with("CODEX_CONSULT_")
+-            || k.starts_with("C3_")
+-            || k == "CLAUDE_PLUGIN_ROOT"
+-            || k.starts_with("ANTIGRAVITY_")
+-        {
+-            open_cmd.env_remove(&k);
+-        }
++    let _ = std::fs::remove_dir_all(&work);
++}
++
++#[test]
++fn codex_session_start_injects_context_and_honors_the_event_source() {
++    let work = scratch("codex");
++    let args = ["--host", "codex"];
++    let coordinator = [("CODEX_CONSULT_COORDINATOR", "test :: fixture")];
++    for source in ["startup", "compact"] {
++        let payload = serde_json::json!({
++            "hook_event_name": "SessionStart",
++            "source": source,
++            "cwd": work,
++        });
++        let out = run_hook(
++            &work,
++            &work,
++            &args,
++            Some(payload.to_string().as_bytes()),
++            &coordinator,
++        );
++        assert!(out.status.success());
++        let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
++        let context = &value["hookSpecificOutput"];
++        assert_eq!(context["hookEventName"], "SessionStart");
++        let message = context["additionalContext"].as_str().unwrap();
++        assert!(message.contains("skill c3:coordinate"), "{message}");
++        assert!(
++            message.contains(c3::hook::waiting_notice("codex")),
++            "{message}"
++        );
++        assert_eq!(
++            message.contains("after compaction"),
++            source == "compact",
++            "{message}"
++        );
+     }
+-    open_cmd
+-        .args(["hook", "--host", "antigravity"])
+-        .current_dir(&repo)
+-        .env("CODEX_HOME", &home)
+-        .env("HOME", &home)
+-        .env("USERPROFILE", &home)
+-        .env("C3_UPDATE_CHECK", "off")
+-        .env("C3_CI_CHECK", "off")
+-        .env("CODEX_CONSULT_TELEMETRY", "off")
+-        .env("C3_PRIORS", "off")
+-        .stdin(Stdio::piped())
+-        .stdout(Stdio::piped())
+-        .stderr(Stdio::piped());
+-    let start = std::time::Instant::now();
+-    let mut open_child = open_cmd.spawn().expect("spawn open-pipe c3 hook");
+-    let held_stdin = open_child.stdin.take();
+-    let open_out = open_child.wait_with_output().expect("wait open-pipe hook");
+-    drop(held_stdin);
+-    assert_eq!(open_out.status.code(), Some(0));
+-    assert!(
+-        start.elapsed() < std::time::Duration::from_secs(5),
+-        "open-pipe hook hung for {:?}",
+-        start.elapsed()
+-    );
+-    let open_v: serde_json::Value =
+-        serde_json::from_str(String::from_utf8_lossy(&open_out.stdout).trim()).unwrap();
+-    assert!(
+-        open_v["injectSteps"][0]["systemMessage"]["systemMessage"]
+-            .as_str()
+-            .unwrap()
+-            .contains("c3: WAITING RULE (Antigravity host)."),
+-        "{open_v}"
+-    );
+ 
++    let absent = serde_json::json!({"cwd": work.join("absent")}).to_string();
++    for (input, expected) in [
++        (absent.as_str(), "cannot enter workspace"),
++        ("{", "invalid hook JSON"),
++    ] {
++        let out = run_hook(&work, &work, &args, Some(input.as_bytes()), &[]);
++        assert!(out.status.success());
++        let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
++        assert!(
++            value["hookSpecificOutput"]["additionalContext"]
++                .as_str()
++                .unwrap()
++                .contains(expected),
++            "{value}"
++        );
++    }
++
++    let child = run_hook(&work, &work, &args, Some(b"{"), &[("C3_CHILD", "1")]);
++    assert!(child.status.success());
++    assert_eq!(String::from_utf8_lossy(&child.stdout).trim(), "{}");
++    let _ = std::fs::remove_dir_all(&work);
++}
++
++#[test]
++fn structured_hooks_finish_with_stdin_still_open() {
++    let work = scratch("open-stdin");
++    for host in ["antigravity", "codex"] {
++        let mut child = hook_command(&work, &work, &["--host", host])
++            .stdin(Stdio::piped())
++            .spawn()
++            .expect("spawn open-pipe c3 hook");
++        let held_stdin = child.stdin.take().unwrap();
++        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
++        while child.try_wait().unwrap().is_none() {
++            if std::time::Instant::now() >= deadline {
++                child.kill().unwrap();
++                child.wait().unwrap();
++                panic!("{host} hook did not finish with stdin open");
++            }
++            std::thread::sleep(std::time::Duration::from_millis(25));
++        }
++        let output = child.wait_with_output().unwrap();
++        drop(held_stdin);
++        assert!(output.status.success());
++        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
++        let context = match host {
++            "antigravity" => &value["injectSteps"][0]["systemMessage"]["systemMessage"],
++            _ => &value["hookSpecificOutput"]["additionalContext"],
++        };
++        assert!(
++            context.as_str().unwrap().contains("codex-consult:"),
++            "{value}"
++        );
++    }
+     let _ = std::fs::remove_dir_all(&work);
+ }
+diff --git a/crates/c3-cli/tests/wave6_live_diffs.rs b/crates/c3-cli/tests/wave6_live_diffs.rs
+index 696e79b..1e1016b 100644
+--- a/crates/c3-cli/tests/wave6_live_diffs.rs
++++ b/crates/c3-cli/tests/wave6_live_diffs.rs
+@@ -145,9 +145,7 @@ impl Env {
+                 || k.starts_with("FAKE_")
+                 || k.starts_with("C3_")
+                 || k.starts_with("CLAUDE")
+-                || k.starts_with("ANTIGRAVITY_")
+-                || k == "CODEX_SESSION_ID"
+-                || k == "AI_AGENT"
++                || c3_core::host::is_host_marker(&k)
+             {
+                 cmd.env_remove(&k);
+             }
+diff --git a/crates/c3-cli/tests/wave9_consilium.rs b/crates/c3-cli/tests/wave9_consilium.rs
+index a4d2648..8181309 100644
+--- a/crates/c3-cli/tests/wave9_consilium.rs
++++ b/crates/c3-cli/tests/wave9_consilium.rs
+@@ -110,9 +110,7 @@ impl Env {
+                 || k.starts_with("FAKE_")
+                 || k.starts_with("C3_")
+                 || k.starts_with("CLAUDE")
+-                || k.starts_with("ANTIGRAVITY_")
+-                || k == "CODEX_SESSION_ID"
+-                || k == "AI_AGENT"
++                || c3_core::host::is_host_marker(&k)
+             {
+                 cmd.env_remove(&k);
+             }
+diff --git a/crates/c3-core/src/host.rs b/crates/c3-core/src/host.rs
+index 8fcb3c7..fe32f26 100644
+--- a/crates/c3-core/src/host.rs
++++ b/crates/c3-core/src/host.rs
+@@ -34,13 +34,21 @@ pub fn machine_name() -> String {
+     from_env
+ }
+ 
+-/// The exact host-marker names, in `$script:HostMarkerNames` source order (wave 27 + 27b), plus
+-/// Kimi Code's session and workspace ids. These are removed by exact name — never the whole
+-/// `CLAUDE_CODE_` or `KIMI_` prefix, so operator settings and provider credentials survive.
++/// Coordinator session and runtime state. Exact names keep operator settings such as
++/// `CODEX_HOME`, `KIMI_API_KEY` and `CLAUDE_CODE_USE_BEDROCK` available to children.
+ pub const HOST_MARKER_NAMES: &[&str] = &[
+     "CODEX_SESSION_ID",
+     "CODEX_THREAD_ID",
+     "CODEX_CI",
++    "CODEX_TOOL_CALL_ID",
++    "CODEX_SHELL",
++    "CODEX_VERSION",
++    "CODEX_PERMISSION_PROFILE",
++    "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
++    "CODEX_MANAGED_PACKAGE_ROOT",
++    "CODEX_APP_TOOLS_PIPE_PATH",
++    "CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY",
++    "NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S",
+     "CLAUDECODE",
+     "CLAUDE_CODE_ENTRYPOINT",
+     "AI_AGENT",
+@@ -57,11 +65,17 @@ pub const HOST_MARKER_NAMES: &[&str] = &[
+     "KIMI_CODE_WORKSPACE_ID",
+ ];
+ 
+-/// The wildcard marker prefixes (`$script:HostMarkerPrefixes`): every `CODEX_SANDBOX*`, the
+-/// WHOLE `ZCODE_` prefix (wave 27c, D21), and the WHOLE `ANTIGRAVITY_` prefix so no reviewer or
+-/// worker child inherits the coordinator's language-server address, CSRF token, or session ids.
++/// The wildcard marker prefixes include Codex's sandbox and browser access context (executor,
++/// pipe and identity) and the other hosts' session, language-server and credential namespaces.
+ /// Other `AGY_*` names (such as `AGY_ACCOUNT`) and `CLAUDE_CODE_*` non-marker settings survive.
+-pub const HOST_MARKER_PREFIXES: &[&str] = &["CODEX_SANDBOX", "ZCODE_", "ANTIGRAVITY_"];
++pub const HOST_MARKER_PREFIXES: &[&str] = &[
++    "CODEX_SANDBOX",
++    // The CLI launcher sets one package-manager flag for its own installation.
++    "CODEX_MANAGED_BY_",
++    "BROWSER_USE_ACCESS_",
++    "ZCODE_",
++    "ANTIGRAVITY_",
++];
+ 
+ /// The variable C3 sets (to `1`) in the environment of every process it starts: reviewer and worker
+ /// CLIs (the claude engine's allow-listed environment included), launcher probes and its own
+@@ -109,7 +123,7 @@ pub fn host_marker_names() -> Vec<String> {
+ /// 2. The Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, or `AI_AGENT=claude-code*`) -> `claude-code`.
+ /// 3. `ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty -> `antigravity`.
+ /// 4. `KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty -> `kimi-code`.
+-/// 5. `CODEX_SESSION_ID` non-empty -> `codex`.
++/// 5. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty -> `codex`.
+ /// 6. Otherwise `unknown`.
+ ///
+ /// A set-but-empty variable is not a hint (PowerShell truthiness).
+@@ -138,7 +152,7 @@ pub fn coordinator_host_from(get: &dyn Fn(&str) -> Option<String>) -> &'static s
+     if nonempty("KIMI_CODE_SESSION_ID") || nonempty("KIMI_CODE_WORKSPACE_ID") {
+         return "kimi-code";
+     }
+-    if nonempty("CODEX_SESSION_ID") {
++    if nonempty("CODEX_SESSION_ID") || nonempty("CODEX_TOOL_CALL_ID") {
+         return "codex";
+     }
+     "unknown"
+@@ -693,9 +707,13 @@ mod tests {
+         };
+         assert_eq!(coordinator_host_from(&empty_kimi), "unknown");
+ 
+-        // 5. CODEX_SESSION_ID non-empty -> codex; CODEX_THREAD_ID alone stays unknown.
++        // 5. A Codex session or tool call identifies the host. A thread id alone stays unknown.
+         let codex = |k: &str| (k == "CODEX_SESSION_ID").then(|| "s1".to_string());
+         assert_eq!(coordinator_host_from(&codex), "codex");
++        let call = |k: &str| (k == "CODEX_TOOL_CALL_ID").then(|| "call-1".to_string());
++        assert_eq!(coordinator_host_from(&call), "codex");
++        let empty_call = |k: &str| (k == "CODEX_TOOL_CALL_ID").then(String::new);
++        assert_eq!(coordinator_host_from(&empty_call), "unknown");
+         let codex_thread = |k: &str| (k == "CODEX_THREAD_ID").then(|| "t".to_string());
+         assert_eq!(coordinator_host_from(&codex_thread), "unknown");
+         let zcode = |k: &str| (k == "ZCODE_SESSION_ID").then(|| "z".to_string());
+@@ -709,6 +727,19 @@ mod tests {
+         assert!(is_host_marker("CODEX_SESSION_ID"));
+         assert!(is_host_marker("CLAUDE_CODE_MESSAGING_TOKEN"));
+         assert!(is_host_marker("CODEX_SANDBOX_NETWORK"));
++        for marker in [
++            "CODEX_TOOL_CALL_ID",
++            "CODEX_MANAGED_BY_NPM",
++            "CODEX_MANAGED_PACKAGE_ROOT",
++            "CODEX_APP_TOOLS_PIPE_PATH",
++            "CODEX_TASK_WORKSPACE_VERIFYING_IDENTITY",
++            "NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S",
++            "BROWSER_USE_ACCESS_EXECUTOR_ID",
++            "BROWSER_USE_ACCESS_PIPE_PATH",
++            "BROWSER_USE_ACCESS_VERIFYING_IDENTITY",
++        ] {
++            assert!(is_host_marker(marker), "{marker}");
++        }
+         assert!(is_host_marker("ZCODE_PLUGIN_DATA"));
+         // (wave 27c, D21) the whole ZCODE_ prefix is a marker: the former exact names, the plugin
+         // roots, and the provider-config / build / process names read live in a Z Code session.
+@@ -741,6 +772,9 @@ mod tests {
+         assert!(!is_host_marker("CLAUDE_CODE_USE_BEDROCK"));
+         assert!(!is_host_marker("CLAUDE_PLUGIN_ROOT"));
+         assert!(!is_host_marker("CODEX_HOME"));
++        assert!(!is_host_marker("CODEX_API_KEY"));
++        assert!(!is_host_marker("OPENAI_API_KEY"));
++        assert!(!is_host_marker("CODEX_MCP_NODE_PATH"));
+         // A different prefix is never swept by ZCODE_.
+         assert!(!is_host_marker("ZCODEX_SOMETHING"));
+     }
+diff --git a/crates/c3/src/cli/hook.rs b/crates/c3/src/cli/hook.rs
+index 39c0b3b..62b22d4 100644
+--- a/crates/c3/src/cli/hook.rs
++++ b/crates/c3/src/cli/hook.rs
+@@ -22,8 +22,8 @@ pub struct HookArgs {
+     /// re-hydration line); any other value, or none, prints the startup/resume output unchanged.
+     #[arg(long, default_value = "", hide = true)]
+     pub source: String,
+-    /// Host output mode (`auto` and `claude-code` print plain lines; `antigravity` emits
+-    /// `injectSteps`; `kimi-code` emits SessionStart `additionalContext`).
++    /// Hook protocol. Auto and Claude Code print plain lines. Antigravity emits `injectSteps`.
++    /// Kimi Code and Codex CLI emit SessionStart `additionalContext`.
+     #[arg(long, value_enum, default_value_t = crate::hook::HookHost::Auto)]
+     pub host: crate::hook::HookHost,
+ }
+diff --git a/crates/c3/src/consult/detach.rs b/crates/c3/src/consult/detach.rs
+index 3f68910..a2dcdf0 100644
+--- a/crates/c3/src/consult/detach.rs
++++ b/crates/c3/src/consult/detach.rs
+@@ -709,7 +709,7 @@ pub fn start_detached_run(
+         println!("WARNING: {test_mode_line}");
+     }
+     let host = c3_core::host::coordinator_host();
+-    if host != "antigravity" {
++    if !matches!(host, "antigravity" | "codex") {
+         // (R30 wave-boundary compaction) one stderr hint so a Claude Code coordinator compacts its
+         // context right here, at the wave boundary, instead of mid-review. The background is already
+         // spawned; nothing below depends on it. Only the foreground reaches this (the `--detach-id`
+diff --git a/crates/c3/src/hook/mod.rs b/crates/c3/src/hook/mod.rs
+index b1407ba..07700bb 100644
+--- a/crates/c3/src/hook/mod.rs
++++ b/crates/c3/src/hook/mod.rs
+@@ -3,8 +3,8 @@
+ //!
+ //! C3 calls [`crate::providers::short_line`] in-process instead of shelling out to the
+ //! PowerShell plugin's provider script. The default/Claude mode prints the availability and
+-//! coordinator-pointer lines, plus any enabled maintenance or repository notices. Antigravity and
+-//! Kimi Code join those lines with their waiting rule inside one host-specific JSON line.
++//! coordinator-pointer lines, plus any enabled maintenance or repository notices. Antigravity, Kimi Code
++//! and Codex CLI join those lines with their waiting rule inside one host-specific JSON line.
+ 
+ use c3_core::one_line;
+ 
+@@ -29,12 +29,15 @@ pub const KIMI_WAITING_RULE: &str = "c3: WAITING RULE (Kimi Code host). Start re
+ /// The Kimi Code detach waiting notice printed by `c3 consult --detach` and `c3 work --detach`.
+ pub const KIMI_WAITING_NOTICE: &str = "waiting rule (Kimi Code): c3 consult --detach returns immediately; use non-blocking --status for one-off checks or bounded --wait as a background Bash task and rely on Kimi's automatic completion notification; Kimi has no compact-source SessionStart, so after /compact resume from the recorded detach id/status command instead of relying on compact-specific hook rehydration; do not poll or set cache-warming timers";
+ 
++const CODEX_WAITING_NOTICE: &str = "waiting rule (Codex CLI): keep the task and run id, then use the printed --wait command in a shell session and collect its result. Use --status to reconnect in a later shell call.";
++
+ /// Host-specific waiting notice printed where a detached run begins (`c3 consult --detach`,
+ /// `c3 work --detach`).
+ pub fn waiting_notice(host: &str) -> &'static str {
+     match host {
+         "antigravity" => ANTIGRAVITY_WAITING_NOTICE,
+         "kimi-code" => KIMI_WAITING_NOTICE,
++        "codex" => CODEX_WAITING_NOTICE,
+         _ => WAITING_NOTICE,
+     }
+ }
+@@ -49,6 +52,7 @@ pub enum HookHost {
+     Antigravity,
+     #[value(name = "kimi-code")]
+     KimiCode,
++    Codex,
+ }
+ 
+ /// Maximum stdin payload read by a JSON SessionStart hook (1 MiB).
+@@ -70,7 +74,7 @@ pub fn run(collab_dir: &str, explain_command: &str, source: &str) -> i32 {
+ }
+ 
+ /// [`run`] with an explicit `--host` selection (`auto`/`claude-code` keep the plain-line stdout;
+-/// `antigravity` and `kimi-code` read bounded stdin JSON, switch to the payload workspace, append
++/// `antigravity`, `kimi-code` and `codex` read bounded stdin JSON, switch to the payload workspace, append
+ /// their waiting rule, and print one host-specific JSON line).
+ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host: HookHost) -> i32 {
+     match host {
+@@ -80,8 +84,36 @@ pub fn run_for_host(collab_dir: &str, explain_command: &str, source: &str, host:
+             }
+             0
+         }
+-        HookHost::Antigravity => run_antigravity(collab_dir, explain_command),
+-        HookHost::KimiCode => run_kimi(collab_dir, explain_command),
++        HookHost::Antigravity => run_json_hook(antigravity_json_line, |event| {
++            json_hook_message(
++                collab_dir,
++                explain_command,
++                extract_antigravity_cwd(event)?.as_deref(),
++                "startup",
++                ANTIGRAVITY_WAITING_RULE,
++                "codex-consult:coordinate",
++            )
++        }),
++        HookHost::KimiCode => run_json_hook(context_json_line, |event| {
++            json_hook_message(
++                collab_dir,
++                explain_command,
++                hook_field(event, "cwd")?,
++                "startup",
++                KIMI_WAITING_RULE,
++                "c3:coordinate",
++            )
++        }),
++        HookHost::Codex => run_json_hook(context_json_line, |event| {
++            json_hook_message(
++                collab_dir,
++                explain_command,
++                hook_field(event, "cwd")?,
++                hook_field(event, "source")?.unwrap_or("startup"),
++                CODEX_WAITING_NOTICE,
++                "c3:coordinate",
++            )
++        }),
+     }
+ }
+ 
+@@ -172,7 +204,7 @@ fn antigravity_json_line(message: &str) -> String {
+     .to_string()
+ }
+ 
+-fn kimi_json_line(message: &str) -> String {
++fn context_json_line(message: &str) -> String {
+     serde_json::json!({
+         "hookSpecificOutput": {
+             "hookEventName": "SessionStart",
+@@ -226,25 +258,21 @@ fn read_hook_object() -> Result<serde_json::Map<String, serde_json::Value>, Stri
+     }
+ }
+ 
+-fn extract_cwd(obj: &serde_json::Map<String, serde_json::Value>) -> Result<Option<String>, String> {
+-    if let Some(v) = obj.get("cwd") {
+-        if let Some(s) = v.as_str() {
+-            let s = s.trim();
+-            if !s.is_empty() {
+-                return Ok(Some(s.to_string()));
+-            }
+-        } else if !v.is_null() {
+-            return Err("hook input 'cwd' must be a string".to_string());
+-        }
++type HookEvent = serde_json::Map<String, serde_json::Value>;
++
++fn hook_field<'a>(event: &'a HookEvent, key: &str) -> Result<Option<&'a str>, String> {
++    match event.get(key) {
++        Some(serde_json::Value::String(text)) => Ok(Some(text.trim()).filter(|s| !s.is_empty())),
++        None | Some(serde_json::Value::Null) => Ok(None),
++        _ => Err(format!("hook input '{key}' must be a string")),
+     }
+-    Ok(None)
+ }
+ 
+ fn extract_antigravity_cwd(
+     obj: &serde_json::Map<String, serde_json::Value>,
+ ) -> Result<Option<String>, String> {
+-    if let Some(dir) = extract_cwd(obj)? {
+-        return Ok(Some(dir));
++    if let Some(dir) = hook_field(obj, "cwd")? {
++        return Ok(Some(dir.to_owned()));
+     }
+     if let Some(v) = obj.get("workspacePaths") {
+         if let Some(arr) = v.as_array() {
+@@ -270,64 +298,33 @@ fn extract_antigravity_cwd(
+ fn json_hook_message(
+     collab_dir: &str,
+     explain_command: &str,
+-    cwd: Option<String>,
++    cwd: Option<&str>,
++    source: &str,
+     waiting_rule: &str,
+     skill_name: &str,
+ ) -> Result<String, String> {
+     if let Some(dir) = cwd {
+-        std::env::set_current_dir(&dir)
++        std::env::set_current_dir(dir)
+             .map_err(|e| format!("cannot enter workspace '{dir}': {e}"))?;
+     }
+-    let mut lines = collect_lines_for_skill(collab_dir, explain_command, "startup", skill_name);
++    let mut lines = collect_lines_for_skill(collab_dir, explain_command, source, skill_name);
+     lines.push(waiting_rule.to_string());
+     Ok(lines.join("\n"))
+ }
+ 
+-fn print_json_hook_result(res: Result<String, String>, format: fn(&str) -> String) -> i32 {
+-    match res {
+-        Ok(msg) => println!("{}", format(&msg)),
+-        Err(reason) => {
+-            let msg = format!("c3: hook check failed - {}", one_line(&reason));
+-            println!("{}", format(&msg));
+-        }
+-    }
+-    0
+-}
+-
+-fn run_antigravity(collab_dir: &str, explain_command: &str) -> i32 {
+-    if crate::engines::in_c3_child() {
+-        println!("{{}}");
+-        return 0;
+-    }
+-    let res = read_hook_object().and_then(|obj| {
+-        let cwd = extract_antigravity_cwd(&obj)?;
+-        json_hook_message(
+-            collab_dir,
+-            explain_command,
+-            cwd,
+-            ANTIGRAVITY_WAITING_RULE,
+-            "codex-consult:coordinate",
+-        )
+-    });
+-    print_json_hook_result(res, antigravity_json_line)
+-}
+-
+-fn run_kimi(collab_dir: &str, explain_command: &str) -> i32 {
++fn run_json_hook(
++    format: fn(&str) -> String,
++    collect: impl FnOnce(&HookEvent) -> Result<String, String>,
++) -> i32 {
+     if crate::engines::in_c3_child() {
+         println!("{{}}");
+         return 0;
+     }
+-    let res = read_hook_object().and_then(|obj| {
+-        let cwd = extract_cwd(&obj)?;
+-        json_hook_message(
+-            collab_dir,
+-            explain_command,
+-            cwd,
+-            KIMI_WAITING_RULE,
+-            "c3:coordinate",
+-        )
+-    });
+-    print_json_hook_result(res, kimi_json_line)
++    let message = read_hook_object()
++        .and_then(|event| collect(&event))
++        .unwrap_or_else(|reason| format!("c3: hook check failed - {}", one_line(&reason)));
++    println!("{}", format(&message));
++    0
+ }
+ 
+ /// (0.2.5) The longest line `c3 hook` prints, in characters (Unicode scalar values). The cap is
+@@ -734,7 +731,8 @@ mod tests {
+ 
+     #[test]
+     fn waiting_notice_varies_by_host() {
+-        for h in ["claude-code", "unknown", "codex"] {
++        assert_eq!(waiting_notice("codex"), CODEX_WAITING_NOTICE);
++        for h in ["claude-code", "unknown"] {
+             assert_eq!(waiting_notice(h), WAITING_NOTICE, "{h}");
+         }
+         assert_eq!(waiting_notice("antigravity"), ANTIGRAVITY_WAITING_NOTICE);
+@@ -747,6 +745,18 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn codex_context_preserves_newlines_and_quotes() {
++        let message = "c3: first\nc3: \"second\"";
++        let value: serde_json::Value = serde_json::from_str(&context_json_line(message)).unwrap();
++        assert_eq!(
++            value,
++            serde_json::json!({
++                "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": message}
++            })
++        );
++    }
++
+     #[test]
+     fn antigravity_stdin_and_cwd_parsing() {
+         let v: serde_json::Value = serde_json::json!({
+diff --git a/crates/c3/tests/scrub_markers.rs b/crates/c3/tests/scrub_markers.rs
+index d052e70..ceff13e 100644
+--- a/crates/c3/tests/scrub_markers.rs
++++ b/crates/c3/tests/scrub_markers.rs
+@@ -1,5 +1,5 @@
+ //! Security test (wave 27, brief item 1 / KEEP #1): the child-environment scrub removes every
+-//! host marker from a launched child, and never leaks a VALUE. A test helper (a plain env dump,
++//! host marker from a launched child, and never leaks a VALUE. A test helper (a list of names,
+ //! NOT a reviewer) is launched through the same scrub the reviewer CLIs and probes use
+ //! (`c3::engines::scrub_host_markers`); every listed variable is set to a seeded marker and none of
+ //! the seeds reaches the child. The operator's own kept variables survive.
+@@ -17,8 +17,17 @@ fn seeded_names() -> Vec<String> {
+         .map(|s| s.to_string())
+         .collect();
+     v.push("CODEX_SANDBOX_NETWORK".to_string()); // CODEX_SANDBOX*
+-                                                 // (wave 27c, D21) the whole ZCODE_ prefix is scrubbed: the former exact names, the plugin
+-                                                 // roots, the provider-config / build / process names, and any name a later build adds.
++    for name in [
++        "CODEX_MANAGED_BY_NPM",
++        "CODEX_MANAGED_BY_PNPM",
++        "BROWSER_USE_ACCESS_EXECUTOR_ID",
++        "BROWSER_USE_ACCESS_PIPE_PATH",
++        "BROWSER_USE_ACCESS_VERIFYING_IDENTITY",
++    ] {
++        v.push(name.to_string());
++    }
++    // (wave 27c, D21) the whole ZCODE_ prefix is scrubbed: the former exact names, the plugin
++    // roots, the provider-config / build / process names, and any name a later build adds.
+     for z in [
+         "ZCODE_PLUGIN_ROOT",
+         "ZCODE_PLUGIN_DATA",
+@@ -45,73 +54,65 @@ fn seeded_names() -> Vec<String> {
+ }
+ 
+ #[test]
+-fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
+-    // Seed a distinctive value for every marker, plus the kept variables.
+-    let seed = |name: &str| format!("SEED-{name}-27b");
+-    for name in seeded_names() {
+-        std::env::set_var(&name, seed(&name));
++#[ignore = "subprocess fixture for the environment scrub test"]
++fn list_child_env_names() {
++    for (name, _) in std::env::vars_os() {
++        println!("env-name {}", name.to_string_lossy());
+     }
+-    // KEPT: operator settings, plugin roots and provider credentials are NOT markers (never the
+-    // whole CLAUDE_CODE_, AGY_ or KIMI_ prefix).
++}
++
++#[test]
++fn scrub_removes_every_seeded_marker_and_keeps_the_operators_own() {
++    let markers = seeded_names();
+     let kept = [
+-        ("CLAUDE_CODE_USE_BEDROCK", "KEEP-BEDROCK-27b"),
+-        ("CLAUDE_PLUGIN_ROOT", "KEEP-ROOT-27b"),
+-        ("CLAUDE_PLUGIN_DATA", "KEEP-DATA-27b"),
+-        ("AGY_ACCOUNT", "KEEP-AGY-ACCOUNT-1"),
+-        ("KIMI_API_KEY", "KEEP-KIMI-API-KEY"),
+-        ("KIMI_CODE_HOME", "KEEP-KIMI-HOME"),
+-        ("KIMI_PLUGIN_ROOT", "KEEP-KIMI-PLUGIN-ROOT"),
+-        ("KIMI_CODE_TRUST_WORKSPACE", "KEEP-KIMI-TRUST"),
+-        ("KIMI_VERSION", "KEEP-KIMI-VERSION"),
++        "CLAUDE_CODE_USE_BEDROCK",
++        "CLAUDE_PLUGIN_ROOT",
++        "CLAUDE_PLUGIN_DATA",
++        "AGY_ACCOUNT",
++        "KIMI_API_KEY",
++        "KIMI_CODE_HOME",
++        "KIMI_PLUGIN_ROOT",
++        "KIMI_CODE_TRUST_WORKSPACE",
++        "KIMI_VERSION",
++        "CODEX_HOME",
++        "CODEX_MCP_NODE_PATH",
++        "CODEX_CONSULT_COORDINATOR",
++        "OPENAI_API_KEY",
+     ];
+-    for (name, value) in kept {
+-        std::env::set_var(name, value);
++    for name in markers.iter().map(String::as_str).chain(kept) {
++        std::env::set_var(name, "seeded");
+     }
+-
+-    // Launch a plain env-dump helper (NOT a reviewer) through the reviewer scrub.
+-    let mut cmd = if cfg!(windows) {
+-        let mut c = Command::new("cmd");
+-        c.args(["/C", "set"]);
+-        c
+-    } else {
+-        Command::new("env")
+-    };
++    let mut cmd = Command::new(std::env::current_exe().unwrap());
++    cmd.args([
++        "--exact",
++        "list_child_env_names",
++        "--ignored",
++        "--nocapture",
++    ]);
+     c3::engines::scrub_host_markers(&mut cmd);
+-    let out = cmd.output().expect("the env-dump helper runs");
+-    let dump = String::from_utf8_lossy(&out.stdout).to_string();
+-
+-    // No seeded marker value — nor its name with our seed — reaches the child.
+-    for name in seeded_names() {
+-        let s = seed(&name);
++    let out = cmd.output().expect("the child lists its environment names");
++    assert!(out.status.success());
++    let output = String::from_utf8(out.stdout).unwrap();
++    let child_names: Vec<_> = output
++        .lines()
++        .filter_map(|line| line.split_once("env-name ").map(|(_, name)| name))
++        .collect();
++    let scrubbed = c3_core::host::host_marker_names();
++    for name in &markers {
+         assert!(
+-            !dump.contains(&s),
+-            "the child inherited the scrubbed marker {name} (value {s})"
++            !child_names.contains(&name.as_str()),
++            "child inherited {name}"
+         );
++        assert!(scrubbed.contains(name), "scrub list omitted {name}");
+     }
+-
+-    // The operator's own variables survive (exact-name scrub, not a prefix sweep).
+-    for (name, value) in kept {
+-        assert!(dump.contains(value), "{name} must survive the scrub");
+-    }
+-
+-    // `host_marker_names` reports the NAMES only (sorted), never a value — the ledger value.
+-    let names = c3_core::host::host_marker_names();
+-    for name in c3_core::host::HOST_MARKER_NAMES {
++    for name in kept {
++        assert!(child_names.contains(&name), "child lost {name}");
+         assert!(
+-            names.iter().any(|n| n == name),
+-            "host_marker_names must list {name} when it is set"
++            !scrubbed.iter().any(|s| s == name),
++            "scrub list includes {name}"
+         );
+     }
+-    assert!(names.iter().any(|n| n == "ANTIGRAVITY_CSRF_TOKEN"));
+-    for (name, _) in kept {
+-        assert!(!names.iter().any(|n| n == name), "{name} is not a marker");
+-    }
+-
+-    // Cleanup so no other test in this binary inherits the seeds.
+-    for name in seeded_names() {
+-        std::env::remove_var(&name);
+-    }
+-    for (name, _) in kept {
++    for name in markers.iter().map(String::as_str).chain(kept) {
+         std::env::remove_var(name);
+     }
+ }
+diff --git a/docs/hosts.md b/docs/hosts.md
+index 4f0e5ff..3d02165 100644
+--- a/docs/hosts.md
++++ b/docs/hosts.md
+@@ -1,6 +1,6 @@
+-# Coordinator Hosts (`claude-code`, `antigravity`, and `kimi-code`)
++# Coordinator hosts
+ 
+-C3 supports coordinating consultations, panels, and `c3 work` runs from **Claude Code** (`claude-code`), **Antigravity** (`antigravity`), and **Kimi Code** (`kimi-code`), as well as Codex CLI (`codex`) or a plain shell (`unknown`).
++Claude Code (`claude-code`), Antigravity (`antigravity`), Kimi Code (`kimi-code`), and Codex CLI (`codex`) can coordinate consultations, panels, and workers. A plain shell defaults to `unknown`.
+ 
+ ## Host detection
+ 
+@@ -10,7 +10,7 @@ C3 supports coordinating consultations, panels, and `c3 work` runs from **Claude
+ 2. Claude Code markers (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` non-empty, or `AI_AGENT` starting with `claude-code`) → `claude-code`.
+ 3. Antigravity markers (`ANTIGRAVITY_AGENT` or `ANTIGRAVITY_CONVERSATION_ID` non-empty) → `antigravity`.
+ 4. Kimi Code markers (`KIMI_CODE_SESSION_ID` or `KIMI_CODE_WORKSPACE_ID` non-empty) → `kimi-code`.
+-5. `CODEX_SESSION_ID` non-empty → `codex`.
++5. `CODEX_SESSION_ID` or `CODEX_TOOL_CALL_ID` non-empty → `codex`.
+ 6. Otherwise → `unknown`.
+ 
+ Kimi documents the two `KIMI_CODE_*` markers on every Bash execution. They are session/workspace identity, unlike operator settings such as `KIMI_CODE_HOME`. If a host wrapper does not expose the documented markers, set `C3_HOST=kimi-code` explicitly; an empty marker never counts as a hint.
+@@ -22,7 +22,7 @@ Every consultation ledger entry records `coordinator.host`, `host_by` (`markers`
+ Reviewer and worker children (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `c3 work`, and launcher probes) must never inherit the coordinator's session identity, messaging sockets, or language-server credentials:
+ 
+ - `HOST_MARKER_NAMES` removes exact Claude Code / Codex / `AI_AGENT` markers plus `KIMI_CODE_SESSION_ID` and `KIMI_CODE_WORKSPACE_ID`.
+-- `HOST_MARKER_PREFIXES` removes `CODEX_SANDBOX`, `ZCODE_`, and `ANTIGRAVITY_` (so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, etc. never leak into children).
++- `HOST_MARKER_PREFIXES` removes `CODEX_SANDBOX`, `CODEX_MANAGED_BY_`, `BROWSER_USE_ACCESS_`, `ZCODE_`, and `ANTIGRAVITY_` (so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_AGENT`, `ANTIGRAVITY_CONVERSATION_ID`, etc. never leak into children).
+ - There is deliberately no `KIMI_` prefix scrub. `KIMI_API_KEY`, `KIMI_CODE_HOME`, `KIMI_PLUGIN_ROOT`, `KIMI_CODE_TRUST_WORKSPACE`, and `KIMI_VERSION` are **kept**, as are `AGY_ACCOUNT`, `CLAUDE_PLUGIN_ROOT`, and `CLAUDE_CODE_USE_BEDROCK`.
+ - Scrubbed variable **names** (never values) are recorded in the ledger's `child_env_scrubbed` field.
+ - Every child process launched by C3 gets `C3_CHILD=1`.
+@@ -33,7 +33,7 @@ C3 also uses `kimi -p` as a reviewer engine. A Kimi reviewer receives `C3_CHILD=
+ 
+ ### `c3 mcp` inside a C3 child
+ 
+-A reviewer CLI can load the user's global plugins, including C3's own MCP server (`c3 mcp`). When `C3_CHILD` is active (`in_c3_child()`):
++An Antigravity reviewer can load C3 from a global plugin. A Codex reviewer can load a globally registered stdio MCP server even with plugins disabled. The Codex installation instructions below forward the child marker to that server. When `C3_CHILD` is active (`in_c3_child()`):
+ 
+ - `tools/list` exposes only the read-only inspection tools (`c3_providers`, `c3_status`, `c3_router_explain`, `c3_router_replay`, `c3_findings_list`, `c3_findings_stats`, `c3_scoreboard`, `c3_telemetry_status`, `c3_index_stats`, `c3_index_query`).
+ - `tools/call` on any other tool returns an MCP error: `refused inside a C3 child (C3_CHILD is set)`.
+@@ -43,25 +43,31 @@ A reviewer CLI can load the user's global plugins, including C3's own MCP server
+ - **Claude Code / default (`c3 hook`, `--host auto`, `--host claude-code`)**: invoked via `plugin/hooks/hooks.json` → `c3-hook.ps1` / `c3-hook.sh`. Prints plain-text lines to stdout (`codex-consult: ...`, `c3: ...`, `CI: ...`, plus R30 compaction rehydration when `--source compact`), capped at 400 characters per line. Kimi markers never change this default output mode.
+ - **Antigravity (`c3 hook --host antigravity`)**: invoked via `plugin/hooks.json`. It reads bounded stdin JSON, switches to `cwd` or `workspacePaths[0]`, computes the startup lines, appends the Antigravity waiting rule, and prints one `{"injectSteps":[{"systemMessage":{"systemMessage":"<lines joined by \\n>"}}]}` line.
+ - **Kimi Code (`c3 hook --host kimi-code`)**: declared inline in `plugin/.kimi-plugin/plugin.json`. It reads bounded stdin JSON, switches to the payload's `cwd`, computes the startup lines, appends the Kimi waiting rule, and prints one `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<lines joined by \\n>"}}` line. Kimi hook input uses snake_case fields and supplies `cwd`, `session_id`, and `client_type`.
++- **Codex CLI (`c3 hook --host codex`)** reads the native SessionStart event from stdin. It resolves the workspace from `cwd`, uses the event's `source` for compact recovery and emits one JSON line with `hookSpecificOutput.hookEventName = SessionStart` and the hook lines in `additionalContext`.
+ 
+-The manifest fields, root-relative `./` paths, inline MCP/hooks, hook event/command fields, and 20-second timeout follow Kimi's official [plugin](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html) and [hook](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html) documentation. The integration test checks the emitted payload against that documented contract; installing the managed plugin remains a separate host-level check.
++The Kimi manifest fields, root-relative `./` paths, inline MCP/hooks, hook event/command fields, and 20-second timeout follow Kimi's official [plugin](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/plugins.html) and [hook](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html) documentation. The integration test checks the emitted payload against that documented contract; installing the managed plugin remains a separate host-level check.
+ 
+-Both JSON hosts read at most 1 MiB, skip stdin when it is a TTY, treat empty input as `{}`, and return from an open pipe after a bounded timeout. They print `{}` immediately when `C3_CHILD` is set. Invalid input produces `c3: hook check failed - <reason>` in the same host-specific JSON shape. Hook failures still exit `0`.
++All three JSON hooks read at most 1 MiB, skip stdin when it is a TTY, treat empty input as `{}`, and return from an open pipe after a one-second timeout. They print `{}` immediately when `C3_CHILD` is set. Invalid input produces `c3: hook check failed - <reason>` in the same host-specific JSON shape. Hook failures still exit `0`.
+ 
+ ## Waiting means and detach notices
+ 
+-- **Claude Code (`claude-code`, `codex`, `unknown`)** uses `ScheduleWakeup` (`delaySeconds: 1800`) to keep the prompt cache warm, plus `Monitor` / `--wait` or `--status`. A detached launch prints the R30 `/compact` hint and the standard waiting notice.
++- **Claude Code (`claude-code`, `unknown`)** uses `ScheduleWakeup` (`delaySeconds: 1800`) to keep the prompt cache warm, plus `Monitor` / `--wait` or `--status`. A detached launch prints the R30 `/compact` hint and the standard waiting notice.
+ - **Antigravity (`antigravity`)** runs `c3 consult` / `c3 work` directly (**without `--detach`**) as a background `run_command` with `NotificationTimeoutSeconds`. On Windows its kill-on-close Job object forbids breakaway and kills `--detach` children when the command returns; use `--detach` only with a chained `--wait`, on Unix, or through `c3_panel` MCP. The R30 `/compact` hint is omitted because Antigravity cannot run it.
+ - **Kimi Code (`kimi-code`)** starts reviews with `c3 consult --detach`, which returns the detach id and status command. Use `--status` for a one-off non-blocking check. For a completion signal, run bounded `c3 consult --task <task> --wait --id <id> --wait-timeout-sec <seconds>` as a background Bash task and rely on Kimi's automatic completion notification. Do not poll in a loop or schedule cache-warming timers. Kimi supports `/compact`, so the wave-boundary hint remains, but SessionStart has only `startup` and `resume` sources: after compaction, re-read the coordinator skill and resume from the recorded detach id/status command rather than expecting hook rehydration.
++- **Codex CLI (`codex`)**. Run `c3 consult --detach` or `c3 work --detach`, keep the task and id, and run the printed `--wait` command. Collect the result from the shell session. Use `--status --id <id>` to reconnect.
++  - On this Windows machine, Codex CLI 0.169.0 in a full-access shell reported `job breakaway = yes` with `C3_DEBUG=1`. A delayed fixture completed after the launching shell call returned. A second shell call observed a usable result and exit 0. This verifies survival in the tested profile. Windows also accepts the breakaway flag outside a Job. For another sandbox or job policy, test survival across two calls before depending on it.
++  - The interactive CLI offers the operator `/compact`. C3 omits the agent-directed R30 hint on detach. A native SessionStart with source `compact` still restores coordinator context. [Codex CLI commands](https://developers.openai.com/codex/cli/slash-commands)
+ 
+-## Three-host `plugin/` layout
++## Shared `plugin/` layout
+ 
+-The `plugin/` directory packages all three hosts from one tree with shared skills and templates:
++The `plugin/` directory packages all four hosts from one tree with shared skills and templates:
+ 
+ ```text
+ plugin/
+ ├── .claude-plugin/plugin.json       # Claude Code plugin manifest
++├── .codex-plugin/plugin.json        # Codex skills and explicit native hook config
+ ├── hooks/
++│   ├── codex.json                   # Codex CLI SessionStart
+ │   ├── hooks.json                   # Claude Code SessionStart hook config
+ │   ├── c3-hook.ps1                  # Windows wrapper calling `c3 hook`
+ │   └── c3-hook.sh                   # POSIX wrapper calling `c3 hook`
+@@ -116,3 +122,32 @@ At the Kimi Code prompt, install the `plugin/` directory and then reload or star
+ ```
+ 
+ Kimi copies local installations to `$KIMI_CODE_HOME/plugins/managed/c3/` and runs that managed copy. Reinstall after changing the source plugin. Installation is per-user and applies to all projects. The manifest loads the shared skills and `.kimi-plugin/KIMI.md`, starts `c3 mcp`, and registers `c3 hook --host kimi-code` for SessionStart.
++
++### Codex CLI
++
++Verified with `codex-cli 0.169.0` on Windows. Use the root of the checkout as the marketplace. The marketplace entry selects `./plugin`. Codex installs the five skills from the same `plugin/skills/` tree used by the other hosts. The explicit hooks path in `plugin/.codex-plugin/plugin.json` selects `hooks/codex.json`. [Plugin packaging](https://developers.openai.com/plugins/build/plugins)
++
++```powershell
++codex plugin marketplace add 'C:/path/to/C3'
++codex plugin add c3@c3
++```
++
++Open a new Codex session. In `/hooks`, review and trust the C3 SessionStart command to enable automatic execution. It runs `c3 hook --host codex` from PATH. The CLI's legacy turn-completion notification is separate. [Hook events and trust](https://developers.openai.com/codex/hooks)
++
++Merge the stdio server entry from `plugin/templates/codex-config.toml` into `~/.codex/config.toml`. Preserve existing settings and add any environment names that MCP-launched reviews need, such as `AGY_ACCOUNT` or the roster's credential variable. The CLI filters inherited variables for MCP. Explicitly forwarding `C3_CHILD` is necessary for reviewer sessions to inherit the restriction. `C3_HOST` identifies the server's coordinator when launched outside a Codex shell tool.
++
++```toml
++[mcp_servers.c3]
++command = "c3"
++args = ["mcp"]
++env_vars = ["C3_CHILD"]
++
++[mcp_servers.c3.env]
++C3_HOST = "codex"
++```
++
++Check registration with `codex mcp get c3`. In a fresh native app-server session, the coordinator exposed 20 C3 tools. Starting the same session with `C3_CHILD=1` and C3's reviewer flags exposed the ten inspection tools listed above. The bare command registration omitted the marker and exposed all 20 in the same control experiment.
++
++Codex loads global `~/.codex/AGENTS.md` before the repository's `AGENTS.md`. More specific project instructions apply down to the working directory. We checked the assembled prompt with `codex debug prompt-input` both as a coordinator and with `-c features.plugins=false -c skills.include_instructions=false`. Both instruction files remained present. The reviewer flags remove the plugin and skill instructions. C3's reviewer prompt adds `REVIEWER_NOT_COORDINATOR`, and the repository's reviewer role is read-only. [Codex instruction discovery](https://developers.openai.com/codex/guides/agents-md)
++
++A names-only Windows audit found `CODEX_SESSION_ID`, `CODEX_THREAD_ID` and `CODEX_TOOL_CALL_ID` in the standalone CLI. The desktop shell also supplied the app-tools pipe, browser executor/pipe/identity and workspace verification markers. C3 removes those names at the reviewer and worker boundary. `CODEX_HOME`, provider credentials and tool configuration paths retain their existing handling.
+diff --git a/plugin/.antigravity-plugin/plugin.json b/plugin/.antigravity-plugin/plugin.json
+index cae66b0..0107a3e 100644
+--- a/plugin/.antigravity-plugin/plugin.json
++++ b/plugin/.antigravity-plugin/plugin.json
+@@ -2,7 +2,7 @@
+   "name": "c3",
+   "displayName": "C3",
+   "description": "C3 reviewer bridge and coordinator toolkit for Antigravity: consult a roster of read-only reviewers from other labs (single or routed panels), run roster models as workers, track findings, and finish tasks through c3 finish. Needs the c3 binary on PATH.",
+-  "version": "0.2.7",
++  "version": "0.2.8",
+   "author": {
+     "name": "xelth-com",
+     "url": "https://xelth.com"
+diff --git a/plugin/.claude-plugin/plugin.json b/plugin/.claude-plugin/plugin.json
+index fd3b9ed..9a6eab9 100644
+--- a/plugin/.claude-plugin/plugin.json
++++ b/plugin/.claude-plugin/plugin.json
+@@ -1,8 +1,8 @@
+ {
+   "name": "c3",
+   "displayName": "C3",
+-  "description": "Runs the `c3` binary as a read-only reviewer bridge from Claude Code and Antigravity and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id), with per-reviewer thread lineages, a fail-closed provider preflight, a reviewer roster, a routed review panel (detach/status/wait/kick), four engines (Codex, Gemini through agy, Meta Muse through muse, and an OpenRouter/API path through a native http engine), usefulness ratings and a scoreboard, sanitizing packs and explainers, a local code index and telemetry-driven panel routing; a SessionStart hook and five skills (consult, coordinate, setup-providers, c3-scout, c3-fetch). Needs the `c3` binary on PATH or plugin-root-relative, git, and the Codex CLI signed in to ChatGPT or given a [model_providers] table whose env key the user sets.",
+-  "version": "0.2.7",
++  "description": "Runs the `c3` binary as a read-only reviewer bridge from Claude Code, Antigravity, Kimi Code and Codex CLI and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id), with per-reviewer thread lineages, a fail-closed provider preflight, a reviewer roster, a routed review panel (detach/status/wait/kick), four engines (Codex, Gemini through agy, Meta Muse through muse, and an OpenRouter/API path through a native http engine), usefulness ratings and a scoreboard, sanitizing packs and explainers, a local code index and telemetry-driven panel routing; a SessionStart hook and five skills (consult, coordinate, setup-providers, c3-scout, c3-fetch). Needs the `c3` binary on PATH or plugin-root-relative, git, and the Codex CLI signed in to ChatGPT or given a [model_providers] table whose env key the user sets.",
++  "version": "0.2.8",
+   "author": {
+     "name": "xelth-com",
+     "url": "https://xelth.com"
+diff --git a/plugin/.codex-plugin/plugin.json b/plugin/.codex-plugin/plugin.json
+new file mode 100644
+index 0000000..387dac6
+--- /dev/null
++++ b/plugin/.codex-plugin/plugin.json
+@@ -0,0 +1,7 @@
++{
++  "name": "c3",
++  "version": "0.2.8",
++  "description": "Coordinate read-only code reviews with C3.",
++  "skills": "./skills/",
++  "hooks": "./hooks/codex.json"
++}
+diff --git a/plugin/hooks/codex.json b/plugin/hooks/codex.json
+new file mode 100644
+index 0000000..2a6ed24
+--- /dev/null
++++ b/plugin/hooks/codex.json
+@@ -0,0 +1,15 @@
++{
++  "hooks": {
++    "SessionStart": [
++      {
++        "hooks": [
++          {
++            "type": "command",
++            "command": "c3 hook --host codex",
++            "timeout": 20
++          }
++        ]
++      }
++    ]
++  }
++}
+diff --git a/plugin/skills/coordinate/SKILL.md b/plugin/skills/coordinate/SKILL.md
+index 689d782..35fc74b 100644
+--- a/plugin/skills/coordinate/SKILL.md
++++ b/plugin/skills/coordinate/SKILL.md
+@@ -8,12 +8,16 @@ disable-model-invocation: false
+ 
+ # Coordinate (c3)
+ 
+-This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
++This skill is the coordination layer over the `c3` binary for a coordinator session (Claude Code, Antigravity, Kimi Code, Codex CLI, or a plain shell). The consultation procedure itself is the `consult` skill; wiring reviewers is `setup-providers`.
+ 
+ In Antigravity: the plugin rule (`rules/AGENTS.md`) and the session-start line give the waiting means; workers are `c3 work` or the host's subagents.
+ 
+ In Kimi Code: the plugin rule (`.kimi-plugin/KIMI.md`) and SessionStart context give the waiting means. Start reviews with `c3 consult --detach`; use `--status` for one-off checks or a bounded `--wait` as a background Bash task, whose completion Kimi reports automatically. Do not poll in a loop or schedule cache-warming timers. `/compact` is available, but Kimi has no compact-source SessionStart event: resume from the recorded detach id and status command instead of relying on compact-specific hook rehydration.
+ 
++### In Codex CLI
++
++Keep the task and detach id. Run the printed `--wait` command, collecting its shell result in the current turn. A later shell call can reconnect with `--status --id <id>`. The operator can use `/compact` interactively.
++
+ ### In Claude Code
+ 
+ **WAITING RULE - the operator's standing instruction, for every session, with or without c3 (not
+diff --git a/plugin/templates/codex-config.toml b/plugin/templates/codex-config.toml
+new file mode 100644
+index 0000000..ccd9a31
+--- /dev/null
++++ b/plugin/templates/codex-config.toml
+@@ -0,0 +1,9 @@
++# Merge this entry into ~/.codex/config.toml. Include C3_CHILD in env_vars even
++# when the coordinator starts without it. Codex filters stdio MCP environments.
++[mcp_servers.c3]
++command = "c3"
++args = ["mcp"]
++env_vars = ["C3_CHILD"]
++
++[mcp_servers.c3.env]
++C3_HOST = "codex"
