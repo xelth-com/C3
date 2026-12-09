@@ -25,6 +25,21 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - The CLI ignores `--core-tools` under `--safe-mode`: the tool set rests on the exclusion list and plan mode, and on the init guard that checks the result. Effort levels are not passed. Two qwen processes in one home are not measured (C3 serialises its own turns with a home lock). The CLI retries a rate-limit 429 up to ten times a minute apart; C3 only warns when such a turn is stopped. A reset time named in the plan's quota error is not parsed: the reviewer is out for 60 minutes and then asked again.
 - The init guard sees what the CLI reports - tools, MCP servers, model, mode - and not the endpoint a request goes to. That the reviewed repository's own `.qwen/settings.json`, `.env` files and a parent folder's `.env` stay out rests on offline measurements of qwen 0.29.5 with the settings layer C3 ships (folder trust on with an empty trust list, safe mode on; re-measured 2026-12-09), not on a check at run time (F03-3, F02-5). Login mode cannot scrub a key value from the CLI's texts, because C3 never holds it; the scrub of the endpoint mode catches the exact value only, not a masked or partial form, and not the CLI's own session files. The hold on the user's settings file exists on Windows only. A second init event with another tool set stops the turn, also if a later CLI version sends one legitimately. Each login turn starts one more `qwen --version`.
 
+## [0.2.18] - 2026-12-09
+
+### Fixed
+
+- **A base URL is read by one parser.** C3 validated an endpoint URL with one parser but took the host it guards, records and shows from a second, hand-written reading, so a crafted URL could pass the billing and plan checks on one host while the reviewer CLI sent the key to another; Codex provider tables and `OPENAI_BASE_URL` had the same split between the host C3 recorded and the host Codex connects to. C3 now uses a host only when both readings agree (`config::agreed_host`). An endpoint URL (the `claude` engine's `auth: endpoint`, the `mimo` engine's endpoint mode - by roster entry or by `--base-url`) must also be plain URL syntax: ASCII letters, digits, `-`, `_` and `.` or a bracketed IPv6 literal for the host, an optional port, and the path characters of RFC 3986. A backslash, whitespace, a control character, a `%`-escape outside the path, a non-ASCII host (write its `xn--` form) and a host that ends with a dot are refused - without the URL being echoed and before any turn starts, also under `--skip-preflight`; no process is ever given the URL or the key. (On a direct `--base-url` run without `--provider`, the availability check of the roster's entries - which may start a CLI's `--version` - still runs before the URL is judged.) A provider table or an `OPENAI_BASE_URL` on which the two readings disagree is unusable, and `c3 providers` shows the reason without the URL. The telemetry vendor class needs both readings to agree. `endpoint_problem`, the check before a launch, applies the same rule and requires the endpoint's recorded host to be the one that rule yields. Checked against Node's parser once, by hand: of 5.7 million strings the endpoint pattern lets through, Node's `new URL()` names another host than the literal one only for IPv4 number forms and IPv6 literals that are not in their shortest form - 2011 distinct hosts, each of which C3 refuses (a fixture test). For every URL that was accepted before and still is, the canonical string, the host and the lineage identity are byte-identical, so no thread loses its lineage. Affected: 0.2.17 and earlier, every route with an explicit base URL; the precondition is a crafted URL in the roster, in `config.toml` or on the command line. Found by Mistral (`mistral-large-4`) as F02-1 of the qwen engine's diff review.
+
+### Not changed
+
+- The `http` engine: the host its key variable is bound to and the request itself already came from one parse; a test now pins that.
+
+### Known limits
+
+- `--skip-preflight` still starts a Codex provider whose table is unusable for this reason, as it does for every other unusable table: the flag is the operator's own override of the preflight.
+- A Codex provider table with a non-ASCII host is now unusable until the host is written in its `xn--` form.
+
 ## [0.2.17] - 2026-12-09
 
 ### Added

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "c3",
   "displayName": "C3",
-  "version": "0.2.17",
+  "version": "0.2.18",
   "description": "C3 reviewer bridge and coordinator toolkit for MiniMax Code (mcode): consult read-only reviewers from other labs, run routed panels and workers, and track findings. Native MiniMax Code plugin: the shared skills (exposed as c3:consult, c3:coordinate, ...) and the c3 MCP server. Needs the c3 binary on PATH.",
   "author": "xelth-com",
   "category": "Code",

@@ -1913,9 +1913,19 @@ impl Ctx {
             host = "builtin:openai".into();
             wire = "(built in)".into();
             if !self.openai_base_url.trim().is_empty() {
-                let (curl, chost) = config::canonical_base_url(&self.openai_base_url);
-                endpoint.push_str(&format!("+OPENAI_BASE_URL {}", strip_query(&curl)));
-                host = chost;
+                if config::agreed_host(&self.openai_base_url).is_some() {
+                    let (curl, chost) = config::canonical_base_url(&self.openai_base_url);
+                    endpoint.push_str(&format!("+OPENAI_BASE_URL {}", strip_query(&curl)));
+                    host = chost;
+                } else {
+                    // (F02-1) the two readings name two hosts: unusable, the value never shown
+                    table_ok = false;
+                    table_state = format!(
+                        "unusable: the built-in provider openai is not usable - OPENAI_BASE_URL {}",
+                        config::BASE_URL_SPLIT_WHY
+                    );
+                    host.clear();
+                }
             }
         } else {
             table_ok = false;

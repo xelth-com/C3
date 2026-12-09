@@ -1,0 +1,561 @@
+{
+    "task_id":  "host-codex-integration",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  32
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  107
+                                           }
+                                       ],
+                         "claim":  "HookHost::Codex reuses the post-detach CODEX_WAITING_NOTICE on SessionStart instead of a dedicated SessionStart waiting rule.",
+                         "trigger":  "Starting a Codex CLI session with the C3 plugin enabled triggers `c3 hook --host codex` before any `--detach` command has run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:20-32,87-116",
+                                              "observation":  "Antigravity and KimiCode pass dedicated ANTIGRAVITY_WAITING_RULE / KIMI_WAITING_RULE strings on SessionStart (c3: WAITING RULE ...), whereas HookHost::Codex passes CODEX_WAITING_NOTICE, which refers to \"the printed --wait command\" and omits --detach startup guidance, --wait-timeout-sec bounding, and anti-polling advice."
+                                          }
+                                      ],
+                         "verification":  "Inspect `c3 hook --host codex` output on SessionStart startup and compare with `c3 hook --host kimi-code`.",
+                         "remedy":  "Add a CODEX_WAITING_RULE constant (`c3: WAITING RULE (Codex CLI host). Start long reviews/panels with --detach, bound --wait with --wait-timeout-sec below your shell tool limit, use --status to reconnect, and do not poll in a loop.`) and pass it in HookHost::Codex while keeping CODEX_WAITING_NOTICE for waiting_notice(\"codex\") on detach.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diff-review-gemini.md",
+                                        "thread":  "69059ebf-84db-42d5-a7fb-e0ffc6495c3b",
+                                        "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                        "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee",
+                                        "live_head":  "30c7e59d27cb33bcb34383290a862d82c658a411"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T09:40:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                             "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T15:14:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Verified in hook_antigravity::codex_session_start_injects_context_and_honors_the_event_source: the native startup event now explains --detach, bounded waiting and reconnecting. Follow-up focused suite passed.",
+                                             "base_commit":  "e3b7296fe5405a3240e3d0df1db35427cc346f4f",
+                                             "tree_sha256":  "c46929d28047b62e7f62568651763294a4e39c0794be5abef9e89ce057b0789b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/README.md",
+                                               "line":  3
+                                           },
+                                           {
+                                               "path":  "plugin/README.md",
+                                               "line":  90
+                                           },
+                                           {
+                                               "path":  "plugin/README.md",
+                                               "line":  119
+                                           }
+                                       ],
+                         "claim":  "plugin/README.md contradicts the v0.2.8 release by stating Codex CLI has no native coordinator bundle and omitting its plugin, hook, and MCP template files.",
+                         "trigger":  "An operator or agent reading `plugin/README.md` to install or configure C3 for Codex CLI.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/README.md:3-4,90-91,119",
+                                              "observation":  "Lines 3-4 and 90-91 state native bundles exist only for Claude Code, Antigravity, and Kimi Code and that Codex CLI retains only ledger host detection and CLI surface; lines 31-41, 67-76, and 115-125 omit plugin/.codex-plugin/plugin.json, plugin/hooks/codex.json, and plugin/templates/codex-config.toml."
+                                          }
+                                      ],
+                         "verification":  "Compare `plugin/README.md` against `docs/hosts.md` and `CHANGELOG.md` in `v0.2.8`.",
+                         "remedy":  "Update plugin/README.md to list Codex CLI alongside the other three native hosts, document `codex plugin marketplace add` / `codex plugin add c3@c3` and `/hooks` trust, and reference `plugin/hooks/codex.json` and `plugin/templates/codex-config.toml`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diff-review-gemini.md",
+                                        "thread":  "69059ebf-84db-42d5-a7fb-e0ffc6495c3b",
+                                        "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                        "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee",
+                                        "live_head":  "30c7e59d27cb33bcb34383290a862d82c658a411"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T09:40:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                             "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T15:14:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Read the v0.2.8 and integrated plugin README, corrected the native host list and linked installation, hook trust and the MCP forwarding template. Verified the manifest paths and both host validators.",
+                                             "base_commit":  "e3b7296fe5405a3240e3d0df1db35427cc346f4f",
+                                             "tree_sha256":  "c46929d28047b62e7f62568651763294a4e39c0794be5abef9e89ce057b0789b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  49
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  195
+                                           }
+                                       ],
+                         "claim":  "plugin/skills/coordinate/SKILL.md documents Codex CLI at the top but omits a Codex CLI bullet under Wait without blocking and Worker-tier contract.",
+                         "trigger":  "A Codex CLI coordinator reading the Wait without blocking or Worker-tier contract sections of `c3:coordinate`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:17-19,49-56,195-200",
+                                              "observation":  "Lines 17-19 add `### In Codex CLI`, while lines 49-56 and 197-200 list only Antigravity, Kimi Code, and Claude Code."
+                                          }
+                                      ],
+                         "verification":  "Inspect lines 47-56 and 195-200 of `plugin/skills/coordinate/SKILL.md`.",
+                         "remedy":  "Add a concise Codex CLI bullet under `Wait without blocking` (noting `--detach` + `--wait --wait-timeout-sec` / `--status`) and under `Worker-tier contract`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-diff-review-gemini.md",
+                                        "thread":  "69059ebf-84db-42d5-a7fb-e0ffc6495c3b",
+                                        "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                        "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee",
+                                        "live_head":  "30c7e59d27cb33bcb34383290a862d82c658a411"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T09:40:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                             "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T15:14:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Checked both missing sections in the coordinate skill. Each now links the Codex waiting procedure, and the worker section identifies c3 work and host subagents.",
+                                             "base_commit":  "e3b7296fe5405a3240e3d0df1db35427cc346f4f",
+                                             "tree_sha256":  "c46929d28047b62e7f62568651763294a4e39c0794be5abef9e89ce057b0789b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/hook/mod.rs",
+                                               "line":  32
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/detach.rs",
+                                               "line":  702
+                                           },
+                                           {
+                                               "path":  "plugin/skills/coordinate/SKILL.md",
+                                               "line":  17
+                                           }
+                                       ],
+                         "claim":  "The Codex waiting advice tells the coordinator to run the printed --wait command and collect its result in the current turn, but the consult detach come-back line prints --wait with the full run budget as its default and never shows --wait-timeout-sec; a blocking wait for a long review exceeds the Codex shell tool\u0027s per-call timeout, so the advised procedure predictably fails for reviews longer than that timeout.",
+                         "trigger":  "A Codex coordinator follows CODEX_WAITING_NOTICE / the coordinate skill literally on a detached review whose budget (e.g. the 2400 s default) exceeds the shell tool timeout.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/hook/mod.rs:32",
+                                              "observation":  "CODEX_WAITING_NOTICE: \u0027use the printed --wait command in a shell session and collect its result\u0027; no bounded-wait guidance."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/detach.rs:701-705",
+                                              "observation":  "come-back line prints status_cmd plus wait_flags (\u0027--wait --id \u003cid8\u003e\u0027) and says it \u0027waits until it is done (default: its budget, {budget} s)\u0027; no --wait-timeout-sec shown."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:172",
+                                              "observation":  "the work detach come-back line does show \u0027[--wait-timeout-sec \u003cs\u003e]\u0027 — the consult line and the Codex notice omit the bounded option."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/coordinate/SKILL.md:17-19",
+                                              "observation":  "\u0027Run the printed --wait command, collecting its shell result in the current turn.\u0027"
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "brief empirical note + docs/hosts.md Codex section",
+                                              "observation":  "The evidence proves the detached child survives across two shell calls (breakaway=yes), not that a full-budget blocking --wait completes inside one shell call; Codex shell calls are time-bounded."
+                                          }
+                                      ],
+                         "verification":  "RC3: run the printed --wait from a Codex shell tool against a fixture that sleeps past the shell default timeout and observe whether the call is cut off.",
+                         "remedy":  "Mirror the Kimi notice: recommend bounded --wait-timeout-sec chunks plus --status reconnect in CODEX_WAITING_NOTICE and the skill, and print the --wait-timeout-sec option on the consult come-back line as work detach already does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-diff-review-qwen.md",
+                                        "thread":  "3d46d4a0-b3a7-4779-b645-b2db84343b6d",
+                                        "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                        "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee",
+                                        "live_head":  "30c7e59d27cb33bcb34383290a862d82c658a411"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T09:50:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                             "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T15:14:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "The CLI shell can yield a session, and a blocking MCP call actually timed out at 300 seconds. The Codex detach notice, command and coordinate skill now describe bounded waits. compat_wave5 Codex detach test passed; both live reviews returned usable replies.",
+                                             "base_commit":  "e3b7296fe5405a3240e3d0df1db35427cc346f4f",
+                                             "tree_sha256":  "c46929d28047b62e7f62568651763294a4e39c0794be5abef9e89ce057b0789b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "plugin/.codex-plugin/plugin.json",
+                                               "line":  1
+                                           },
+                                           {
+                                               "path":  "plugin/hooks/codex.json",
+                                               "line":  1
+                                           }
+                                       ],
+                         "claim":  "The shipped Codex manifest and native hook config have no contract test: nothing in crates/ parses plugin/.codex-plugin/plugin.json or plugin/hooks/codex.json, while the Kimi equivalent is pinned by hook_kimi.rs; a broken path, malformed JSON or a changed hook field would ship with cargo test green. The config also omits the matcher field the Claude hooks.json uses and relies on bare c3 from PATH, neither verified against native Codex execution by any test.",
+                         "trigger":  "A future edit renames the skills dir, breaks the hooks path or changes the hook command/timeout; or Codex requires a matcher / different timeout units — cargo test still passes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Grep \u0027codex\\.json|codex-plugin\u0027 over crates/",
+                                              "observation":  "No matches — no test references the Codex manifest or hook config."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/hook_kimi.rs:269-292",
+                                              "observation":  "The Kimi test parses .kimi-plugin/plugin.json and asserts the hook contract incl. timeout==20; no Codex counterpart exists."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/hooks/codex.json vs plugin/hooks/hooks.json",
+                                              "observation":  "codex.json has no \u0027matcher\u0027 (Claude\u0027s uses \u0027startup|resume|compact\u0027) and command \u0027c3 hook --host codex\u0027 with timeout 20; the integration tests fabricate the stdin payload rather than exercising Codex."
+                                          }
+                                      ],
+                         "verification":  "Add a hook_codex.rs contract test mirroring hook_kimi.rs (parse manifest, assert skills/hooks paths resolve, command and timeout), then run it; RC2 confirms native execution.",
+                         "remedy":  "Add a contract test that parses both shipped files, asserts the referenced paths exist and the hook command/timeout match the documented contract, and pins the emitted SessionStart JSON shape.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-diff-review-qwen.md",
+                                        "thread":  "3d46d4a0-b3a7-4779-b645-b2db84343b6d",
+                                        "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                        "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee",
+                                        "live_head":  "30c7e59d27cb33bcb34383290a862d82c658a411"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T09:50:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                             "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T15:14:30+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "New hook_codex integration test parses the marketplace, native manifest and native hooks JSON and resolves the shared skill paths. It passed via Cargo; two fresh native app-server sessions also enumerated the C3 tools.",
+                                             "base_commit":  "e3b7296fe5405a3240e3d0df1db35427cc346f4f",
+                                             "tree_sha256":  "c46929d28047b62e7f62568651763294a4e39c0794be5abef9e89ce057b0789b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/engine.rs",
+                                               "line":  240
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  195
+                                           },
+                                           {
+                                               "path":  "plugin/.codex-plugin/plugin.json",
+                                               "line":  1
+                                           }
+                                       ],
+                         "claim":  "Role isolation is review-only: REVIEW_ISOLATION (plugins off, skill instructions off) is never passed on c3 work worker turns, so with the new Codex plugin installed a codex-engine worker loads the c3:coordinate coordinator skill and the globally registered MCP server. C3_CHILD=1 caps the MCP at the ten read-only tools and makes the hook print {}, so there is no capability leak, but coordinator instructions reach the worker\u0027s context — an exposure newly introduced by shipping the Codex plugin without extending worker isolation.",
+                         "trigger":  "Operator installs the Codex plugin and runs `c3 work` on the codex engine; the worker\u0027s assembled prompt contains the coordinate skill instructions.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/engine.rs:235-236",
+                                              "observation":  "\u0027Passed on review turns only, never on a c3 work worker turn\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:193-194",
+                                              "observation":  "\u0027A c3 work worker turn builds its own argv and never gets these.\u0027"
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Grep \u0027agent_config\u0027 / \u0027features.plugins\u0027 over crates/c3/src",
+                                              "observation":  "agent_config is set only on consult/orchestrate paths; no work path passes the isolation switches."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mod.rs:47-56 and crates/c3/src/mcp/mod.rs:280-291",
+                                              "observation":  "Every engine child gets C3_CHILD=1 and marker scrub; MCP tools/call is refused for non-inspection tools inside a child — capability is capped, instruction text is not."
+                                          }
+                                      ],
+                         "verification":  "RC4: assemble the worker prompt with codex debug prompt-input (worker argv, C3_CHILD=1, plugin installed) and check for c3:coordinate text.",
+                         "remedy":  "Pass the plugins-off / skill-instructions-off switches on codex worker turns too, or explicitly document that workers rely on C3_CHILD plus the work preamble and accept the coordinator skill text.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-diff-review-qwen.md",
+                                        "thread":  "3d46d4a0-b3a7-4779-b645-b2db84343b6d",
+                                        "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                        "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee",
+                                        "live_head":  "30c7e59d27cb33bcb34383290a862d82c658a411"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T09:50:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                             "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T15:14:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Accepted the documentation remedy. Checked codex_work_args and WORK_PREAMBLE, then ran codex debug prompt-input: the worker context lists c3:coordinate; reviewer flags omit it; both retain AGENTS.md. Fresh child app-server listed ten inspection tools.",
+                                             "base_commit":  "e3b7296fe5405a3240e3d0df1db35427cc346f4f",
+                                             "tree_sha256":  "c46929d28047b62e7f62568651763294a4e39c0794be5abef9e89ce057b0789b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  421
+                                           },
+                                           {
+                                               "path":  "plugin/templates/codex-config.toml",
+                                               "line":  8
+                                           }
+                                       ],
+                         "claim":  "build_coordinator labels every known host host_by=\"markers\", but the documented Codex MCP path supplies the host via the static C3_HOST=codex env in a filtered environment with no CODEX_* markers; consultations launched through that server record a false provenance (host_by=\"markers\" instead of an explicit-env hint). Pre-existing logic, newly exercised by the shipped template.",
+                         "trigger":  "A consultation started via the c3 MCP server registered per plugin/templates/codex-config.toml, where C3_HOST is the only host hint.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:418-421",
+                                              "observation":  "host_by = Some(if host == \"unknown\" { \"none\" } else { \"markers\" }) regardless of whether C3_HOST supplied the host."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/templates/codex-config.toml:8-9",
+                                              "observation":  "[mcp_servers.c3.env] sets C3_HOST = \"codex\" statically; Codex filters inherited env for MCP, so no session markers reach the server."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:18",
+                                              "observation":  "Docs document host_by as \u0027markers or none\u0027, matching the code but not the actual provenance on this path."
+                                          }
+                                      ],
+                         "verification":  "RC5: run c3 mcp with only C3_HOST=codex, call c3_consult, and inspect coordinator.host_by in the ledger.",
+                         "remedy":  "Record host_by=\"env\" when C3_HOST supplied the host (or document that \u0027markers\u0027 includes the explicit override).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-claudecode-diff-review-qwen.md",
+                                        "thread":  "3d46d4a0-b3a7-4779-b645-b2db84343b6d",
+                                        "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                        "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee",
+                                        "live_head":  "30c7e59d27cb33bcb34383290a862d82c658a411"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-07T09:50:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d465c4ce24885b20787f58420c6398a244647fb5",
+                                             "tree_sha256":  "005d986518b5b01e7632878a484ab5d984c3d3e3660dd4a7af96e85f4a5a79ee"
+                                         },
+                                         {
+                                             "when":  "2026-12-07T15:14:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Documented the existing provenance convention to preserve the ledger contract. Checked build_coordinator and both live sessions.json records: MCP and shell recorded host=codex, host_by=markers; only the shell entry scrubbed CODEX_SESSION_ID.",
+                                             "base_commit":  "e3b7296fe5405a3240e3d0df1db35427cc346f4f",
+                                             "tree_sha256":  "c46929d28047b62e7f62568651763294a4e39c0794be5abef9e89ce057b0789b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "0ab931eb-bff7-40c1-b7c4-a4a1aea0de1b",
+                        "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-hydrogen-high",
+                        "engine":  "agy",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T09:35:25+01:00",
+                        "useful":  "yes",
+                        "note":  "Verified three small gaps in the startup message, package installation guide and coordination skill.",
+                        "when":  "2026-12-07T15:14:32+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796652872
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "29782dea-f366-496c-a619-49f5b10453d4",
+                        "lineage":  "alibaba-claude :: qwen4-max [claude]",
+                        "provider":  "alibaba-claude",
+                        "model":  "qwen4-max",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-07T09:43:01+01:00",
+                        "useful":  "yes",
+                        "note":  "Verified four findings, added executable package coverage and documented worker and ledger semantics.",
+                        "when":  "2026-12-07T15:14:32+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796652872
+                    }
+                ]
+}

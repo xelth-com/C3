@@ -1,0 +1,666 @@
+{
+    "task_id":  "release-0.2.18",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/compat_wave2b.rs",
+                                               "line":  1345
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  1957
+                                           }
+                                       ],
+                         "claim":  "On the codex provider-table route, a table whose base_url the two readings split is reported unusable, but the launcher\u0027s --version probe child process still starts for it on the providers/consult paths - the new compat_wave2b test filters version-* dump files and calls the probe \"the only codex process\". Invariant 2\u0027s \"not a version probe either\" is fully enforced only on the claude/mimo endpoint routes, where the tests assert zero processes. The probe makes no request, so this is a wording/scope note, not a key leak by itself.",
+                         "trigger":  "config.toml [model_providers.SPLIT] with base_url \u0027https://evil.example\u003cbackslash\u003e@api.z.ai/api/v1\u0027, then `c3 providers --provider SPLIT` or a consult of that provider.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.18/handoffs/01-claude-diff-review.51d4df90ce5d9875da351397d1d037dc25e25174c32f17c32c6319800f511a2b.patch (compat_wave2b hunk)",
+                                              "observation":  "The new test asserts no non-version dump files exist, i.e. a version- probe ran; the comment names it \"the launcher\u0027s --version probe ... the only codex process\"."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:1957",
+                                              "observation":  "The !table_ok branch only sets the verdict text (\"unavailable (table unusable: ...)\"); nothing in the row builder suppresses the launcher probe that the preflight runs."
+                                          }
+                                      ],
+                         "verification":  "Run the compat_wave2b test with the dump dir kept and inspect the version-* env dump: list its files and check whether it contains the table\u0027s key variable (RT_ZAI_KEY) value.",
+                         "remedy":  "Skip the launcher version probe when the table is unusable (table_ok false), or strip the table\u0027s env_key from the probe\u0027s child environment; alternatively state explicitly in the invariant that a keyless --version probe is permitted on the codex route.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-diff-review-mistral.md",
+                                        "thread":  "6e8ea526-15d4-4ddf-4400-8d4a3070215a",
+                                        "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                        "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T17:28:12+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T17:58:27+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "pre-existing and by design: the launcher\u0027s codex --version probe runs before provider resolution and makes no request; the CHANGELOG claims \u0027before any process starts\u0027 for endpoint URLs only, the provider-table sentence claims unusable; the compat_wave2b comment names the probe",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-09T17:57:15+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Confirmed and located precisely: `crates/c3/src/consult/orchestrate/mod.rs:2157` calls `get_codex_version(\u0026launcher)` (the `codex --version` child, `orchestrate/mod.rs:4018-4042`, environment inherited, only host markers scrubbed) before `resolve_reviewer_identity_auth` (2167) and before the refusal of an explicit provider whose table is unusable (2207). The compat test still filters `version-*` dumps (`crates/c3-cli/tests/compat_wave2b.rs:1346`), so it does not prove \u0027no child process starts\u0027 on the codex route. The probe makes no request; RC3 settles whether the table\u0027s key variable is in its environment.",
+                                                     "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                                     "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "rejected",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  1871
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/config.rs",
+                                               "line":  1040
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/tests/formats.rs",
+                                               "line":  54
+                                           }
+                                       ],
+                         "claim":  "An ACCEPTED provider-table or OPENAI_BASE_URL value may carry userinfo (\u0027https://user:pw@api.z.ai/x\u0027 is in the new accepted test list, because agreed_host compares hosts only), and `c3 providers` then displays the canonical base URL with only the query stripped (strip_query / audit_base_url), so a credential pasted into the userinfo of an accepted URL is echoed on the console and in the ledger\u0027s provider_config. Pre-existing behavior (0.2.17 displayed the same canonical string); invariant 2 covers refused URLs only, and this diff neither introduces nor fixes it.",
+                         "trigger":  "[model_providers.P] with base_url = \u0027https://user:pw@api.z.ai/x\u0027 (readings agree, table usable), then `c3 providers` or a consult that writes the ledger.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/.../01-claude-diff-review....patch (formats.rs hunk)",
+                                              "observation":  "The accepted list includes \"https://user:pw@api.z.ai/x\" with host api.z.ai."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:1871",
+                                              "observation":  "endpoint display = strip_query(\u0026ep.base_url); ep.base_url is the canonical URL whose authority still contains the userinfo."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/config.rs:1040 (audit_base_url)",
+                                              "observation":  "Only the query string is replaced with \u0027?...\u0027; userinfo is kept in the provider_config echo."
+                                          }
+                                      ],
+                         "verification":  "Run the built binary with a scratch CODEX_HOME containing such a table and observe the ENDPOINT column of `c3 providers` and the ledger\u0027s reviewer.provider_config.base_url.",
+                         "remedy":  "Strip the userinfo (everything up to the last @ in the authority) in audit_base_url and in the providers ENDPOINT display, keeping scheme+host+port+path.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-diff-review-mistral.md",
+                                        "thread":  "6e8ea526-15d4-4ddf-4400-8d4a3070215a",
+                                        "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                        "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T17:28:12+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T17:58:28+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "does not hold: canonical_base_url (crates/c3-core/src/config.rs) drops everything up to the last @ of the authority (rfind(\u0027@\u0027)), and provider_endpoint sets r.base_url and the provider_config echo from that canonical string, so a userinfo part never reaches the console or the ledger",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-09T17:57:15+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "I read the display path and could not reproduce the premise: `canonical_base_url` (`crates/c3-core/src/config.rs:960-986`) rebuilds the URL from the authority AFTER its last `@`, so the userinfo is dropped from the canonical string; both echo sites use that canonical (`config.rs:1117` for the ledger\u0027s provider_config, `crates/c3/src/providers.rs:1867` for the ENDPOINT column). `https://user:pw@api.z.ai/x` is displayed as `https://api.z.ai/x`. The diff neither introduces nor fixes anything here. RC2 is the finding\u0027s own verification; if it shows no credential, close it as invalid rather than fixed.",
+                                                     "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                                     "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F04-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/claude.rs",
+                                               "line":  1109
+                                           }
+                                       ],
+                         "claim":  "The property test `whenever_an_endpoint_is_accepted_the_url_parser_reads_its_host` cannot generate the shape the change exists for: its alphabet has no backslash, tab, CR, LF, non-ASCII or upper-case character, so no generated string is a backslash before an `@`, a dropped control character or an IDNA case; the `split \u003e= 10` floor can only be met by decimal-IPv4 and `%`-in-authority shapes, and the accepted branch\u0027s `parsed.host_str() == host_name` cannot fail because `host_name` is that parse\u0027s host.",
+                         "trigger":  "A future regression that only shows on backslash, tab/newline or non-ASCII input (the headline defect) would leave this test green.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/claude.rs:1104-1149",
+                                              "observation":  "`const ALPHABET: \u0026[u8] = b\"a.@\\/:%?#0123456789\"`; every string is `https://` plus a tail over that alphabet; the Ok branch asserts the url host equals `ep.host_name`, which `endpoint_url_host` derives from `agreed_host`\u0027s url parse."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/claude.rs:246-262",
+                                              "observation":  "`host_name` is `agreed_host(bu)`\u0027s host, i.e. the host of the same `url::Url` parse the test re-runs."
+                                          }
+                                      ],
+                         "verification":  "Add `\\`, `\\t`, `\\n` and one non-ASCII character to the alphabet (or a second alphabet) and assert that at least one generated string contains a backslash before an `@`; run `cargo test -p c3-core --lib whenever_an_endpoint_is_accepted`.",
+                         "remedy":  "Widen the alphabet to include a backslash, tab, CR, LF, an upper-case letter and one non-ASCII character, and assert that the run produced at least one backslash-before-`@` string and at least one control-character string.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/04-mcode-diff-review-2-minimax.md",
+                                        "thread":  "mvs_2b136ad8e0df4aec8a9cc5759c1f2acd",
+                                        "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                        "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T17:57:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T18:19:02+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "the alphabet had a backslash but no tab, upper case or non-ASCII and the accepted-branch check could not fail; now 3000 strings, an independent literal-authority reading, a floor of 100 two-host strings",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "c1a8c955157fc2156e906428efb547f202d0abd400e3485ee811432cb731c18c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-09T19:06:17+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Fixed in `b683ccc` (`crates/c3-core/src/claude.rs:1091-1160` / patch lines 552-619): `ALPHABET` now includes `\\\\`, `\\t`, `\u0027A\u0027`, `\u0027\\u{FF0E}\u0027`, checks accepted URLs against a hand-written `literal_host` independent of `canonical_base_url`/`agreed_host`, and asserts `two_host \u003e= 100` for backslash-before-`@` shapes (`\\r`/`\\n` remain pinned in `the_endpoint_host_is_the_url_parser_reads`).",
+                                                     "base_commit":  "b683ccc9fa80f0d912a51b3a14e7c1eeefb9b6ba",
+                                                     "tree_sha256":  "c2fbdb452199c70d2df868a106d6aba0c7316647178acc163b7de88187098814"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F04-2",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/claude_engine.rs",
+                                               "line":  820
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  26
+                                           }
+                                       ],
+                         "claim":  "The CHANGELOG sentence \u0027without the URL being echoed and before any process starts, also under `--skip-preflight`\u0027 is proven only for the mimo endpoint route; the new claude test runs `--dry-run` and a real run, never `--skip-preflight`, so for the claude engine\u0027s `auth: endpoint` route the claim rests on the code, not on a test.",
+                         "trigger":  "A future change that moved the claude endpoint check behind the preflight gate would not be caught by this test.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/claude_engine.rs:820",
+                                              "observation":  "`for extra in [\u0026[\"--dry-run\"][..], \u0026[\"--reply-name\", \"two\"][..]]` — no `--skip-preflight` in the list."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/mimo_engine.rs:1331",
+                                              "observation":  "the mimo test\u0027s list is `[\u0026[], \u0026[\"--dry-run\"], \u0026[\"--skip-preflight\"]]`, so only mimo covers the flag."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/roster.rs:1026",
+                                              "observation":  "the endpoint is validated while the roster is read, which is why `--skip-preflight` cannot bypass it today."
+                                          }
+                                      ],
+                         "verification":  "Add `--skip-preflight` to the claude test\u0027s `extra` list and run `cargo test -p c3-cli --test claude_engine two_hosts`.",
+                         "remedy":  "Add the flag to the claude test, or narrow the CHANGELOG sentence to the mimo route.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/04-mcode-diff-review-2-minimax.md",
+                                        "thread":  "mvs_2b136ad8e0df4aec8a9cc5759c1f2acd",
+                                        "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                        "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T17:57:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T18:19:02+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "the claude roster route with a two-host base_url now also runs under --skip-preflight: refused, neither URL nor token echoed, no process",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "c1a8c955157fc2156e906428efb547f202d0abd400e3485ee811432cb731c18c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-09T19:06:17+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Fixed in `b683ccc` (`crates/c3-cli/tests/claude_engine.rs:820-850` / patch lines 107-132): `an_endpoint_url_with_two_hosts_is_refused_and_no_claude_starts` now runs `\u0026[\"--skip-preflight\", \"--reply-name\", \"skip\"]` alongside `--dry-run` and a normal run, asserting non-zero exit, refusal text, absence of URL and token marker, and `e.starts().is_empty()`.",
+                                                     "base_commit":  "b683ccc9fa80f0d912a51b3a14e7c1eeefb9b6ba",
+                                                     "tree_sha256":  "c2fbdb452199c70d2df868a106d6aba0c7316647178acc163b7de88187098814"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F04-3",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/mimo_engine.rs",
+                                               "line":  1331
+                                           }
+                                       ],
+                         "claim":  "The mimo refusal test asserts only that the URL is not echoed; unlike the claude test it does not assert that a token value is absent from the output, and no token value is placed in the environment for the refused runs, so the test cannot show that a refused endpoint never prints a key.",
+                         "trigger":  "A change that echoed the key variable\u0027s value in a refusal message on the mimo route would leave this test green.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/mimo_engine.rs:1326-1350",
+                                              "observation":  "the run passes only `FAKE_MIMO_TOOLCALL`; the assertions are on the message text and on `evil.example`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/claude_engine.rs:827-835",
+                                              "observation":  "the claude test sets `F021_FAKE_ZAI_TOKEN` and asserts `!t.contains(\"fake-token-f021\")`."
+                                          }
+                                      ],
+                         "verification":  "Set the key variable to a marker value in the mimo test and assert the marker is absent from the output of all four refused runs.",
+                         "remedy":  "Mirror the claude test: pass a fake token in the environment and assert it never appears.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/04-mcode-diff-review-2-minimax.md",
+                                        "thread":  "mvs_2b136ad8e0df4aec8a9cc5759c1f2acd",
+                                        "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                        "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T17:57:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T18:19:03+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "the refused mimo runs (direct and roster) set a fabricated token marker; asserted absent from stdout, stderr and every file under .collab",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "c1a8c955157fc2156e906428efb547f202d0abd400e3485ee811432cb731c18c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-09T19:06:17+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Fixed in `b683ccc` (`crates/c3-cli/tests/mimo_engine.rs:1325-1410` / patch lines 215-291): sets `(KEY_ENV, marker)` on all four refused runs, asserts `!t.contains(marker)` on each, and walks `.collab` via `collab_has_marker()` to confirm the marker never lands on disk.",
+                                                     "base_commit":  "b683ccc9fa80f0d912a51b3a14e7c1eeefb9b6ba",
+                                                     "tree_sha256":  "c2fbdb452199c70d2df868a106d6aba0c7316647178acc163b7de88187098814"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F04-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/tests/formats.rs",
+                                               "line":  97
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  1908
+                                           }
+                                       ],
+                         "claim":  "The endpoint route refuses a trailing-dot host because the exact host comparisons would miss it, but the provider-table route still accepts `https://plan.example./v1` and then compares that host exactly (`caps(\u0026host)`), so the row silently loses its vendor capability row and reads \u0027unknown (needs -NativeEffort)\u0027.",
+                         "trigger":  "`[model_providers.P] base_url = \u0027https://plan.example./v1\u0027` (or any documented vendor host with a trailing dot), then `c3 providers`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/tests/formats.rs:97",
+                                              "observation":  "`(\"https://plan.example./v1\", \"plan.example.\")` is in the accepted list with host `plan.example.`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:1908-1919",
+                                              "observation":  "`match caps(\u0026host)` on the exact host string; `None` yields the unknown vocabulary."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/claude.rs:259-261",
+                                              "observation":  "the endpoint route filters `!host.ends_with(\u0027.\u0027)` for exactly this reason."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 providers` with such a table and read the row\u0027s vocabulary column.",
+                         "remedy":  "Either refuse a trailing-dot host on the provider-table route too, or normalise the host before `caps()` and the vendor lookup (fail-closed is acceptable; say so in the CHANGELOG).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/04-mcode-diff-review-2-minimax.md",
+                                        "thread":  "mvs_2b136ad8e0df4aec8a9cc5759c1f2acd",
+                                        "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                        "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T17:57:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T17:58:28+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "pre-existing (0.2.17 accepted the same host with the same effect), no guard depends on it and the row degrades visibly to \u0027unknown (needs -NativeEffort)\u0027; refusing it would change the identity of an existing config",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F04-5",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/claude.rs",
+                                               "line":  326
+                                           }
+                                       ],
+                         "claim":  "`endpoint_problem` re-validates the endpoint with a second, weaker rule (https plus a non-empty host, no `agreed_host`, no trailing-dot check). It is harmless today because every `ClaudeEndpoint` is built by `endpoint_from_value`, but it is a gate that would admit a split URL if a future construction path bypassed that function.",
+                         "trigger":  "Any new code that builds a `ClaudeEndpoint` (or mutates `base_url`) and relies on `endpoint_problem` as its only gate.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/claude.rs:318-336",
+                                              "observation":  "`endpoint_problem` parses `ep.base_url` and checks only scheme and non-empty host."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "grep for `ClaudeEndpoint {` and `endpoint_from_value` over crates/",
+                                              "observation":  "the only production constructions are in `claude.rs:307` and callers of `endpoint_from_value` (roster.rs:1026/1053, lineage.rs:1410, orchestrate/mod.rs:2134, engines/mimo.rs:3593 test, claude_auth.rs:885 test); the other literals are test fixtures."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test that builds a `ClaudeEndpoint` with a split URL and calls `endpoint_problem`, or drop the redundant parse.",
+                         "remedy":  "Make `endpoint_problem` call `endpoint_url_host(\u0026ep.base_url)` and compare with `ep.host_name`, or document that it is a cheap re-check behind the only constructor.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/04-mcode-diff-review-2-minimax.md",
+                                        "thread":  "mvs_2b136ad8e0df4aec8a9cc5759c1f2acd",
+                                        "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                        "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T17:57:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "8b51d5fdf7411afa839107084eb59cbd131a94b80731f6bf3a5d913326a11efc"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T18:19:04+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "endpoint_problem uses endpoint_url_host and requires it to equal host_name; unit rows for hand-built endpoints",
+                                             "evidence":  "",
+                                             "base_commit":  "bb6406f30cd62fb97619ebfd1a52c8c268681a3f",
+                                             "tree_sha256":  "c1a8c955157fc2156e906428efb547f202d0abd400e3485ee811432cb731c18c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  5,
+                                                     "when":  "2026-12-09T19:06:17+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Fixed in `b683ccc` (`crates/c3-core/src/claude.rs:335-342` and test `endpoint_problem_requires_the_agreed_host`): `endpoint_problem` now runs `endpoint_url_host(\u0026ep.base_url)` and requires `host == ep.host_name` while preserving legacy messages for empty/non-https/relative URLs.",
+                                                     "base_commit":  "b683ccc9fa80f0d912a51b3a14e7c1eeefb9b6ba",
+                                                     "tree_sha256":  "c2fbdb452199c70d2df868a106d6aba0c7316647178acc163b7de88187098814"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  2134
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  26
+                                           }
+                                       ],
+                         "claim":  "When a reviewer roster exists with a `mimo` login entry and the caller invokes a direct `--engine mimo --base-url \u003cbad-url\u003e --key-env \u003cKEY\u003e` run without `--provider` and without `--skip-preflight`, `build_context` walks the roster and runs preflight on the roster\u0027s `mimo` login entry (which can spawn `mimo --version` / `mimo models`) before validating `--base-url` at line 2134. Neither `--base-url` nor the key reaches that probe and the run still refuses before any turn, so the only discrepancy is the CHANGELOG wording \"before any process starts\".",
+                         "trigger":  "`c3 consult --task t --engine mimo --model mimo-v2.6-pro --base-url \u0027https://evil.example\\@token-plan-ams.xiaomimimo.com/v1\u0027 --key-env MIMO_TEST_KEY --prompt hi` run while a valid roster containing an active `mimo` login entry is present and neither `--provider` nor `--skip-preflight` is passed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:1703-1937,2115-2140",
+                                              "observation":  "`build_context` enters the `else` roster-walk branch (`route_single_default` / `walk_ctx.walk_full_ctx`) when `roster.exists`, `member.is_none()`, `o.provider.is_empty()`, and `o.thread.is_empty()`, before reaching the direct mimo `--base-url` / `--key-env` `endpoint_from_value` check at lines 2115-2140."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:741-747",
+                                              "observation":  "`walk_pass` calls `self.preflight(\u0026id, ...)` when `!skip_preflight`, which runs engine credential probes for matching roster entries."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:26",
+                                              "observation":  "CHANGELOG claims bad endpoint URLs on the `mimo` engine\u0027s endpoint mode (by roster entry or by `--base-url`) are refused \"without the URL being echoed and before any process starts, also under `--skip-preflight`\"."
+                                          }
+                                      ],
+                         "verification":  "Add a case to `mimo_an_endpoint_url_with_two_hosts_is_refused_before_anything_starts` in `crates/c3-cli/tests/mimo_engine.rs` that runs the direct `--base-url` command with a valid `mimo` login roster in `CODEX_CONSULT_ROSTER` and asserts `e.logs().is_empty()`.",
+                         "remedy":  "Validate non-empty `--base-url` / `--key-env` for explicit `--engine mimo` before the roster walk in `build_context` (or qualify the CHANGELOG wording to note that no turn or endpoint process starts).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-agy-acceptance-neon-resume.md",
+                                        "thread":  "7002aedf-47a7-43d0-8cf5-100ca3c42414",
+                                        "base_commit":  "b683ccc9fa80f0d912a51b3a14e7c1eeefb9b6ba",
+                                        "tree_sha256":  "c2fbdb452199c70d2df868a106d6aba0c7316647178acc163b7de88187098814"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T19:06:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "b683ccc9fa80f0d912a51b3a14e7c1eeefb9b6ba",
+                                             "tree_sha256":  "c2fbdb452199c70d2df868a106d6aba0c7316647178acc163b7de88187098814"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T19:10:39+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "holds by code order (crates/c3/src/consult/orchestrate/mod.rs: the roster walk at ~1827-1920 judges availability before the --base-url check at 2134 when no --provider is named); neither URL nor key reaches that probe and no turn starts. Closed by the remedy\u0027s second form: the CHANGELOG sentence now says \u0027before any turn starts\u0027 and names the probe; validating the flags before the walk is a TECH_DEBT item for the next release",
+                                             "evidence":  "",
+                                             "base_commit":  "b683ccc9fa80f0d912a51b3a14e7c1eeefb9b6ba",
+                                             "tree_sha256":  "94d47f1a7b3a1f72c926333d71c19e2d9836596f33011075ee72be1607552ba2"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "f1f290df-71b8-4972-a253-dc3d5ae5a2b9",
+                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-large-4",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T17:20:26+01:00",
+                        "useful":  "yes",
+                        "note":  "the finder of the defect re-read the fix: ACCEPT; its unproven list (Node\u0027s parser never executed; claude roster route under --skip-preflight) led to a Node cross-check of 5.7 million pattern-accepted strings and a test",
+                        "when":  "2026-12-09T17:58:29+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796835509
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "a9e3b712-f9a9-4fc9-99b0-51bb0ae67014",
+                        "lineage":  "minimax :: MiniMax-M4 [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M4",
+                        "engine":  "mcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T17:49:54+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT with five concrete notes; the property test that could not fail and the weaker second validation in endpoint_problem were real",
+                        "when":  "2026-12-09T17:58:29+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796835509
+                    },
+                    {
+                        "n":  5,
+                        "consult_id":  "a52b590a-ded9-4024-a1c3-38c0cfff9d36",
+                        "lineage":  "gemini :: gemini-4-neon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T19:04:25+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT on the resumed thread (the first turn\u0027s reply was lost to a transport error after 17 minutes of reading); one precise minor finding about the order of the roster walk and the --base-url check, verified in the code; a careful unproven list",
+                        "when":  "2026-12-09T19:10:40+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796839840
+                    }
+                ]
+}

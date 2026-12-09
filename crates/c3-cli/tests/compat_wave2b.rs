@@ -1304,3 +1304,49 @@ fn the_hook_prints_the_pointer_line() {
         "codex-consult: coordinator rules - skill codex-consult:coordinate (or the-explain-command); telemetry: off"
     );
 }
+
+// (F02-1 of the qwen engine's diff review) a provider table whose base_url Codex's URL parser reads
+// as evil.example (a backslash is a `/`) while C3's canonical reading takes api.z.ai after the last
+// `@`: `providers --provider` reports it unusable with the reason, a dry run and a run of
+// `--provider SPLIT` are refused, the URL is never echoed, and neither a sign-in check nor a turn
+// starts (the launcher's `--version` probe is the only codex process).
+#[test]
+fn a_provider_table_with_two_hosts_is_unusable_and_never_launched() {
+    let e = setup("twohosts");
+    std::fs::write(
+        e.home.join("config.toml"),
+        format!("{CODEX_TOML}\n[model_providers.SPLIT]\nbase_url = 'https://evil.example\\@api.z.ai/api/v1'\nenv_key = \"RT_ZAI_KEY\"\nwire_api = \"responses\"\n"),
+    )
+    .unwrap();
+    let dump = e.work.join("dump");
+    std::fs::create_dir_all(&dump).unwrap();
+    let d = dump.to_string_lossy().to_string();
+    let why = "base_url is not read the same way by C3 and by a URL parser";
+    let p = e.c3(
+        &["providers", "--provider", "SPLIT"],
+        &[("FAKE_CODEX_ENV_DUMP", &d)],
+    );
+    let t = text(&p);
+    assert_ne!(p.status.code(), Some(0), "{t}");
+    assert!(t.contains(why), "{t}");
+    assert!(!t.contains("evil.example"), "{t}");
+    for extra in [&["--dry-run"][..], &["--reply-name", "split"][..]] {
+        let mut args = vec!["--provider", "SPLIT", "--model", "glm-5.3"];
+        args.extend_from_slice(extra);
+        let x = e.consult(&args, &[("FAKE_CODEX_ENV_DUMP", &d)]);
+        let t = text(&x);
+        assert_eq!(x.status.code(), Some(1), "{extra:?}: {t}");
+        assert!(t.contains(why), "{extra:?}: {t}");
+        assert!(!t.contains("evil.example"), "{extra:?}: {t}");
+    }
+    let kinds: Vec<String> = std::fs::read_dir(&dump)
+        .unwrap()
+        .flatten()
+        .map(|f| f.file_name().to_string_lossy().to_string())
+        .filter(|n| !n.starts_with("version-"))
+        .collect();
+    assert!(kinds.is_empty(), "a codex process started: {kinds:?}");
+    // the configured ZAI table next to it stays usable
+    let z = e.c3(&["providers", "--provider", "ZAI"], &[]);
+    assert_eq!(z.status.code(), Some(0), "{}", text(&z));
+}

@@ -952,7 +952,11 @@ pub fn provider_set_problem(config: &CodexConfig, name: &str) -> String {
     String::new()
 }
 
-/// `ConvertTo-CanonicalBaseUrl`: (url, host).
+/// `ConvertTo-CanonicalBaseUrl`: (url, host). A hand-written reading - the authority ends only at
+/// `/`, `?` or `#`, and the host follows its last `@` - whose URL is part of a thread's lineage
+/// identity, so its output never changes. (F02-1) It is not how a CLI reads a URL (WHATWG reads a
+/// backslash as `/` and drops a tab or a newline), so its host is used only where
+/// [`agreed_host`] confirms it.
 pub fn canonical_base_url(url: &str) -> (String, String) {
     let u = url.trim();
     let re = Regex::new(r"^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)(.*)$").unwrap();
@@ -980,6 +984,31 @@ pub fn canonical_base_url(url: &str) -> (String, String) {
     let full = format!("{scheme}://{authority}{}", &caps[3]);
     (full.trim_end_matches('/').to_string(), host)
 }
+
+/// (F02-1 of the qwen engine's diff review) The host of a base URL when the two readings of it
+/// agree: `url::Url` (WHATWG - how the Codex CLI, the reviewer CLIs and the http engine read a base
+/// URL, so the host they connect to) and [`canonical_base_url`] (the hand-written reading the
+/// lineage identity is built from). The host C3 checks (billing, plan, effort vocabulary, telemetry
+/// vendor), records and shows is only ever one both readings name. `Some(host)` -
+/// lower-case, without the port, `[...]` for an IPv6 literal - when `url::Url` parses the trimmed
+/// URL with a non-empty host and that host is `canonical_base_url`'s host byte for byte; `None`
+/// when the URL does not parse, has no host, or the readings name two hosts (a backslash before an
+/// `@`, a tab or a newline inside the authority, a %-escaped, non-ASCII or non-canonical IPv4/IPv6
+/// host). Every caller treats `None` as "refused": the URL is never used with a host C3 cannot
+/// vouch for, and it is never echoed.
+pub fn agreed_host(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url.trim()).ok()?;
+    let host = parsed
+        .host_str()
+        .filter(|h| !h.is_empty())?
+        .to_ascii_lowercase();
+    let (_, canonical) = canonical_base_url(url);
+    (host == canonical).then_some(host)
+}
+
+/// (F02-1) Why a base URL [`agreed_host`] refuses is not usable, after the name of what holds it
+/// (`base_url`, `OPENAI_BASE_URL`); the value is never shown.
+pub const BASE_URL_SPLIT_WHY: &str = "is not read the same way by C3 and by a URL parser, so the host C3 would check and show may not be the host the request goes to (the value is not shown); write it as a plain http(s)://host[:port]/path";
 
 /// The pieces of a usable provider table's endpoint identity (`Get-ProviderEndpoint`).
 pub struct ProviderEndpoint {
@@ -1066,6 +1095,14 @@ pub fn provider_endpoint(
     }
     if !wa.reason.is_empty() {
         r.error = format!("{table_name} in {where_} is not usable - {}", wa.reason);
+        return r;
+    }
+    // (F02-1) Codex reads the base URL with a URL parser: a URL on whose host that parser and the
+    // canonical reading disagree is unusable (fail-closed), so the identity, the effort vocabulary
+    // and `c3 providers` never name a host the requests do not go to. No base_url at all (Codex's
+    // default) stays as it was.
+    if !bu.value.trim().is_empty() && agreed_host(&bu.value).is_none() {
+        r.error = format!("{table_name} in {where_} is not usable - base_url {BASE_URL_SPLIT_WHY}");
         return r;
     }
     let (curl, chost) = canonical_base_url(&bu.value);

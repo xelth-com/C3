@@ -50,6 +50,153 @@ fn config_walk_names_and_usable_table() {
     assert_eq!(ep.wire_api, "responses");
 }
 
+/// (F02-1 of the qwen engine's diff review) The provider-table route, fail-closed: Codex reads
+/// `base_url` with a URL parser, so a table whose base URL that parser and the canonical reading take
+/// as two hosts is unusable with a reason that never shows it. Every URL on which both readings
+/// agree - the documented plan URLs, local http endpoints, userinfo, a query, a trailing dot - keeps
+/// its canonical URL, host and compat string byte for byte.
+#[test]
+fn a_provider_base_url_the_two_readings_split_is_unusable() {
+    use c3_core::config::{agreed_host, canonical_base_url, BASE_URL_SPLIT_WHY};
+    let endpoint = |u: &str| {
+        let toml = format!(
+            "model = \"gpt-5.1\"\n[model_providers.P]\nbase_url = '{u}'\nenv_key = \"P_KEY\"\nwire_api = \"responses\"\n"
+        );
+        let c = scan_config_text("/tmp/config.toml", &toml);
+        let pt = provider_table(&c, "P");
+        assert!(pt.found && pt.ok, "{u:?}: {}", pt.reason);
+        provider_endpoint(
+            &c,
+            pt.table_key.as_deref().unwrap(),
+            "[model_providers.P]",
+            "cfg",
+        )
+    };
+    let accepted = [
+        // the setup-providers skill's plan URLs and the other documented ones
+        ("https://api.z.ai/api/v1", "api.z.ai"),
+        (
+            "https://token-plan-cn.xiaomimimo.com/v1",
+            "token-plan-cn.xiaomimimo.com",
+        ),
+        (
+            "https://token-plan-ams.xiaomimimo.com/v1",
+            "token-plan-ams.xiaomimimo.com",
+        ),
+        ("https://api.xiaomimimo.com/v1", "api.xiaomimimo.com"),
+        ("https://api.kimi.ai/coding/v1", "api.kimi.ai"),
+        ("https://openrouter.ai/api/v1", "openrouter.ai"),
+        // local endpoints over plain http
+        ("http://127.0.0.1:11434/v1", "127.0.0.1"),
+        ("http://localhost:1234/v1", "localhost"),
+        ("http://[::1]:8080/v1", "[::1]"),
+        // spellings both readings take alike
+        ("HTTPS://API.Z.AI/api/v1/", "api.z.ai"),
+        ("https://user:pw@api.z.ai/x", "api.z.ai"),
+        ("https://api.z.ai/x?key=abc", "api.z.ai"),
+        ("https://plan.example./v1", "plan.example."),
+        ("https://my_host.example/v1", "my_host.example"),
+    ];
+    for (u, host) in accepted {
+        let ep = endpoint(u);
+        assert!(ep.error.is_empty(), "{u:?}: {}", ep.error);
+        let (curl, chost) = canonical_base_url(u);
+        assert_eq!(ep.host, host, "{u:?}");
+        assert_eq!(chost, host, "{u:?}");
+        assert_eq!(ep.base_url, curl, "{u:?}");
+        assert_eq!(
+            ep.compat,
+            format!("cc-provider-v1|base_url={curl}|wire_api=responses"),
+            "{u:?}"
+        );
+        assert_eq!(agreed_host(u).as_deref(), Some(host), "{u:?}");
+    }
+    let why = format!("[model_providers.P] in cfg is not usable - base_url {BASE_URL_SPLIT_WHY}");
+    let unusable = [
+        // a backslash: WHATWG reads it as `/`, the canonical reading as part of the authority
+        "https://evil.example\\@api.z.ai/api/v1",
+        "http://evil.example\\@127.0.0.1:11434/v1",
+        "https://api.z.ai\\\\evil.example/v1",
+        // a tab inside the host (WHATWG drops it), a %-escaped `@`, a full-width dot, a Unicode
+        // name (write its xn-- form), non-canonical IP spellings
+        "https://api.z.a\ti/v1",
+        "https://evil.example%40api.z.ai/v1",
+        "https://evil\u{FF0E}example/v1",
+        "https://b\u{fc}cher.example/v1",
+        "https://0x7f.1/v1",
+        "https://[0:0:0:0:0:0:0:1]/v1",
+        // no URL a parser takes, no host
+        "api.z.ai/v1",
+        "https://",
+    ];
+    for u in unusable {
+        let ep = endpoint(u);
+        assert_eq!(ep.error, why, "{u:?}");
+        assert!(ep.compat.is_empty() && ep.host.is_empty(), "{u:?}");
+        assert!(agreed_host(u).is_none(), "{u:?}");
+    }
+    assert!(!why.contains("evil") && !why.contains("api.z.ai"));
+    // a table without a base_url (Codex's default for it) is usable as before
+    let c = scan_config_text(
+        "/tmp/config.toml",
+        "model = \"gpt-5.1\"\n[model_providers.P]\nenv_key = \"P_KEY\"\n",
+    );
+    let pt = provider_table(&c, "P");
+    let ep = provider_endpoint(
+        &c,
+        pt.table_key.as_deref().unwrap(),
+        "[model_providers.P]",
+        "cfg",
+    );
+    assert!(ep.error.is_empty(), "{}", ep.error);
+    assert_eq!(ep.compat, "cc-provider-v1|base_url=|wire_api=default");
+
+    // the identity: an explicit -Provider with such a table is an error; OPENAI_BASE_URL of the
+    // built-in provider the same; an agreeing OPENAI_BASE_URL resolves as before
+    let split = scan_config_text(
+        "/tmp/config.toml",
+        "model = \"gpt-5.1\"\n[model_providers.P]\nbase_url = 'https://evil.example\\@api.z.ai/api/v1'\nenv_key = \"P_KEY\"\n",
+    );
+    let id = resolve_reviewer_identity(&split, "P", "glm-5.3", "", "codex", "");
+    assert!(!id.resolved);
+    assert!(
+        id.error
+            .ends_with(&format!("base_url {BASE_URL_SPLIT_WHY}")),
+        "{}",
+        id.error
+    );
+    let cfg = scan_config_text("", "model = \"gpt-5.1\"\n");
+    let id = resolve_reviewer_identity(
+        &cfg,
+        "openai",
+        "gpt-5.1",
+        "https://evil.example\\@api.openai.com/v1",
+        "codex",
+        "",
+    );
+    assert!(!id.resolved);
+    assert_eq!(
+        id.error,
+        format!(
+            "the built-in provider openai is not usable - OPENAI_BASE_URL {BASE_URL_SPLIT_WHY}"
+        )
+    );
+    let ok = resolve_reviewer_identity(
+        &cfg,
+        "openai",
+        "gpt-5.1",
+        "http://127.0.0.1:8080/v1",
+        "codex",
+        "",
+    );
+    assert!(ok.error.is_empty() && ok.resolved, "{}", ok.error);
+    assert_eq!(ok.host, "127.0.0.1");
+    assert_eq!(
+        ok.compat_string,
+        "cc-provider-v1|builtin:openai|base_url=http://127.0.0.1:8080/v1"
+    );
+}
+
 #[test]
 fn config_walk_broken_inline_table_is_unusable() {
     let c = scan_config_text("/tmp/config.toml", CONFIG);

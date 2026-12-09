@@ -1,0 +1,133 @@
+codex-consult: detached run 53715e95 (detach id 53715e95-77a9-4018-a1c5-1c0cb36ee15f) - pid 24416 on LAPTOP-9SGIHQ03, started 2026-12-09T17:48:58+01:00; status file C:\Users\Dmytro\C3-hosts\fix-endpoint-url\.collab\release-0.2.18\.consult.detached-53715e95.status.json
+Panel 745e49b0: 1 of 29 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id 745e49b0-073e-4234-bc7f-1f7ea580eeff)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 openai :: gpt-6.2-astra - skipped: weekly window 78% used at 16% of the week, reserve 15% (seen 1h ago); kept for acceptance and core-contract (use --spend-reserve)
+  #2 openai :: gpt-6.2-sol - not picked: panel size 1
+  #3 zai :: GLM-5.4 [zcode] - skipped: 5-hour window 100 % used, resets 2026-12-09T18:39:36+01:00
+  #4 zai :: GLM-5.3-Flash [zcode] - skipped: 5-hour window 100 % used, resets 2026-12-09T18:39:36+01:00
+  #5 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #6 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 1
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 1
+  #13 mistral :: mistral-large-4 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - not picked: panel size 1
+  #15 minimax :: MiniMax-M4 [mcode] - member, n=3, handoff 04, required
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: lab minimax already seated by #15
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 1
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: 5-hour window 100 % used, resets 2026-12-09T18:39:36+01:00
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: 5-hour window 100 % used, resets 2026-12-09T18:39:36+01:00
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: coordinator's lab (anthropic) - name it with --require
+  #31 alibaba-claude :: qwen3.8-flash [claude] - not picked: panel size 1
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 1
+Routing: routed by the ratings - size 1 (-PanelSize); seed 698ce7e9ce40 (nonce 2026-12-09 from date); exploration 0.2 per slot
+  eligible: #2 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.841 purpose of 9), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.94 purpose of 27), #14 mistral :: deepseek-v4-1-flash-1017 [vibe] (lab deepseek by vendor; score 1.125 neutral), #15 minimax :: MiniMax-M4 [mcode] (lab minimax by vendor; score 1.125 neutral; required), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #31 alibaba-claude :: qwen3.8-flash [claude] (lab alibaba by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral)
+  picked  : 1. #15 minimax :: MiniMax-M4 [mcode] (required)
+  required: minimax :: MiniMax-M4 [mcode]
+1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require
+Concurrency: at once - endpoint groups: minimax x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 1 finished: minimax :: MiniMax-M4 [mcode] - usable reply (485.2 s)
+
+=== panel 745e49b0 member 1 of 1: minimax :: MiniMax-M4 [mcode] (roster #15) ===
+codex-consult: usable reply - minimax :: MiniMax-M4 [mcode], mode new, thread mvs_2b136ad8e0df4aec8a9cc5759c1f2acd (source: events), wall 439.1 s
+verdict    : ACCEPT - The endpoint and provider-table routes are fail-closed on one agreed host with no identity change for accepted URLs; what remains is a scope gap on the codex route (F02-1) and three test-coverage notes.
+findings   : 0 blocker, 0 major, 2 minor, 3 note -> F04-1..F04-5 in findings.json
+prior      : F02-1 still-open, F02-2 not-checked
+reply file : C:\Users\Dmytro\C3-hosts\fix-endpoint-url\.collab\release-0.2.18\handoffs\04-mcode-diff-review-2-minimax.md
+reply json : C:\Users\Dmytro\C3-hosts\fix-endpoint-url\.collab\release-0.2.18\handoffs\04-mcode-diff-review-2-minimax.reply.json
+events file: C:\Users\Dmytro\C3-hosts\fix-endpoint-url\.collab\release-0.2.18\handoffs\04-mcode-diff-review-2-minimax.events.jsonl
+
+## 1. One host — holds
+`endpoint_url_host` (`crates/c3-core/src/claude.rs:246`) gates on `ENDPOINT_URL_RE`, then the same `url::Url` parse, then `agreed_host`; `host_name` is that parse's host. Every consumer takes it: billing (`crates/c3/src/providers.rs:3905`), budget/plan (`crates/c3/src/budget/mod.rs:609`), panel lab (`crates/c3/src/panel/plan.rs:184`), model list (`crates/c3/src/maintain/models.rs:163`). `ClaudeEndpoint` has no production constructor besides `endpoint_from_value` (only test fixtures build it directly). Percent-escapes, non-canonical IPv4/IPv6, trailing dots and non-ASCII are refused because the canonical reading differs. I found no accepted shape the two readings split on.
+
+## 2. Refused means nothing happens — endpoint routes yes, codex route no
+Endpoint refusals fire at roster read (`crates/c3-core/src/roster.rs:1026`) or at `crates/c3/src/consult/orchestrate/mod.rs:2134`, both before the harness probe at line 2160, so the zero-process assertions of the claude and mimo tests match the code. On the codex table route `get_codex_version` runs at `orchestrate/mod.rs:2157`, before identity resolution (2167) and the refusal (2207): F02-1 stands.
+
+## 3. Identity — unchanged
+`canonical_base_url` is untouched and `host_name` equals its host for every accepted URL by construction. The documented endpoints (README:115, `plugin/skills/setup-providers/engines.md:35,111,244`, SKILL.md:92) are plain https and stay accepted. Newly refused: trailing-dot hosts, non-canonical IP spellings, an empty port, non-ASCII hosts — none documented.
+
+## 4. Provider tables — fail closed, local endpoints work
+`crates/c3-core/src/config.rs:1104` refuses on disagreement; `formats.rs` pins `127.0.0.1`, `localhost` and `[::1]` as usable. `crates/c3/src/maintain/smoke.rs:257` goes through the same gate. The `OPENAI_BASE_URL` guard (`lineage.rs:910`, `providers.rs:1886`) matches.
+
+## 5. No other place
+The remaining hand-written readings are not key-destination guards: `ci_check.rs:299` (git remote), `engines/mimo.rs:1136` (display of a refused sign-in entry), `budget/mod.rs:1856` (test-hook path rewrite), `models.rs:185` (legacy source name). The http engine reads once (`roster_ext.rs:161-177`).
+
+## Tests
+The generated-strings test cannot produce the defect's own shape (finding #1); the claude test does not exercise `--skip-preflight` (finding #2); the mimo test does not assert that a token value is absent (finding #3). The explicit accepted/refused tables do show what their names say.
+
+## CHANGELOG 0.2.18
+Only the clause 'before any process starts, also under `--skip-preflight`' outruns the claude test; the mimo test proves it. The rest matches the code I read.
+
+## Requested checks
+- **RC1** (workspace-write, ~15 min, repo root): `cargo test -p c3-core --test formats a_provider_base_url_the_two_readings_split_is_unusable && cargo test -p c3-core --lib claude && cargo test -p c3-cli --test mimo_engine two_hosts && cargo test -p c3-cli --test claude_engine two_hosts && cargo test -p c3-cli --test compat_wave2b two_hosts`. Settles whether the new cases pass and whether `split >= 10` is met (finding #1).
+- **RC2** (workspace-write, ~10 min, repo root): built binary, scratch `CODEX_HOME` with `[model_providers.P] base_url = 'https://user:pw@api.z.ai/x'`, then `c3 providers --provider P` and one consult; read the ENDPOINT column and the ledger's `reviewer.provider_config.base_url`. Settles F02-2, which my reading contradicts.
+- **RC3** (read-only, ~10 min, repo root): run the compat_wave2b test with the dump directory kept and list the `version-*` files; check whether one holds `RT_ZAI_KEY`. Settles F02-1's key-in-probe question.
+
+### Findings
+
+- **F04-1** [minor] `crates/c3-core/src/claude.rs:1109` - The property test `whenever_an_endpoint_is_accepted_the_url_parser_reads_its_host` cannot generate the shape the change exists for: its alphabet has no backslash, tab, CR, LF, non-ASCII or upper-case character, so no generated string is a backslash before an `@`, a dropped control character or an IDNA case; the `split >= 10` floor can only be met by decimal-IPv4 and `%`-in-authority shapes, and the accepted branch's `parsed.host_str() == host_name` cannot fail because `host_name` is that parse's host. Trigger: A future regression that only shows on backslash, tab/newline or non-ASCII input (the headline defect) would leave this test green. Evidence: read-code: `const ALPHABET: &[u8] = b"a.@\/:%?#0123456789"`; every string is `https://` plus a tail over that alphabet; the Ok branch asserts the url host equals `ep.host_name`, which `endpoint_url_host` derives from `agreed_host`'s url parse.; read-code: `host_name` is `agreed_host(bu)`'s host, i.e. the host of the same `url::Url` parse the test re-runs. Verify: Add `\`, `\t`, `\n` and one non-ASCII character to the alphabet (or a second alphabet) and assert that at least one generated string contains a backslash before an `@`; run `cargo test -p c3-core --lib whenever_an_endpoint_is_accepted`. Remedy: Widen the alphabet to include a backslash, tab, CR, LF, an upper-case letter and one non-ASCII character, and assert that the run produced at least one backslash-before-`@` string and at least one control-character string.
+- **F04-2** [minor] `crates/c3-cli/tests/claude_engine.rs:820`, `CHANGELOG.md:26` - The CHANGELOG sentence 'without the URL being echoed and before any process starts, also under `--skip-preflight`' is proven only for the mimo endpoint route; the new claude test runs `--dry-run` and a real run, never `--skip-preflight`, so for the claude engine's `auth: endpoint` route the claim rests on the code, not on a test. Trigger: A future change that moved the claude endpoint check behind the preflight gate would not be caught by this test. Evidence: read-code: `for extra in [&["--dry-run"][..], &["--reply-name", "two"][..]]` — no `--skip-preflight` in the list.; read-code: the mimo test's list is `[&[], &["--dry-run"], &["--skip-preflight"]]`, so only mimo covers the flag.; read-code: the endpoint is validated while the roster is read, which is why `--skip-preflight` cannot bypass it today. Verify: Add `--skip-preflight` to the claude test's `extra` list and run `cargo test -p c3-cli --test claude_engine two_hosts`. Remedy: Add the flag to the claude test, or narrow the CHANGELOG sentence to the mimo route.
+- **F04-3** [note] `crates/c3-cli/tests/mimo_engine.rs:1331` - The mimo refusal test asserts only that the URL is not echoed; unlike the claude test it does not assert that a token value is absent from the output, and no token value is placed in the environment for the refused runs, so the test cannot show that a refused endpoint never prints a key. Trigger: A change that echoed the key variable's value in a refusal message on the mimo route would leave this test green. Evidence: read-code: the run passes only `FAKE_MIMO_TOOLCALL`; the assertions are on the message text and on `evil.example`.; read-code: the claude test sets `F021_FAKE_ZAI_TOKEN` and asserts `!t.contains("fake-token-f021")`. Verify: Set the key variable to a marker value in the mimo test and assert the marker is absent from the output of all four refused runs. Remedy: Mirror the claude test: pass a fake token in the environment and assert it never appears.
+- **F04-4** [note] `crates/c3-core/tests/formats.rs:97`, `crates/c3/src/providers.rs:1908` - The endpoint route refuses a trailing-dot host because the exact host comparisons would miss it, but the provider-table route still accepts `https://plan.example./v1` and then compares that host exactly (`caps(&host)`), so the row silently loses its vendor capability row and reads 'unknown (needs -NativeEffort)'. Trigger: `[model_providers.P] base_url = 'https://plan.example./v1'` (or any documented vendor host with a trailing dot), then `c3 providers`. Evidence: read-code: `("https://plan.example./v1", "plan.example.")` is in the accepted list with host `plan.example.`.; read-code: `match caps(&host)` on the exact host string; `None` yields the unknown vocabulary.; read-code: the endpoint route filters `!host.ends_with('.')` for exactly this reason. Verify: Run `c3 providers` with such a table and read the row's vocabulary column. Remedy: Either refuse a trailing-dot host on the provider-table route too, or normalise the host before `caps()` and the vendor lookup (fail-closed is acceptable; say so in the CHANGELOG).
+- **F04-5** [note] `crates/c3-core/src/claude.rs:326` - `endpoint_problem` re-validates the endpoint with a second, weaker rule (https plus a non-empty host, no `agreed_host`, no trailing-dot check). It is harmless today because every `ClaudeEndpoint` is built by `endpoint_from_value`, but it is a gate that would admit a split URL if a future construction path bypassed that function. Trigger: Any new code that builds a `ClaudeEndpoint` (or mutates `base_url`) and relies on `endpoint_problem` as its only gate. Evidence: read-code: `endpoint_problem` parses `ep.base_url` and checks only scheme and non-empty host.; read-code: the only production constructions are in `claude.rs:307` and callers of `endpoint_from_value` (roster.rs:1026/1053, lineage.rs:1410, orchestrate/mod.rs:2134, engines/mimo.rs:3593 test, claude_auth.rs:885 test); the other literals are test fixtures. Verify: Add a unit test that builds a `ClaudeEndpoint` with a split URL and calls `endpoint_problem`, or drop the redundant parse. Remedy: Make `endpoint_problem` call `endpoint_url_host(&ep.base_url)` and compare with `ep.host_name`, or document that it is a cheap re-check behind the only constructor.
+
+### Prior findings
+
+- F02-1 - still-open - Confirmed and located precisely: `crates/c3/src/consult/orchestrate/mod.rs:2157` calls `get_codex_version(&launcher)` (the `codex --version` child, `orchestrate/mod.rs:4018-4042`, environment inherited, only host markers scrubbed) before `resolve_reviewer_identity_auth` (2167) and before the refusal of an explicit provider whose table is unusable (2207). The compat test still filters `version-*` dumps (`crates/c3-cli/tests/compat_wave2b.rs:1346`), so it does not prove 'no child process starts' on the codex route. The probe makes no request; RC3 settles whether the table's key variable is in its environment.
+- F02-2 - not-checked - I read the display path and could not reproduce the premise: `canonical_base_url` (`crates/c3-core/src/config.rs:960-986`) rebuilds the URL from the authority AFTER its last `@`, so the userinfo is dropped from the canonical string; both echo sites use that canonical (`config.rs:1117` for the ledger's provider_config, `crates/c3/src/providers.rs:1867` for the ENDPOINT column). `https://user:pw@api.z.ai/x` is displayed as `https://api.z.ai/x`. The diff neither introduces nor fixes anything here. RC2 is the finding's own verification; if it shows no credential, close it as invalid rather than fixed.
+
+## Verdict: ACCEPT
+
+The endpoint and provider-table routes are fail-closed on one agreed host with no identity change for accepted URLs; what remains is a scope gap on the codex route (F02-1) and three test-coverage notes.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- I ran no command: the new tests in formats.rs, claude.rs, mimo_engine.rs, claude_engine.rs and compat_wave2b.rs were read, not executed (RC1).
+- url-crate behaviours the tests assert but I did not execute: `host_str()` bracketing for IPv6, IDNA handling of non-ASCII hosts, and that `$` refuses a trailing newline.
+- Whether `c3 providers --provider SPLIT` itself starts the version probe; I traced only the consult path (orchestrate/mod.rs:2157).
+- That the Codex CLI and the reviewer CLIs parse a base URL exactly as the Rust `url` crate does; the diff assumes it and no test can show it.
+- The ledger content of a refused consult (only console output is asserted by the tests).
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel 745e49b0: 1 of 29 entries ran (asked 1, started 1, usable 1; wall clock 485.2 s; at once)
+  openai :: gpt-6.2-astra                        skipped  weekly window 78% used at 16% of the week, reserve 15% (seen 1h ago); kept for acceptance and core-contract (use --spend-reserve)
+  zai :: GLM-5.4 [zcode]                         skipped  5-hour window 100 % used, resets 2026-12-09T18:39:36+01:00
+  zai :: GLM-5.3-Flash [zcode]                   skipped  5-hour window 100 % used, resets 2026-12-09T18:39:36+01:00
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  gemini :: gemini-4-neon-high [agy]             skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-spark-1.3-contributor [muse]      skipped  usage limit until 2026-12-14T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  usage limit until 2026-12-14T01:00:00+01:00
+  mistral :: mistral-large-4 [vibe]              skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  minimax :: MiniMax-M4 [mcode]                  ACCEPT   0 blocker, 0 major, 2 minor, 3 note  prior: 1 still-open, 1 not-checked  439.1 s  handoffs/04-mcode-diff-review-2-minimax.md
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  ZAI-claude :: glm-5.4 [claude]                 skipped  5-hour window 100 % used, resets 2026-12-09T18:39:36+01:00
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  5-hour window 100 % used, resets 2026-12-09T18:39:36+01:00
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  coordinator's lab (anthropic) - name it with --require
+  not picked (panel size 1): openai :: gpt-6.2-sol, gemini :: gemini-4-hydrogen-high [agy], grok :: grok-4.7 [grok], mistral :: deepseek-v4-1-flash-1017 [vibe], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], alibaba-claude :: qwen3.8-flash [claude], mimo :: mimo-v2.6-pro [mimo]
+  not picked (one seat per lab): minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax already seated by #15)

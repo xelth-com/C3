@@ -1436,6 +1436,48 @@ mod tests {
             .any(|p| p.eq_ignore_ascii_case("openrouter")));
     }
 
+    /// (F02-1 of the qwen engine's diff review) The http engine binds its key to the host of ONE
+    /// reading: `parse_base_url` (the roster and `--base-url` check whose host the key-to-host
+    /// binding takes), the config's `host()` (the proxy-auth decision) and the request URL ureq
+    /// parses all read the base URL with `url::Url`, so a backslash cannot split them - and a tab, a
+    /// CR or an LF (which WHATWG drops anywhere) is refused before any of them reads it.
+    #[test]
+    fn the_bound_host_and_the_request_host_come_from_one_parse() {
+        use c3_core::roster_ext::{check_key_host, parse_base_url};
+        for base in [
+            "https://evil.example\\@openrouter.ai/api/v1",
+            "https://openrouter.ai\\@evil.example/api/v1",
+            "https://evil.example\\\\openrouter.ai/v1",
+            "https://openrouter.ai/api/v1",
+        ] {
+            let bound = parse_base_url(base).unwrap();
+            let cfg = HttpConfig {
+                base_url: base.to_string(),
+                model: "m".to_string(),
+                ..Default::default()
+            };
+            let request = url::Url::parse(&cfg.completions_url()).unwrap();
+            assert_eq!(cfg.host(), bound, "{base:?}");
+            assert_eq!(request.host_str(), Some(bound.as_str()), "{base:?}");
+        }
+        // the key goes only where the request goes: OpenRouter's key is refused for a URL whose
+        // request goes to evil.example, whatever follows the backslash
+        let two = parse_base_url("https://evil.example\\@openrouter.ai/api/v1").unwrap();
+        assert_eq!(two, "evil.example");
+        assert!(check_key_host("OPENROUTER_API_KEY", &two).is_err());
+        for base in [
+            "https://evil.exa\tmple/v1",
+            "https://evil.example\r@openrouter.ai/v1",
+            "https://evil.example\n@openrouter.ai/v1",
+        ] {
+            assert_eq!(
+                parse_base_url(base).unwrap_err(),
+                "base_url must not contain control characters",
+                "{base:?}"
+            );
+        }
+    }
+
     #[test]
     fn proxy_auth_host_list_is_parsed_and_matched_exactly_or_by_subdomain() {
         let hosts = proxy_auth_hosts_from(" openrouter.ai, ,API.Example.COM., ");
