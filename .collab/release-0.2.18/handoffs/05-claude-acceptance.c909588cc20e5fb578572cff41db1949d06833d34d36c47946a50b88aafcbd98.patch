@@ -1,0 +1,3172 @@
+diff --git a/.claude-plugin/marketplace.json b/.claude-plugin/marketplace.json
+index eafdca85..fc5abeb9 100644
+--- a/.claude-plugin/marketplace.json
++++ b/.claude-plugin/marketplace.json
+@@ -11,7 +11,7 @@
+       "source": "./plugin",
+       "displayName": "C3",
+       "description": "Runs the `c3` binary as a read-only reviewer bridge from ten coordinator hosts (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe and MiniMax Code) and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id): a reviewer roster, a routed review panel, detached runs, member control, ratings and a scoreboard, sanitised packs, a local code index.",
+-      "version": "0.2.17",
++      "version": "0.2.18",
+       "author": {
+         "name": "xelth-com",
+         "url": "https://xelth.com"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 5bc7ae5e..4d5e5928 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,21 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
+ tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
+ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ 
++## [0.2.18] - 2026-12-09
++
++### Fixed
++
++- **A base URL is read by one parser.** C3 validated an endpoint URL with one parser but took the host it guards, records and shows from a second, hand-written reading, so a crafted URL could pass the billing and plan checks on one host while the reviewer CLI sent the key to another; Codex provider tables and `OPENAI_BASE_URL` had the same split between the host C3 recorded and the host Codex connects to. C3 now uses a host only when both readings agree (`config::agreed_host`). An endpoint URL (the `claude` engine's `auth: endpoint`, the `mimo` engine's endpoint mode - by roster entry or by `--base-url`) must also be plain URL syntax: ASCII letters, digits, `-`, `_` and `.` or a bracketed IPv6 literal for the host, an optional port, and the path characters of RFC 3986. A backslash, whitespace, a control character, a `%`-escape outside the path, a non-ASCII host (write its `xn--` form) and a host that ends with a dot are refused - without the URL being echoed and before any process starts, also under `--skip-preflight`. A provider table or an `OPENAI_BASE_URL` on which the two readings disagree is unusable, and `c3 providers` shows the reason without the URL. The telemetry vendor class needs both readings to agree. `endpoint_problem`, the check before a launch, applies the same rule and requires the endpoint's recorded host to be the one that rule yields. Checked against Node's parser once, by hand: of 5.7 million strings the endpoint pattern lets through, Node's `new URL()` names another host than the literal one only for IPv4 number forms and IPv6 literals that are not in their shortest form - 2011 distinct hosts, each of which C3 refuses (a fixture test). For every URL that was accepted before and still is, the canonical string, the host and the lineage identity are byte-identical, so no thread loses its lineage. Affected: 0.2.17 and earlier, every route with an explicit base URL; the precondition is a crafted URL in the roster, in `config.toml` or on the command line. Found by Mistral (`mistral-large-4`) as F02-1 of the qwen engine's diff review.
++
++### Not changed
++
++- The `http` engine: the host its key variable is bound to and the request itself already came from one parse; a test now pins that.
++
++### Known limits
++
++- `--skip-preflight` still starts a Codex provider whose table is unusable for this reason, as it does for every other unusable table: the flag is the operator's own override of the preflight.
++- A Codex provider table with a non-ASCII host is now unusable until the host is written in its `xn--` form.
++
+ ## [0.2.17] - 2026-12-09
+ 
+ ### Added
+diff --git a/Cargo.lock b/Cargo.lock
+index eaa1bd69..0a9ad24c 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -470,7 +470,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "c3"
+-version = "0.2.17"
++version = "0.2.18"
+ dependencies = [
+  "base64 0.22.1",
+  "c3-core",
+@@ -499,7 +499,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "c3-cli"
+-version = "0.2.17"
++version = "0.2.18"
+ dependencies = [
+  "c3",
+  "c3-core",
+@@ -511,7 +511,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "c3-core"
+-version = "0.2.17"
++version = "0.2.18"
+ dependencies = [
+  "chrono",
+  "chrono-tz",
+diff --git a/Cargo.toml b/Cargo.toml
+index f090dcb2..ddcb01bc 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -3,7 +3,7 @@ resolver = "2"
+ members = ["crates/c3-core", "crates/c3", "crates/c3-cli"]
+ 
+ [workspace.package]
+-version = "0.2.17"
++version = "0.2.18"
+ edition = "2021"
+ authors = ["xelth-com"]
+ license = "MIT"
+diff --git a/crates/c3-cli/tests/claude_engine.rs b/crates/c3-cli/tests/claude_engine.rs
+index 00d401cf..a2bf1ede 100644
+--- a/crates/c3-cli/tests/claude_engine.rs
++++ b/crates/c3-cli/tests/claude_engine.rs
+@@ -803,6 +803,49 @@ fn the_endpoint_route_takes_its_own_variables_and_refuses_without_its_token() {
+     assert!(e.turns().is_empty());
+ }
+ 
++/// (F02-1 of the qwen engine's diff review) An endpoint entry whose base URL the claude CLI (WHATWG:
++/// a backslash is a `/`) reads as evil.example while C3's lineage reading took api.z.ai after the
++/// last `@` - so the dry run, the ledger and the z.ai plan named one host while the token went to
++/// the other - is refused when the roster is read: `providers` names the rule, a dry run, a run with
++/// the token set and a run with `--skip-preflight` are refused, the URL and the token are never
++/// echoed and no claude process starts.
++#[test]
++fn an_endpoint_url_with_two_hosts_is_refused_and_no_claude_starts() {
++    let e = setup("eptwo");
++    let roster = e.roster(r#"{"roster_version":1,"reviewers":[{"provider":"ZAI-claude","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://evil.example\\@api.z.ai/api/anthropic","env_key":"F021_FAKE_ZAI_TOKEN"},"plan":"zai"}]}"#);
++    let want = "entry 1: endpoint.base_url must be an absolute https URL without credentials, query or fragment";
++    let p = e.c3(&["providers"], &[("CODEX_CONSULT_ROSTER", &roster)]);
++    let t = text(&p);
++    assert!(t.contains(want), "{t}");
++    assert!(!t.contains("evil.example"), "{t}");
++    for extra in [
++        &["--dry-run"][..],
++        &["--reply-name", "two"][..],
++        &["--skip-preflight", "--reply-name", "skip"][..],
++    ] {
++        let mut args = vec!["--provider", "ZAI-claude"];
++        args.extend_from_slice(extra);
++        let x = e.consult(
++            &args,
++            &[
++                ("CODEX_CONSULT_ROSTER", &roster),
++                ("F021_FAKE_ZAI_TOKEN", "fake-token-f021"),
++                ("FAKE_CLAUDE_TOKEN_EXPECT", "fake-token-f021"),
++            ],
++        );
++        let t = text(&x);
++        assert_ne!(x.status.code(), Some(0), "{extra:?}: {t}");
++        assert!(t.contains(want), "{extra:?}: {t}");
++        assert!(!t.contains("evil.example"), "{extra:?}: {t}");
++        assert!(!t.contains("fake-token-f021"), "{extra:?}: {t}");
++        assert!(
++            e.starts().is_empty(),
++            "{extra:?}: a claude process started: {:?}",
++            e.starts()
++        );
++    }
++}
++
+ /// (wave 4f, F25-1 / RC1) A valid endpoint entry with its token variable set but a launcher that
+ /// does not run - `--engine-exe` naming a file that is no program, the configured launcher one
+ /// whose `--version` fails - is unavailable at the preflight and no turn starts; the fake (a
+diff --git a/crates/c3-cli/tests/compat_wave2b.rs b/crates/c3-cli/tests/compat_wave2b.rs
+index 4bee5c14..8bd56c5f 100644
+--- a/crates/c3-cli/tests/compat_wave2b.rs
++++ b/crates/c3-cli/tests/compat_wave2b.rs
+@@ -1304,3 +1304,49 @@ fn the_hook_prints_the_pointer_line() {
+         "codex-consult: coordinator rules - skill codex-consult:coordinate (or the-explain-command); telemetry: off"
+     );
+ }
++
++// (F02-1 of the qwen engine's diff review) a provider table whose base_url Codex's URL parser reads
++// as evil.example (a backslash is a `/`) while C3's canonical reading takes api.z.ai after the last
++// `@`: `providers --provider` reports it unusable with the reason, a dry run and a run of
++// `--provider SPLIT` are refused, the URL is never echoed, and neither a sign-in check nor a turn
++// starts (the launcher's `--version` probe is the only codex process).
++#[test]
++fn a_provider_table_with_two_hosts_is_unusable_and_never_launched() {
++    let e = setup("twohosts");
++    std::fs::write(
++        e.home.join("config.toml"),
++        format!("{CODEX_TOML}\n[model_providers.SPLIT]\nbase_url = 'https://evil.example\\@api.z.ai/api/v1'\nenv_key = \"RT_ZAI_KEY\"\nwire_api = \"responses\"\n"),
++    )
++    .unwrap();
++    let dump = e.work.join("dump");
++    std::fs::create_dir_all(&dump).unwrap();
++    let d = dump.to_string_lossy().to_string();
++    let why = "base_url is not read the same way by C3 and by a URL parser";
++    let p = e.c3(
++        &["providers", "--provider", "SPLIT"],
++        &[("FAKE_CODEX_ENV_DUMP", &d)],
++    );
++    let t = text(&p);
++    assert_ne!(p.status.code(), Some(0), "{t}");
++    assert!(t.contains(why), "{t}");
++    assert!(!t.contains("evil.example"), "{t}");
++    for extra in [&["--dry-run"][..], &["--reply-name", "split"][..]] {
++        let mut args = vec!["--provider", "SPLIT", "--model", "glm-5.3"];
++        args.extend_from_slice(extra);
++        let x = e.consult(&args, &[("FAKE_CODEX_ENV_DUMP", &d)]);
++        let t = text(&x);
++        assert_eq!(x.status.code(), Some(1), "{extra:?}: {t}");
++        assert!(t.contains(why), "{extra:?}: {t}");
++        assert!(!t.contains("evil.example"), "{extra:?}: {t}");
++    }
++    let kinds: Vec<String> = std::fs::read_dir(&dump)
++        .unwrap()
++        .flatten()
++        .map(|f| f.file_name().to_string_lossy().to_string())
++        .filter(|n| !n.starts_with("version-"))
++        .collect();
++    assert!(kinds.is_empty(), "a codex process started: {kinds:?}");
++    // the configured ZAI table next to it stays usable
++    let z = e.c3(&["providers", "--provider", "ZAI"], &[]);
++    assert_eq!(z.status.code(), Some(0), "{}", text(&z));
++}
+diff --git a/crates/c3-cli/tests/mimo_engine.rs b/crates/c3-cli/tests/mimo_engine.rs
+index dff04dcc..457ea1a1 100644
+--- a/crates/c3-cli/tests/mimo_engine.rs
++++ b/crates/c3-cli/tests/mimo_engine.rs
+@@ -1314,6 +1314,109 @@ fn mimo_the_billing_guards_refuse_per_token_hosts() {
+     assert!(o.status.success(), "{}", text(&o));
+ }
+ 
++// ------------------------------ an endpoint URL the two readings take as two hosts: refused
++
++// (F02-1 of the qwen engine's diff review) a base URL whose host the mimo CLI (WHATWG: a backslash
++// is a `/`) reads as evil.example while C3's lineage reading took the Token Plan host after the
++// last `@` - so the billing guard passed the plan host while the key went elsewhere - is refused
++// before anything starts, on the direct route and on the roster's, a dry run and
++// `--skip-preflight` included. The URL is never echoed, and no mimo process starts at all (not even
++// the harness's `--version` probe).
++#[test]
++fn mimo_an_endpoint_url_with_two_hosts_is_refused_before_anything_starts() {
++    let e = setup("twohosts");
++    e.sign_in();
++    let two = "https://evil.example\\@token-plan-ams.xiaomimimo.com/v1";
++    // (F04-3) the key variable holds a fabricated marker for the refused runs: it must not appear
++    // in any output or in any file under the collab folder
++    let marker = "f043-fabricated-key-marker-0815";
++    let collab_has_marker = || {
++        fn walk(dir: &Path, marker: &[u8], hits: &mut Vec<PathBuf>) {
++            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
++                let p = entry.path();
++                if p.is_dir() {
++                    walk(&p, marker, hits);
++                } else if std::fs::read(&p)
++                    .map(|b| b.windows(marker.len()).any(|w| w == marker))
++                    .unwrap_or(false)
++                {
++                    hits.push(p);
++                }
++            }
++        }
++        let mut hits = Vec::new();
++        walk(&e.repo.join(".collab"), marker.as_bytes(), &mut hits);
++        hits
++    };
++    let brief = e.brief();
++    for extra in [&[][..], &["--dry-run"][..], &["--skip-preflight"][..]] {
++        let mut args = vec![
++            "consult",
++            "--task",
++            "t",
++            "--engine",
++            "mimo",
++            "--model",
++            "mimo-v2.6-pro",
++            "--base-url",
++            two,
++            "--key-env",
++            KEY_ENV,
++            "--purpose",
++            "framing",
++            "--brief",
++            &brief,
++            "--prompt",
++            "review it",
++        ];
++        args.extend_from_slice(extra);
++        let o = e.run(&args, &[("FAKE_MIMO_TOOLCALL", "1"), (KEY_ENV, marker)]);
++        let t = text(&o);
++        assert!(!o.status.success(), "{extra:?}: {t}");
++        assert!(
++            t.contains(
++                "--base-url / --key-env: endpoint.base_url must be an absolute https URL without credentials, query or fragment"
++            ),
++            "{extra:?}: {t}"
++        );
++        assert!(!t.contains("evil.example"), "{extra:?}: {t}");
++        assert!(!t.contains(marker), "{extra:?}: the key was printed: {t}");
++    }
++    // the roster route: an endpoint entry with the same URL (and per-token billing accepted, so
++    // only the URL can refuse it)
++    let rp = e.roster(&format!(
++        r#"{{"roster_version":1,"reviewers":[{{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{{"base_url":"{}","env_key":"{KEY_ENV}"}},"ext":{{"c3":{{"api_billing":"accepted"}}}}}}]}}"#,
++        two.replace('\\', "\\\\")
++    ));
++    let o = e.consult_provider(
++        "mimo",
++        &rp,
++        &[("FAKE_MIMO_TOOLCALL", "1"), (KEY_ENV, marker)],
++    );
++    let t = text(&o);
++    assert!(!o.status.success(), "{t}");
++    assert!(
++        t.contains("entry 1: endpoint.base_url must be an absolute https URL"),
++        "{t}"
++    );
++    assert!(!t.contains("evil.example"), "{t}");
++    assert!(!t.contains(marker), "the key was printed: {t}");
++    let hits = collab_has_marker();
++    assert!(
++        hits.is_empty(),
++        "the key landed in the collab folder: {hits:?}"
++    );
++    let logs = e.logs();
++    assert!(logs.is_empty(), "a mimo process started: {logs:?}");
++    // the same entry on the Token Plan host as written runs (the refusal is the URL's shape)
++    let ok = e.roster(&format!(
++        r#"{{"roster_version":1,"reviewers":[{{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{{"base_url":"{BASE_URL}","env_key":"{KEY_ENV}"}}}}]}}"#
++    ));
++    let o = e.run(&["providers"], &[("CODEX_CONSULT_ROSTER", ok.as_str())]);
++    assert!(o.status.success(), "{}", text(&o));
++    assert!(!text(&o).contains("endpoint.base_url"), "{}", text(&o));
++}
++
+ // ------------------------------ two turns on one home
+ 
+ #[test]
+diff --git a/crates/c3-core/src/claude.rs b/crates/c3-core/src/claude.rs
+index cb4fcaf3..80aa4877 100644
+--- a/crates/c3-core/src/claude.rs
++++ b/crates/c3-core/src/claude.rs
+@@ -189,6 +189,9 @@ pub struct ClaudeEndpoint {
+     /// Lower-case scheme and host, the explicit port, the path without a trailing slash - the
+     /// route fingerprint's part.
+     pub canonical: String,
++    /// (F02-1) The host C3 guards, records and shows: the host `url::Url` reads from `base_url` -
++    /// the one the reviewer CLI connects to - lower-case, without the port; `canonical` names the
++    /// same host (an endpoint on which the two readings differ is refused).
+     pub host_name: String,
+     /// The NAME of the variable that holds the token - never its value.
+     pub env_key: String,
+@@ -199,7 +202,19 @@ pub struct ClaudeEndpoint {
+ }
+ 
+ /// The base-URL refusal (the value is never echoed: it could hold a pasted credential).
+-pub const ENDPOINT_URL_WHY: &str = "endpoint.base_url must be an absolute https URL without credentials, query or fragment (e.g. \"https://api.z.ai/api/anthropic\"; the value is not shown)";
++pub const ENDPOINT_URL_WHY: &str = "endpoint.base_url must be an absolute https URL without credentials, query or fragment, in plain URL characters (an ASCII host name without a trailing dot or an [IPv6] literal, an optional port, a path of RFC 3986 characters - no backslash, blank, control character or %-escape outside the path) (e.g. \"https://api.z.ai/api/anthropic\"; the value is not shown)";
++/// (F02-1 of the qwen engine's diff review) The one shape of an endpoint base URL that both
++/// readings take alike - `url::Url` (WHATWG: how the reviewer CLIs read `base_url`) and
++/// [`crate::config::canonical_base_url`] (the hand-written reading of the lineage identity):
++/// `https://` in any case; a host of ASCII letters, digits, `_`, `-` and `.` that does not start
++/// with `-` or `.` (a punycode `xn--` label is such a name; 0.2.17 took an `_` and both readings
++/// agree on it), or a bracketed IPv6 literal; an optional `:port` of 1-5 digits; and an optional
++/// path of the characters RFC 3986 allows in one (`A-Z a-z 0-9 - . _ ~ ! $ & ' ( ) * + , ; = : @ /`,
++/// and `%` followed by two hex digits). Everything else is refused before either parser runs: a
++/// backslash (WHATWG reads it as `/`, the hand-written reading as part of the authority),
++/// whitespace and control characters (WHATWG drops a tab or a newline anywhere), userinfo or a
++/// second `@`, `%` in the host, a non-ASCII character, an empty port, a query and a fragment.
++const ENDPOINT_URL_RE: &str = r"^(?i:https)://(?:[A-Za-z0-9_][A-Za-z0-9_.-]*|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?(?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9A-Fa-f]{2})*)?$";
+ /// The env_key refusal.
+ pub const ENDPOINT_KEY_WHY: &str = "endpoint.env_key must be the NAME of the environment variable that holds the token (capital letters, digits and _, at least 3 characters, starting with a letter - e.g. \"ZAI_API_KEY\"), never the token itself (the value is not shown)";
+ 
+@@ -216,26 +231,34 @@ fn is_json_integer(v: &Value) -> bool {
+         .unwrap_or(false)
+ }
+ 
+-/// Whether `bu` is an absolute https URL without credentials, query or fragment (the plugin's
+-/// `^(?i)https://[^/?#@]+` + `[Uri]::TryCreate` rules).
+-fn base_url_ok(bu: &str) -> bool {
+-    if bu.trim().is_empty() || bu.chars().any(|c| c.is_whitespace()) {
+-        return false;
+-    }
+-    if !re(r"^(?i)https://[^/?#@]+").is_match(bu) || bu.contains('#') || bu.contains('?') {
+-        return false;
++/// (F02-1) The validation of an endpoint base URL (it replaces `base_url_ok`, whose prefix test and
++/// `url::Url` parse accepted a string whose host the lineage reading took from elsewhere) and its
++/// host - the host C3 guards (the billing guard, the plan of budget routing, the key a usage read
++/// sends), records and shows: the host of the same `url::Url` parse that validated the string,
++/// lower-case, without the port (`[...]` for an IPv6 literal).
++/// `None` - the URL is refused - when `bu` is not of [`ENDPOINT_URL_RE`]'s shape, when `url::Url`
++/// does not read it as an https URL with a host and without userinfo, query or fragment, when
++/// [`crate::config::agreed_host`] finds that [`crate::config::canonical_base_url`] reads another
++/// host from it (a non-canonical IPv6 or IPv4 spelling such as `0x7f.1`), or when the host ends
++/// with a dot: the string goes to the reviewer CLI as written, so the host C3 names must be the one
++/// that CLI connects to, spelled the way the exact comparisons expect, and the canonical URL of
++/// every accepted base URL - a part of the lineage identity - stays what it was.
++fn endpoint_url_host(bu: &str) -> Option<String> {
++    if !re(ENDPOINT_URL_RE).is_match(bu) {
++        return None;
+     }
+-    match url::Url::parse(bu) {
+-        Ok(u) => {
+-            u.scheme() == "https"
+-                && u.host_str().map(|h| !h.is_empty()).unwrap_or(false)
+-                && u.username().is_empty()
+-                && u.password().is_none()
+-                && u.query().is_none()
+-                && u.fragment().is_none()
+-        }
+-        Err(_) => false,
++    let u = url::Url::parse(bu).ok()?;
++    if u.scheme() != "https"
++        || !u.username().is_empty()
++        || u.password().is_some()
++        || u.query().is_some()
++        || u.fragment().is_some()
++    {
++        return None;
+     }
++    // a host that ends with a dot is the same DNS name, but the billing guard, the budget plan and
++    // the usage reads compare hosts exactly, and no documented endpoint is written that way
++    crate::config::agreed_host(bu).filter(|host| !host.ends_with('.'))
+ }
+ 
+ /// `ConvertFrom-ClaudeEndpointValue`: the endpoint object of a roster entry, or the refusal (without
+@@ -253,9 +276,14 @@ pub fn endpoint_from_value(value: &Value, plan: &str) -> Result<ClaudeEndpoint,
+             ));
+         }
+     }
+-    let bu = match obj.get("base_url").and_then(|v| v.as_str()) {
+-        Some(s) if base_url_ok(s) => s.to_string(),
+-        _ => return Err(ENDPOINT_URL_WHY.to_string()),
++    // (F02-1) one reading decides: the host that is guarded, recorded and shown is the host of the
++    // parse that accepted the URL
++    let (bu, host_name) = match obj.get("base_url").and_then(|v| v.as_str()) {
++        Some(s) => match endpoint_url_host(s) {
++            Some(host) => (s.to_string(), host),
++            None => return Err(ENDPOINT_URL_WHY.to_string()),
++        },
++        None => return Err(ENDPOINT_URL_WHY.to_string()),
+     };
+     let ek = match obj.get("env_key").and_then(|v| v.as_str()) {
+         Some(s) if re(ENDPOINT_ENV_KEY_RE).is_match(s) => s.to_string(),
+@@ -275,7 +303,7 @@ pub fn endpoint_from_value(value: &Value, plan: &str) -> Result<ClaudeEndpoint,
+         }
+         tm = f as i64;
+     }
+-    let (canonical, host_name) = crate::config::canonical_base_url(&bu);
++    let (canonical, _) = crate::config::canonical_base_url(&bu);
+     Ok(ClaudeEndpoint {
+         base_url: bu,
+         canonical,
+@@ -301,6 +329,17 @@ pub fn endpoint_problem(ep: Option<&ClaudeEndpoint>) -> String {
+     if ep.base_url.is_empty() || !ok {
+         return "endpoint.base_url does not parse as an absolute https URL".to_string();
+     }
++    // (F02-1, F04-5) the rule `endpoint_from_value` applies, and the host the endpoint carries must
++    // be the one it yields - so an endpoint built on any other path cannot launch with a host C3
++    // did not agree on (neither value is shown)
++    match endpoint_url_host(&ep.base_url) {
++        None => return ENDPOINT_URL_WHY.to_string(),
++        Some(host) if host != ep.host_name => {
++            return "endpoint.host_name is not the host of endpoint.base_url (the values are not shown)"
++                .to_string()
++        }
++        Some(_) => {}
++    }
+     if !re(ENDPOINT_ENV_KEY_RE).is_match(&ep.env_key) {
+         return "endpoint.env_key is not a variable name".to_string();
+     }
+@@ -973,6 +1012,277 @@ mod tests {
+         );
+     }
+ 
++    /// (F02-1 of the qwen engine's diff review) One reading decides an endpoint's host: a base URL
++    /// is either accepted - and then the host `url::Url` reads (what the reviewer CLI connects to),
++    /// the recorded `host_name` and `canonical_base_url`'s host are one string - or refused with the
++    /// message that never echoes it.
++    #[test]
++    fn the_endpoint_host_is_the_host_the_url_parser_reads() {
++        // the defect's shape: WHATWG reads the backslash as `/` (host evil.example), the
++        // hand-written reading takes what follows the last `@` (host plan.example)
++        let two = "https://evil.example\\@plan.example/v1";
++        assert_eq!(
++            url::Url::parse(two).unwrap().host_str(),
++            Some("evil.example")
++        );
++        assert_eq!(crate::config::canonical_base_url(two).1, "plan.example");
++        let ep = |u: &str| endpoint_from_value(&json!({"base_url": u, "env_key": "ABC"}), "");
++        let accepted = [
++            ("https://api.z.ai/api/anthropic", "api.z.ai"),
++            ("HTTPS://API.Z.AI/api/anthropic/", "api.z.ai"),
++            ("https://plan.example", "plan.example"),
++            ("https://plan.example:8443/v1", "plan.example"),
++            ("https://plan.example:443/v1", "plan.example"),
++            ("https://my_plan.example/v1", "my_plan.example"),
++            ("https://_plan.example/v1", "_plan.example"),
++            ("https://[::1]:8443/v1", "[::1]"),
++            ("https://[::ABCD]/v1", "[::abcd]"),
++            ("https://127.0.0.1:9/seat/anthropic", "127.0.0.1"),
++            ("https://xn--bcher-kva.example/v1", "xn--bcher-kva.example"),
++            ("https://plan.example/v1@evil.example:443/x", "plan.example"),
++            ("https://plan.example/a%2Fb%5Cc%40d", "plan.example"),
++            ("https://api.kimi.ai/coding/", "api.kimi.ai"),
++            (
++                "https://token-plan-ams.xiaomimimo.com/v1",
++                "token-plan-ams.xiaomimimo.com",
++            ),
++        ];
++        for (u, host) in accepted {
++            let e = ep(u).unwrap_or_else(|why| panic!("{u:?}: {why}"));
++            assert_eq!(e.host_name, host, "{u:?}");
++            assert_eq!(url::Url::parse(u).unwrap().host_str(), Some(host), "{u:?}");
++            assert_eq!(crate::config::canonical_base_url(u).1, host, "{u:?}");
++            assert_eq!(e.base_url, u, "the URL is kept as written");
++        }
++        let refused = [
++            // a backslash: before an `@`, doubled, before the path, in place of the slashes
++            "https://evil.example\\@plan.example/v1",
++            "https://evil.example\\\\plan.example/v1",
++            "https://plan.example\\v1",
++            "https://plan.example/v1\\",
++            "https:\\\\evil.example/v1",
++            // userinfo, a second `@`
++            "https://user@plan.example/v1",
++            "https://user:pw@plan.example/v1",
++            "https://@plan.example/v1",
++            "https://a@b@plan.example/v1",
++            // a %-escape in the authority
++            "https://evil.example%40plan.example/v1",
++            "https://evil.example%2Fplan.example/v1",
++            "https://evil.example%5Cplan.example/v1",
++            "https://plan%2Eexample/v1",
++            // a tab, a CR, an LF, a blank (WHATWG drops the first three anywhere)
++            "https://evil.exa\tmple/v1",
++            "https://evil.example\r@plan.example/v1",
++            "https://evil.example\n@plan.example/v1",
++            "https://plan.example/v1\n",
++            "https://plan.example/v 1",
++            " https://plan.example/v1",
++            "https://plan.example/v1 ",
++            // non-ASCII in the host: a full-width dot, a Unicode name
++            "https://evil\u{FF0E}example/v1",
++            "https://b\u{fc}cher.example/v1",
++            // an empty host
++            "https://",
++            "https:///v1",
++            "https:///evil.example/v1",
++            "https://:443/v1",
++            // spellings the two readings normalise differently
++            "https://[0:0:0:0:0:0:0:1]/v1",
++            "https://0x7f.1/v1",
++            "https://2130706433/v1",
++            // a host that ends with a dot (the exact host comparisons would miss it)
++            "https://plan.example./v1",
++            "https://token-plan-ams.xiaomimimo.com./v1",
++            "https://api.z.ai.",
++            // the rest of the old rules
++            "http://plan.example/v1",
++            "https://plan.example/v1?",
++            "https://plan.example/v1?x=1",
++            "https://plan.example/v1#f",
++            "https://plan.example:99999/v1",
++            "https://plan.example:/v1",
++            "https://plan.example/%zz",
++            "https://xn--a.example/v1",
++            "/api/anthropic",
++        ];
++        for u in refused {
++            assert_eq!(ep(u).unwrap_err(), ENDPOINT_URL_WHY, "{u:?}");
++        }
++        assert!(!ENDPOINT_URL_WHY.contains("evil"));
++    }
++
++    /// (F02-1, F04-1) The property behind the table: for strings over a small alphabet of the
++    /// characters the readings treat differently - a backslash, a tab, `@`, `%`, `?`, `#`, `[`,
++    /// `]`, `x` (hex IPv4 numbers), an upper-case letter and a non-ASCII full-width dot - whenever
++    /// an endpoint is accepted, its `host_name` is the LITERAL authority (between `://` and the first
++    /// `/`, without the port, lower-cased; read here by hand, not through `canonical_base_url` or
++    /// `agreed_host`) and the host `url::Url` reads; a string with a backslash, a tab or a non-ASCII
++    /// character is never accepted. Many generated strings have a backslash before an `@` (the
++    /// defect's two-host shape) and every one of them is refused.
++    #[test]
++    fn whenever_an_endpoint_is_accepted_the_url_parser_reads_its_host() {
++        const ALPHABET: &[char] = &[
++            'a', 'A', 'x', '.', '@', '\\', '/', ':', '%', '?', '#', '[', ']', '\t', '\u{FF0E}',
++            '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
++        ];
++        // the literal authority's host, read by hand: up to the first `/`, without `:port` (an
++        // IPv6 literal keeps its brackets), lower-cased
++        fn literal_host(bu: &str) -> String {
++            let rest = &bu[bu.find("://").expect("a scheme") + 3..];
++            let authority = rest.split('/').next().unwrap_or("");
++            let host = if authority.starts_with('[') {
++                match authority.find(']') {
++                    Some(close) => &authority[..=close],
++                    None => authority,
++                }
++            } else {
++                match authority.rfind(':') {
++                    Some(colon) => &authority[..colon],
++                    None => authority,
++                }
++            };
++            host.to_ascii_lowercase()
++        }
++        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
++        let mut next = move || {
++            state ^= state << 13;
++            state ^= state >> 7;
++            state ^= state << 17;
++            state
++        };
++        let (mut accepted, mut refused, mut two_host) = (0, 0, 0);
++        for i in 0..3000 {
++            let len = 1 + (next() % 14) as usize;
++            let tail: String = (0..len)
++                .map(|_| ALPHABET[(next() % ALPHABET.len() as u64) as usize])
++                .collect();
++            // a third of the strings start with a host letter, a third with an upper-case scheme
++            let bu = match i % 3 {
++                0 => format!("https://{tail}"),
++                1 => format!("https://a{tail}"),
++                _ => format!("HTTPS://A{tail}"),
++            };
++            if bu.find('\\').is_some_and(|b| bu[b..].contains('@')) {
++                two_host += 1;
++            }
++            match endpoint_from_value(&json!({"base_url": bu, "env_key": "ABC"}), "") {
++                Ok(ep) => {
++                    accepted += 1;
++                    assert!(
++                        !bu.contains('\\') && !bu.contains('\t') && bu.is_ascii(),
++                        "{bu:?}"
++                    );
++                    let literal = literal_host(&bu);
++                    assert_eq!(ep.host_name, literal, "{bu:?}");
++                    let parsed = url::Url::parse(&bu).unwrap();
++                    assert_eq!(parsed.host_str(), Some(literal.as_str()), "{bu:?}");
++                }
++                Err(why) => {
++                    refused += 1;
++                    assert_eq!(why, ENDPOINT_URL_WHY, "{bu:?}");
++                }
++            }
++        }
++        assert!(
++            accepted >= 100 && refused >= 100 && two_host >= 100,
++            "{accepted} accepted, {refused} refused, {two_host} of the two-host shape: the property is not exercised"
++        );
++    }
++
++    /// (F02-1) The cross-check with Node (the runtime of the reviewer CLIs): of 5.7 million strings
++    /// the endpoint pattern takes, `new URL()` of Node 26 names another host than the literal
++    /// authority only for IPv4 number forms and non-normalised IPv6 literals - the 2011 distinct
++    /// hosts of the fixture (`host<TAB>host Node names`). Every one of them is refused as an
++    /// endpoint host, and `agreed_host` vouches for none of them.
++    #[test]
++    fn every_host_node_normalises_is_refused() {
++        let rows = include_str!("../tests/fixtures/endpoint_hosts_node_normalises.tsv");
++        let (mut n, mut accepted, mut vouched) = (0, Vec::new(), Vec::new());
++        for line in rows.lines() {
++            let line = line.strip_suffix('\r').unwrap_or(line);
++            if line.is_empty() {
++                continue;
++            }
++            let (host, _node) = line
++                .split_once('\t')
++                .unwrap_or_else(|| panic!("not host<TAB>host: {line:?}"));
++            n += 1;
++            let bu = format!("https://{host}/v1");
++            if endpoint_from_value(&json!({"base_url": bu, "env_key": "ABC"}), "").is_ok() {
++                accepted.push(line.to_string());
++            }
++            if crate::config::agreed_host(&bu).is_some() {
++                vouched.push(line.to_string());
++            }
++        }
++        assert_eq!(n, 2011, "the fixture's rows");
++        assert!(accepted.is_empty(), "accepted: {accepted:?}");
++        assert!(vouched.is_empty(), "agreed_host vouched for: {vouched:?}");
++    }
++
++    /// (F04-5) `endpoint_problem` applies the rule `endpoint_from_value` applies and requires the
++    /// endpoint's `host_name` to be the host it yields: a hand-built endpoint whose host disagrees
++    /// with its base URL cannot launch; the cases that existed before keep their messages.
++    #[test]
++    fn endpoint_problem_requires_the_agreed_host() {
++        let good = endpoint_from_value(
++            &json!({"base_url": "https://plan.example/v1", "env_key": "ABC"}),
++            "",
++        )
++        .unwrap();
++        assert_eq!(endpoint_problem(Some(&good)), "");
++        let with = |base_url: &str, host_name: &str| ClaudeEndpoint {
++            base_url: base_url.to_string(),
++            host_name: host_name.to_string(),
++            ..good.clone()
++        };
++        let mismatch =
++            "endpoint.host_name is not the host of endpoint.base_url (the values are not shown)";
++        // the host it carries is not its base URL's host
++        assert_eq!(
++            endpoint_problem(Some(&with("https://plan.example/v1", "evil.example"))),
++            mismatch
++        );
++        assert_eq!(
++            endpoint_problem(Some(&with("https://evil.example/v1", "plan.example"))),
++            mismatch
++        );
++        assert_eq!(
++            endpoint_problem(Some(&with("https://PLAN.example:8443/v1", "plan.example"))),
++            ""
++        );
++        // a base URL the endpoint rule refuses, though it parses as https with a host
++        for bu in [
++            "https://evil.example\\@plan.example/v1",
++            "https://plan.example./v1",
++            "https://user@plan.example/v1",
++            "https://0x7f.1/v1",
++        ] {
++            assert_eq!(
++                endpoint_problem(Some(&with(bu, "plan.example"))),
++                ENDPOINT_URL_WHY,
++                "{bu:?}"
++            );
++        }
++        // the cases that existed before: the same messages
++        for bu in ["", "http://plan.example/v1", "/v1"] {
++            assert_eq!(
++                endpoint_problem(Some(&with(bu, "plan.example"))),
++                "endpoint.base_url does not parse as an absolute https URL",
++                "{bu:?}"
++            );
++        }
++        let bad_key = ClaudeEndpoint {
++            env_key: "sk-1".to_string(),
++            ..good.clone()
++        };
++        assert_eq!(
++            endpoint_problem(Some(&bad_key)),
++            "endpoint.env_key is not a variable name"
++        );
++    }
++
+     #[test]
+     fn the_child_environment_is_an_allow_list() {
+         let vars: Vec<(String, String)> = [
+diff --git a/crates/c3-core/src/config.rs b/crates/c3-core/src/config.rs
+index 3d148bb1..4699735f 100644
+--- a/crates/c3-core/src/config.rs
++++ b/crates/c3-core/src/config.rs
+@@ -952,7 +952,11 @@ pub fn provider_set_problem(config: &CodexConfig, name: &str) -> String {
+     String::new()
+ }
+ 
+-/// `ConvertTo-CanonicalBaseUrl`: (url, host).
++/// `ConvertTo-CanonicalBaseUrl`: (url, host). A hand-written reading - the authority ends only at
++/// `/`, `?` or `#`, and the host follows its last `@` - whose URL is part of a thread's lineage
++/// identity, so its output never changes. (F02-1) It is not how a CLI reads a URL (WHATWG reads a
++/// backslash as `/` and drops a tab or a newline), so its host is used only where
++/// [`agreed_host`] confirms it.
+ pub fn canonical_base_url(url: &str) -> (String, String) {
+     let u = url.trim();
+     let re = Regex::new(r"^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)(.*)$").unwrap();
+@@ -981,6 +985,31 @@ pub fn canonical_base_url(url: &str) -> (String, String) {
+     (full.trim_end_matches('/').to_string(), host)
+ }
+ 
++/// (F02-1 of the qwen engine's diff review) The host of a base URL when the two readings of it
++/// agree: `url::Url` (WHATWG - how the Codex CLI, the reviewer CLIs and the http engine read a base
++/// URL, so the host they connect to) and [`canonical_base_url`] (the hand-written reading the
++/// lineage identity is built from). The host C3 checks (billing, plan, effort vocabulary, telemetry
++/// vendor), records and shows is only ever one both readings name. `Some(host)` -
++/// lower-case, without the port, `[...]` for an IPv6 literal - when `url::Url` parses the trimmed
++/// URL with a non-empty host and that host is `canonical_base_url`'s host byte for byte; `None`
++/// when the URL does not parse, has no host, or the readings name two hosts (a backslash before an
++/// `@`, a tab or a newline inside the authority, a %-escaped, non-ASCII or non-canonical IPv4/IPv6
++/// host). Every caller treats `None` as "refused": the URL is never used with a host C3 cannot
++/// vouch for, and it is never echoed.
++pub fn agreed_host(url: &str) -> Option<String> {
++    let parsed = url::Url::parse(url.trim()).ok()?;
++    let host = parsed
++        .host_str()
++        .filter(|h| !h.is_empty())?
++        .to_ascii_lowercase();
++    let (_, canonical) = canonical_base_url(url);
++    (host == canonical).then_some(host)
++}
++
++/// (F02-1) Why a base URL [`agreed_host`] refuses is not usable, after the name of what holds it
++/// (`base_url`, `OPENAI_BASE_URL`); the value is never shown.
++pub const BASE_URL_SPLIT_WHY: &str = "is not read the same way by C3 and by a URL parser, so the host C3 would check and show may not be the host the request goes to (the value is not shown); write it as a plain http(s)://host[:port]/path";
++
+ /// The pieces of a usable provider table's endpoint identity (`Get-ProviderEndpoint`).
+ pub struct ProviderEndpoint {
+     pub compat: String,
+@@ -1068,6 +1097,14 @@ pub fn provider_endpoint(
+         r.error = format!("{table_name} in {where_} is not usable - {}", wa.reason);
+         return r;
+     }
++    // (F02-1) Codex reads the base URL with a URL parser: a URL on whose host that parser and the
++    // canonical reading disagree is unusable (fail-closed), so the identity, the effort vocabulary
++    // and `c3 providers` never name a host the requests do not go to. No base_url at all (Codex's
++    // default) stays as it was.
++    if !bu.value.trim().is_empty() && agreed_host(&bu.value).is_none() {
++        r.error = format!("{table_name} in {where_} is not usable - base_url {BASE_URL_SPLIT_WHY}");
++        return r;
++    }
+     let (curl, chost) = canonical_base_url(&bu.value);
+     let mut wire = "default".to_string();
+     let mut wire_label = "(default)".to_string();
+diff --git a/crates/c3-core/src/lineage.rs b/crates/c3-core/src/lineage.rs
+index 9a884a9b..35a38efc 100644
+--- a/crates/c3-core/src/lineage.rs
++++ b/crates/c3-core/src/lineage.rs
+@@ -907,6 +907,17 @@ pub fn resolve_reviewer_identity_auth(q: &ReviewerIdentityQuery) -> ReviewerIden
+         };
+         if !set_problem.is_empty() {
+             err = format!("the providers in {where_} could not be established, so {table_name} may be declared there - {set_problem}");
++        } else if name == "openai"
++            && !pt_found
++            && !openai_base_url.trim().is_empty()
++            && config::agreed_host(openai_base_url).is_none()
++        {
++            // (F02-1) Codex reads OPENAI_BASE_URL with a URL parser: a value on whose host that
++            // parser and the canonical reading disagree makes the built-in provider unusable
++            err = format!(
++                "the built-in provider openai is not usable - OPENAI_BASE_URL {}",
++                config::BASE_URL_SPLIT_WHY
++            );
+         } else if name == "openai" && !pt_found {
+             compat = "cc-provider-v1|builtin:openai".into();
+             id.host = "builtin:openai".into();
+diff --git a/crates/c3-core/src/roster.rs b/crates/c3-core/src/roster.rs
+index 8a78b1a8..ee8693a5 100644
+--- a/crates/c3-core/src/roster.rs
++++ b/crates/c3-core/src/roster.rs
+@@ -1848,6 +1848,9 @@ mod tests {
+             (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"sonnet","auth":"api-key","endpoint":{"base_url":"https://a.example/v","env_key":"ABC"}}]}"##, "entry 1: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine claude, auth api-key)"),
+             (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"FABLE","auth":"endpoint","endpoint":{"base_url":"https://a.example/v","env_key":"ABC"}}]}"##, "entry 1: the claude model 'FABLE' is an Anthropic model id, which the endpoint route cannot carry"),
+             (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://user:SECRETPW@api.z.ai/x","env_key":"ABC"}}]}"##, "entry 1: endpoint.base_url must be an absolute https URL without credentials, query or fragment"),
++            // (F02-1) the URL parser reads SECRETPW.example, the lineage reading api.z.ai
++            (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://SECRETPW.example\\@api.z.ai/x","env_key":"ABC"}}]}"##, "entry 1: endpoint.base_url must be an absolute https URL without credentials, query or fragment"),
++            (r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{"base_url":"https://SECRETPW.example\\@token-plan-ams.xiaomimimo.com/v1","env_key":"ABC"}}]}"##, "entry 1: endpoint.base_url must be an absolute https URL without credentials, query or fragment"),
+             (r##"{"roster_version":1,"reviewers":[{"provider":"ZAI","model":"glm-5.3","plan":"zai"},{"provider":"ZAI","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://api.z.ai/api/anthropic","env_key":"ABC"},"plan":"zai"}]}"##, "entries 1 and 2 use the provider label 'ZAI' with two engines (codex, claude); a label names one engine"),
+         ];
+         for (json, want) in cases {
+diff --git a/crates/c3-core/tests/fixtures/endpoint_hosts_node_normalises.tsv b/crates/c3-core/tests/fixtures/endpoint_hosts_node_normalises.tsv
+new file mode 100644
+index 00000000..2717a066
+--- /dev/null
++++ b/crates/c3-core/tests/fixtures/endpoint_hosts_node_normalises.tsv
+@@ -0,0 +1,2011 @@
++0	0.0.0.0
++0.0	0.0.0.0
++0.0.1	0.0.0.1
++0.0.1.0x10	0.0.1.16
++0.0.0x1	0.0.0.1
++0.0.0x1.1	0.0.1.1
++0.0.0x1.0	0.0.1.0
++0.0.0x1.0x10	0.0.1.16
++0.0.0	0.0.0.0
++0.0.0.0x10	0.0.0.16
++0.0.255	0.0.0.255
++0.0.255.0x10	0.0.255.16
++0.1	0.0.0.1
++0.1.1	0.1.0.1
++0.1.1.0x10	0.1.1.16
++0.1.0x1	0.1.0.1
++0.1.0x1.1	0.1.1.1
++0.1.0x1.0	0.1.1.0
++0.1.0x1.0x10	0.1.1.16
++0.1.0	0.1.0.0
++0.1.0.0x10	0.1.0.16
++0.1.255	0.1.0.255
++0.1.255.0x10	0.1.255.16
++0.01	0.0.0.1
++0.01.1	0.1.0.1
++0.01.1.1	0.1.1.1
++0.01.1.0	0.1.1.0
++0.01.1.0x10	0.1.1.16
++0.01.0x1	0.1.0.1
++0.01.0x1.1	0.1.1.1
++0.01.0x1.0	0.1.1.0
++0.01.0x1.0x10	0.1.1.16
++0.01.0	0.1.0.0
++0.01.0.1	0.1.0.1
++0.01.0.0	0.1.0.0
++0.01.0.0x10	0.1.0.16
++0.01.255	0.1.0.255
++0.01.255.1	0.1.255.1
++0.01.255.0	0.1.255.0
++0.01.255.0x10	0.1.255.16
++0.0x1	0.0.0.1
++0.0x1.1	0.1.0.1
++0.0x1.1.1	0.1.1.1
++0.0x1.1.0	0.1.1.0
++0.0x1.1.0x10	0.1.1.16
++0.0x1.0x1	0.1.0.1
++0.0x1.0x1.1	0.1.1.1
++0.0x1.0x1.0	0.1.1.0
++0.0x1.0x1.0x10	0.1.1.16
++0.0x1.0	0.1.0.0
++0.0x1.0.1	0.1.0.1
++0.0x1.0.0	0.1.0.0
++0.0x1.0.0x10	0.1.0.16
++0.0x1.255	0.1.0.255
++0.0x1.255.1	0.1.255.1
++0.0x1.255.0	0.1.255.0
++0.0x1.255.0x10	0.1.255.16
++0.0X7f	0.0.0.127
++0.0X7f.1	0.127.0.1
++0.0X7f.1.1	0.127.1.1
++0.0X7f.1.0	0.127.1.0
++0.0X7f.1.0x10	0.127.1.16
++0.0X7f.0x1	0.127.0.1
++0.0X7f.0x1.1	0.127.1.1
++0.0X7f.0x1.0	0.127.1.0
++0.0X7f.0x1.0x10	0.127.1.16
++0.0X7f.0	0.127.0.0
++0.0X7f.0.1	0.127.0.1
++0.0X7f.0.0	0.127.0.0
++0.0X7f.0.0x10	0.127.0.16
++0.0X7f.255	0.127.0.255
++0.0X7f.255.1	0.127.255.1
++0.0X7f.255.0	0.127.255.0
++0.0X7f.255.0x10	0.127.255.16
++0.0x	0.0.0.0
++0.0x.1	0.0.0.1
++0.0x.1.1	0.0.1.1
++0.0x.1.0	0.0.1.0
++0.0x.1.0x10	0.0.1.16
++0.0x.0x1	0.0.0.1
++0.0x.0x1.1	0.0.1.1
++0.0x.0x1.0	0.0.1.0
++0.0x.0x1.0x10	0.0.1.16
++0.0x.0	0.0.0.0
++0.0x.0.1	0.0.0.1
++0.0x.0.0	0.0.0.0
++0.0x.0.0x10	0.0.0.16
++0.0x.255	0.0.0.255
++0.0x.255.1	0.0.255.1
++0.0x.255.0	0.0.255.0
++0.0x.255.0x10	0.0.255.16
++0.127	0.0.0.127
++0.127.1	0.127.0.1
++0.127.1.0x10	0.127.1.16
++0.127.0x1	0.127.0.1
++0.127.0x1.1	0.127.1.1
++0.127.0x1.0	0.127.1.0
++0.127.0x1.0x10	0.127.1.16
++0.127.0	0.127.0.0
++0.127.0.0x10	0.127.0.16
++0.127.255	0.127.0.255
++0.127.255.0x10	0.127.255.16
++0.255	0.0.0.255
++0.255.1	0.255.0.1
++0.255.1.0x10	0.255.1.16
++0.255.0x1	0.255.0.1
++0.255.0x1.1	0.255.1.1
++0.255.0x1.0	0.255.1.0
++0.255.0x1.0x10	0.255.1.16
++0.255.0	0.255.0.0
++0.255.0.0x10	0.255.0.16
++0.255.255	0.255.0.255
++0.255.255.0x10	0.255.255.16
++0.256	0.0.1.0
++0.999	0.0.3.231
++0.0x7F	0.0.0.127
++0.0x7F.1	0.127.0.1
++0.0x7F.1.1	0.127.1.1
++0.0x7F.1.0	0.127.1.0
++0.0x7F.1.0x10	0.127.1.16
++0.0x7F.0x1	0.127.0.1
++0.0x7F.0x1.1	0.127.1.1
++0.0x7F.0x1.0	0.127.1.0
++0.0x7F.0x1.0x10	0.127.1.16
++0.0x7F.0	0.127.0.0
++0.0x7F.0.1	0.127.0.1
++0.0x7F.0.0	0.127.0.0
++0.0x7F.0.0x10	0.127.0.16
++0.0x7F.255	0.127.0.255
++0.0x7F.255.1	0.127.255.1
++0.0x7F.255.0	0.127.255.0
++0.0x7F.255.0x10	0.127.255.16
++0.00	0.0.0.0
++0.00.1	0.0.0.1
++0.00.1.1	0.0.1.1
++0.00.1.0	0.0.1.0
++0.00.1.0x10	0.0.1.16
++0.00.0x1	0.0.0.1
++0.00.0x1.1	0.0.1.1
++0.00.0x1.0	0.0.1.0
++0.00.0x1.0x10	0.0.1.16
++0.00.0	0.0.0.0
++0.00.0.1	0.0.0.1
++0.00.0.0	0.0.0.0
++0.00.0.0x10	0.0.0.16
++0.00.255	0.0.0.255
++0.00.255.1	0.0.255.1
++0.00.255.0	0.0.255.0
++0.00.255.0x10	0.0.255.16
++0.0177	0.0.0.127
++0.0177.1	0.127.0.1
++0.0177.1.1	0.127.1.1
++0.0177.1.0	0.127.1.0
++0.0177.1.0x10	0.127.1.16
++0.0177.0x1	0.127.0.1
++0.0177.0x1.1	0.127.1.1
++0.0177.0x1.0	0.127.1.0
++0.0177.0x1.0x10	0.127.1.16
++0.0177.0	0.127.0.0
++0.0177.0.1	0.127.0.1
++0.0177.0.0	0.127.0.0
++0.0177.0.0x10	0.127.0.16
++0.0177.255	0.127.0.255
++0.0177.255.1	0.127.255.1
++0.0177.255.0	0.127.255.0
++0.0177.255.0x10	0.127.255.16
++1	0.0.0.1
++1.0	1.0.0.0
++1.0.1	1.0.0.1
++1.0.1.0x10	1.0.1.16
++1.0.0x1	1.0.0.1
++1.0.0x1.1	1.0.1.1
++1.0.0x1.0	1.0.1.0
++1.0.0x1.0x10	1.0.1.16
++1.0.0	1.0.0.0
++1.0.0.0x10	1.0.0.16
++1.0.255	1.0.0.255
++1.0.255.0x10	1.0.255.16
++1.1	1.0.0.1
++1.1.1	1.1.0.1
++1.1.1.0x10	1.1.1.16
++1.1.0x1	1.1.0.1
++1.1.0x1.1	1.1.1.1
++1.1.0x1.0	1.1.1.0
++1.1.0x1.0x10	1.1.1.16
++1.1.0	1.1.0.0
++1.1.0.0x10	1.1.0.16
++1.1.255	1.1.0.255
++1.1.255.0x10	1.1.255.16
++1.01	1.0.0.1
++1.01.1	1.1.0.1
++1.01.1.1	1.1.1.1
++1.01.1.0	1.1.1.0
++1.01.1.0x10	1.1.1.16
++1.01.0x1	1.1.0.1
++1.01.0x1.1	1.1.1.1
++1.01.0x1.0	1.1.1.0
++1.01.0x1.0x10	1.1.1.16
++1.01.0	1.1.0.0
++1.01.0.1	1.1.0.1
++1.01.0.0	1.1.0.0
++1.01.0.0x10	1.1.0.16
++1.01.255	1.1.0.255
++1.01.255.1	1.1.255.1
++1.01.255.0	1.1.255.0
++1.01.255.0x10	1.1.255.16
++1.0x1	1.0.0.1
++1.0x1.1	1.1.0.1
++1.0x1.1.1	1.1.1.1
++1.0x1.1.0	1.1.1.0
++1.0x1.1.0x10	1.1.1.16
++1.0x1.0x1	1.1.0.1
++1.0x1.0x1.1	1.1.1.1
++1.0x1.0x1.0	1.1.1.0
++1.0x1.0x1.0x10	1.1.1.16
++1.0x1.0	1.1.0.0
++1.0x1.0.1	1.1.0.1
++1.0x1.0.0	1.1.0.0
++1.0x1.0.0x10	1.1.0.16
++1.0x1.255	1.1.0.255
++1.0x1.255.1	1.1.255.1
++1.0x1.255.0	1.1.255.0
++1.0x1.255.0x10	1.1.255.16
++1.0X7f	1.0.0.127
++1.0X7f.1	1.127.0.1
++1.0X7f.1.1	1.127.1.1
++1.0X7f.1.0	1.127.1.0
++1.0X7f.1.0x10	1.127.1.16
++1.0X7f.0x1	1.127.0.1
++1.0X7f.0x1.1	1.127.1.1
++1.0X7f.0x1.0	1.127.1.0
++1.0X7f.0x1.0x10	1.127.1.16
++1.0X7f.0	1.127.0.0
++1.0X7f.0.1	1.127.0.1
++1.0X7f.0.0	1.127.0.0
++1.0X7f.0.0x10	1.127.0.16
++1.0X7f.255	1.127.0.255
++1.0X7f.255.1	1.127.255.1
++1.0X7f.255.0	1.127.255.0
++1.0X7f.255.0x10	1.127.255.16
++1.0x	1.0.0.0
++1.0x.1	1.0.0.1
++1.0x.1.1	1.0.1.1
++1.0x.1.0	1.0.1.0
++1.0x.1.0x10	1.0.1.16
++1.0x.0x1	1.0.0.1
++1.0x.0x1.1	1.0.1.1
++1.0x.0x1.0	1.0.1.0
++1.0x.0x1.0x10	1.0.1.16
++1.0x.0	1.0.0.0
++1.0x.0.1	1.0.0.1
++1.0x.0.0	1.0.0.0
++1.0x.0.0x10	1.0.0.16
++1.0x.255	1.0.0.255
++1.0x.255.1	1.0.255.1
++1.0x.255.0	1.0.255.0
++1.0x.255.0x10	1.0.255.16
++1.127	1.0.0.127
++1.127.1	1.127.0.1
++1.127.1.0x10	1.127.1.16
++1.127.0x1	1.127.0.1
++1.127.0x1.1	1.127.1.1
++1.127.0x1.0	1.127.1.0
++1.127.0x1.0x10	1.127.1.16
++1.127.0	1.127.0.0
++1.127.0.0x10	1.127.0.16
++1.127.255	1.127.0.255
++1.127.255.0x10	1.127.255.16
++1.255	1.0.0.255
++1.255.1	1.255.0.1
++1.255.1.0x10	1.255.1.16
++1.255.0x1	1.255.0.1
++1.255.0x1.1	1.255.1.1
++1.255.0x1.0	1.255.1.0
++1.255.0x1.0x10	1.255.1.16
++1.255.0	1.255.0.0
++1.255.0.0x10	1.255.0.16
++1.255.255	1.255.0.255
++1.255.255.0x10	1.255.255.16
++1.256	1.0.1.0
++1.999	1.0.3.231
++1.0x7F	1.0.0.127
++1.0x7F.1	1.127.0.1
++1.0x7F.1.1	1.127.1.1
++1.0x7F.1.0	1.127.1.0
++1.0x7F.1.0x10	1.127.1.16
++1.0x7F.0x1	1.127.0.1
++1.0x7F.0x1.1	1.127.1.1
++1.0x7F.0x1.0	1.127.1.0
++1.0x7F.0x1.0x10	1.127.1.16
++1.0x7F.0	1.127.0.0
++1.0x7F.0.1	1.127.0.1
++1.0x7F.0.0	1.127.0.0
++1.0x7F.0.0x10	1.127.0.16
++1.0x7F.255	1.127.0.255
++1.0x7F.255.1	1.127.255.1
++1.0x7F.255.0	1.127.255.0
++1.0x7F.255.0x10	1.127.255.16
++1.00	1.0.0.0
++1.00.1	1.0.0.1
++1.00.1.1	1.0.1.1
++1.00.1.0	1.0.1.0
++1.00.1.0x10	1.0.1.16
++1.00.0x1	1.0.0.1
++1.00.0x1.1	1.0.1.1
++1.00.0x1.0	1.0.1.0
++1.00.0x1.0x10	1.0.1.16
++1.00.0	1.0.0.0
++1.00.0.1	1.0.0.1
++1.00.0.0	1.0.0.0
++1.00.0.0x10	1.0.0.16
++1.00.255	1.0.0.255
++1.00.255.1	1.0.255.1
++1.00.255.0	1.0.255.0
++1.00.255.0x10	1.0.255.16
++1.0177	1.0.0.127
++1.0177.1	1.127.0.1
++1.0177.1.1	1.127.1.1
++1.0177.1.0	1.127.1.0
++1.0177.1.0x10	1.127.1.16
++1.0177.0x1	1.127.0.1
++1.0177.0x1.1	1.127.1.1
++1.0177.0x1.0	1.127.1.0
++1.0177.0x1.0x10	1.127.1.16
++1.0177.0	1.127.0.0
++1.0177.0.1	1.127.0.1
++1.0177.0.0	1.127.0.0
++1.0177.0.0x10	1.127.0.16
++1.0177.255	1.127.0.255
++1.0177.255.1	1.127.255.1
++1.0177.255.0	1.127.255.0
++1.0177.255.0x10	1.127.255.16
++01	0.0.0.1
++01.0	1.0.0.0
++01.0.1	1.0.0.1
++01.0.1.1	1.0.1.1
++01.0.1.0	1.0.1.0
++01.0.1.0x10	1.0.1.16
++01.0.0x1	1.0.0.1
++01.0.0x1.1	1.0.1.1
++01.0.0x1.0	1.0.1.0
++01.0.0x1.0x10	1.0.1.16
++01.0.0	1.0.0.0
++01.0.0.1	1.0.0.1
++01.0.0.0	1.0.0.0
++01.0.0.0x10	1.0.0.16
++01.0.255	1.0.0.255
++01.0.255.1	1.0.255.1
++01.0.255.0	1.0.255.0
++01.0.255.0x10	1.0.255.16
++01.1	1.0.0.1
++01.1.1	1.1.0.1
++01.1.1.1	1.1.1.1
++01.1.1.0	1.1.1.0
++01.1.1.0x10	1.1.1.16
++01.1.0x1	1.1.0.1
++01.1.0x1.1	1.1.1.1
++01.1.0x1.0	1.1.1.0
++01.1.0x1.0x10	1.1.1.16
++01.1.0	1.1.0.0
++01.1.0.1	1.1.0.1
++01.1.0.0	1.1.0.0
++01.1.0.0x10	1.1.0.16
++01.1.255	1.1.0.255
++01.1.255.1	1.1.255.1
++01.1.255.0	1.1.255.0
++01.1.255.0x10	1.1.255.16
++01.01	1.0.0.1
++01.01.1	1.1.0.1
++01.01.1.1	1.1.1.1
++01.01.1.0	1.1.1.0
++01.01.1.0x10	1.1.1.16
++01.01.0x1	1.1.0.1
++01.01.0x1.1	1.1.1.1
++01.01.0x1.0	1.1.1.0
++01.01.0x1.0x10	1.1.1.16
++01.01.0	1.1.0.0
++01.01.0.1	1.1.0.1
++01.01.0.0	1.1.0.0
++01.01.0.0x10	1.1.0.16
++01.01.255	1.1.0.255
++01.01.255.1	1.1.255.1
++01.01.255.0	1.1.255.0
++01.01.255.0x10	1.1.255.16
++01.0x1	1.0.0.1
++01.0x1.1	1.1.0.1
++01.0x1.1.1	1.1.1.1
++01.0x1.1.0	1.1.1.0
++01.0x1.1.0x10	1.1.1.16
++01.0x1.0x1	1.1.0.1
++01.0x1.0x1.1	1.1.1.1
++01.0x1.0x1.0	1.1.1.0
++01.0x1.0x1.0x10	1.1.1.16
++01.0x1.0	1.1.0.0
++01.0x1.0.1	1.1.0.1
++01.0x1.0.0	1.1.0.0
++01.0x1.0.0x10	1.1.0.16
++01.0x1.255	1.1.0.255
++01.0x1.255.1	1.1.255.1
++01.0x1.255.0	1.1.255.0
++01.0x1.255.0x10	1.1.255.16
++01.0X7f	1.0.0.127
++01.0X7f.1	1.127.0.1
++01.0X7f.1.1	1.127.1.1
++01.0X7f.1.0	1.127.1.0
++01.0X7f.1.0x10	1.127.1.16
++01.0X7f.0x1	1.127.0.1
++01.0X7f.0x1.1	1.127.1.1
++01.0X7f.0x1.0	1.127.1.0
++01.0X7f.0x1.0x10	1.127.1.16
++01.0X7f.0	1.127.0.0
++01.0X7f.0.1	1.127.0.1
++01.0X7f.0.0	1.127.0.0
++01.0X7f.0.0x10	1.127.0.16
++01.0X7f.255	1.127.0.255
++01.0X7f.255.1	1.127.255.1
++01.0X7f.255.0	1.127.255.0
++01.0X7f.255.0x10	1.127.255.16
++01.0x	1.0.0.0
++01.0x.1	1.0.0.1
++01.0x.1.1	1.0.1.1
++01.0x.1.0	1.0.1.0
++01.0x.1.0x10	1.0.1.16
++01.0x.0x1	1.0.0.1
++01.0x.0x1.1	1.0.1.1
++01.0x.0x1.0	1.0.1.0
++01.0x.0x1.0x10	1.0.1.16
++01.0x.0	1.0.0.0
++01.0x.0.1	1.0.0.1
++01.0x.0.0	1.0.0.0
++01.0x.0.0x10	1.0.0.16
++01.0x.255	1.0.0.255
++01.0x.255.1	1.0.255.1
++01.0x.255.0	1.0.255.0
++01.0x.255.0x10	1.0.255.16
++01.127	1.0.0.127
++01.127.1	1.127.0.1
++01.127.1.1	1.127.1.1
++01.127.1.0	1.127.1.0
++01.127.1.0x10	1.127.1.16
++01.127.0x1	1.127.0.1
++01.127.0x1.1	1.127.1.1
++01.127.0x1.0	1.127.1.0
++01.127.0x1.0x10	1.127.1.16
++01.127.0	1.127.0.0
++01.127.0.1	1.127.0.1
++01.127.0.0	1.127.0.0
++01.127.0.0x10	1.127.0.16
++01.127.255	1.127.0.255
++01.127.255.1	1.127.255.1
++01.127.255.0	1.127.255.0
++01.127.255.0x10	1.127.255.16
++01.255	1.0.0.255
++01.255.1	1.255.0.1
++01.255.1.1	1.255.1.1
++01.255.1.0	1.255.1.0
++01.255.1.0x10	1.255.1.16
++01.255.0x1	1.255.0.1
++01.255.0x1.1	1.255.1.1
++01.255.0x1.0	1.255.1.0
++01.255.0x1.0x10	1.255.1.16
++01.255.0	1.255.0.0
++01.255.0.1	1.255.0.1
++01.255.0.0	1.255.0.0
++01.255.0.0x10	1.255.0.16
++01.255.255	1.255.0.255
++01.255.255.1	1.255.255.1
++01.255.255.0	1.255.255.0
++01.255.255.0x10	1.255.255.16
++01.256	1.0.1.0
++01.999	1.0.3.231
++01.0x7F	1.0.0.127
++01.0x7F.1	1.127.0.1
++01.0x7F.1.1	1.127.1.1
++01.0x7F.1.0	1.127.1.0
++01.0x7F.1.0x10	1.127.1.16
++01.0x7F.0x1	1.127.0.1
++01.0x7F.0x1.1	1.127.1.1
++01.0x7F.0x1.0	1.127.1.0
++01.0x7F.0x1.0x10	1.127.1.16
++01.0x7F.0	1.127.0.0
++01.0x7F.0.1	1.127.0.1
++01.0x7F.0.0	1.127.0.0
++01.0x7F.0.0x10	1.127.0.16
++01.0x7F.255	1.127.0.255
++01.0x7F.255.1	1.127.255.1
++01.0x7F.255.0	1.127.255.0
++01.0x7F.255.0x10	1.127.255.16
++01.00	1.0.0.0
++01.00.1	1.0.0.1
++01.00.1.1	1.0.1.1
++01.00.1.0	1.0.1.0
++01.00.1.0x10	1.0.1.16
++01.00.0x1	1.0.0.1
++01.00.0x1.1	1.0.1.1
++01.00.0x1.0	1.0.1.0
++01.00.0x1.0x10	1.0.1.16
++01.00.0	1.0.0.0
++01.00.0.1	1.0.0.1
++01.00.0.0	1.0.0.0
++01.00.0.0x10	1.0.0.16
++01.00.255	1.0.0.255
++01.00.255.1	1.0.255.1
++01.00.255.0	1.0.255.0
++01.00.255.0x10	1.0.255.16
++01.0177	1.0.0.127
++01.0177.1	1.127.0.1
++01.0177.1.1	1.127.1.1
++01.0177.1.0	1.127.1.0
++01.0177.1.0x10	1.127.1.16
++01.0177.0x1	1.127.0.1
++01.0177.0x1.1	1.127.1.1
++01.0177.0x1.0	1.127.1.0
++01.0177.0x1.0x10	1.127.1.16
++01.0177.0	1.127.0.0
++01.0177.0.1	1.127.0.1
++01.0177.0.0	1.127.0.0
++01.0177.0.0x10	1.127.0.16
++01.0177.255	1.127.0.255
++01.0177.255.1	1.127.255.1
++01.0177.255.0	1.127.255.0
++01.0177.255.0x10	1.127.255.16
++0x1	0.0.0.1
++0x1.0	1.0.0.0
++0x1.0.1	1.0.0.1
++0x1.0.1.1	1.0.1.1
++0x1.0.1.0	1.0.1.0
++0x1.0.1.0x10	1.0.1.16
++0x1.0.0x1	1.0.0.1
++0x1.0.0x1.1	1.0.1.1
++0x1.0.0x1.0	1.0.1.0
++0x1.0.0x1.0x10	1.0.1.16
++0x1.0.0	1.0.0.0
++0x1.0.0.1	1.0.0.1
++0x1.0.0.0	1.0.0.0
++0x1.0.0.0x10	1.0.0.16
++0x1.0.255	1.0.0.255
++0x1.0.255.1	1.0.255.1
++0x1.0.255.0	1.0.255.0
++0x1.0.255.0x10	1.0.255.16
++0x1.1	1.0.0.1
++0x1.1.1	1.1.0.1
++0x1.1.1.1	1.1.1.1
++0x1.1.1.0	1.1.1.0
++0x1.1.1.0x10	1.1.1.16
++0x1.1.0x1	1.1.0.1
++0x1.1.0x1.1	1.1.1.1
++0x1.1.0x1.0	1.1.1.0
++0x1.1.0x1.0x10	1.1.1.16
++0x1.1.0	1.1.0.0
++0x1.1.0.1	1.1.0.1
++0x1.1.0.0	1.1.0.0
++0x1.1.0.0x10	1.1.0.16
++0x1.1.255	1.1.0.255
++0x1.1.255.1	1.1.255.1
++0x1.1.255.0	1.1.255.0
++0x1.1.255.0x10	1.1.255.16
++0x1.01	1.0.0.1
++0x1.01.1	1.1.0.1
++0x1.01.1.1	1.1.1.1
++0x1.01.1.0	1.1.1.0
++0x1.01.1.0x10	1.1.1.16
++0x1.01.0x1	1.1.0.1
++0x1.01.0x1.1	1.1.1.1
++0x1.01.0x1.0	1.1.1.0
++0x1.01.0x1.0x10	1.1.1.16
++0x1.01.0	1.1.0.0
++0x1.01.0.1	1.1.0.1
++0x1.01.0.0	1.1.0.0
++0x1.01.0.0x10	1.1.0.16
++0x1.01.255	1.1.0.255
++0x1.01.255.1	1.1.255.1
++0x1.01.255.0	1.1.255.0
++0x1.01.255.0x10	1.1.255.16
++0x1.0x1	1.0.0.1
++0x1.0x1.1	1.1.0.1
++0x1.0x1.1.1	1.1.1.1
++0x1.0x1.1.0	1.1.1.0
++0x1.0x1.1.0x10	1.1.1.16
++0x1.0x1.0x1	1.1.0.1
++0x1.0x1.0x1.1	1.1.1.1
++0x1.0x1.0x1.0	1.1.1.0
++0x1.0x1.0x1.0x10	1.1.1.16
++0x1.0x1.0	1.1.0.0
++0x1.0x1.0.1	1.1.0.1
++0x1.0x1.0.0	1.1.0.0
++0x1.0x1.0.0x10	1.1.0.16
++0x1.0x1.255	1.1.0.255
++0x1.0x1.255.1	1.1.255.1
++0x1.0x1.255.0	1.1.255.0
++0x1.0x1.255.0x10	1.1.255.16
++0x1.0X7f	1.0.0.127
++0x1.0X7f.1	1.127.0.1
++0x1.0X7f.1.1	1.127.1.1
++0x1.0X7f.1.0	1.127.1.0
++0x1.0X7f.1.0x10	1.127.1.16
++0x1.0X7f.0x1	1.127.0.1
++0x1.0X7f.0x1.1	1.127.1.1
++0x1.0X7f.0x1.0	1.127.1.0
++0x1.0X7f.0x1.0x10	1.127.1.16
++0x1.0X7f.0	1.127.0.0
++0x1.0X7f.0.1	1.127.0.1
++0x1.0X7f.0.0	1.127.0.0
++0x1.0X7f.0.0x10	1.127.0.16
++0x1.0X7f.255	1.127.0.255
++0x1.0X7f.255.1	1.127.255.1
++0x1.0X7f.255.0	1.127.255.0
++0x1.0X7f.255.0x10	1.127.255.16
++0x1.0x	1.0.0.0
++0x1.0x.1	1.0.0.1
++0x1.0x.1.1	1.0.1.1
++0x1.0x.1.0	1.0.1.0
++0x1.0x.1.0x10	1.0.1.16
++0x1.0x.0x1	1.0.0.1
++0x1.0x.0x1.1	1.0.1.1
++0x1.0x.0x1.0	1.0.1.0
++0x1.0x.0x1.0x10	1.0.1.16
++0x1.0x.0	1.0.0.0
++0x1.0x.0.1	1.0.0.1
++0x1.0x.0.0	1.0.0.0
++0x1.0x.0.0x10	1.0.0.16
++0x1.0x.255	1.0.0.255
++0x1.0x.255.1	1.0.255.1
++0x1.0x.255.0	1.0.255.0
++0x1.0x.255.0x10	1.0.255.16
++0x1.127	1.0.0.127
++0x1.127.1	1.127.0.1
++0x1.127.1.1	1.127.1.1
++0x1.127.1.0	1.127.1.0
++0x1.127.1.0x10	1.127.1.16
++0x1.127.0x1	1.127.0.1
++0x1.127.0x1.1	1.127.1.1
++0x1.127.0x1.0	1.127.1.0
++0x1.127.0x1.0x10	1.127.1.16
++0x1.127.0	1.127.0.0
++0x1.127.0.1	1.127.0.1
++0x1.127.0.0	1.127.0.0
++0x1.127.0.0x10	1.127.0.16
++0x1.127.255	1.127.0.255
++0x1.127.255.1	1.127.255.1
++0x1.127.255.0	1.127.255.0
++0x1.127.255.0x10	1.127.255.16
++0x1.255	1.0.0.255
++0x1.255.1	1.255.0.1
++0x1.255.1.1	1.255.1.1
++0x1.255.1.0	1.255.1.0
++0x1.255.1.0x10	1.255.1.16
++0x1.255.0x1	1.255.0.1
++0x1.255.0x1.1	1.255.1.1
++0x1.255.0x1.0	1.255.1.0
++0x1.255.0x1.0x10	1.255.1.16
++0x1.255.0	1.255.0.0
++0x1.255.0.1	1.255.0.1
++0x1.255.0.0	1.255.0.0
++0x1.255.0.0x10	1.255.0.16
++0x1.255.255	1.255.0.255
++0x1.255.255.1	1.255.255.1
++0x1.255.255.0	1.255.255.0
++0x1.255.255.0x10	1.255.255.16
++0x1.256	1.0.1.0
++0x1.999	1.0.3.231
++0x1.0x7F	1.0.0.127
++0x1.0x7F.1	1.127.0.1
++0x1.0x7F.1.1	1.127.1.1
++0x1.0x7F.1.0	1.127.1.0
++0x1.0x7F.1.0x10	1.127.1.16
++0x1.0x7F.0x1	1.127.0.1
++0x1.0x7F.0x1.1	1.127.1.1
++0x1.0x7F.0x1.0	1.127.1.0
++0x1.0x7F.0x1.0x10	1.127.1.16
++0x1.0x7F.0	1.127.0.0
++0x1.0x7F.0.1	1.127.0.1
++0x1.0x7F.0.0	1.127.0.0
++0x1.0x7F.0.0x10	1.127.0.16
++0x1.0x7F.255	1.127.0.255
++0x1.0x7F.255.1	1.127.255.1
++0x1.0x7F.255.0	1.127.255.0
++0x1.0x7F.255.0x10	1.127.255.16
++0x1.00	1.0.0.0
++0x1.00.1	1.0.0.1
++0x1.00.1.1	1.0.1.1
++0x1.00.1.0	1.0.1.0
++0x1.00.1.0x10	1.0.1.16
++0x1.00.0x1	1.0.0.1
++0x1.00.0x1.1	1.0.1.1
++0x1.00.0x1.0	1.0.1.0
++0x1.00.0x1.0x10	1.0.1.16
++0x1.00.0	1.0.0.0
++0x1.00.0.1	1.0.0.1
++0x1.00.0.0	1.0.0.0
++0x1.00.0.0x10	1.0.0.16
++0x1.00.255	1.0.0.255
++0x1.00.255.1	1.0.255.1
++0x1.00.255.0	1.0.255.0
++0x1.00.255.0x10	1.0.255.16
++0x1.0177	1.0.0.127
++0x1.0177.1	1.127.0.1
++0x1.0177.1.1	1.127.1.1
++0x1.0177.1.0	1.127.1.0
++0x1.0177.1.0x10	1.127.1.16
++0x1.0177.0x1	1.127.0.1
++0x1.0177.0x1.1	1.127.1.1
++0x1.0177.0x1.0	1.127.1.0
++0x1.0177.0x1.0x10	1.127.1.16
++0x1.0177.0	1.127.0.0
++0x1.0177.0.1	1.127.0.1
++0x1.0177.0.0	1.127.0.0
++0x1.0177.0.0x10	1.127.0.16
++0x1.0177.255	1.127.0.255
++0x1.0177.255.1	1.127.255.1
++0x1.0177.255.0	1.127.255.0
++0x1.0177.255.0x10	1.127.255.16
++0X7f	0.0.0.127
++0X7f.0	127.0.0.0
++0X7f.0.1	127.0.0.1
++0X7f.0.1.1	127.0.1.1
++0X7f.0.1.0	127.0.1.0
++0X7f.0.1.0x10	127.0.1.16
++0X7f.0.0x1	127.0.0.1
++0X7f.0.0x1.1	127.0.1.1
++0X7f.0.0x1.0	127.0.1.0
++0X7f.0.0x1.0x10	127.0.1.16
++0X7f.0.0	127.0.0.0
++0X7f.0.0.1	127.0.0.1
++0X7f.0.0.0	127.0.0.0
++0X7f.0.0.0x10	127.0.0.16
++0X7f.0.255	127.0.0.255
++0X7f.0.255.1	127.0.255.1
++0X7f.0.255.0	127.0.255.0
++0X7f.0.255.0x10	127.0.255.16
++0X7f.1	127.0.0.1
++0X7f.1.1	127.1.0.1
++0X7f.1.1.1	127.1.1.1
++0X7f.1.1.0	127.1.1.0
++0X7f.1.1.0x10	127.1.1.16
++0X7f.1.0x1	127.1.0.1
++0X7f.1.0x1.1	127.1.1.1
++0X7f.1.0x1.0	127.1.1.0
++0X7f.1.0x1.0x10	127.1.1.16
++0X7f.1.0	127.1.0.0
++0X7f.1.0.1	127.1.0.1
++0X7f.1.0.0	127.1.0.0
++0X7f.1.0.0x10	127.1.0.16
++0X7f.1.255	127.1.0.255
++0X7f.1.255.1	127.1.255.1
++0X7f.1.255.0	127.1.255.0
++0X7f.1.255.0x10	127.1.255.16
++0X7f.01	127.0.0.1
++0X7f.01.1	127.1.0.1
++0X7f.01.1.1	127.1.1.1
++0X7f.01.1.0	127.1.1.0
++0X7f.01.1.0x10	127.1.1.16
++0X7f.01.0x1	127.1.0.1
++0X7f.01.0x1.1	127.1.1.1
++0X7f.01.0x1.0	127.1.1.0
++0X7f.01.0x1.0x10	127.1.1.16
++0X7f.01.0	127.1.0.0
++0X7f.01.0.1	127.1.0.1
++0X7f.01.0.0	127.1.0.0
++0X7f.01.0.0x10	127.1.0.16
++0X7f.01.255	127.1.0.255
++0X7f.01.255.1	127.1.255.1
++0X7f.01.255.0	127.1.255.0
++0X7f.01.255.0x10	127.1.255.16
++0X7f.0x1	127.0.0.1
++0X7f.0x1.1	127.1.0.1
++0X7f.0x1.1.1	127.1.1.1
++0X7f.0x1.1.0	127.1.1.0
++0X7f.0x1.1.0x10	127.1.1.16
++0X7f.0x1.0x1	127.1.0.1
++0X7f.0x1.0x1.1	127.1.1.1
++0X7f.0x1.0x1.0	127.1.1.0
++0X7f.0x1.0x1.0x10	127.1.1.16
++0X7f.0x1.0	127.1.0.0
++0X7f.0x1.0.1	127.1.0.1
++0X7f.0x1.0.0	127.1.0.0
++0X7f.0x1.0.0x10	127.1.0.16
++0X7f.0x1.255	127.1.0.255
++0X7f.0x1.255.1	127.1.255.1
++0X7f.0x1.255.0	127.1.255.0
++0X7f.0x1.255.0x10	127.1.255.16
++0X7f.0X7f	127.0.0.127
++0X7f.0X7f.1	127.127.0.1
++0X7f.0X7f.1.1	127.127.1.1
++0X7f.0X7f.1.0	127.127.1.0
++0X7f.0X7f.1.0x10	127.127.1.16
++0X7f.0X7f.0x1	127.127.0.1
++0X7f.0X7f.0x1.1	127.127.1.1
++0X7f.0X7f.0x1.0	127.127.1.0
++0X7f.0X7f.0x1.0x10	127.127.1.16
++0X7f.0X7f.0	127.127.0.0
++0X7f.0X7f.0.1	127.127.0.1
++0X7f.0X7f.0.0	127.127.0.0
++0X7f.0X7f.0.0x10	127.127.0.16
++0X7f.0X7f.255	127.127.0.255
++0X7f.0X7f.255.1	127.127.255.1
++0X7f.0X7f.255.0	127.127.255.0
++0X7f.0X7f.255.0x10	127.127.255.16
++0X7f.0x	127.0.0.0
++0X7f.0x.1	127.0.0.1
++0X7f.0x.1.1	127.0.1.1
++0X7f.0x.1.0	127.0.1.0
++0X7f.0x.1.0x10	127.0.1.16
++0X7f.0x.0x1	127.0.0.1
++0X7f.0x.0x1.1	127.0.1.1
++0X7f.0x.0x1.0	127.0.1.0
++0X7f.0x.0x1.0x10	127.0.1.16
++0X7f.0x.0	127.0.0.0
++0X7f.0x.0.1	127.0.0.1
++0X7f.0x.0.0	127.0.0.0
++0X7f.0x.0.0x10	127.0.0.16
++0X7f.0x.255	127.0.0.255
++0X7f.0x.255.1	127.0.255.1
++0X7f.0x.255.0	127.0.255.0
++0X7f.0x.255.0x10	127.0.255.16
++0X7f.127	127.0.0.127
++0X7f.127.1	127.127.0.1
++0X7f.127.1.1	127.127.1.1
++0X7f.127.1.0	127.127.1.0
++0X7f.127.1.0x10	127.127.1.16
++0X7f.127.0x1	127.127.0.1
++0X7f.127.0x1.1	127.127.1.1
++0X7f.127.0x1.0	127.127.1.0
++0X7f.127.0x1.0x10	127.127.1.16
++0X7f.127.0	127.127.0.0
++0X7f.127.0.1	127.127.0.1
++0X7f.127.0.0	127.127.0.0
++0X7f.127.0.0x10	127.127.0.16
++0X7f.127.255	127.127.0.255
++0X7f.127.255.1	127.127.255.1
++0X7f.127.255.0	127.127.255.0
++0X7f.127.255.0x10	127.127.255.16
++0X7f.255	127.0.0.255
++0X7f.255.1	127.255.0.1
++0X7f.255.1.1	127.255.1.1
++0X7f.255.1.0	127.255.1.0
++0X7f.255.1.0x10	127.255.1.16
++0X7f.255.0x1	127.255.0.1
++0X7f.255.0x1.1	127.255.1.1
++0X7f.255.0x1.0	127.255.1.0
++0X7f.255.0x1.0x10	127.255.1.16
++0X7f.255.0	127.255.0.0
++0X7f.255.0.1	127.255.0.1
++0X7f.255.0.0	127.255.0.0
++0X7f.255.0.0x10	127.255.0.16
++0X7f.255.255	127.255.0.255
++0X7f.255.255.1	127.255.255.1
++0X7f.255.255.0	127.255.255.0
++0X7f.255.255.0x10	127.255.255.16
++0X7f.256	127.0.1.0
++0X7f.999	127.0.3.231
++0X7f.0x7F	127.0.0.127
++0X7f.0x7F.1	127.127.0.1
++0X7f.0x7F.1.1	127.127.1.1
++0X7f.0x7F.1.0	127.127.1.0
++0X7f.0x7F.1.0x10	127.127.1.16
++0X7f.0x7F.0x1	127.127.0.1
++0X7f.0x7F.0x1.1	127.127.1.1
++0X7f.0x7F.0x1.0	127.127.1.0
++0X7f.0x7F.0x1.0x10	127.127.1.16
++0X7f.0x7F.0	127.127.0.0
++0X7f.0x7F.0.1	127.127.0.1
++0X7f.0x7F.0.0	127.127.0.0
++0X7f.0x7F.0.0x10	127.127.0.16
++0X7f.0x7F.255	127.127.0.255
++0X7f.0x7F.255.1	127.127.255.1
++0X7f.0x7F.255.0	127.127.255.0
++0X7f.0x7F.255.0x10	127.127.255.16
++0X7f.00	127.0.0.0
++0X7f.00.1	127.0.0.1
++0X7f.00.1.1	127.0.1.1
++0X7f.00.1.0	127.0.1.0
++0X7f.00.1.0x10	127.0.1.16
++0X7f.00.0x1	127.0.0.1
++0X7f.00.0x1.1	127.0.1.1
++0X7f.00.0x1.0	127.0.1.0
++0X7f.00.0x1.0x10	127.0.1.16
++0X7f.00.0	127.0.0.0
++0X7f.00.0.1	127.0.0.1
++0X7f.00.0.0	127.0.0.0
++0X7f.00.0.0x10	127.0.0.16
++0X7f.00.255	127.0.0.255
++0X7f.00.255.1	127.0.255.1
++0X7f.00.255.0	127.0.255.0
++0X7f.00.255.0x10	127.0.255.16
++0X7f.0177	127.0.0.127
++0X7f.0177.1	127.127.0.1
++0X7f.0177.1.1	127.127.1.1
++0X7f.0177.1.0	127.127.1.0
++0X7f.0177.1.0x10	127.127.1.16
++0X7f.0177.0x1	127.127.0.1
++0X7f.0177.0x1.1	127.127.1.1
++0X7f.0177.0x1.0	127.127.1.0
++0X7f.0177.0x1.0x10	127.127.1.16
++0X7f.0177.0	127.127.0.0
++0X7f.0177.0.1	127.127.0.1
++0X7f.0177.0.0	127.127.0.0
++0X7f.0177.0.0x10	127.127.0.16
++0X7f.0177.255	127.127.0.255
++0X7f.0177.255.1	127.127.255.1
++0X7f.0177.255.0	127.127.255.0
++0X7f.0177.255.0x10	127.127.255.16
++0x	0.0.0.0
++0x.0	0.0.0.0
++0x.0.1	0.0.0.1
++0x.0.1.1	0.0.1.1
++0x.0.1.0	0.0.1.0
++0x.0.1.0x10	0.0.1.16
++0x.0.0x1	0.0.0.1
++0x.0.0x1.1	0.0.1.1
++0x.0.0x1.0	0.0.1.0
++0x.0.0x1.0x10	0.0.1.16
++0x.0.0	0.0.0.0
++0x.0.0.1	0.0.0.1
++0x.0.0.0	0.0.0.0
++0x.0.0.0x10	0.0.0.16
++0x.0.255	0.0.0.255
++0x.0.255.1	0.0.255.1
++0x.0.255.0	0.0.255.0
++0x.0.255.0x10	0.0.255.16
++0x.1	0.0.0.1
++0x.1.1	0.1.0.1
++0x.1.1.1	0.1.1.1
++0x.1.1.0	0.1.1.0
++0x.1.1.0x10	0.1.1.16
++0x.1.0x1	0.1.0.1
++0x.1.0x1.1	0.1.1.1
++0x.1.0x1.0	0.1.1.0
++0x.1.0x1.0x10	0.1.1.16
++0x.1.0	0.1.0.0
++0x.1.0.1	0.1.0.1
++0x.1.0.0	0.1.0.0
++0x.1.0.0x10	0.1.0.16
++0x.1.255	0.1.0.255
++0x.1.255.1	0.1.255.1
++0x.1.255.0	0.1.255.0
++0x.1.255.0x10	0.1.255.16
++0x.01	0.0.0.1
++0x.01.1	0.1.0.1
++0x.01.1.1	0.1.1.1
++0x.01.1.0	0.1.1.0
++0x.01.1.0x10	0.1.1.16
++0x.01.0x1	0.1.0.1
++0x.01.0x1.1	0.1.1.1
++0x.01.0x1.0	0.1.1.0
++0x.01.0x1.0x10	0.1.1.16
++0x.01.0	0.1.0.0
++0x.01.0.1	0.1.0.1
++0x.01.0.0	0.1.0.0
++0x.01.0.0x10	0.1.0.16
++0x.01.255	0.1.0.255
++0x.01.255.1	0.1.255.1
++0x.01.255.0	0.1.255.0
++0x.01.255.0x10	0.1.255.16
++0x.0x1	0.0.0.1
++0x.0x1.1	0.1.0.1
++0x.0x1.1.1	0.1.1.1
++0x.0x1.1.0	0.1.1.0
++0x.0x1.1.0x10	0.1.1.16
++0x.0x1.0x1	0.1.0.1
++0x.0x1.0x1.1	0.1.1.1
++0x.0x1.0x1.0	0.1.1.0
++0x.0x1.0x1.0x10	0.1.1.16
++0x.0x1.0	0.1.0.0
++0x.0x1.0.1	0.1.0.1
++0x.0x1.0.0	0.1.0.0
++0x.0x1.0.0x10	0.1.0.16
++0x.0x1.255	0.1.0.255
++0x.0x1.255.1	0.1.255.1
++0x.0x1.255.0	0.1.255.0
++0x.0x1.255.0x10	0.1.255.16
++0x.0X7f	0.0.0.127
++0x.0X7f.1	0.127.0.1
++0x.0X7f.1.1	0.127.1.1
++0x.0X7f.1.0	0.127.1.0
++0x.0X7f.1.0x10	0.127.1.16
++0x.0X7f.0x1	0.127.0.1
++0x.0X7f.0x1.1	0.127.1.1
++0x.0X7f.0x1.0	0.127.1.0
++0x.0X7f.0x1.0x10	0.127.1.16
++0x.0X7f.0	0.127.0.0
++0x.0X7f.0.1	0.127.0.1
++0x.0X7f.0.0	0.127.0.0
++0x.0X7f.0.0x10	0.127.0.16
++0x.0X7f.255	0.127.0.255
++0x.0X7f.255.1	0.127.255.1
++0x.0X7f.255.0	0.127.255.0
++0x.0X7f.255.0x10	0.127.255.16
++0x.0x	0.0.0.0
++0x.0x.1	0.0.0.1
++0x.0x.1.1	0.0.1.1
++0x.0x.1.0	0.0.1.0
++0x.0x.1.0x10	0.0.1.16
++0x.0x.0x1	0.0.0.1
++0x.0x.0x1.1	0.0.1.1
++0x.0x.0x1.0	0.0.1.0
++0x.0x.0x1.0x10	0.0.1.16
++0x.0x.0	0.0.0.0
++0x.0x.0.1	0.0.0.1
++0x.0x.0.0	0.0.0.0
++0x.0x.0.0x10	0.0.0.16
++0x.0x.255	0.0.0.255
++0x.0x.255.1	0.0.255.1
++0x.0x.255.0	0.0.255.0
++0x.0x.255.0x10	0.0.255.16
++0x.127	0.0.0.127
++0x.127.1	0.127.0.1
++0x.127.1.1	0.127.1.1
++0x.127.1.0	0.127.1.0
++0x.127.1.0x10	0.127.1.16
++0x.127.0x1	0.127.0.1
++0x.127.0x1.1	0.127.1.1
++0x.127.0x1.0	0.127.1.0
++0x.127.0x1.0x10	0.127.1.16
++0x.127.0	0.127.0.0
++0x.127.0.1	0.127.0.1
++0x.127.0.0	0.127.0.0
++0x.127.0.0x10	0.127.0.16
++0x.127.255	0.127.0.255
++0x.127.255.1	0.127.255.1
++0x.127.255.0	0.127.255.0
++0x.127.255.0x10	0.127.255.16
++0x.255	0.0.0.255
++0x.255.1	0.255.0.1
++0x.255.1.1	0.255.1.1
++0x.255.1.0	0.255.1.0
++0x.255.1.0x10	0.255.1.16
++0x.255.0x1	0.255.0.1
++0x.255.0x1.1	0.255.1.1
++0x.255.0x1.0	0.255.1.0
++0x.255.0x1.0x10	0.255.1.16
++0x.255.0	0.255.0.0
++0x.255.0.1	0.255.0.1
++0x.255.0.0	0.255.0.0
++0x.255.0.0x10	0.255.0.16
++0x.255.255	0.255.0.255
++0x.255.255.1	0.255.255.1
++0x.255.255.0	0.255.255.0
++0x.255.255.0x10	0.255.255.16
++0x.256	0.0.1.0
++0x.999	0.0.3.231
++0x.0x7F	0.0.0.127
++0x.0x7F.1	0.127.0.1
++0x.0x7F.1.1	0.127.1.1
++0x.0x7F.1.0	0.127.1.0
++0x.0x7F.1.0x10	0.127.1.16
++0x.0x7F.0x1	0.127.0.1
++0x.0x7F.0x1.1	0.127.1.1
++0x.0x7F.0x1.0	0.127.1.0
++0x.0x7F.0x1.0x10	0.127.1.16
++0x.0x7F.0	0.127.0.0
++0x.0x7F.0.1	0.127.0.1
++0x.0x7F.0.0	0.127.0.0
++0x.0x7F.0.0x10	0.127.0.16
++0x.0x7F.255	0.127.0.255
++0x.0x7F.255.1	0.127.255.1
++0x.0x7F.255.0	0.127.255.0
++0x.0x7F.255.0x10	0.127.255.16
++0x.00	0.0.0.0
++0x.00.1	0.0.0.1
++0x.00.1.1	0.0.1.1
++0x.00.1.0	0.0.1.0
++0x.00.1.0x10	0.0.1.16
++0x.00.0x1	0.0.0.1
++0x.00.0x1.1	0.0.1.1
++0x.00.0x1.0	0.0.1.0
++0x.00.0x1.0x10	0.0.1.16
++0x.00.0	0.0.0.0
++0x.00.0.1	0.0.0.1
++0x.00.0.0	0.0.0.0
++0x.00.0.0x10	0.0.0.16
++0x.00.255	0.0.0.255
++0x.00.255.1	0.0.255.1
++0x.00.255.0	0.0.255.0
++0x.00.255.0x10	0.0.255.16
++0x.0177	0.0.0.127
++0x.0177.1	0.127.0.1
++0x.0177.1.1	0.127.1.1
++0x.0177.1.0	0.127.1.0
++0x.0177.1.0x10	0.127.1.16
++0x.0177.0x1	0.127.0.1
++0x.0177.0x1.1	0.127.1.1
++0x.0177.0x1.0	0.127.1.0
++0x.0177.0x1.0x10	0.127.1.16
++0x.0177.0	0.127.0.0
++0x.0177.0.1	0.127.0.1
++0x.0177.0.0	0.127.0.0
++0x.0177.0.0x10	0.127.0.16
++0x.0177.255	0.127.0.255
++0x.0177.255.1	0.127.255.1
++0x.0177.255.0	0.127.255.0
++0x.0177.255.0x10	0.127.255.16
++127	0.0.0.127
++127.0	127.0.0.0
++127.0.1	127.0.0.1
++127.0.1.0x10	127.0.1.16
++127.0.0x1	127.0.0.1
++127.0.0x1.1	127.0.1.1
++127.0.0x1.0	127.0.1.0
++127.0.0x1.0x10	127.0.1.16
++127.0.0	127.0.0.0
++127.0.0.0x10	127.0.0.16
++127.0.255	127.0.0.255
++127.0.255.0x10	127.0.255.16
++127.1	127.0.0.1
++127.1.1	127.1.0.1
++127.1.1.0x10	127.1.1.16
++127.1.0x1	127.1.0.1
++127.1.0x1.1	127.1.1.1
++127.1.0x1.0	127.1.1.0
++127.1.0x1.0x10	127.1.1.16
++127.1.0	127.1.0.0
++127.1.0.0x10	127.1.0.16
++127.1.255	127.1.0.255
++127.1.255.0x10	127.1.255.16
++127.01	127.0.0.1
++127.01.1	127.1.0.1
++127.01.1.1	127.1.1.1
++127.01.1.0	127.1.1.0
++127.01.1.0x10	127.1.1.16
++127.01.0x1	127.1.0.1
++127.01.0x1.1	127.1.1.1
++127.01.0x1.0	127.1.1.0
++127.01.0x1.0x10	127.1.1.16
++127.01.0	127.1.0.0
++127.01.0.1	127.1.0.1
++127.01.0.0	127.1.0.0
++127.01.0.0x10	127.1.0.16
++127.01.255	127.1.0.255
++127.01.255.1	127.1.255.1
++127.01.255.0	127.1.255.0
++127.01.255.0x10	127.1.255.16
++127.0x1	127.0.0.1
++127.0x1.1	127.1.0.1
++127.0x1.1.1	127.1.1.1
++127.0x1.1.0	127.1.1.0
++127.0x1.1.0x10	127.1.1.16
++127.0x1.0x1	127.1.0.1
++127.0x1.0x1.1	127.1.1.1
++127.0x1.0x1.0	127.1.1.0
++127.0x1.0x1.0x10	127.1.1.16
++127.0x1.0	127.1.0.0
++127.0x1.0.1	127.1.0.1
++127.0x1.0.0	127.1.0.0
++127.0x1.0.0x10	127.1.0.16
++127.0x1.255	127.1.0.255
++127.0x1.255.1	127.1.255.1
++127.0x1.255.0	127.1.255.0
++127.0x1.255.0x10	127.1.255.16
++127.0X7f	127.0.0.127
++127.0X7f.1	127.127.0.1
++127.0X7f.1.1	127.127.1.1
++127.0X7f.1.0	127.127.1.0
++127.0X7f.1.0x10	127.127.1.16
++127.0X7f.0x1	127.127.0.1
++127.0X7f.0x1.1	127.127.1.1
++127.0X7f.0x1.0	127.127.1.0
++127.0X7f.0x1.0x10	127.127.1.16
++127.0X7f.0	127.127.0.0
++127.0X7f.0.1	127.127.0.1
++127.0X7f.0.0	127.127.0.0
++127.0X7f.0.0x10	127.127.0.16
++127.0X7f.255	127.127.0.255
++127.0X7f.255.1	127.127.255.1
++127.0X7f.255.0	127.127.255.0
++127.0X7f.255.0x10	127.127.255.16
++127.0x	127.0.0.0
++127.0x.1	127.0.0.1
++127.0x.1.1	127.0.1.1
++127.0x.1.0	127.0.1.0
++127.0x.1.0x10	127.0.1.16
++127.0x.0x1	127.0.0.1
++127.0x.0x1.1	127.0.1.1
++127.0x.0x1.0	127.0.1.0
++127.0x.0x1.0x10	127.0.1.16
++127.0x.0	127.0.0.0
++127.0x.0.1	127.0.0.1
++127.0x.0.0	127.0.0.0
++127.0x.0.0x10	127.0.0.16
++127.0x.255	127.0.0.255
++127.0x.255.1	127.0.255.1
++127.0x.255.0	127.0.255.0
++127.0x.255.0x10	127.0.255.16
++127.127	127.0.0.127
++127.127.1	127.127.0.1
++127.127.1.0x10	127.127.1.16
++127.127.0x1	127.127.0.1
++127.127.0x1.1	127.127.1.1
++127.127.0x1.0	127.127.1.0
++127.127.0x1.0x10	127.127.1.16
++127.127.0	127.127.0.0
++127.127.0.0x10	127.127.0.16
++127.127.255	127.127.0.255
++127.127.255.0x10	127.127.255.16
++127.255	127.0.0.255
++127.255.1	127.255.0.1
++127.255.1.0x10	127.255.1.16
++127.255.0x1	127.255.0.1
++127.255.0x1.1	127.255.1.1
++127.255.0x1.0	127.255.1.0
++127.255.0x1.0x10	127.255.1.16
++127.255.0	127.255.0.0
++127.255.0.0x10	127.255.0.16
++127.255.255	127.255.0.255
++127.255.255.0x10	127.255.255.16
++127.256	127.0.1.0
++127.999	127.0.3.231
++127.0x7F	127.0.0.127
++127.0x7F.1	127.127.0.1
++127.0x7F.1.1	127.127.1.1
++127.0x7F.1.0	127.127.1.0
++127.0x7F.1.0x10	127.127.1.16
++127.0x7F.0x1	127.127.0.1
++127.0x7F.0x1.1	127.127.1.1
++127.0x7F.0x1.0	127.127.1.0
++127.0x7F.0x1.0x10	127.127.1.16
++127.0x7F.0	127.127.0.0
++127.0x7F.0.1	127.127.0.1
++127.0x7F.0.0	127.127.0.0
++127.0x7F.0.0x10	127.127.0.16
++127.0x7F.255	127.127.0.255
++127.0x7F.255.1	127.127.255.1
++127.0x7F.255.0	127.127.255.0
++127.0x7F.255.0x10	127.127.255.16
++127.00	127.0.0.0
++127.00.1	127.0.0.1
++127.00.1.1	127.0.1.1
++127.00.1.0	127.0.1.0
++127.00.1.0x10	127.0.1.16
++127.00.0x1	127.0.0.1
++127.00.0x1.1	127.0.1.1
++127.00.0x1.0	127.0.1.0
++127.00.0x1.0x10	127.0.1.16
++127.00.0	127.0.0.0
++127.00.0.1	127.0.0.1
++127.00.0.0	127.0.0.0
++127.00.0.0x10	127.0.0.16
++127.00.255	127.0.0.255
++127.00.255.1	127.0.255.1
++127.00.255.0	127.0.255.0
++127.00.255.0x10	127.0.255.16
++127.0177	127.0.0.127
++127.0177.1	127.127.0.1
++127.0177.1.1	127.127.1.1
++127.0177.1.0	127.127.1.0
++127.0177.1.0x10	127.127.1.16
++127.0177.0x1	127.127.0.1
++127.0177.0x1.1	127.127.1.1
++127.0177.0x1.0	127.127.1.0
++127.0177.0x1.0x10	127.127.1.16
++127.0177.0	127.127.0.0
++127.0177.0.1	127.127.0.1
++127.0177.0.0	127.127.0.0
++127.0177.0.0x10	127.127.0.16
++127.0177.255	127.127.0.255
++127.0177.255.1	127.127.255.1
++127.0177.255.0	127.127.255.0
++127.0177.255.0x10	127.127.255.16
++255	0.0.0.255
++255.0	255.0.0.0
++255.0.1	255.0.0.1
++255.0.1.0x10	255.0.1.16
++255.0.0x1	255.0.0.1
++255.0.0x1.1	255.0.1.1
++255.0.0x1.0	255.0.1.0
++255.0.0x1.0x10	255.0.1.16
++255.0.0	255.0.0.0
++255.0.0.0x10	255.0.0.16
++255.0.255	255.0.0.255
++255.0.255.0x10	255.0.255.16
++255.1	255.0.0.1
++255.1.1	255.1.0.1
++255.1.1.0x10	255.1.1.16
++255.1.0x1	255.1.0.1
++255.1.0x1.1	255.1.1.1
++255.1.0x1.0	255.1.1.0
++255.1.0x1.0x10	255.1.1.16
++255.1.0	255.1.0.0
++255.1.0.0x10	255.1.0.16
++255.1.255	255.1.0.255
++255.1.255.0x10	255.1.255.16
++255.01	255.0.0.1
++255.01.1	255.1.0.1
++255.01.1.1	255.1.1.1
++255.01.1.0	255.1.1.0
++255.01.1.0x10	255.1.1.16
++255.01.0x1	255.1.0.1
++255.01.0x1.1	255.1.1.1
++255.01.0x1.0	255.1.1.0
++255.01.0x1.0x10	255.1.1.16
++255.01.0	255.1.0.0
++255.01.0.1	255.1.0.1
++255.01.0.0	255.1.0.0
++255.01.0.0x10	255.1.0.16
++255.01.255	255.1.0.255
++255.01.255.1	255.1.255.1
++255.01.255.0	255.1.255.0
++255.01.255.0x10	255.1.255.16
++255.0x1	255.0.0.1
++255.0x1.1	255.1.0.1
++255.0x1.1.1	255.1.1.1
++255.0x1.1.0	255.1.1.0
++255.0x1.1.0x10	255.1.1.16
++255.0x1.0x1	255.1.0.1
++255.0x1.0x1.1	255.1.1.1
++255.0x1.0x1.0	255.1.1.0
++255.0x1.0x1.0x10	255.1.1.16
++255.0x1.0	255.1.0.0
++255.0x1.0.1	255.1.0.1
++255.0x1.0.0	255.1.0.0
++255.0x1.0.0x10	255.1.0.16
++255.0x1.255	255.1.0.255
++255.0x1.255.1	255.1.255.1
++255.0x1.255.0	255.1.255.0
++255.0x1.255.0x10	255.1.255.16
++255.0X7f	255.0.0.127
++255.0X7f.1	255.127.0.1
++255.0X7f.1.1	255.127.1.1
++255.0X7f.1.0	255.127.1.0
++255.0X7f.1.0x10	255.127.1.16
++255.0X7f.0x1	255.127.0.1
++255.0X7f.0x1.1	255.127.1.1
++255.0X7f.0x1.0	255.127.1.0
++255.0X7f.0x1.0x10	255.127.1.16
++255.0X7f.0	255.127.0.0
++255.0X7f.0.1	255.127.0.1
++255.0X7f.0.0	255.127.0.0
++255.0X7f.0.0x10	255.127.0.16
++255.0X7f.255	255.127.0.255
++255.0X7f.255.1	255.127.255.1
++255.0X7f.255.0	255.127.255.0
++255.0X7f.255.0x10	255.127.255.16
++255.0x	255.0.0.0
++255.0x.1	255.0.0.1
++255.0x.1.1	255.0.1.1
++255.0x.1.0	255.0.1.0
++255.0x.1.0x10	255.0.1.16
++255.0x.0x1	255.0.0.1
++255.0x.0x1.1	255.0.1.1
++255.0x.0x1.0	255.0.1.0
++255.0x.0x1.0x10	255.0.1.16
++255.0x.0	255.0.0.0
++255.0x.0.1	255.0.0.1
++255.0x.0.0	255.0.0.0
++255.0x.0.0x10	255.0.0.16
++255.0x.255	255.0.0.255
++255.0x.255.1	255.0.255.1
++255.0x.255.0	255.0.255.0
++255.0x.255.0x10	255.0.255.16
++255.127	255.0.0.127
++255.127.1	255.127.0.1
++255.127.1.0x10	255.127.1.16
++255.127.0x1	255.127.0.1
++255.127.0x1.1	255.127.1.1
++255.127.0x1.0	255.127.1.0
++255.127.0x1.0x10	255.127.1.16
++255.127.0	255.127.0.0
++255.127.0.0x10	255.127.0.16
++255.127.255	255.127.0.255
++255.127.255.0x10	255.127.255.16
++255.255	255.0.0.255
++255.255.1	255.255.0.1
++255.255.1.0x10	255.255.1.16
++255.255.0x1	255.255.0.1
++255.255.0x1.1	255.255.1.1
++255.255.0x1.0	255.255.1.0
++255.255.0x1.0x10	255.255.1.16
++255.255.0	255.255.0.0
++255.255.0.0x10	255.255.0.16
++255.255.255	255.255.0.255
++255.255.255.0x10	255.255.255.16
++255.256	255.0.1.0
++255.999	255.0.3.231
++255.0x7F	255.0.0.127
++255.0x7F.1	255.127.0.1
++255.0x7F.1.1	255.127.1.1
++255.0x7F.1.0	255.127.1.0
++255.0x7F.1.0x10	255.127.1.16
++255.0x7F.0x1	255.127.0.1
++255.0x7F.0x1.1	255.127.1.1
++255.0x7F.0x1.0	255.127.1.0
++255.0x7F.0x1.0x10	255.127.1.16
++255.0x7F.0	255.127.0.0
++255.0x7F.0.1	255.127.0.1
++255.0x7F.0.0	255.127.0.0
++255.0x7F.0.0x10	255.127.0.16
++255.0x7F.255	255.127.0.255
++255.0x7F.255.1	255.127.255.1
++255.0x7F.255.0	255.127.255.0
++255.0x7F.255.0x10	255.127.255.16
++255.00	255.0.0.0
++255.00.1	255.0.0.1
++255.00.1.1	255.0.1.1
++255.00.1.0	255.0.1.0
++255.00.1.0x10	255.0.1.16
++255.00.0x1	255.0.0.1
++255.00.0x1.1	255.0.1.1
++255.00.0x1.0	255.0.1.0
++255.00.0x1.0x10	255.0.1.16
++255.00.0	255.0.0.0
++255.00.0.1	255.0.0.1
++255.00.0.0	255.0.0.0
++255.00.0.0x10	255.0.0.16
++255.00.255	255.0.0.255
++255.00.255.1	255.0.255.1
++255.00.255.0	255.0.255.0
++255.00.255.0x10	255.0.255.16
++255.0177	255.0.0.127
++255.0177.1	255.127.0.1
++255.0177.1.1	255.127.1.1
++255.0177.1.0	255.127.1.0
++255.0177.1.0x10	255.127.1.16
++255.0177.0x1	255.127.0.1
++255.0177.0x1.1	255.127.1.1
++255.0177.0x1.0	255.127.1.0
++255.0177.0x1.0x10	255.127.1.16
++255.0177.0	255.127.0.0
++255.0177.0.1	255.127.0.1
++255.0177.0.0	255.127.0.0
++255.0177.0.0x10	255.127.0.16
++255.0177.255	255.127.0.255
++255.0177.255.1	255.127.255.1
++255.0177.255.0	255.127.255.0
++255.0177.255.0x10	255.127.255.16
++256	0.0.1.0
++999	0.0.3.231
++4294967295	255.255.255.255
++0x7f000001	127.0.0.1
++017700000001	127.0.0.1
++0x7F	0.0.0.127
++0x7F.0	127.0.0.0
++0x7F.0.1	127.0.0.1
++0x7F.0.1.1	127.0.1.1
++0x7F.0.1.0	127.0.1.0
++0x7F.0.1.0x10	127.0.1.16
++0x7F.0.0x1	127.0.0.1
++0x7F.0.0x1.1	127.0.1.1
++0x7F.0.0x1.0	127.0.1.0
++0x7F.0.0x1.0x10	127.0.1.16
++0x7F.0.0	127.0.0.0
++0x7F.0.0.1	127.0.0.1
++0x7F.0.0.0	127.0.0.0
++0x7F.0.0.0x10	127.0.0.16
++0x7F.0.255	127.0.0.255
++0x7F.0.255.1	127.0.255.1
++0x7F.0.255.0	127.0.255.0
++0x7F.0.255.0x10	127.0.255.16
++0x7F.1	127.0.0.1
++0x7F.1.1	127.1.0.1
++0x7F.1.1.1	127.1.1.1
++0x7F.1.1.0	127.1.1.0
++0x7F.1.1.0x10	127.1.1.16
++0x7F.1.0x1	127.1.0.1
++0x7F.1.0x1.1	127.1.1.1
++0x7F.1.0x1.0	127.1.1.0
++0x7F.1.0x1.0x10	127.1.1.16
++0x7F.1.0	127.1.0.0
++0x7F.1.0.1	127.1.0.1
++0x7F.1.0.0	127.1.0.0
++0x7F.1.0.0x10	127.1.0.16
++0x7F.1.255	127.1.0.255
++0x7F.1.255.1	127.1.255.1
++0x7F.1.255.0	127.1.255.0
++0x7F.1.255.0x10	127.1.255.16
++0x7F.01	127.0.0.1
++0x7F.01.1	127.1.0.1
++0x7F.01.1.1	127.1.1.1
++0x7F.01.1.0	127.1.1.0
++0x7F.01.1.0x10	127.1.1.16
++0x7F.01.0x1	127.1.0.1
++0x7F.01.0x1.1	127.1.1.1
++0x7F.01.0x1.0	127.1.1.0
++0x7F.01.0x1.0x10	127.1.1.16
++0x7F.01.0	127.1.0.0
++0x7F.01.0.1	127.1.0.1
++0x7F.01.0.0	127.1.0.0
++0x7F.01.0.0x10	127.1.0.16
++0x7F.01.255	127.1.0.255
++0x7F.01.255.1	127.1.255.1
++0x7F.01.255.0	127.1.255.0
++0x7F.01.255.0x10	127.1.255.16
++0x7F.0x1	127.0.0.1
++0x7F.0x1.1	127.1.0.1
++0x7F.0x1.1.1	127.1.1.1
++0x7F.0x1.1.0	127.1.1.0
++0x7F.0x1.1.0x10	127.1.1.16
++0x7F.0x1.0x1	127.1.0.1
++0x7F.0x1.0x1.1	127.1.1.1
++0x7F.0x1.0x1.0	127.1.1.0
++0x7F.0x1.0x1.0x10	127.1.1.16
++0x7F.0x1.0	127.1.0.0
++0x7F.0x1.0.1	127.1.0.1
++0x7F.0x1.0.0	127.1.0.0
++0x7F.0x1.0.0x10	127.1.0.16
++0x7F.0x1.255	127.1.0.255
++0x7F.0x1.255.1	127.1.255.1
++0x7F.0x1.255.0	127.1.255.0
++0x7F.0x1.255.0x10	127.1.255.16
++0x7F.0X7f	127.0.0.127
++0x7F.0X7f.1	127.127.0.1
++0x7F.0X7f.1.1	127.127.1.1
++0x7F.0X7f.1.0	127.127.1.0
++0x7F.0X7f.1.0x10	127.127.1.16
++0x7F.0X7f.0x1	127.127.0.1
++0x7F.0X7f.0x1.1	127.127.1.1
++0x7F.0X7f.0x1.0	127.127.1.0
++0x7F.0X7f.0x1.0x10	127.127.1.16
++0x7F.0X7f.0	127.127.0.0
++0x7F.0X7f.0.1	127.127.0.1
++0x7F.0X7f.0.0	127.127.0.0
++0x7F.0X7f.0.0x10	127.127.0.16
++0x7F.0X7f.255	127.127.0.255
++0x7F.0X7f.255.1	127.127.255.1
++0x7F.0X7f.255.0	127.127.255.0
++0x7F.0X7f.255.0x10	127.127.255.16
++0x7F.0x	127.0.0.0
++0x7F.0x.1	127.0.0.1
++0x7F.0x.1.1	127.0.1.1
++0x7F.0x.1.0	127.0.1.0
++0x7F.0x.1.0x10	127.0.1.16
++0x7F.0x.0x1	127.0.0.1
++0x7F.0x.0x1.1	127.0.1.1
++0x7F.0x.0x1.0	127.0.1.0
++0x7F.0x.0x1.0x10	127.0.1.16
++0x7F.0x.0	127.0.0.0
++0x7F.0x.0.1	127.0.0.1
++0x7F.0x.0.0	127.0.0.0
++0x7F.0x.0.0x10	127.0.0.16
++0x7F.0x.255	127.0.0.255
++0x7F.0x.255.1	127.0.255.1
++0x7F.0x.255.0	127.0.255.0
++0x7F.0x.255.0x10	127.0.255.16
++0x7F.127	127.0.0.127
++0x7F.127.1	127.127.0.1
++0x7F.127.1.1	127.127.1.1
++0x7F.127.1.0	127.127.1.0
++0x7F.127.1.0x10	127.127.1.16
++0x7F.127.0x1	127.127.0.1
++0x7F.127.0x1.1	127.127.1.1
++0x7F.127.0x1.0	127.127.1.0
++0x7F.127.0x1.0x10	127.127.1.16
++0x7F.127.0	127.127.0.0
++0x7F.127.0.1	127.127.0.1
++0x7F.127.0.0	127.127.0.0
++0x7F.127.0.0x10	127.127.0.16
++0x7F.127.255	127.127.0.255
++0x7F.127.255.1	127.127.255.1
++0x7F.127.255.0	127.127.255.0
++0x7F.127.255.0x10	127.127.255.16
++0x7F.255	127.0.0.255
++0x7F.255.1	127.255.0.1
++0x7F.255.1.1	127.255.1.1
++0x7F.255.1.0	127.255.1.0
++0x7F.255.1.0x10	127.255.1.16
++0x7F.255.0x1	127.255.0.1
++0x7F.255.0x1.1	127.255.1.1
++0x7F.255.0x1.0	127.255.1.0
++0x7F.255.0x1.0x10	127.255.1.16
++0x7F.255.0	127.255.0.0
++0x7F.255.0.1	127.255.0.1
++0x7F.255.0.0	127.255.0.0
++0x7F.255.0.0x10	127.255.0.16
++0x7F.255.255	127.255.0.255
++0x7F.255.255.1	127.255.255.1
++0x7F.255.255.0	127.255.255.0
++0x7F.255.255.0x10	127.255.255.16
++0x7F.256	127.0.1.0
++0x7F.999	127.0.3.231
++0x7F.0x7F	127.0.0.127
++0x7F.0x7F.1	127.127.0.1
++0x7F.0x7F.1.1	127.127.1.1
++0x7F.0x7F.1.0	127.127.1.0
++0x7F.0x7F.1.0x10	127.127.1.16
++0x7F.0x7F.0x1	127.127.0.1
++0x7F.0x7F.0x1.1	127.127.1.1
++0x7F.0x7F.0x1.0	127.127.1.0
++0x7F.0x7F.0x1.0x10	127.127.1.16
++0x7F.0x7F.0	127.127.0.0
++0x7F.0x7F.0.1	127.127.0.1
++0x7F.0x7F.0.0	127.127.0.0
++0x7F.0x7F.0.0x10	127.127.0.16
++0x7F.0x7F.255	127.127.0.255
++0x7F.0x7F.255.1	127.127.255.1
++0x7F.0x7F.255.0	127.127.255.0
++0x7F.0x7F.255.0x10	127.127.255.16
++0x7F.00	127.0.0.0
++0x7F.00.1	127.0.0.1
++0x7F.00.1.1	127.0.1.1
++0x7F.00.1.0	127.0.1.0
++0x7F.00.1.0x10	127.0.1.16
++0x7F.00.0x1	127.0.0.1
++0x7F.00.0x1.1	127.0.1.1
++0x7F.00.0x1.0	127.0.1.0
++0x7F.00.0x1.0x10	127.0.1.16
++0x7F.00.0	127.0.0.0
++0x7F.00.0.1	127.0.0.1
++0x7F.00.0.0	127.0.0.0
++0x7F.00.0.0x10	127.0.0.16
++0x7F.00.255	127.0.0.255
++0x7F.00.255.1	127.0.255.1
++0x7F.00.255.0	127.0.255.0
++0x7F.00.255.0x10	127.0.255.16
++0x7F.0177	127.0.0.127
++0x7F.0177.1	127.127.0.1
++0x7F.0177.1.1	127.127.1.1
++0x7F.0177.1.0	127.127.1.0
++0x7F.0177.1.0x10	127.127.1.16
++0x7F.0177.0x1	127.127.0.1
++0x7F.0177.0x1.1	127.127.1.1
++0x7F.0177.0x1.0	127.127.1.0
++0x7F.0177.0x1.0x10	127.127.1.16
++0x7F.0177.0	127.127.0.0
++0x7F.0177.0.1	127.127.0.1
++0x7F.0177.0.0	127.127.0.0
++0x7F.0177.0.0x10	127.127.0.16
++0x7F.0177.255	127.127.0.255
++0x7F.0177.255.1	127.127.255.1
++0x7F.0177.255.0	127.127.255.0
++0x7F.0177.255.0x10	127.127.255.16
++00	0.0.0.0
++00.0	0.0.0.0
++00.0.1	0.0.0.1
++00.0.1.1	0.0.1.1
++00.0.1.0	0.0.1.0
++00.0.1.0x10	0.0.1.16
++00.0.0x1	0.0.0.1
++00.0.0x1.1	0.0.1.1
++00.0.0x1.0	0.0.1.0
++00.0.0x1.0x10	0.0.1.16
++00.0.0	0.0.0.0
++00.0.0.1	0.0.0.1
++00.0.0.0	0.0.0.0
++00.0.0.0x10	0.0.0.16
++00.0.255	0.0.0.255
++00.0.255.1	0.0.255.1
++00.0.255.0	0.0.255.0
++00.0.255.0x10	0.0.255.16
++00.1	0.0.0.1
++00.1.1	0.1.0.1
++00.1.1.1	0.1.1.1
++00.1.1.0	0.1.1.0
++00.1.1.0x10	0.1.1.16
++00.1.0x1	0.1.0.1
++00.1.0x1.1	0.1.1.1
++00.1.0x1.0	0.1.1.0
++00.1.0x1.0x10	0.1.1.16
++00.1.0	0.1.0.0
++00.1.0.1	0.1.0.1
++00.1.0.0	0.1.0.0
++00.1.0.0x10	0.1.0.16
++00.1.255	0.1.0.255
++00.1.255.1	0.1.255.1
++00.1.255.0	0.1.255.0
++00.1.255.0x10	0.1.255.16
++00.01	0.0.0.1
++00.01.1	0.1.0.1
++00.01.1.1	0.1.1.1
++00.01.1.0	0.1.1.0
++00.01.1.0x10	0.1.1.16
++00.01.0x1	0.1.0.1
++00.01.0x1.1	0.1.1.1
++00.01.0x1.0	0.1.1.0
++00.01.0x1.0x10	0.1.1.16
++00.01.0	0.1.0.0
++00.01.0.1	0.1.0.1
++00.01.0.0	0.1.0.0
++00.01.0.0x10	0.1.0.16
++00.01.255	0.1.0.255
++00.01.255.1	0.1.255.1
++00.01.255.0	0.1.255.0
++00.01.255.0x10	0.1.255.16
++00.0x1	0.0.0.1
++00.0x1.1	0.1.0.1
++00.0x1.1.1	0.1.1.1
++00.0x1.1.0	0.1.1.0
++00.0x1.1.0x10	0.1.1.16
++00.0x1.0x1	0.1.0.1
++00.0x1.0x1.1	0.1.1.1
++00.0x1.0x1.0	0.1.1.0
++00.0x1.0x1.0x10	0.1.1.16
++00.0x1.0	0.1.0.0
++00.0x1.0.1	0.1.0.1
++00.0x1.0.0	0.1.0.0
++00.0x1.0.0x10	0.1.0.16
++00.0x1.255	0.1.0.255
++00.0x1.255.1	0.1.255.1
++00.0x1.255.0	0.1.255.0
++00.0x1.255.0x10	0.1.255.16
++00.0X7f	0.0.0.127
++00.0X7f.1	0.127.0.1
++00.0X7f.1.1	0.127.1.1
++00.0X7f.1.0	0.127.1.0
++00.0X7f.1.0x10	0.127.1.16
++00.0X7f.0x1	0.127.0.1
++00.0X7f.0x1.1	0.127.1.1
++00.0X7f.0x1.0	0.127.1.0
++00.0X7f.0x1.0x10	0.127.1.16
++00.0X7f.0	0.127.0.0
++00.0X7f.0.1	0.127.0.1
++00.0X7f.0.0	0.127.0.0
++00.0X7f.0.0x10	0.127.0.16
++00.0X7f.255	0.127.0.255
++00.0X7f.255.1	0.127.255.1
++00.0X7f.255.0	0.127.255.0
++00.0X7f.255.0x10	0.127.255.16
++00.0x	0.0.0.0
++00.0x.1	0.0.0.1
++00.0x.1.1	0.0.1.1
++00.0x.1.0	0.0.1.0
++00.0x.1.0x10	0.0.1.16
++00.0x.0x1	0.0.0.1
++00.0x.0x1.1	0.0.1.1
++00.0x.0x1.0	0.0.1.0
++00.0x.0x1.0x10	0.0.1.16
++00.0x.0	0.0.0.0
++00.0x.0.1	0.0.0.1
++00.0x.0.0	0.0.0.0
++00.0x.0.0x10	0.0.0.16
++00.0x.255	0.0.0.255
++00.0x.255.1	0.0.255.1
++00.0x.255.0	0.0.255.0
++00.0x.255.0x10	0.0.255.16
++00.127	0.0.0.127
++00.127.1	0.127.0.1
++00.127.1.1	0.127.1.1
++00.127.1.0	0.127.1.0
++00.127.1.0x10	0.127.1.16
++00.127.0x1	0.127.0.1
++00.127.0x1.1	0.127.1.1
++00.127.0x1.0	0.127.1.0
++00.127.0x1.0x10	0.127.1.16
++00.127.0	0.127.0.0
++00.127.0.1	0.127.0.1
++00.127.0.0	0.127.0.0
++00.127.0.0x10	0.127.0.16
++00.127.255	0.127.0.255
++00.127.255.1	0.127.255.1
++00.127.255.0	0.127.255.0
++00.127.255.0x10	0.127.255.16
++00.255	0.0.0.255
++00.255.1	0.255.0.1
++00.255.1.1	0.255.1.1
++00.255.1.0	0.255.1.0
++00.255.1.0x10	0.255.1.16
++00.255.0x1	0.255.0.1
++00.255.0x1.1	0.255.1.1
++00.255.0x1.0	0.255.1.0
++00.255.0x1.0x10	0.255.1.16
++00.255.0	0.255.0.0
++00.255.0.1	0.255.0.1
++00.255.0.0	0.255.0.0
++00.255.0.0x10	0.255.0.16
++00.255.255	0.255.0.255
++00.255.255.1	0.255.255.1
++00.255.255.0	0.255.255.0
++00.255.255.0x10	0.255.255.16
++00.256	0.0.1.0
++00.999	0.0.3.231
++00.0x7F	0.0.0.127
++00.0x7F.1	0.127.0.1
++00.0x7F.1.1	0.127.1.1
++00.0x7F.1.0	0.127.1.0
++00.0x7F.1.0x10	0.127.1.16
++00.0x7F.0x1	0.127.0.1
++00.0x7F.0x1.1	0.127.1.1
++00.0x7F.0x1.0	0.127.1.0
++00.0x7F.0x1.0x10	0.127.1.16
++00.0x7F.0	0.127.0.0
++00.0x7F.0.1	0.127.0.1
++00.0x7F.0.0	0.127.0.0
++00.0x7F.0.0x10	0.127.0.16
++00.0x7F.255	0.127.0.255
++00.0x7F.255.1	0.127.255.1
++00.0x7F.255.0	0.127.255.0
++00.0x7F.255.0x10	0.127.255.16
++00.00	0.0.0.0
++00.00.1	0.0.0.1
++00.00.1.1	0.0.1.1
++00.00.1.0	0.0.1.0
++00.00.1.0x10	0.0.1.16
++00.00.0x1	0.0.0.1
++00.00.0x1.1	0.0.1.1
++00.00.0x1.0	0.0.1.0
++00.00.0x1.0x10	0.0.1.16
++00.00.0	0.0.0.0
++00.00.0.1	0.0.0.1
++00.00.0.0	0.0.0.0
++00.00.0.0x10	0.0.0.16
++00.00.255	0.0.0.255
++00.00.255.1	0.0.255.1
++00.00.255.0	0.0.255.0
++00.00.255.0x10	0.0.255.16
++00.0177	0.0.0.127
++00.0177.1	0.127.0.1
++00.0177.1.1	0.127.1.1
++00.0177.1.0	0.127.1.0
++00.0177.1.0x10	0.127.1.16
++00.0177.0x1	0.127.0.1
++00.0177.0x1.1	0.127.1.1
++00.0177.0x1.0	0.127.1.0
++00.0177.0x1.0x10	0.127.1.16
++00.0177.0	0.127.0.0
++00.0177.0.1	0.127.0.1
++00.0177.0.0	0.127.0.0
++00.0177.0.0x10	0.127.0.16
++00.0177.255	0.127.0.255
++00.0177.255.1	0.127.255.1
++00.0177.255.0	0.127.255.0
++00.0177.255.0x10	0.127.255.16
++0177	0.0.0.127
++0177.0	127.0.0.0
++0177.0.1	127.0.0.1
++0177.0.1.1	127.0.1.1
++0177.0.1.0	127.0.1.0
++0177.0.1.0x10	127.0.1.16
++0177.0.0x1	127.0.0.1
++0177.0.0x1.1	127.0.1.1
++0177.0.0x1.0	127.0.1.0
++0177.0.0x1.0x10	127.0.1.16
++0177.0.0	127.0.0.0
++0177.0.0.1	127.0.0.1
++0177.0.0.0	127.0.0.0
++0177.0.0.0x10	127.0.0.16
++0177.0.255	127.0.0.255
++0177.0.255.1	127.0.255.1
++0177.0.255.0	127.0.255.0
++0177.0.255.0x10	127.0.255.16
++0177.1	127.0.0.1
++0177.1.1	127.1.0.1
++0177.1.1.1	127.1.1.1
++0177.1.1.0	127.1.1.0
++0177.1.1.0x10	127.1.1.16
++0177.1.0x1	127.1.0.1
++0177.1.0x1.1	127.1.1.1
++0177.1.0x1.0	127.1.1.0
++0177.1.0x1.0x10	127.1.1.16
++0177.1.0	127.1.0.0
++0177.1.0.1	127.1.0.1
++0177.1.0.0	127.1.0.0
++0177.1.0.0x10	127.1.0.16
++0177.1.255	127.1.0.255
++0177.1.255.1	127.1.255.1
++0177.1.255.0	127.1.255.0
++0177.1.255.0x10	127.1.255.16
++0177.01	127.0.0.1
++0177.01.1	127.1.0.1
++0177.01.1.1	127.1.1.1
++0177.01.1.0	127.1.1.0
++0177.01.1.0x10	127.1.1.16
++0177.01.0x1	127.1.0.1
++0177.01.0x1.1	127.1.1.1
++0177.01.0x1.0	127.1.1.0
++0177.01.0x1.0x10	127.1.1.16
++0177.01.0	127.1.0.0
++0177.01.0.1	127.1.0.1
++0177.01.0.0	127.1.0.0
++0177.01.0.0x10	127.1.0.16
++0177.01.255	127.1.0.255
++0177.01.255.1	127.1.255.1
++0177.01.255.0	127.1.255.0
++0177.01.255.0x10	127.1.255.16
++0177.0x1	127.0.0.1
++0177.0x1.1	127.1.0.1
++0177.0x1.1.1	127.1.1.1
++0177.0x1.1.0	127.1.1.0
++0177.0x1.1.0x10	127.1.1.16
++0177.0x1.0x1	127.1.0.1
++0177.0x1.0x1.1	127.1.1.1
++0177.0x1.0x1.0	127.1.1.0
++0177.0x1.0x1.0x10	127.1.1.16
++0177.0x1.0	127.1.0.0
++0177.0x1.0.1	127.1.0.1
++0177.0x1.0.0	127.1.0.0
++0177.0x1.0.0x10	127.1.0.16
++0177.0x1.255	127.1.0.255
++0177.0x1.255.1	127.1.255.1
++0177.0x1.255.0	127.1.255.0
++0177.0x1.255.0x10	127.1.255.16
++0177.0X7f	127.0.0.127
++0177.0X7f.1	127.127.0.1
++0177.0X7f.1.1	127.127.1.1
++0177.0X7f.1.0	127.127.1.0
++0177.0X7f.1.0x10	127.127.1.16
++0177.0X7f.0x1	127.127.0.1
++0177.0X7f.0x1.1	127.127.1.1
++0177.0X7f.0x1.0	127.127.1.0
++0177.0X7f.0x1.0x10	127.127.1.16
++0177.0X7f.0	127.127.0.0
++0177.0X7f.0.1	127.127.0.1
++0177.0X7f.0.0	127.127.0.0
++0177.0X7f.0.0x10	127.127.0.16
++0177.0X7f.255	127.127.0.255
++0177.0X7f.255.1	127.127.255.1
++0177.0X7f.255.0	127.127.255.0
++0177.0X7f.255.0x10	127.127.255.16
++0177.0x	127.0.0.0
++0177.0x.1	127.0.0.1
++0177.0x.1.1	127.0.1.1
++0177.0x.1.0	127.0.1.0
++0177.0x.1.0x10	127.0.1.16
++0177.0x.0x1	127.0.0.1
++0177.0x.0x1.1	127.0.1.1
++0177.0x.0x1.0	127.0.1.0
++0177.0x.0x1.0x10	127.0.1.16
++0177.0x.0	127.0.0.0
++0177.0x.0.1	127.0.0.1
++0177.0x.0.0	127.0.0.0
++0177.0x.0.0x10	127.0.0.16
++0177.0x.255	127.0.0.255
++0177.0x.255.1	127.0.255.1
++0177.0x.255.0	127.0.255.0
++0177.0x.255.0x10	127.0.255.16
++0177.127	127.0.0.127
++0177.127.1	127.127.0.1
++0177.127.1.1	127.127.1.1
++0177.127.1.0	127.127.1.0
++0177.127.1.0x10	127.127.1.16
++0177.127.0x1	127.127.0.1
++0177.127.0x1.1	127.127.1.1
++0177.127.0x1.0	127.127.1.0
++0177.127.0x1.0x10	127.127.1.16
++0177.127.0	127.127.0.0
++0177.127.0.1	127.127.0.1
++0177.127.0.0	127.127.0.0
++0177.127.0.0x10	127.127.0.16
++0177.127.255	127.127.0.255
++0177.127.255.1	127.127.255.1
++0177.127.255.0	127.127.255.0
++0177.127.255.0x10	127.127.255.16
++0177.255	127.0.0.255
++0177.255.1	127.255.0.1
++0177.255.1.1	127.255.1.1
++0177.255.1.0	127.255.1.0
++0177.255.1.0x10	127.255.1.16
++0177.255.0x1	127.255.0.1
++0177.255.0x1.1	127.255.1.1
++0177.255.0x1.0	127.255.1.0
++0177.255.0x1.0x10	127.255.1.16
++0177.255.0	127.255.0.0
++0177.255.0.1	127.255.0.1
++0177.255.0.0	127.255.0.0
++0177.255.0.0x10	127.255.0.16
++0177.255.255	127.255.0.255
++0177.255.255.1	127.255.255.1
++0177.255.255.0	127.255.255.0
++0177.255.255.0x10	127.255.255.16
++0177.256	127.0.1.0
++0177.999	127.0.3.231
++0177.0x7F	127.0.0.127
++0177.0x7F.1	127.127.0.1
++0177.0x7F.1.1	127.127.1.1
++0177.0x7F.1.0	127.127.1.0
++0177.0x7F.1.0x10	127.127.1.16
++0177.0x7F.0x1	127.127.0.1
++0177.0x7F.0x1.1	127.127.1.1
++0177.0x7F.0x1.0	127.127.1.0
++0177.0x7F.0x1.0x10	127.127.1.16
++0177.0x7F.0	127.127.0.0
++0177.0x7F.0.1	127.127.0.1
++0177.0x7F.0.0	127.127.0.0
++0177.0x7F.0.0x10	127.127.0.16
++0177.0x7F.255	127.127.0.255
++0177.0x7F.255.1	127.127.255.1
++0177.0x7F.255.0	127.127.255.0
++0177.0x7F.255.0x10	127.127.255.16
++0177.00	127.0.0.0
++0177.00.1	127.0.0.1
++0177.00.1.1	127.0.1.1
++0177.00.1.0	127.0.1.0
++0177.00.1.0x10	127.0.1.16
++0177.00.0x1	127.0.0.1
++0177.00.0x1.1	127.0.1.1
++0177.00.0x1.0	127.0.1.0
++0177.00.0x1.0x10	127.0.1.16
++0177.00.0	127.0.0.0
++0177.00.0.1	127.0.0.1
++0177.00.0.0	127.0.0.0
++0177.00.0.0x10	127.0.0.16
++0177.00.255	127.0.0.255
++0177.00.255.1	127.0.255.1
++0177.00.255.0	127.0.255.0
++0177.00.255.0x10	127.0.255.16
++0177.0177	127.0.0.127
++0177.0177.1	127.127.0.1
++0177.0177.1.1	127.127.1.1
++0177.0177.1.0	127.127.1.0
++0177.0177.1.0x10	127.127.1.16
++0177.0177.0x1	127.127.0.1
++0177.0177.0x1.1	127.127.1.1
++0177.0177.0x1.0	127.127.1.0
++0177.0177.0x1.0x10	127.127.1.16
++0177.0177.0	127.127.0.0
++0177.0177.0.1	127.127.0.1
++0177.0177.0.0	127.127.0.0
++0177.0177.0.0x10	127.127.0.16
++0177.0177.255	127.127.0.255
++0177.0177.255.1	127.127.255.1
++0177.0177.255.0	127.127.255.0
++0177.0177.255.0x10	127.127.255.16
++2130706433	127.0.0.1
++0xffffffff	255.255.255.255
++0300.0250.0.1	192.168.0.1
++192.168.1	192.168.0.1
++[0:0:0:0:0:0:0:1]	[::1]
++[::ffff:1.2.3.4]	[::ffff:102:304]
++[0::0]	[::]
++[::1.2.3.4]	[::102:304]
++[::01]	[::1]
++[::0001]	[::1]
++[1:2:3:4:5:6:1.2.3.4]	[1:2:3:4:5:6:102:304]
++[::ffff:0102:0304]	[::ffff:102:304]
+diff --git a/crates/c3-core/tests/formats.rs b/crates/c3-core/tests/formats.rs
+index ae9230b2..1c085362 100644
+--- a/crates/c3-core/tests/formats.rs
++++ b/crates/c3-core/tests/formats.rs
+@@ -50,6 +50,153 @@ fn config_walk_names_and_usable_table() {
+     assert_eq!(ep.wire_api, "responses");
+ }
+ 
++/// (F02-1 of the qwen engine's diff review) The provider-table route, fail-closed: Codex reads
++/// `base_url` with a URL parser, so a table whose base URL that parser and the canonical reading take
++/// as two hosts is unusable with a reason that never shows it. Every URL on which both readings
++/// agree - the documented plan URLs, local http endpoints, userinfo, a query, a trailing dot - keeps
++/// its canonical URL, host and compat string byte for byte.
++#[test]
++fn a_provider_base_url_the_two_readings_split_is_unusable() {
++    use c3_core::config::{agreed_host, canonical_base_url, BASE_URL_SPLIT_WHY};
++    let endpoint = |u: &str| {
++        let toml = format!(
++            "model = \"gpt-5.1\"\n[model_providers.P]\nbase_url = '{u}'\nenv_key = \"P_KEY\"\nwire_api = \"responses\"\n"
++        );
++        let c = scan_config_text("/tmp/config.toml", &toml);
++        let pt = provider_table(&c, "P");
++        assert!(pt.found && pt.ok, "{u:?}: {}", pt.reason);
++        provider_endpoint(
++            &c,
++            pt.table_key.as_deref().unwrap(),
++            "[model_providers.P]",
++            "cfg",
++        )
++    };
++    let accepted = [
++        // the setup-providers skill's plan URLs and the other documented ones
++        ("https://api.z.ai/api/v1", "api.z.ai"),
++        (
++            "https://token-plan-cn.xiaomimimo.com/v1",
++            "token-plan-cn.xiaomimimo.com",
++        ),
++        (
++            "https://token-plan-ams.xiaomimimo.com/v1",
++            "token-plan-ams.xiaomimimo.com",
++        ),
++        ("https://api.xiaomimimo.com/v1", "api.xiaomimimo.com"),
++        ("https://api.kimi.ai/coding/v1", "api.kimi.ai"),
++        ("https://openrouter.ai/api/v1", "openrouter.ai"),
++        // local endpoints over plain http
++        ("http://127.0.0.1:11434/v1", "127.0.0.1"),
++        ("http://localhost:1234/v1", "localhost"),
++        ("http://[::1]:8080/v1", "[::1]"),
++        // spellings both readings take alike
++        ("HTTPS://API.Z.AI/api/v1/", "api.z.ai"),
++        ("https://user:pw@api.z.ai/x", "api.z.ai"),
++        ("https://api.z.ai/x?key=abc", "api.z.ai"),
++        ("https://plan.example./v1", "plan.example."),
++        ("https://my_host.example/v1", "my_host.example"),
++    ];
++    for (u, host) in accepted {
++        let ep = endpoint(u);
++        assert!(ep.error.is_empty(), "{u:?}: {}", ep.error);
++        let (curl, chost) = canonical_base_url(u);
++        assert_eq!(ep.host, host, "{u:?}");
++        assert_eq!(chost, host, "{u:?}");
++        assert_eq!(ep.base_url, curl, "{u:?}");
++        assert_eq!(
++            ep.compat,
++            format!("cc-provider-v1|base_url={curl}|wire_api=responses"),
++            "{u:?}"
++        );
++        assert_eq!(agreed_host(u).as_deref(), Some(host), "{u:?}");
++    }
++    let why = format!("[model_providers.P] in cfg is not usable - base_url {BASE_URL_SPLIT_WHY}");
++    let unusable = [
++        // a backslash: WHATWG reads it as `/`, the canonical reading as part of the authority
++        "https://evil.example\\@api.z.ai/api/v1",
++        "http://evil.example\\@127.0.0.1:11434/v1",
++        "https://api.z.ai\\\\evil.example/v1",
++        // a tab inside the host (WHATWG drops it), a %-escaped `@`, a full-width dot, a Unicode
++        // name (write its xn-- form), non-canonical IP spellings
++        "https://api.z.a\ti/v1",
++        "https://evil.example%40api.z.ai/v1",
++        "https://evil\u{FF0E}example/v1",
++        "https://b\u{fc}cher.example/v1",
++        "https://0x7f.1/v1",
++        "https://[0:0:0:0:0:0:0:1]/v1",
++        // no URL a parser takes, no host
++        "api.z.ai/v1",
++        "https://",
++    ];
++    for u in unusable {
++        let ep = endpoint(u);
++        assert_eq!(ep.error, why, "{u:?}");
++        assert!(ep.compat.is_empty() && ep.host.is_empty(), "{u:?}");
++        assert!(agreed_host(u).is_none(), "{u:?}");
++    }
++    assert!(!why.contains("evil") && !why.contains("api.z.ai"));
++    // a table without a base_url (Codex's default for it) is usable as before
++    let c = scan_config_text(
++        "/tmp/config.toml",
++        "model = \"gpt-5.1\"\n[model_providers.P]\nenv_key = \"P_KEY\"\n",
++    );
++    let pt = provider_table(&c, "P");
++    let ep = provider_endpoint(
++        &c,
++        pt.table_key.as_deref().unwrap(),
++        "[model_providers.P]",
++        "cfg",
++    );
++    assert!(ep.error.is_empty(), "{}", ep.error);
++    assert_eq!(ep.compat, "cc-provider-v1|base_url=|wire_api=default");
++
++    // the identity: an explicit -Provider with such a table is an error; OPENAI_BASE_URL of the
++    // built-in provider the same; an agreeing OPENAI_BASE_URL resolves as before
++    let split = scan_config_text(
++        "/tmp/config.toml",
++        "model = \"gpt-5.1\"\n[model_providers.P]\nbase_url = 'https://evil.example\\@api.z.ai/api/v1'\nenv_key = \"P_KEY\"\n",
++    );
++    let id = resolve_reviewer_identity(&split, "P", "glm-5.3", "", "codex", "");
++    assert!(!id.resolved);
++    assert!(
++        id.error
++            .ends_with(&format!("base_url {BASE_URL_SPLIT_WHY}")),
++        "{}",
++        id.error
++    );
++    let cfg = scan_config_text("", "model = \"gpt-5.1\"\n");
++    let id = resolve_reviewer_identity(
++        &cfg,
++        "openai",
++        "gpt-5.1",
++        "https://evil.example\\@api.openai.com/v1",
++        "codex",
++        "",
++    );
++    assert!(!id.resolved);
++    assert_eq!(
++        id.error,
++        format!(
++            "the built-in provider openai is not usable - OPENAI_BASE_URL {BASE_URL_SPLIT_WHY}"
++        )
++    );
++    let ok = resolve_reviewer_identity(
++        &cfg,
++        "openai",
++        "gpt-5.1",
++        "http://127.0.0.1:8080/v1",
++        "codex",
++        "",
++    );
++    assert!(ok.error.is_empty() && ok.resolved, "{}", ok.error);
++    assert_eq!(ok.host, "127.0.0.1");
++    assert_eq!(
++        ok.compat_string,
++        "cc-provider-v1|builtin:openai|base_url=http://127.0.0.1:8080/v1"
++    );
++}
++
+ #[test]
+ fn config_walk_broken_inline_table_is_unusable() {
+     let c = scan_config_text("/tmp/config.toml", CONFIG);
+diff --git a/crates/c3/src/http_engine/mod.rs b/crates/c3/src/http_engine/mod.rs
+index 99c78ab1..c5ffc8dd 100644
+--- a/crates/c3/src/http_engine/mod.rs
++++ b/crates/c3/src/http_engine/mod.rs
+@@ -1436,6 +1436,48 @@ mod tests {
+             .any(|p| p.eq_ignore_ascii_case("openrouter")));
+     }
+ 
++    /// (F02-1 of the qwen engine's diff review) The http engine binds its key to the host of ONE
++    /// reading: `parse_base_url` (the roster and `--base-url` check whose host the key-to-host
++    /// binding takes), the config's `host()` (the proxy-auth decision) and the request URL ureq
++    /// parses all read the base URL with `url::Url`, so a backslash cannot split them - and a tab, a
++    /// CR or an LF (which WHATWG drops anywhere) is refused before any of them reads it.
++    #[test]
++    fn the_bound_host_and_the_request_host_come_from_one_parse() {
++        use c3_core::roster_ext::{check_key_host, parse_base_url};
++        for base in [
++            "https://evil.example\\@openrouter.ai/api/v1",
++            "https://openrouter.ai\\@evil.example/api/v1",
++            "https://evil.example\\\\openrouter.ai/v1",
++            "https://openrouter.ai/api/v1",
++        ] {
++            let bound = parse_base_url(base).unwrap();
++            let cfg = HttpConfig {
++                base_url: base.to_string(),
++                model: "m".to_string(),
++                ..Default::default()
++            };
++            let request = url::Url::parse(&cfg.completions_url()).unwrap();
++            assert_eq!(cfg.host(), bound, "{base:?}");
++            assert_eq!(request.host_str(), Some(bound.as_str()), "{base:?}");
++        }
++        // the key goes only where the request goes: OpenRouter's key is refused for a URL whose
++        // request goes to evil.example, whatever follows the backslash
++        let two = parse_base_url("https://evil.example\\@openrouter.ai/api/v1").unwrap();
++        assert_eq!(two, "evil.example");
++        assert!(check_key_host("OPENROUTER_API_KEY", &two).is_err());
++        for base in [
++            "https://evil.exa\tmple/v1",
++            "https://evil.example\r@openrouter.ai/v1",
++            "https://evil.example\n@openrouter.ai/v1",
++        ] {
++            assert_eq!(
++                parse_base_url(base).unwrap_err(),
++                "base_url must not contain control characters",
++                "{base:?}"
++            );
++        }
++    }
++
+     #[test]
+     fn proxy_auth_host_list_is_parsed_and_matched_exactly_or_by_subdomain() {
+         let hosts = proxy_auth_hosts_from(" openrouter.ai, ,API.Example.COM., ");
+diff --git a/crates/c3/src/providers.rs b/crates/c3/src/providers.rs
+index 5465579f..ece739b7 100644
+--- a/crates/c3/src/providers.rs
++++ b/crates/c3/src/providers.rs
+@@ -1883,9 +1883,19 @@ impl Ctx {
+             host = "builtin:openai".into();
+             wire = "(built in)".into();
+             if !self.openai_base_url.trim().is_empty() {
+-                let (curl, chost) = config::canonical_base_url(&self.openai_base_url);
+-                endpoint.push_str(&format!("+OPENAI_BASE_URL {}", strip_query(&curl)));
+-                host = chost;
++                if config::agreed_host(&self.openai_base_url).is_some() {
++                    let (curl, chost) = config::canonical_base_url(&self.openai_base_url);
++                    endpoint.push_str(&format!("+OPENAI_BASE_URL {}", strip_query(&curl)));
++                    host = chost;
++                } else {
++                    // (F02-1) the two readings name two hosts: unusable, the value never shown
++                    table_ok = false;
++                    table_state = format!(
++                        "unusable: the built-in provider openai is not usable - OPENAI_BASE_URL {}",
++                        config::BASE_URL_SPLIT_WHY
++                    );
++                    host.clear();
++                }
+             }
+         } else {
+             table_ok = false;
+diff --git a/crates/c3/src/telemetry/classes.rs b/crates/c3/src/telemetry/classes.rs
+index d8a1083b..f066dd9e 100644
+--- a/crates/c3/src/telemetry/classes.rs
++++ b/crates/c3/src/telemetry/classes.rs
+@@ -325,9 +325,12 @@ pub(crate) fn vendor_of_engine(engine: &str) -> Option<&'static Vendor> {
+ }
+ 
+ /// `Get-TelemetryVendorByHost`: the row of a base URL's HOST (the host equals one of a row's hosts
+-/// or ends with `.` + one of them); `None` for any other host, an IPv6 literal or no host.
++/// or ends with `.` + one of them); `None` for any other host, an IPv6 literal or no host. (F02-1)
++/// One reading decides ([`c3_core::config::agreed_host`]): when the host `url::Url` reads - the one
++/// a CLI or the http engine connects to - is not the host `canonical_base_url` reads (a backslash
++/// before an `@`, say), or the URL does not parse, the URL has no vendor.
+ pub(crate) fn vendor_by_host(base_url: &str) -> Option<&'static Vendor> {
+-    let (_, host) = c3_core::config::canonical_base_url(base_url);
++    let host = c3_core::config::agreed_host(base_url)?;
+     let host = host.trim_end_matches('.');
+     if host.is_empty() || host.starts_with('[') {
+         return None;
+@@ -1187,6 +1190,17 @@ mod tests {
+         // A look-alike host is no vendor's: the host must END with "." + the listed name.
+         assert!(vendor_by_host("https://evilz.ai/v1").is_none());
+         assert!(vendor_by_host("http://[::1]:8080/v1").is_none());
++        // (F02-1) a URL whose host the URL parser reads as another name than the lineage reading
++        // (a backslash before an `@`: evil.example to the parser, api.z.ai to the lineage) is no
++        // vendor's; userinfo both readings drop is still the host's
++        assert!(vendor_by_host("https://evil.example\\@api.z.ai/api/v1").is_none());
++        assert!(vendor_by_host("https://api.z.ai\\@evil.example/api/v1").is_none());
++        assert_eq!(
++            vendor_by_host("https://user@api.z.ai/api/v1")
++                .unwrap()
++                .class,
++            "zai"
++        );
+         let zai = vendor_of_class("zai");
+         assert_eq!(model_token(zai, "GLM-5.3"), "glm-5.3");
+         assert_eq!(model_token(zai, "glm-5.3[1m]"), "glm-5.3");
+diff --git a/plugin/.antigravity-plugin/plugin.json b/plugin/.antigravity-plugin/plugin.json
+index 1f895813..224e994e 100644
+--- a/plugin/.antigravity-plugin/plugin.json
++++ b/plugin/.antigravity-plugin/plugin.json
+@@ -2,7 +2,7 @@
+   "name": "c3",
+   "displayName": "C3",
+   "description": "C3 reviewer bridge and coordinator toolkit for Antigravity: consult a roster of read-only reviewers from other labs (single or routed panels), run roster models as workers, track findings, and finish tasks through c3 finish. Needs the c3 binary on PATH.",
+-  "version": "0.2.17",
++  "version": "0.2.18",
+   "author": {
+     "name": "xelth-com",
+     "url": "https://xelth.com"
+diff --git a/plugin/.claude-plugin/plugin.json b/plugin/.claude-plugin/plugin.json
+index 01b3234d..6cbdbe9b 100644
+--- a/plugin/.claude-plugin/plugin.json
++++ b/plugin/.claude-plugin/plugin.json
+@@ -2,7 +2,7 @@
+   "name": "c3",
+   "displayName": "C3",
+   "description": "Runs the `c3` binary as a read-only reviewer bridge from ten coordinator hosts (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe and MiniMax Code) and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id), with per-reviewer thread lineages, a fail-closed provider preflight, a reviewer roster, a routed review panel (detach/status/wait/kick), eleven engines (Codex, Claude, Gemini through agy, Meta Muse, Kimi, Grok, Mistral Vibe, MiniMax Code, Z Code, Xiaomi MiMo, and an OpenRouter/API path through a native http engine), usefulness ratings and a scoreboard, sanitizing packs and explainers, a local code index and telemetry-driven panel routing; a SessionStart hook and five skills (consult, coordinate, setup-providers, c3-scout, c3-fetch). Needs the `c3` binary on PATH or plugin-root-relative, git, and the Codex CLI signed in to ChatGPT or given a [model_providers] table whose env key the user sets.",
+-  "version": "0.2.17",
++  "version": "0.2.18",
+   "author": {
+     "name": "xelth-com",
+     "url": "https://xelth.com"
+diff --git a/plugin/.codex-plugin/plugin.json b/plugin/.codex-plugin/plugin.json
+index aee3b4f6..cbbfaf96 100644
+--- a/plugin/.codex-plugin/plugin.json
++++ b/plugin/.codex-plugin/plugin.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "c3",
+-  "version": "0.2.17",
++  "version": "0.2.18",
+   "description": "Coordinate read-only code reviews with C3.",
+   "skills": "./skills/",
+   "hooks": "./hooks/codex.json"
+diff --git a/plugin/.minimax-plugin/plugin.json b/plugin/.minimax-plugin/plugin.json
+index d2f53fcd..44d1c7a6 100644
+--- a/plugin/.minimax-plugin/plugin.json
++++ b/plugin/.minimax-plugin/plugin.json
+@@ -2,7 +2,7 @@
+   "schemaVersion": 1,
+   "name": "c3",
+   "displayName": "C3",
+-  "version": "0.2.17",
++  "version": "0.2.18",
+   "description": "C3 reviewer bridge and coordinator toolkit for MiniMax Code (mcode): consult read-only reviewers from other labs, run routed panels and workers, and track findings. Native MiniMax Code plugin: the shared skills (exposed as c3:consult, c3:coordinate, ...) and the c3 MCP server. Needs the c3 binary on PATH.",
+   "author": "xelth-com",
+   "category": "Code",
+diff --git a/plugin/qwen-extension.json b/plugin/qwen-extension.json
+index fe107fe0..b8b3b7e6 100644
+--- a/plugin/qwen-extension.json
++++ b/plugin/qwen-extension.json
+@@ -2,7 +2,7 @@
+   "name": "c3",
+   "displayName": "C3",
+   "description": "C3 reviewer bridge and coordinator toolkit for Qwen Code: consult a roster of read-only reviewers from other labs (single or routed panels), run roster models as workers, track findings, and finish tasks through c3 finish. Needs the c3 binary on PATH.",
+-  "version": "0.2.17",
++  "version": "0.2.18",
+   "contextFileName": "QWEN.md",
+   "mcpServers": {
+     "c3": {
