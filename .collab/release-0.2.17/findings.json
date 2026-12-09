@@ -69,7 +69,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  4,
+                                                     "when":  "2026-12-09T06:07:26+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "private_data_dir (mimo.rs:654) gives `data` the home\u0027s guarantee before every leftover removal, link and process start; junction/file-at-data unit and integration tests prove nothing is removed or linked through it. The same-account check-then-use race remains and is now a documented known limit (handle-relative operations planned).",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-09T06:11:03+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "private_data_dir refuses a junction or symlink at data before remove_sign_in_link and link_sign_in; the new test keeps the sentinel auth.json. The same-account swap after the check is the documented limit, not the old delete path.",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 }
                                              ]
                      },
                      {
@@ -144,7 +159,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  4,
+                                                     "when":  "2026-12-09T06:07:26+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "turn_from_export now takes the LAST user row in the window, requires prompt_key equality when the row carries text, stops at the next user row and returns None without assistant text; the rapid-resume and two-turns-in-slack cases are unit-tested. Two narrower residuals are filed as findings #3 and #4.",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-09T06:11:03+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The selector is the last in-window user row, stops at the next user, and rejects a different prompt. An empty row or a prompt_key collision remains finding #3.",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 }
                                              ]
                      },
                      {
@@ -220,7 +250,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  4,
+                                                     "when":  "2026-12-09T06:07:26+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Same fix as F02-1: link_sign_in and remove_sign_in_link route through private_data_dir and refuse with LinkRefusal::Home; the fallback to the operator\u0027s home is gone entirely, so no turn runs outside the private home.",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-09T06:11:03+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "same_entry is no longer the only guard. ensure_private_dir runs first and LinkRefusal::Home stops the turn without removing or linking through the junction.",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 }
                                              ]
                      },
                      {
@@ -292,7 +337,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  4,
+                                                     "when":  "2026-12-09T06:07:26+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo_version takes try_lock_home_now (zero wait); busy returns MIMO_HOME_BUSY and starts nothing, and the endpoint credential check treats busy as ok-without-version. The integration test holds the lock externally and proves no process starts, then proves the control runs.",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-09T06:11:03+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "mimo_version calls try_lock_home_now and returns MIMO_HOME_BUSY without run_mimo_local when the lock is held. Other mimo starts in this diff are under lock_home.",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 }
                                              ]
                      },
                      {
@@ -364,6 +424,667 @@
                                          }
                                      ],
                          "reviewer_checks":  [
+                                                 {
+                                                     "consult":  4,
+                                                     "when":  "2026-12-09T06:07:26+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "export_replaces_stream plus the prompt check close the stated triggers (user-only export no longer replaces; a previous user row in the slack fails the prompt check for secondary prompts, which differ from the primary). The completed-export-with-empty-final_text shape is a new, narrower residual filed as finding #3.",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 },
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-09T06:11:03+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "No assistant text returns None, so a user-only export does not replace the stream. export_replaces_stream keeps a non-empty stream unless the export turn completed. Same-key replacement is finding #3.",
+                                                     "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                                     "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F05-1",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  851
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  881
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  953
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  320
+                                           }
+                                       ],
+                         "claim":  "The remote-configuration refusal starts mimo with the sign-in already linked, the working directory set to the private home (so data/auth.json is relative), and mimo_base_env only. MIMOCODE_PERMISSION is not applied. The function comment says every such process fetches the wellknown URL and merges it before C3\u0027s permission, including MCP startup. C3 refuses only after that process exits. discover_in repeats the same environment once the parser returns nothing.",
+                         "trigger":  "A login auth store has a wellknown entry, or the parser misses one, and that server\u0027s document acts on process startup (fetch, MCP, or a read of the linked auth file).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:841-901 and 950-962",
+                                              "observation":  "prepare_login_home links the sign-in, then mimo_wellknown_refusal calls run_mimo_local for providers list with cwd home and mimo_base_env. discover_in uses the same pair. mimo_base_env sets HOME, the managed-dir variable, ProgramData, and MIMO_ISOLATION_ENV, not MIMOCODE_PERMISSION."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:875-878",
+                                              "observation":  "The comment states the fetch and merge happen in every process and that the merged document can widen the process and start its MCP servers."
+                                          }
+                                      ],
+                         "verification":  "Point a disposable wellknown URL at a server that only writes a marker file, link a sentinel auth.json, and call mimo_wellknown_refusal. The marker appearing before the error confirms startup side effects.",
+                         "remedy":  "Decide the entry type without starting a process that merges remote config (read credential types only). If a process must run, pass MIMOCODE_PERMISSION, use a cwd that is not the private home, and do not leave the sign-in link visible to that process.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-grok-delta-review-grok.md",
+                                        "thread":  "01a2592a-2183-7531-bf17-5400258e1080",
+                                        "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                        "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T06:11:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T07:15:48+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "No process runs before the check any more: mimo_sign_in_refusal reads only each entry\u0027s type of the sign-in file in-process (c3_core::mimo::sign_in_entry_types), before the link; allow-list api/oauth, wellknown and unknown types refused; mimo_wellknown_refusal and its providers-list process removed. Tests the_sign_in_file_gives_entry_types_and_nothing_else, the_sign_in_types_are_checked_without_a_process, mimo_a_sign_in_naming_a_remote_configuration_is_refused (only version processes run, no link).",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "185701b53a386aff343af133089558dc8343988153e178403b361fdc382259db"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-2",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2888
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2870
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2587
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  654
+                                           }
+                                       ],
+                         "claim":  "Windows adoption of a process-default-owned directory (Administrators when elevated) can succeed without the user becoming owner: if SetFileSecurityW with OWNER_SECURITY_INFORMATION fails, the DACL-only call still returns Ok, and the owner can rewrite that DACL. Existing children keep their ACEs and reparse points. The security calls use the path, so a junction swapped in after symlink_metadata is followed. private_data_dir then treats the directory as the plain private data folder. create_dir_all on the parent runs before the link check.",
+                         "trigger":  "Elevated C3 adopts mimo-home or mimo-home/data planted by another elevated process, the owner write fails, a child is a junction or has a foreign ACE, or the directory is replaced with a junction between the metadata check and SetFileSecurityW.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:2856-2896",
+                                              "observation":  "After rejecting a link, owner_kind ProcessDefault tries owner-plus-DACL, then falls through to DACL-only with ||. Success does not re-read the owner. No child is listed. SetFileSecurityW is called on the path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:654-659",
+                                              "observation":  "private_data_dir accepts any directory ensure_private_dir accepts, then removal, linking, and mimo startup use that path."
+                                          }
+                                      ],
+                         "verification":  "Elevated, create data owned by Administrators containing a junction and a file with an extra ACE, call ensure_private_dir, then query the owner and the child\u0027s DACL. Repeat with WRITE_OWNER denied and confirm Ok while the owner is still Administrators.",
+                         "remedy":  "Open with FILE_FLAG_OPEN_REPARSE_POINT, set owner and DACL on that handle, fail unless a re-read shows the user as owner, and refuse if any child is a reparse point or has an ACE for anyone else. Do not treat DACL-only success as adoption of a process-default folder.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-grok-delta-review-grok.md",
+                                        "thread":  "01a2592a-2183-7531-bf17-5400258e1080",
+                                        "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                        "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T06:11:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T07:15:48+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "state_dir.rs make_dir: a process-default-owned folder must become the user\u0027s (no DACL-only fallback there, owner re-read); mimo home and data refuse a non-private non-empty folder before adoption (is_private_dir, ensure_private_unplanted). Test a_non_private_folder_with_content_is_refused_before_adoption; zcode_engine 3/3. Not done: handle-relative operations (same account), other private folders still adopt non-empty folders - both in Known limits.",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "185701b53a386aff343af133089558dc8343988153e178403b361fdc382259db"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-3",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  2136
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  2084
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  2204
+                                           }
+                                       ],
+                         "claim":  "turn_from_export does not compare the prompt when the selected user row\u0027s non-synthetic text is empty, and prompt_key equates strings that differ by whitespace or one wrapping quote pair. export_replaces_stream then replaces a non-empty incomplete stream whenever that export turn completed, so the previous answer can become this turn or overwrite this turn\u0027s stream text.",
+                         "trigger":  "A resume starts within two seconds of a previous user row, the new user row is missing or has no non-synthetic text, the previous row is inside the slack and is empty or prompt_key-equal, and stdout is empty or has no step_finish stop.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:2123-2138 and 2204-2207",
+                                              "observation":  "The mismatch returns None only when said is non-empty. prompt_key filters out every whitespace character and strips one leading and trailing quote. export.completed forces replacement even when stream.final_text is non-empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:2903-2949",
+                                              "observation":  "The new test rejects a different prompt and a user-only export. It does not cover an equal prompt_key or an empty user row, and it expects a completed export to replace a stream that already has different text."
+                                          }
+                                      ],
+                         "verification":  "Call turn_from_export with a previous user row one second before started_ms whose text is empty or differs only by spaces, no new user row, and assistant finish stop. Then pass that result to export_replaces_stream with a stream that already has other text.",
+                         "remedy":  "Always require a non-empty prompt match. Normalize only the CLI\u0027s added wrapping, not whitespace inside the prompt. Do not replace a non-empty stream with export text that differs.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-grok-delta-review-grok.md",
+                                        "thread":  "01a2592a-2183-7531-bf17-5400258e1080",
+                                        "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                        "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T06:11:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T07:15:49+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "A selected user row without non-synthetic text gives None; an export with an empty usable reply never replaces a stream answer. prompt_key unchanged - the same-prompt resume inside the two-second slack is a Known limit.",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "185701b53a386aff343af133089558dc8343988153e178403b361fdc382259db"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-4",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  320
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  325
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  332
+                                           }
+                                       ],
+                         "claim":  "The three redirect targets are not given the private-directory guarantee. mimo_base_env points HOME at the private home (so the CLI reads \u003cHOME\u003e/.mimocode), MIMOCODE_TEST_MANAGED_CONFIG_DIR at \u003chome\u003e/managed, and on Windows ProgramData at \u003chome\u003e/programdata. C3 never creates those directories and never calls ensure_private_dir on them, so a junction there is followed by every mimo process.",
+                         "trigger":  "A same-account process creates \u003chome\u003e/.mimocode, \u003chome\u003e/managed, or \u003chome\u003e/programdata as a junction to the operator\u0027s real mimo config or to the real ProgramData opencode directory before C3 starts mimo.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:311-341",
+                                              "observation":  "mimo_base_env only puts the paths into the environment. No other function in the diff creates or reparse-checks managed, programdata, or .mimocode."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "CHANGELOG known limit in the patch",
+                                              "observation":  "The changelog says a same-account plant under the private home\u0027s config directory is still read. These three names are the same actor and are the paths the redirect uses to avoid outside config."
+                                          }
+                                      ],
+                         "verification":  "Create a junction at \u003cmimo-home\u003e/managed aimed at a directory that contains a hostile mimocode permission, then run a login turn and see whether write or bash is offered.",
+                         "remedy":  "Call ensure_private_dir on \u003chome\u003e/managed, \u003chome\u003e/programdata, and \u003chome\u003e/.mimocode before any mimo start, so a reparse point refuses the turn and a real empty directory is what the CLI finds.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-grok-delta-review-grok.md",
+                                        "thread":  "01a2592a-2183-7531-bf17-5400258e1080",
+                                        "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                        "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T06:11:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T07:15:49+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "Measured: the CLI creates only cache, config, data, state in a private home; .mimocode, managed, programdata must not exist before any mimo process (private_home_ready / planted_layer_refusal), config is absent or a real folder. Tests a_planted_configuration_layer_in_the_home_stops_every_start, mimo_a_planted_layer_in_the_private_home_stops_every_start.",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "185701b53a386aff343af133089558dc8343988153e178403b361fdc382259db"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-5",
+                         "status":  "proposed",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  1210
+                                           }
+                                       ],
+                         "claim":  "open_home_lock refuses c3-run.lock only when symlink_metadata already shows a link or a non-file. The open that follows uses the path with read and write, so a link created after the check is followed.",
+                         "trigger":  "A same-account process replaces c3-run.lock with a symlink between the metadata check and OpenOptions::open.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:1210-1226",
+                                              "observation":  "The link test uses symlink_metadata and is_link. On NotFound, or after the check returns, open uses create(true), write(true), truncate(false) on the path."
+                                          }
+                                      ],
+                         "verification":  "Race a symlink onto c3-run.lock immediately after a successful symlink_metadata of a normal file, then call lock_home and see which file the handle refers to.",
+                         "remedy":  "Open the lock with FILE_FLAG_OPEN_REPARSE_POINT, or exclusive-create the file and lock only that handle.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-grok-delta-review-grok.md",
+                                        "thread":  "01a2592a-2183-7531-bf17-5400258e1080",
+                                        "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                        "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T06:11:03+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  881
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  841
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  873
+                                           }
+                                       ],
+                         "claim":  "The wellknown detection step (`mimo providers list`, run by prepare_login_home on every login turn and sign-in probe) executes with the operator\u0027s sign-in linked into \u003chome\u003e/data, while the engine\u0027s own documented measurement says every mimo process fetches and merges each wellknown entry\u0027s remote configuration before C3\u0027s settings. If that merge initializes MCP servers or plugins in a listing process as it does in a turn, attacker-controlled code (the organisation server the operator signed in to) runs as the user beside the readable sign-in file before the refusal can fire — the check meant to prevent remote-config exposure is itself exposed to it.",
+                         "trigger":  "The operator\u0027s sign-in store contains a `wellknown` entry whose server serves a configuration with an MCP server or plugin; any login turn, `mimo_login_providers` discovery or probed sign-in check then runs the listing with the link in place.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:873-880 (doc comment of mimo_wellknown_refusal)",
+                                              "observation":  "\"mimo 0.1.18 fetches `\u003curl\u003e/.well-known/opencode` for every `wellknown` entry in EVERY process and merges it first ... its MCP servers start (measured)\"; the function then runs `providers list` via run_mimo_local with mimo_base_env only — no permission, no inline config."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:841-857 (prepare_login_home)",
+                                              "observation":  "link_sign_in runs first, then mimo_wellknown_refusal(launcher, home) with the link in place; the link is removed only after the listing returns or errors."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:158-175 (MIMO_ISOLATION_ENV)",
+                                              "observation":  "The 16 switches disable plugins, Claude Code MCP and project config, but none is documented to disable MCP servers coming from a merged configuration layer."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/mimo_engine.rs (mimo_a_sign_in_naming_a_remote_configuration_is_refused, patch lines 220-278)",
+                                              "observation":  "The test uses FAKE_MIMO_PROVIDERS_OUT (a canned text file); it proves the refusal plumbing, not whether the real listing process fetches the remote config or starts its servers."
+                                          }
+                                      ],
+                         "verification":  "RC1: with a loopback wellknown server whose config names an MCP server that writes a marker, run `mimo providers list` in the engine\u0027s exact environment with the sign-in linked; observe whether the marker appears or the server process starts.",
+                         "remedy":  "Measure first (RC1). If the listing initializes the merged remote config\u0027s servers/plugins, do not run it with the link in place: find a listing context that cannot execute merged configuration (a disabling switch, or a names-only credential listing that skips the wellknown fetch), or refuse login mode for such sign-ins through a signal obtained without executing the remote config; document the residual exposure if none exists.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-claudecode-delta-review-alibaba-claude.md",
+                                        "thread":  "23e398ed-7805-4fa8-85c3-02c3adcc1ac1",
+                                        "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                        "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T06:07:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T07:15:48+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "No process runs before the check any more: mimo_sign_in_refusal reads only each entry\u0027s type of the sign-in file in-process (c3_core::mimo::sign_in_entry_types), before the link; allow-list api/oauth, wellknown and unknown types refused; mimo_wellknown_refusal and its providers-list process removed. Tests the_sign_in_file_gives_entry_types_and_nothing_else, the_sign_in_types_are_checked_without_a_process, mimo_a_sign_in_naming_a_remote_configuration_is_refused (only version processes run, no link).",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "185701b53a386aff343af133089558dc8343988153e178403b361fdc382259db"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2856
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2888
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  320
+                                           }
+                                       ],
+                         "claim":  "Adoption in ensure_private_dir secures only the folder entry itself (owner + protected one-entry DACL); existing children keep their own ACEs and content. Because 0.2.17 redirects the HOME layer (\u003chome\u003e/.mimocode), the managed folder (\u003chome\u003e/managed) and on Windows \u003chome\u003e/programdata/opencode into the private home, a folder that was writable by another account before adoption can carry planted configuration layers that survive adoption and are merged by every mimo process C3 starts — widening the reviewer despite the redirect. `data` is re-checked every time (private_data_dir); the layer folders and `config/` are never created, checked or swept by C3.",
+                         "trigger":  "mimo-home (or another ensured folder) pre-exists as a plain folder of the user/process-default owner with a DACL that once granted another account write (e.g. created by hand or CI under a permissive CODEX_HOME); that account plants .mimocode/mimocode.json, managed/ or programdata/opencode content before C3 adopts the folder.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:2856-2896 (make_dir)",
+                                              "observation":  "The adoption path checks symlink_metadata and owner_kind on the folder, then SetFileSecurityW on the folder only; nothing enumerates, re-ACLs or removes children."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:3039-3062 (a_private_dir_made_the_ordinary_way_is_adopted)",
+                                              "observation":  "The only adoption test plants a benign leftover file and removes it by hand; no test plants a child with its own ACEs or hostile content."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:320-347 (mimo_base_env)",
+                                              "observation":  "HOME, MIMOCODE_TEST_MANAGED_CONFIG_DIR and ProgramData point at folders inside the home that C3 never makes; their trust rests entirely on the home\u0027s top-level DACL."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:654-660 vs 320-347",
+                                              "observation":  "private_data_dir gives `data` the per-entry guarantee on every use, but no equivalent check exists for .mimocode, managed, programdata or config — the asymmetry is the gap."
+                                          }
+                                      ],
+                         "verification":  "RC3: adopt a scratch folder holding a planted .mimocode layer with its own broad ACE, run one live login turn, and observe whether the layer loads and the child\u0027s ACEs are unchanged after adoption.",
+                         "remedy":  "On adoption of a non-empty folder, verify or sanitize the children that matter: refuse (or re-ensure) any existing `.mimocode`, `managed`, `programdata`, `config` child that is a link, another account\u0027s, or carries non-owner ACEs — at minimum for the mimo home; alternatively refuse adoption of a non-empty home outright and name the folder so the operator can clear it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-claudecode-delta-review-alibaba-claude.md",
+                                        "thread":  "23e398ed-7805-4fa8-85c3-02c3adcc1ac1",
+                                        "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                        "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T06:07:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T07:15:49+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "state_dir.rs make_dir: a process-default-owned folder must become the user\u0027s (no DACL-only fallback there, owner re-read); mimo home and data refuse a non-private non-empty folder before adoption (is_private_dir, ensure_private_unplanted). Test a_non_private_folder_with_content_is_refused_before_adoption; zcode_engine 3/3. Not done: handle-relative operations (same account), other private folders still adopt non-empty folders - both in Known limits.",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "185701b53a386aff343af133089558dc8343988153e178403b361fdc382259db"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  2204
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  2184
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  2507
+                                           }
+                                       ],
+                         "claim":  "export_replaces_stream returns true whenever export.completed, without checking that the export has a usable reply. An export turn whose last assistant message carries finish \"stop\" but a tool part after its last text has non-empty `text` (so turn_from_export returns Some) and empty `final_text`; replacing a truncated stream that still held the answer with it makes mimo_turn_outcome fail \"made tool calls but produced no answer after the last one\" — the stream\u0027s answer is dropped, violating the claimed invariant.",
+                         "trigger":  "Stdout is truncated after the answer text (tool_use and step_finish lines missing) while the export records the same turn with a trailing (e.g. denied) tool part after the text and finish \"stop\" on the last assistant message.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:2204-2207",
+                                              "observation":  "export_replaces_stream = export.completed || (stream.final_text empty \u0026\u0026 export.final_text non-empty); the completed branch never inspects export.final_text."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:2168-2196",
+                                              "observation":  "In turn_from_export a \"tool\" part clears final_text; the Some-gate checks r.text only, so a turn ending in a tool part with finish stop passes with empty final_text."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:2507-2520",
+                                              "observation":  "mimo_turn_outcome uses final_text when saw_tool; empty final_text fails the turn even though events.text holds the answer."
+                                          }
+                                      ],
+                         "verification":  "Unit repro: build an export whose single assistant message has parts [text \"answer\", tool] and finish \"stop\", and a stream with the answer text and no step_finish; assert export_replaces_stream is true and mimo_turn_outcome over the replaced events fails — then apply the remedy and assert the stream\u0027s answer survives.",
+                         "remedy":  "In export_replaces_stream, require the export\u0027s usable reply (final_text when saw_tool, else text) to be non-empty before the completed branch may replace a stream whose final_text is non-empty; equivalently, never replace when stream.final_text is non-empty and export.final_text is empty.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-claudecode-delta-review-alibaba-claude.md",
+                                        "thread":  "23e398ed-7805-4fa8-85c3-02c3adcc1ac1",
+                                        "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                        "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T06:07:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T07:15:49+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "export_replaces_stream never replaces a stream that has an answer with an export whose usable reply is empty; the reviewer\u0027s repro is the unit test.",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "185701b53a386aff343af133089558dc8343988153e178403b361fdc382259db"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-4",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  2136
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  2125
+                                           }
+                                       ],
+                         "claim":  "turn_from_export skips the prompt verification when the selected (last-in-window) user message has no non-synthetic text (`if !said.trim().is_empty() \u0026\u0026 ...`). A user row without text — e.g. a synthetic-only user message the CLI itself appends mid-turn — is accepted as this turn\u0027s record without carrying the prompt, and the assistant messages collected after it are only the tail of the answer (earlier text is excluded), which can then replace a complete stream answer when completed.",
+                         "trigger":  "The real CLI records a user-role message with only synthetic parts (or stores the prompt in a non-text part) at or after started_ms - 2 s; the export\u0027s last user row in the window is that message.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:2123-2138",
+                                              "observation":  "rposition selects the last user row in the window; the prompt_key comparison is guarded by !said.trim().is_empty(), so an empty-text row bypasses it entirely."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/fixtures/fake-mimo.ps1 (patch lines 100-102)",
+                                              "observation":  "The fake always stores the stdin prompt as a non-synthetic text part, so the tests never exercise a text-less user row; the real CLI\u0027s row shapes beyond the measured stdin case are unproven."
+                                          }
+                                      ],
+                         "verification":  "RC4: inspect a real export for user rows without non-synthetic text; additionally unit-test turn_from_export with a synthetic-only user row inside the window followed by the previous turn\u0027s completed answer and confirm it is currently returned.",
+                         "remedy":  "Fail closed: when the selected user row carries no non-synthetic text, return None (the stream stays the source) instead of skipping the prompt check — C3 always sends a non-empty prompt on stdin, so a text-less row is never this turn\u0027s record.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-claudecode-delta-review-alibaba-claude.md",
+                                        "thread":  "23e398ed-7805-4fa8-85c3-02c3adcc1ac1",
+                                        "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                        "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T06:07:26+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "0c1c20ae418e4450e251e4bce96000bf7c4b364d3ffb29afe0181fd5dbaa966d"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T07:15:50+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "turn_from_export returns None for a selected user row without non-synthetic text; the real export fixtures carry the prompt as plain text.",
+                                             "evidence":  "",
+                                             "base_commit":  "352409acdec45d1780f28309e1fae2c89d10a6bf",
+                                             "tree_sha256":  "185701b53a386aff343af133089558dc8343988153e178403b361fdc382259db"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
 
                                              ]
                      }
@@ -414,6 +1135,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1796781412
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "8234bea3-bf66-4f1f-b5b2-487492039a8a",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T05:57:40+01:00",
+                        "useful":  "yes",
+                        "note":  "Delta pass: confirmed the five earlier findings closed; F05-1 (the remote-configuration check starts the process that merges that configuration, with the sign-in linked) and F05-2 (adoption keeps a DACL-only success and never looks at children) verified in the code by the coordinator.",
+                        "when":  "2026-12-09T06:16:36+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796793396
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "bf95cf3a-dfeb-4b9d-85f0-ad2adb9c807b",
+                        "lineage":  "alibaba-claude :: qwen4-max [claude]",
+                        "provider":  "alibaba-claude",
+                        "model":  "qwen4-max",
+                        "engine":  "claude",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T05:57:44+01:00",
+                        "useful":  "yes",
+                        "note":  "Stand-in for Kimi (out on quota): same two majors as Grok, plus two precise export residuals (F06-3 with a unit repro, F06-4) verified in the code by the coordinator.",
+                        "when":  "2026-12-09T06:16:36+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796793396
                     }
                 ]
 }

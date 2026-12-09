@@ -6,7 +6,9 @@
 //! Two auth modes, named like the claude engine's (the roster entry's `auth`):
 //!
 //! * `login` (the default) - the mimo CLI's own sign-in (`mimo providers login`); C3 never handles a
-//!   credential, and the child gets no key variable at all ([`API_KEY_VARS`]).
+//!   credential, and the child gets no key variable at all ([`API_KEY_VARS`]). (0.2.17) C3 reads
+//!   only each entry's type in the sign-in file, to refuse a remote configuration
+//!   ([`sign_in_entry_types`]); never a key or token.
 //! * `endpoint` (explicit only) - the roster entry's `endpoint {base_url, env_key}` with
 //!   `"auth": "endpoint"`, or, on a direct run, `--base-url` with `--key-env`. The endpoint is never
 //!   invented: there is no default region.
@@ -142,9 +144,156 @@ pub fn login_billing_problem(
     )
 }
 
+/// (0.2.17) The largest mimo sign-in file C3 reads the entry types of, in bytes. A real store is a
+/// few hundred bytes per entry (an OAuth entry holds two tokens); a larger file is refused unread.
+pub const SIGN_IN_MAX_BYTES: u64 = 64 * 1024;
+
+/// (0.2.17) The entry types of the mimo sign-in file that hold a credential - the types
+/// `mimo providers list` prints for a real sign-in. The 0.1.18 binary's `Auth` schema is a union on
+/// `type`: `oauth` (`refresh`, `access`, `expires`), `api` (`key`) and `wellknown` (`key`, `token`:
+/// an organisation's server signed in with `mimo providers login <url>`, whose remote configuration
+/// mimo fetches and merges in every process - [`SIGN_IN_REMOTE_CONFIG_TYPE`]).
+pub const SIGN_IN_CREDENTIAL_TYPES: [&str; 2] = ["api", "oauth"];
+
+/// (0.2.17) The sign-in entry type that names a remote configuration (refused).
+pub const SIGN_IN_REMOTE_CONFIG_TYPE: &str = "wellknown";
+
+/// (0.2.17) Which rule of [`sign_in_entry_types`] a sign-in file broke. It never carries any of the
+/// file's bytes - not even the parser's message, which can quote them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignInFileError {
+    /// Larger than [`SIGN_IN_MAX_BYTES`].
+    TooLarge,
+    /// Not one JSON object (not JSON at all, or an array, a string, ...).
+    NotAnObject,
+    /// An entry that is no object with a string `type`.
+    EntryWithoutType,
+}
+
+impl SignInFileError {
+    /// The rule, in words (no content).
+    pub fn rule(self) -> String {
+        match self {
+            SignInFileError::TooLarge => {
+                format!("it is larger than {} KiB", SIGN_IN_MAX_BYTES / 1024)
+            }
+            SignInFileError::NotAnObject => "it is not one JSON object".to_string(),
+            SignInFileError::EntryWithoutType => {
+                "an entry is not an object with a string `type`".to_string()
+            }
+        }
+    }
+}
+
+/// One entry's type and nothing else: serde skips every other field without materialising it.
+#[derive(serde::Deserialize)]
+struct EntryType {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+/// (0.2.17) The entries of a mimo sign-in file (`auth.json`): `(entry name, type)` per top-level key,
+/// sorted by name. Only each key and its `type` string are ever materialised - the other fields (keys,
+/// tokens) are skipped by the parser, never copied into a value. `Err` names the rule the bytes broke
+/// ([`SignInFileError`]), never their content. An empty object is no entry (no sign-in).
+pub fn sign_in_entry_types(bytes: &[u8]) -> Result<Vec<(String, String)>, SignInFileError> {
+    if bytes.len() as u64 > SIGN_IN_MAX_BYTES {
+        return Err(SignInFileError::TooLarge);
+    }
+    // first the shape (an object of anything), then each entry's type - both passes skip values
+    serde_json::from_slice::<std::collections::BTreeMap<String, serde::de::IgnoredAny>>(bytes)
+        .map_err(|_| SignInFileError::NotAnObject)?;
+    let entries = serde_json::from_slice::<std::collections::BTreeMap<String, EntryType>>(bytes)
+        .map_err(|_| SignInFileError::EntryWithoutType)?;
+    Ok(entries
+        .into_iter()
+        .map(|(name, e)| (name, e.kind))
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // (0.2.17) The sign-in file's entry types, read without any other field: test files built by
+    // hand (no real sign-in), each rule's error carrying none of the bytes.
+    #[test]
+    fn the_sign_in_file_gives_entry_types_and_nothing_else() {
+        let api_and_oauth = br#"{"xiaomi-token-plan-ams":{"type":"api","key":"SECRET-A","metadata":{"a":"b"}},"other":{"type":"oauth","refresh":"SECRET-R","access":"SECRET-S","expires":1}}"#;
+        assert_eq!(
+            sign_in_entry_types(api_and_oauth).unwrap(),
+            vec![
+                ("other".to_string(), "oauth".to_string()),
+                ("xiaomi-token-plan-ams".to_string(), "api".to_string()),
+            ]
+        );
+        let wellknown =
+            br#"{"https://mimo.example.org":{"type":"wellknown","key":"K","token":"SECRET-T"}}"#;
+        assert_eq!(
+            sign_in_entry_types(wellknown).unwrap(),
+            vec![(
+                "https://mimo.example.org".to_string(),
+                SIGN_IN_REMOTE_CONFIG_TYPE.to_string()
+            )]
+        );
+        let unknown = br#"{"x":{"type":"saml","assertion":"SECRET-X"}}"#;
+        assert_eq!(
+            sign_in_entry_types(unknown).unwrap(),
+            vec![("x".to_string(), "saml".to_string())]
+        );
+        // no sign-in: an empty object, whitespace around it
+        assert!(sign_in_entry_types(b" {}\n").unwrap().is_empty());
+        // not one object
+        for bad in [
+            &b""[..],
+            b"[]",
+            b"\"SECRET\"",
+            b"{\"a\":",
+            b"{} {}",
+            b"\xef\xbb\xbf{}",
+            b"null",
+        ] {
+            assert_eq!(
+                sign_in_entry_types(bad),
+                Err(SignInFileError::NotAnObject),
+                "{bad:?}"
+            );
+        }
+        // an entry without a string type
+        for bad in [
+            &br#"{"a":"SECRET"}"#[..],
+            br#"{"a":{"key":"SECRET"}}"#,
+            br#"{"a":{"type":1,"key":"SECRET"}}"#,
+            br#"{"a":{"type":null}}"#,
+            br#"{"a":{"type":"api","type":"wellknown"}}"#,
+            br#"{"a":{"type":"api"},"b":[]}"#,
+        ] {
+            assert_eq!(
+                sign_in_entry_types(bad),
+                Err(SignInFileError::EntryWithoutType),
+                "{}",
+                String::from_utf8_lossy(bad)
+            );
+        }
+        // over the cap: refused before parsing
+        let big = format!(
+            "{{\"a\":{{\"type\":\"api\",\"key\":\"{}\"}}}}",
+            "x".repeat(SIGN_IN_MAX_BYTES as usize)
+        );
+        assert_eq!(
+            sign_in_entry_types(big.as_bytes()),
+            Err(SignInFileError::TooLarge)
+        );
+        // the rules in words carry no content
+        for e in [
+            SignInFileError::TooLarge,
+            SignInFileError::NotAnObject,
+            SignInFileError::EntryWithoutType,
+        ] {
+            assert!(!e.rule().contains("SECRET"), "{}", e.rule());
+        }
+        assert_eq!(SIGN_IN_CREDENTIAL_TYPES, ["api", "oauth"]);
+    }
 
     #[test]
     fn models_the_table_and_the_shape() {

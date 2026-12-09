@@ -195,16 +195,20 @@ passes; the built-in models take no effort levels, `--variant` is silently ignor
   (`~/.local/share/mimocode`); a login turn runs in c3's own mimo home with EXACTLY that one file
   shared - a file link made under c3's home lock only while the mimo process runs and removed
   after it on every exit (a crashed run's leftover goes at the next start; `export` and
-  `session list` need no link), its content never read - and loads nothing else of the user's home
-  (private data/cache/config/state, the isolation switches below). If the file system refuses the
-  link (a hard link joins two names on ONE volume), the login turn is refused before any mimo
-  process starts - move the codex home to the sign-in's volume, or use `"auth": "endpoint"`; c3
-  never runs a mimo turn in the user's own mimo home (its global config could widen the child:
-  measured, a global `permission` naming `"*"` re-allowed write and bash). A sign-in that names a
-  remote configuration (`mimo providers login <url>`) is refused too. The private home's `data`
-  folder must be the plain private folder c3 made: a link or junction there stops the turn with an
-  error. A missing sign-in fails in-stream 401
-  `Invalid API Key` (class `auth`) with the operator's sign-in step.
+  `session list` need no link) - and loads nothing else of the user's home (private
+  data/cache/config/state, the isolation switches below). c3 reads only each entry's type in the
+  sign-in file, to refuse a remote configuration; never a key or token. A sign-in that names a
+  remote configuration (a `wellknown` entry from `mimo providers login <url>`, which mimo fetches
+  and merges in every process) or an entry of a type other than `api` / `oauth` is refused before
+  any link and any mimo process (`c3 providers` reports it too, without a process). If the file
+  system refuses the link (a hard link joins two names on ONE volume), the login turn is refused
+  before any mimo process starts - move the codex home to the sign-in's volume, or use
+  `"auth": "endpoint"`; c3 never runs a mimo turn in the user's own mimo home (its global config
+  could widen the child: measured, a global `permission` naming `"*"` re-allowed write and bash).
+  The private home and its `data` folder must be as c3 made them: a link or junction there, or an
+  existing folder that is not private yet and not empty, stops the turn with an error naming it.
+  A missing sign-in fails in-stream 401 `Invalid API Key` (class `auth`) with the operator's
+  sign-in step.
 - **Auth `endpoint` (explicit only).** `"auth": "endpoint"` + `endpoint {base_url, env_key}` in
   the roster (or `--base-url` + `--key-env`): one provider `c3-mimo` in the inline config with
   `apiKey: "{env:<NAME>}"` - the key is named, never written anywhere. There is no default
@@ -217,9 +221,12 @@ passes; the built-in models take no effort levels, `--variant` is silently ignor
   `MIMOCODE_PERMISSION` (read, glob, grep only - the write/edit/bash/web/task/skill/MCP tools are
   not offered; the writing, executing and networked ones are also denied by name) and 16
   `MIMOCODE_*` isolation switches (no project config, plugins, skills, Claude Code imports,
-  provider env keys, git or cron); `HOME` and mimo's managed-config folder point into c3's private
-  home, so the CLI's `~/.mimocode` and `%ProgramData%\opencode` layers - read whatever
-  `MIMOCODE_HOME` says, and able to widen the permission (measured) - never load. Two mimo
+  provider env keys, git or cron); `HOME` and mimo's managed-config folder (on Windows also
+  `ProgramData` and `ALLUSERSPROFILE`) point into c3's private home, so the CLI's `~/.mimocode` and
+  `%ProgramData%\opencode` layers - read whatever `MIMOCODE_HOME` says, and able to widen the
+  permission (measured) - never load; mimo never creates those names in its home, so
+  `<home>/.mimocode`, `<home>/managed` and `<home>/programdata` must not exist (anything there stops
+  every mimo start) and `<home>/config` must not be a link. Two mimo
   processes on one home collide on the
   CLI's SQLite database, so mimo members are one scheduling group and a turn holds c3's home lock.
   The event stream is `step_start`/`text`/`tool_use`/`step_finish`/`error` JSONL (in-run failures

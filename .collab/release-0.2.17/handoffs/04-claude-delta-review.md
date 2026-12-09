@@ -1,8 +1,10 @@
 # Handoff 04 - Claude: delta review of 0.2.17 after the two HOLDs (the `mimo` engine)
 
-Date: 2026-12-09. Base: `3282e41` (what handoffs 02 and 03 reviewed). Head: `a44776f` (branch
-`feat/mimo-native`) = `abb4f1a` (the fixes) + a merge of `main` `46f81b9`. The patch of
-`3282e41..a44776f` is attached. New thread: read this brief and the patch, not the old thread.
+Date: 2026-12-09. Base: `3282e41` (what handoffs 02 and 03 reviewed). Head: `352409a` (branch
+`feat/mimo-native`) = `abb4f1a` (the fixes) + a merge of `main` `46f81b9` + two fixes the
+branch's CI forced (item 8). The patch of `3282e41..352409a` is attached. New thread: read
+this brief and the patch, not the old thread. Line numbers are of `abb4f1a` and may be a few
+lines off at the head.
 
 ## What changed (`crates/c3/src/engines/mimo.rs` unless another file is named)
 
@@ -41,6 +43,11 @@ Date: 2026-12-09. Base: `3282e41` (what handoffs 02 and 03 reviewed). Head: `a44
    folder becomes the user's own together with the protected one-entry DACL; any other owner
    is refused. This came after the 0.2.16 acceptance, forced by CI, and no reviewer has read
    it. The mimo `data` guarantee stands on it.
+8. **Two fixes forced by the branch's first CI run.** `session_by_title` matched the working
+   folder as text; the Windows runner names one folder by an 8.3 short path and by its long
+   form, so a new turn with an empty stream "left no session record". `same_dir` now compares
+   canonical forms when both resolve, else lexically as before. And one unit test named
+   absolute paths the Windows way (test code only).
 
 ## CURRENT invariants claimed
 
@@ -56,7 +63,11 @@ Date: 2026-12-09. Base: `3282e41` (what handoffs 02 and 03 reviewed). Head: `a44
 
 Worker runs (Windows, one cargo at a time): c3 library 1097, c3-core 276, `mimo_engine` 18,
 `child_guard` 14, `claude_engine` 20, `compat_wave5` 21, clippy and fmt clean.
-GATE_AND_CI_LINE
+CI on the branch (run 48226476278, `352409a`) is green in all three jobs: ubuntu default
+features, ubuntu `index-surreal`, windows default features (56 test targets, 1963 passed,
+0 failed, 1 ignored; `mimo_engine` 18 of 18 on the runner). The local full Windows gate did
+not finish: the machine stopped it for lack of memory at 22 of about 70 steps, all green -
+not a test failure; it runs again before the tag.
 
 Not proven: the live measurements are the coordinator's claim (scripts are not in the
 repository; you cannot run the mimo CLI). Linux and macOS never ran live. The check of `data`

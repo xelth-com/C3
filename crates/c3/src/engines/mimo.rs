@@ -9,9 +9,10 @@
 //! [`mimo_login_failure_class`]): a signed-in run uses a built-in Token Plan provider (the roster
 //! entry's `ext.c3.login_provider`, else the one `mimo models` lists) and runs in C3's private home
 //! with EXACTLY the sign-in shared, and only while its process runs - the default data directory's
-//! `auth.json` reached through a file link made under the home lock and removed with the process,
-//! the content never opened by C3 - and `endpoint`, explicit only, which the rest of this header
-//! describes (provider `c3-mimo`).
+//! `auth.json` reached through a file link made under the home lock and removed with the process;
+//! (0.2.17) C3 reads only each entry's type in the sign-in file, to refuse a remote configuration,
+//! never a key or token ([`mimo_sign_in_refusal`]) - and `endpoint`, explicit only, which the rest
+//! of this header describes (provider `c3-mimo`).
 //!
 //! The base argv is built by [`c3_core::engine::SubprocessEngine`] (`plan_mimo`); this runtime
 //! adapter gives the child its WHOLE environment, measured on mimo 0.1.18:
@@ -30,8 +31,9 @@
 //!   nothing into the reviewed repository's `.git`);
 //! * (0.2.17) the configuration layers mimo reads outside `MIMOCODE_HOME` and no switch turns off
 //!   pointed into the private home ([`mimo_base_env`]: `HOME` for `~/.mimocode`, the managed
-//!   folder), and a login sign-in that names a remote configuration refused
-//!   ([`mimo_wellknown_refusal`]) - mimo merges every configuration layer it read BEFORE the
+//!   folder) at names that must not exist there ([`private_data_dir`]), and a login sign-in that
+//!   names a remote configuration refused before any link and any mimo process
+//!   ([`mimo_sign_in_refusal`]) - mimo merges every configuration layer it read BEFORE the
 //!   permission (keeping their key order, rules last-match-wins, agents' own rules after), so only
 //!   C3's own settings may reach a reviewer.
 //!
@@ -116,7 +118,7 @@ pub const MIMO_VARIANTS: [&str; 3] = ["low", "medium", "high"];
 /// it read before it, keeping their key order, and applies the rules last-match-wins - an earlier
 /// layer's `"*"` key would put C3's `"*": "deny"` in front of that layer's own allows, while a key
 /// named here replaces a same-named allow (measured). It is the backstop only: C3 keeps every such
-/// layer away ([`mimo_base_env`], [`mimo_wellknown_refusal`]).
+/// layer away ([`mimo_base_env`], [`private_data_dir`], [`mimo_sign_in_refusal`]).
 pub const MIMO_PERMISSION: &str = r#"{"*":"deny","edit":"deny","write":"deny","notebook_edit":"deny","apply_patch":"deny","bash":"deny","bash_delete":"deny","exec":"deny","actor":"deny","task":"deny","memory":"deny","skill":"deny","webfetch":"deny","websearch":"deny","codesearch":"deny","lsp":"deny","workflow_tool_approval":"deny","mcp_tool_search":"deny","mcp_tool_use":"deny","external_directory":"deny","read":{"*":"allow","*.env":"deny","*.env.*":"deny","*.env.example":"allow"},"glob":"allow","grep":"allow"}"#;
 
 /// (0.2.17) The tools [`MIMO_PERMISSION`] denies by name (besides `"*"`).
@@ -143,10 +145,27 @@ pub const MIMO_DENIED_BY_NAME: [&str; 19] = [
 ];
 
 /// (0.2.17) The variable that names mimo 0.1.18's MANAGED configuration folder (merged after C3's
-/// inline config and before its permission; default `%ProgramData%\opencode` on Windows - where
-/// any local account may create it -, `/etc/opencode`, `/Library/Application Support/opencode`).
-/// C3 points it at `<home>/managed`, a folder C3 never makes, so no managed configuration is read.
+/// inline config and before its permission; default `%ProgramData%\opencode` on Windows,
+/// `/etc/opencode`, `/Library/Application Support/opencode` - folders outside C3's control). C3
+/// points it at `<home>/managed`, a name C3 never makes and refuses to find
+/// ([`private_data_dir`]), so no managed configuration is read.
 pub const MIMO_MANAGED_CONFIG_VAR: &str = "MIMOCODE_TEST_MANAGED_CONFIG_DIR";
+
+/// (0.2.17) The private home's name [`MIMO_MANAGED_CONFIG_VAR`] points at.
+pub const MIMO_MANAGED_DIR: &str = "managed";
+
+/// (0.2.17) The private home's name `ProgramData` (and `ALLUSERSPROFILE`) point at on Windows.
+pub const MIMO_PROGRAMDATA_DIR: &str = "programdata";
+
+/// (0.2.17) The CLI's home configuration folder (`<HOME>/.mimocode`, `HOME` being the private home).
+pub const MIMO_HOME_CONFIG_DIR: &str = ".mimocode";
+
+/// (0.2.17) The redirect targets inside the private home that mimo 0.1.18 never creates there
+/// (measured after `models`, a login turn, `export` and `session list`: the CLI makes only `cache`,
+/// `config`, `data` and `state`). Any of them present before a mimo process starts is a planted
+/// configuration layer: refused, never made by C3 ([`private_data_dir`]).
+pub const MIMO_ABSENT_IN_HOME: [&str; 3] =
+    [MIMO_HOME_CONFIG_DIR, MIMO_MANAGED_DIR, MIMO_PROGRAMDATA_DIR];
 
 /// The isolation switches every reviewer child gets (after the host-marker scrub), measured on
 /// mimo 0.1.18: `PURE` (no external plugins), no project config (`.mimocode/`, its `AGENTS.md`
@@ -315,8 +334,12 @@ pub fn mimo_forced_env(home: &Path, config_json: &str) -> Vec<(String, String)> 
 /// its permission keys land in front of C3's, its agents' rules after them, its MCP servers start):
 /// `HOME` = the home, because the CLI reads `<HOME, else USERPROFILE>/.mimocode/` (its
 /// `mimocode.json[c]`, agents, commands, plugins) - on Windows the operator's install folder; and
-/// [`MIMO_MANAGED_CONFIG_VAR`] (plus, on Windows, `ProgramData`) = folders C3 never makes, because
-/// the managed folder `%ProgramData%\opencode` may be created by any local account.
+/// [`MIMO_MANAGED_CONFIG_VAR`] (plus, on Windows, `ProgramData` and `ALLUSERSPROFILE`) = folders C3
+/// never makes, because the managed folder `%ProgramData%\opencode` is outside C3's control. The
+/// CLI creates none of the three names in the home (measured: `models`, a login turn, `export`,
+/// `session list`), so each one must not exist before a mimo process starts ([`private_data_dir`]).
+/// (`ALLUSERSPROFILE` is not consulted by the 0.1.18 binary - the name is nowhere in it - and is
+/// redirected only so no process of the tree finds the machine's folder through it.)
 pub fn mimo_base_env(home: &Path) -> Vec<(String, String)> {
     let h = home.to_string_lossy().into_owned();
     let mut env: Vec<(String, String)> = vec![
@@ -324,14 +347,16 @@ pub fn mimo_base_env(home: &Path) -> Vec<(String, String)> {
         ("HOME".to_string(), h),
         (
             MIMO_MANAGED_CONFIG_VAR.to_string(),
-            home.join("managed").to_string_lossy().into_owned(),
+            home.join(MIMO_MANAGED_DIR).to_string_lossy().into_owned(),
         ),
     ];
     if cfg!(windows) {
-        env.push((
-            "ProgramData".to_string(),
-            home.join("programdata").to_string_lossy().into_owned(),
-        ));
+        let pd = home
+            .join(MIMO_PROGRAMDATA_DIR)
+            .to_string_lossy()
+            .into_owned();
+        env.push(("ProgramData".to_string(), pd.clone()));
+        env.push(("ALLUSERSPROFILE".to_string(), pd));
     }
     env.extend(
         MIMO_ISOLATION_ENV
@@ -401,8 +426,8 @@ pub const MIMO_HOME_BUSY: &str = "a mimo turn holds C3's mimo home right now, so
 
 /// `mimo --version` with the reviewer environment and C3's home: the version (`0.1.18`), or why it
 /// did not run. (0.2.17, F03-2) Under the home lock, waiting for nobody: while a turn holds the
-/// home nothing is started ([`MIMO_HOME_BUSY`]); the home's `data` folder is checked like the home
-/// first ([`private_data_dir`]).
+/// home nothing is started ([`MIMO_HOME_BUSY`]); the home's `data` folder and the redirect targets
+/// are checked first ([`private_home_ready`]).
 pub fn mimo_version(launcher: &str) -> Result<String, String> {
     if launcher.trim().is_empty() {
         return Err("the mimo CLI was not found".into());
@@ -415,7 +440,7 @@ pub fn mimo_version(launcher: &str) -> Result<String, String> {
     let Some(_lock) = try_lock_home_now(&home)? else {
         return Err(MIMO_HOME_BUSY.to_string());
     };
-    private_data_dir(&home)?;
+    private_home_ready(&home)?;
     let out = run_mimo_local(
         launcher,
         &["--version"],
@@ -458,7 +483,10 @@ pub enum MimoCheck {
 /// request. Auth login (`endpoint` `None`): the launcher and [`mimo_login_sign_in`] (not at all
 /// with [`MimoCheck::NotChecked`]). Auth endpoint: the launcher, the key variable set (by NAME; the
 /// value is never read beyond "not empty"), and - [`MimoCheck::Probe`] - that `mimo --version`
-/// runs. A recorded usable reply on this route answers like the other engines.
+/// runs. A recorded usable reply answers like the other engines - on the login route only after the
+/// sign-in's entry types ([`mimo_sign_in_refusal`]) and the private home's planted layers
+/// ([`planted_layer_refusal`]) passed, both in-process and read-only (not with
+/// [`MimoCheck::NotChecked`]).
 pub fn mimo_credential(
     launcher: &str,
     endpoint: Option<&ClaudeEndpoint>,
@@ -472,6 +500,25 @@ pub fn mimo_credential(
     let probe_version = check == MimoCheck::Probe;
     let Some(ep) = endpoint else {
         if let Some(m) = recent_usable_minutes {
+            // (0.2.17, F05-1 / F05-4) the sign-in's entry types and the private home's planted
+            // layers are still checked - in-process, read-only, no lock, no process: a remote
+            // configuration or a layer added since that reply is reported
+            if check != MimoCheck::NotChecked && !crate::budget::in_reading_child() {
+                let codex_home = crate::providers::get_codex_home();
+                let layer = (!codex_home.trim().is_empty())
+                    .then(|| {
+                        planted_layer_refusal(&Path::new(&codex_home).join("c3").join("mimo-home"))
+                            .err()
+                    })
+                    .flatten();
+                if let Some(why) = layer.or_else(|| {
+                    mimo_user_auth_path()
+                        .filter(|p| p.is_file())
+                        .and_then(|p| mimo_sign_in_refusal(&p).err())
+                }) {
+                    return CredentialResult::missing(why);
+                }
+            }
             return CredentialResult::ok(format!(
                 "signed in (mimo CLI sign-in); usable reply {m} min ago"
             ));
@@ -530,16 +577,44 @@ pub fn mimo_credential(
 }
 
 /// The mimo home of C3's reviewer turns: `<codex home>/c3/mimo-home`, a folder only this account
-/// can open ([`crate::state_dir::ensure_private_dir`]) - it holds the sessions (the reviewed code a
-/// turn read included). Stable across runs, so a session can be resumed and exported.
+/// can open ([`ensure_private_unplanted`]) - it holds the sessions (the reviewed code a turn read
+/// included). Stable across runs, so a session can be resumed and exported.
 pub fn mimo_home() -> Result<PathBuf, String> {
     let codex_home = crate::providers::get_codex_home();
     if codex_home.trim().is_empty() {
         return Err("no Codex home (CODEX_HOME / ~/.codex) for the mimo home".to_string());
     }
     let home = Path::new(&codex_home).join("c3").join("mimo-home");
-    crate::state_dir::ensure_private_dir(&home)?;
+    ensure_private_unplanted(&home)?;
     Ok(home)
+}
+
+/// (0.2.17, F05-2 / F06-2) [`crate::state_dir::ensure_private_dir`] for the mimo home and its
+/// `data`, minus one adoption: a folder that exists, is NOT private yet
+/// ([`crate::state_dir::is_private_dir`]) and is NOT empty is refused before anything is changed -
+/// adoption secures the folder entry, and C3 cannot vouch for children planted while the folder
+/// was open (a configuration layer, a link). An empty one is adopted as before; a private one (as
+/// C3 made it) is used with what it holds. A link or no folder there is refused by
+/// `ensure_private_dir` itself. The error names the folder and the way out.
+fn ensure_private_unplanted(dir: &Path) -> Result<(), String> {
+    if let Ok(m) = std::fs::symlink_metadata(dir) {
+        if m.is_dir() && !super::worktree::is_link(&m) {
+            let private = crate::state_dir::is_private_dir(dir)
+                .map_err(|e| format!("cannot read who may open {}: {e}", dir.display()))?;
+            if !private {
+                let empty = std::fs::read_dir(dir)
+                    .map(|mut it| it.next().is_none())
+                    .map_err(|e| format!("cannot list {}: {e}", dir.display()))?;
+                if !empty {
+                    return Err(format!(
+                        "{} exists, is not private to this account and is not empty - C3 cannot vouch for what was put into it while others could open it; remove it or empty it, then C3 makes it private again",
+                        dir.display()
+                    ));
+                }
+            }
+        }
+    }
+    crate::state_dir::ensure_private_dir(dir)
 }
 
 // --------------------------------------------------------------------------- login mode
@@ -627,7 +702,8 @@ fn user_data_dir(
 }
 
 /// The operator's sign-in file (`auth.json` in [`mimo_user_data_dir`]) - named so a login process
-/// can share exactly this one file; C3 never opens its content.
+/// can share exactly this one file. (0.2.17) C3 reads only each entry's type there, to refuse a
+/// remote configuration ([`mimo_sign_in_refusal`]); never a key or token.
 pub fn mimo_user_auth_path() -> Option<PathBuf> {
     Some(mimo_user_data_dir()?.join("auth.json"))
 }
@@ -642,21 +718,68 @@ fn sign_in_link_path(home: &Path) -> PathBuf {
 }
 
 /// (0.2.17, F02-1 / F03-1) The private home's `data` folder - where the sign-in link goes and where
-/// mimo keeps its database - with the home's own guarantee
-/// ([`crate::state_dir::ensure_private_dir`]): made, or adopted when it is a plain folder of this
-/// account, owner-only; a link (symlink, junction, any reparse point), no folder, or another
-/// account's folder is refused. Checked every time before a leftover link is removed, before a
-/// link is made and before a mimo process starts in the home, so nothing is removed, linked or run
-/// through a redirected folder. `Err` names the folder; the caller stops - an anomaly in C3's own
-/// private home stops the login turn like a link that cannot be made.
+/// mimo keeps its database - with the home's own guarantee ([`ensure_private_unplanted`]): made, or
+/// adopted when it is an EMPTY plain folder of this account, owner-only; a link (symlink, junction,
+/// any reparse point), no folder, another account's folder, or (F05-2 / F06-2) a non-private folder
+/// with something in it is refused. Checked every time before a leftover link is removed, before a
+/// link is made and before a mimo process starts in the home ([`private_home_ready`]), so nothing
+/// is removed, linked or run through a redirected folder. `Err` names the folder; the caller stops:
+/// an anomaly in C3's own private home stops the login turn like a link that cannot be made.
 /// (A same-account process could still swap the folder between this check and the next path
 /// operation - it could read the sign-in directly anyway; handle-relative operations are planned.)
 fn private_data_dir(home: &Path) -> Result<PathBuf, String> {
     let dir = home.join("data");
-    crate::state_dir::ensure_private_dir(&dir).map_err(|e| {
-        format!("C3's private mimo home is not as C3 made it ({e}); nothing is removed, linked or started through it - once that entry is a plain folder of this account again (or gone), C3 goes on")
+    ensure_private_unplanted(&dir).map_err(|e| {
+        format!("C3's private mimo home is not as C3 made it ({e}); nothing is removed, linked or started through it - once that entry is as C3 made it again (or gone), C3 goes on")
     })?;
     Ok(dir)
+}
+
+/// (0.2.17, F05-4) What must hold before ANY mimo process starts in the private home: `data` as C3
+/// made it ([`private_data_dir`]), the redirect targets mimo never creates there
+/// ([`MIMO_ABSENT_IN_HOME`]: `.mimocode` - read through `HOME` -, `managed`, `programdata`) absent -
+/// anything at those names (a folder, a file, a link) is a planted configuration layer, which C3
+/// never makes and never removes -, and the CLI's own global configuration folder `config` absent
+/// or a real folder, never a link. The sign-in link's removal needs only `data`
+/// ([`remove_sign_in_link`]), so a planted layer never keeps a link alive.
+fn private_home_ready(home: &Path) -> Result<PathBuf, String> {
+    let dir = private_data_dir(home)?;
+    planted_layer_refusal(home)?;
+    Ok(dir)
+}
+
+/// (0.2.17, F05-4) The read-only half of [`private_home_ready`]: the names that must not exist and
+/// the `config` folder - nothing made, adopted or locked, so a sign-in check answered from a recent
+/// usable reply reports a planted layer as well.
+fn planted_layer_refusal(home: &Path) -> Result<(), String> {
+    for name in MIMO_ABSENT_IN_HOME {
+        let p = home.join(name);
+        match std::fs::symlink_metadata(&p) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(format!(
+                    "C3's private mimo home is not as C3 made it ({} cannot be checked: {e}); nothing is started through it",
+                    p.display()
+                ))
+            }
+            Ok(_) => {
+                return Err(format!(
+                    "C3's private mimo home is not as C3 made it ({} exists - mimo would read it as a configuration layer; mimo never creates it there and C3 never makes it); nothing is started through it - remove it, then C3 goes on",
+                    p.display()
+                ))
+            }
+        }
+    }
+    let config = home.join("config");
+    if let Ok(m) = std::fs::symlink_metadata(&config) {
+        if super::worktree::is_link(&m) || !m.is_dir() {
+            return Err(format!(
+                "C3's private mimo home is not as C3 made it ({} is a link or no folder - mimo reads its global configuration there); nothing is started through it - remove it (mimo makes the folder again), then C3 goes on",
+                config.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// (0.2.17) Why no sign-in link was made or removed. Either way a login turn does not start: there
@@ -787,7 +910,7 @@ impl Drop for SignInLink {
 
 /// Give `<home>/data/auth.json` another name for `user_auth` - a hard link on Windows (a file
 /// symlink needs Administrator rights or Developer Mode - measured), a symlink elsewhere - after
-/// removing a leftover there. The content is never opened. (0.2.17, F02-1) `data` is checked like
+/// removing a leftover there. The content is not opened here. (0.2.17, F02-1) `data` is checked like
 /// the home first ([`private_data_dir`]): a link, no folder or another account's folder there is a
 /// [`LinkRefusal::Home`] - nothing removed, nothing linked. CALL WITH THE HOME LOCK HELD.
 fn link_sign_in(home: &Path, user_auth: &Path) -> Result<SignInLink, LinkRefusal> {
@@ -833,72 +956,125 @@ fn end_sign_in_link(link: SignInLink) -> Option<String> {
 
 /// Share the sign-in into C3's private `home` for one login process (`Ok(None)`: the operator has
 /// no sign-in file - the CLI then answers 401 and the turn fails `auth`). `Err` - the caller starts
-/// nothing: the home's `data` folder is not the plain private folder C3 made ([`private_data_dir`]);
-/// the link cannot be made ([`link_refused`] - a hard link joins two names on ONE volume, so a codex
-/// home on another drive is the realistic case); or the sign-in store names a remote configuration
-/// ([`mimo_wellknown_refusal`] - checked with the link in place, which is then removed again).
-/// (0.2.17) There is no fallback to the operator's own mimo home. CALL WITH THE HOME LOCK HELD.
-fn prepare_login_home(launcher: &str, home: &Path) -> Result<Option<SignInLink>, String> {
-    private_data_dir(home)?;
+/// nothing: the home is not as C3 made it ([`private_home_ready`]); the sign-in file names a remote
+/// configuration or cannot be checked ([`mimo_sign_in_refusal`] - read in-process BEFORE the link,
+/// so no mimo process ever runs beside such a sign-in); or the link cannot be made
+/// ([`link_refused`] - a hard link joins two names on ONE volume, so a codex home on another drive
+/// is the realistic case). (0.2.17) There is no fallback to the operator's own mimo home. CALL WITH
+/// THE HOME LOCK HELD.
+fn prepare_login_home(home: &Path) -> Result<Option<SignInLink>, String> {
+    private_home_ready(home)?;
     let Some(user_auth) = mimo_user_auth_path().filter(|p| p.is_file()) else {
         return Ok(None);
     };
-    let link = match link_sign_in(home, &user_auth) {
-        Ok(link) => link,
-        Err(LinkRefusal::Home(why)) => return Err(why),
-        Err(LinkRefusal::Link(why)) => return Err(link_refused(&why, &user_auth, home)),
-    };
-    mimo_wellknown_refusal(launcher, home)?;
-    Ok(Some(link))
-}
-
-/// (0.2.17) The remote configurations a `mimo providers list` output names: one line per stored
-/// credential, `<name> <type>`; type `wellknown` is an organisation's server signed in with
-/// `mimo providers login <url>` (measured on 0.1.18: `•  http://127.0.0.1:8765 wellknown`). Their
-/// names (the URLs), in order; none for an output without such an entry.
-pub fn parse_wellknown_entries(providers_out: &str) -> Vec<String> {
-    let ansi = regex::Regex::new(r"\x1b\[[0-9;]*[A-Za-z]").expect("valid regex");
-    ansi.replace_all(providers_out, "")
-        .lines()
-        .filter_map(|l| {
-            let toks: Vec<&str> = l.split_whitespace().collect();
-            match toks.as_slice() {
-                [.., name, kind] if kind.eq_ignore_ascii_case("wellknown") => {
-                    Some(name.to_string())
-                }
-                _ => None,
-            }
-        })
-        .collect()
-}
-
-/// (0.2.17) Refuse a login process whose sign-in store names a remote configuration: mimo 0.1.18
-/// fetches `<url>/.well-known/opencode` for every `wellknown` entry in EVERY process and merges it
-/// first - before C3's permission, so its permission keys and agents can widen the reviewer and its
-/// MCP servers start (measured), and no switch turns that off. Listed with `mimo providers list`
-/// (names and types only - C3 never opens the sign-in file); a listing that does not run refuses
-/// too (fail closed). CALL WITH THE HOME LOCK HELD AND THE SIGN-IN LINKED.
-pub fn mimo_wellknown_refusal(launcher: &str, home: &Path) -> Result<(), String> {
-    let out = run_mimo_local(
-        launcher,
-        &["providers", "list"],
-        home,
-        &mimo_child_env(""),
-        &mimo_base_env(home),
-        home,
-        MIMO_LOCAL_TIMEOUT,
-    )
-    .map_err(|why| {
-        format!("the mimo sign-in's stored entries could not be listed (`mimo providers list`: {why}), so a remote configuration in it cannot be ruled out")
-    })?;
-    let urls = parse_wellknown_entries(&out);
-    if urls.is_empty() {
-        return Ok(());
+    mimo_sign_in_refusal(&user_auth)?;
+    match link_sign_in(home, &user_auth) {
+        Ok(link) => Ok(Some(link)),
+        Err(LinkRefusal::Home(why)) => Err(why),
+        Err(LinkRefusal::Link(why)) => Err(link_refused(&why, &user_auth, home)),
     }
-    Err(format!(
-        "the mimo sign-in names a remote configuration ({}: signed in with `mimo providers login <url>`); mimo fetches it in every process and merges it before C3's read-only permission, where it can widen what the reviewer may do and start its MCP servers - remove it with `mimo providers logout`, or use \"auth\": \"endpoint\" with the Token Plan key",
-        urls.join(", ")
-    ))
+}
+
+/// (0.2.17, F05-1 / F06-1) Refuse a login process whose sign-in file names a remote configuration,
+/// decided IN-PROCESS, before any sign-in link and before any mimo process: mimo 0.1.18 fetches
+/// `<url>/.well-known/opencode` for every `wellknown` entry in EVERY process and merges it first -
+/// before C3's permission, so its permission keys and agents can widen the reviewer and its MCP
+/// servers start (measured), and no switch turns that off; even a listing process would run it.
+/// C3 reads only each entry's type ([`c3_core::mimo::sign_in_entry_types`]: every other field is
+/// skipped by the parser, never materialised; the bytes read are overwritten right after), never a
+/// key or token, and never logs the bytes or a parser message. Allowed: the credential types
+/// ([`c3_core::mimo::SIGN_IN_CREDENTIAL_TYPES`]) and an empty object (no sign-in - the turn then
+/// fails `auth`). Refused: `wellknown`, any other type (named), a file over the size cap, not one
+/// JSON object, an entry without a string `type`, and a file that cannot be read (fail closed).
+pub fn mimo_sign_in_refusal(user_auth: &Path) -> Result<(), String> {
+    use c3_core::mimo::{
+        sign_in_entry_types, SignInFileError, SIGN_IN_CREDENTIAL_TYPES, SIGN_IN_MAX_BYTES,
+        SIGN_IN_REMOTE_CONFIG_TYPE,
+    };
+    let unchecked = |rule: String| {
+        format!(
+            "the mimo sign-in file {} cannot be checked for a remote configuration ({rule}); C3 reads only each entry's type there - repair it with `mimo providers logout` / `mimo providers login`, or use \"auth\": \"endpoint\" with the Token Plan key",
+            user_auth.display()
+        )
+    };
+    let entries = {
+        let mut f = std::fs::File::open(user_auth)
+            .map_err(|e| unchecked(format!("it cannot be opened: {e}")))?;
+        if f.metadata().is_ok_and(|m| m.len() > SIGN_IN_MAX_BYTES) {
+            return Err(unchecked(SignInFileError::TooLarge.rule()));
+        }
+        // one fixed buffer (never reallocated, so no copy is left behind), overwritten after use
+        let mut buf = vec![0u8; SIGN_IN_MAX_BYTES as usize + 1];
+        let mut n = 0;
+        let read = loop {
+            use std::io::Read;
+            match f.read(&mut buf[n..]) {
+                Ok(0) => break Ok(()),
+                Ok(k) => {
+                    n += k;
+                    if n == buf.len() {
+                        break Ok(());
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => break Err(e),
+            }
+        };
+        let parsed = read.map(|()| sign_in_entry_types(&buf[..n]));
+        wipe(&mut buf);
+        match parsed {
+            Err(e) => return Err(unchecked(format!("it cannot be read: {e}"))),
+            Ok(Err(rule)) => return Err(unchecked(rule.rule())),
+            Ok(Ok(entries)) => entries,
+        }
+    };
+    let remote: Vec<String> = entries
+        .iter()
+        .filter(|(_, t)| t == SIGN_IN_REMOTE_CONFIG_TYPE)
+        .map(|(name, _)| shown_entry(name))
+        .collect();
+    if !remote.is_empty() {
+        return Err(format!(
+            "the mimo sign-in names a remote configuration ({}: signed in with `mimo providers login <url>`); mimo fetches it in every process and merges it before C3's read-only permission, where it can widen what the reviewer may do and start its MCP servers - remove it with `mimo providers logout`, or use \"auth\": \"endpoint\" with the Token Plan key",
+            remote.join(", ")
+        ));
+    }
+    if let Some((name, kind)) = entries
+        .iter()
+        .find(|(_, t)| !SIGN_IN_CREDENTIAL_TYPES.contains(&t.as_str()))
+    {
+        return Err(format!(
+            "the mimo sign-in file {} holds an entry of type `{}` ({}), which is not one of the credential types C3 knows ({}) - C3 cannot rule out a remote configuration in it; remove it with `mimo providers logout`, or use \"auth\": \"endpoint\" with the Token Plan key",
+            user_auth.display(),
+            shown_entry(kind),
+            shown_entry(name),
+            SIGN_IN_CREDENTIAL_TYPES.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+/// An entry name or type of the sign-in file as a refusal shows it: control characters replaced,
+/// at most 80 characters.
+fn shown_entry(s: &str) -> String {
+    let mut out: String = s
+        .chars()
+        .take(80)
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    if s.chars().count() > 80 {
+        out.push_str("...");
+    }
+    out
+}
+
+/// Overwrite `buf` with zeros in a way the optimiser keeps (it is dropped right after).
+fn wipe(buf: &mut [u8]) {
+    for b in buf.iter_mut() {
+        // SAFETY: `b` is a valid, aligned, exclusive reference into `buf`.
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
 /// The Token Plan provider ids a `mimo models` listing names (`<provider>/<model> - window ...`,
@@ -981,10 +1157,11 @@ pub fn mimo_login_providers(
     }
     let home = mimo_home()?;
     let _lock = lock_home(&home, wait)?;
-    // (0.2.17, F02-1) `data` checked like the home first: an anomaly stops the listing
-    private_data_dir(&home)?;
+    // (0.2.17, F02-1 / F05-4) `data` and the redirect targets checked first: an anomaly stops the
+    // listing
+    private_home_ready(&home)?;
     let _ = remove_sign_in_link(&home);
-    let link = prepare_login_home(launcher, &home)?;
+    let link = prepare_login_home(&home)?;
     let ids = discover_in(launcher, &home);
     drop(link);
     let ids = ids?;
@@ -1043,9 +1220,10 @@ pub fn mimo_resolve_login_provider(
 
 /// The local "signed in" check of auth login for `c3 providers` and the preflight: never a secret's
 /// content and never a model request. A leftover sign-in link is removed first (only when no turn
-/// holds C3's mimo home - a running turn's link is its own). `probe` = the check may start a
-/// process: `mimo models` with the sign-in linked for the listing only, naming the Token Plan
-/// providers ([`parse_login_providers`]).
+/// holds C3's mimo home - a running turn's link is its own). (0.2.17) The sign-in file's entry
+/// types are checked in-process ([`mimo_sign_in_refusal`]), so a remote configuration is reported
+/// without any process. `probe` = the check may start a process: `mimo models` with the sign-in
+/// linked for the listing only, naming the Token Plan providers ([`parse_login_providers`]).
 pub fn mimo_login_sign_in(launcher: &str, probe: bool) -> c3_core::credential::CredentialResult {
     use c3_core::credential::CredentialResult;
     if launcher.trim().is_empty() {
@@ -1067,9 +1245,9 @@ pub fn mimo_login_sign_in(launcher: &str, probe: bool) -> c3_core::credential::C
     };
     let lock = lock_home(&home, std::time::Duration::ZERO).ok();
     if lock.is_some() {
-        // (0.2.17, F02-1) `data` checked like the home before a leftover is removed: a login turn
-        // would be refused, so the check says so
-        if let Err(why) = private_data_dir(&home) {
+        // (0.2.17, F02-1 / F05-4) `data` and the redirect targets checked before a leftover is
+        // removed: a login turn would be refused, so the check says so
+        if let Err(why) = private_home_ready(&home) {
             return CredentialResult::missing(why);
         }
         let _ = remove_sign_in_link(&home);
@@ -1081,9 +1259,13 @@ pub fn mimo_login_sign_in(launcher: &str, probe: bool) -> c3_core::credential::C
             mimo_login_hint("")
         ));
     }
+    // (0.2.17, F05-1 / F06-1) a remote configuration in the sign-in: reported without a process
+    if let Err(why) = mimo_sign_in_refusal(&auth) {
+        return CredentialResult::missing(why);
+    }
     if !probe {
         return CredentialResult::ok(format!(
-            "a mimo sign-in file exists at {} (its content is never read; a probed check names the signed-in provider)",
+            "a mimo sign-in file exists at {} (C3 read only its entries' types - no remote configuration; a probed check names the signed-in provider)",
             auth.display()
         ));
     }
@@ -1096,7 +1278,7 @@ pub fn mimo_login_sign_in(launcher: &str, probe: bool) -> c3_core::credential::C
                     auth.display()
                 ));
             }
-            let link = match prepare_login_home(launcher, &home) {
+            let link = match prepare_login_home(&home) {
                 Ok(l) => l,
                 Err(why) => return CredentialResult::missing(why),
             };
@@ -1119,7 +1301,7 @@ pub fn mimo_login_sign_in(launcher: &str, probe: bool) -> c3_core::credential::C
     drop(lock);
     match ids.as_slice() {
         [one] => CredentialResult::ok(format!(
-            "signed in (Token Plan provider {one}; the mimo CLI's own credential in {}, never read by C3)",
+            "signed in (Token Plan provider {one}; the mimo CLI's own credential in {} - C3 reads only its entries' types)",
             auth.display()
         )),
         [] => CredentialResult::missing(format!(
@@ -1128,7 +1310,7 @@ pub fn mimo_login_sign_in(launcher: &str, probe: bool) -> c3_core::credential::C
             mimo_login_hint("")
         )),
         many => CredentialResult::ok(format!(
-            "signed in (Token Plan providers {}: a login entry names its one in {}; the credential in {} is never read by C3)",
+            "signed in (Token Plan providers {}: a login entry names its one in {}; of the credential in {} C3 reads only the entries' types)",
             many.join(", "),
             c3_core::mimo::LOGIN_PROVIDER_KEY,
             auth.display()
@@ -1422,10 +1604,10 @@ impl MimoEngine {
             Ok(l) => l,
             Err(e) => return Ok(Self::refuse("transport", e)),
         };
-        // (0.2.17, F02-1) the home's `data` folder is checked like the home before anything is
-        // removed or linked there - and before mimo keeps its database in it: an anomaly stops the
-        // turn of either mode
-        if let Err(why) = private_data_dir(&home) {
+        // (0.2.17, F02-1 / F05-4) the home's `data` folder is checked like the home before anything
+        // is removed or linked there - and before mimo keeps its database in it -, and the
+        // redirect targets must be absent: an anomaly stops the turn of either mode
+        if let Err(why) = private_home_ready(&home) {
             return Ok(Self::refuse(
                 "capability",
                 format!("{why}; nothing was started"),
@@ -1434,13 +1616,14 @@ impl MimoEngine {
         // a sign-in link a crashed run left: never reaches a turn of either mode
         let _ = remove_sign_in_link(&home);
         // Auth login: the sign-in shared for THIS process only (dropped right after it ended), the
-        // provider (given, else discovered with the link in place) and its billing guard. A link
-        // that cannot be made, or a sign-in naming a remote configuration, refuses the turn.
+        // provider (given, else discovered with the link in place) and its billing guard. A sign-in
+        // naming a remote configuration (checked before the link and before any process), or a
+        // link that cannot be made, refuses the turn.
         let mut sign_in_link: Option<SignInLink> = None;
         let mut login_provider = String::new();
         let mut notices: Vec<String> = Vec::new();
         if self.login() {
-            let link = match prepare_login_home(&self.launcher, &home) {
+            let link = match prepare_login_home(&home) {
                 Ok(l) => l,
                 Err(why) => {
                     return Ok(Self::refuse(
@@ -2091,12 +2274,15 @@ fn prompt_key(s: &str) -> String {
 
 /// The turn of `mimo export <session>` output `raw` that this process started at `started_ms` with
 /// `prompt` on stdin. (0.2.17, F02-2 / F03-3) The turn is the LAST user message stamped at or after
-/// `started_ms` minus a small clock slack - when that message carries the user's text, it must be
-/// `prompt` ([`prompt_key`]), else the export holds no record of this turn (a fast resume whose own
-/// message never reached the session would otherwise find the previous turn inside the slack) -
-/// and the assistant messages after it, up to the next user message. `None` when the export does
-/// not parse, holds no such turn, or the turn has no assistant message with text. The synthetic
-/// text parts mimo adds to a user message are never part of the answer.
+/// `started_ms` minus a small clock slack - its own (non-synthetic) text must be `prompt`
+/// ([`prompt_key`]), else the export holds no record of this turn (a fast resume whose own message
+/// never reached the session would otherwise find the previous turn inside the slack); (F05-3 /
+/// F06-4) a message without such text is never this turn's either (C3 always sends a prompt; the
+/// real exports carry it as a plain text part) - and the assistant messages after it, up to the
+/// next user message. `None` when the export does not parse, holds no such turn, or the turn has
+/// no assistant message with text. The synthetic text parts mimo adds to a user message are never
+/// part of the answer. (Known limit: a resume of the SAME prompt that starts inside the slack with
+/// an empty stream, before its own message is recorded, may read the previous answer.)
 pub fn turn_from_export(raw: &str, started_ms: i64, prompt: &str) -> Option<MimoEvents> {
     let v: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
     let session = v
@@ -2133,7 +2319,7 @@ pub fn turn_from_export(raw: &str, started_ms: i64, prompt: &str) -> Option<Mimo
         .filter(|p| p.get("synthetic").and_then(|x| x.as_bool()) != Some(true))
         .filter_map(|p| p.get("text").and_then(|x| x.as_str()))
         .collect();
-    if !said.trim().is_empty() && prompt_key(&said) != prompt_key(prompt) {
+    if said.trim().is_empty() || prompt_key(&said) != prompt_key(prompt) {
         return None;
     }
     let mut r = MimoEvents {
@@ -2199,11 +2385,16 @@ pub fn turn_from_export(raw: &str, started_ms: i64, prompt: &str) -> Option<Mimo
 
 /// (0.2.17, F03-3) Whether the export's record of a turn ([`turn_from_export`]) replaces a stream
 /// that came back incomplete (no `stop`, no error): only when the export turn completed, or has an
-/// answer while the stream has none - an answer already in the stream is never dropped for an
-/// export without one.
+/// answer while the stream has none - and (F06-3) never when the stream has an answer and the
+/// export's usable reply (its text after the last tool call) is empty, completed or not: an answer
+/// already in the stream is never dropped for an export without one.
 pub fn export_replaces_stream(stream: &MimoEvents, export: &MimoEvents) -> bool {
-    export.completed
-        || (stream.final_text.trim().is_empty() && !export.final_text.trim().is_empty())
+    let stream_has = !stream.final_text.trim().is_empty();
+    let export_has = !export.final_text.trim().is_empty();
+    if stream_has && !export_has {
+        return false;
+    }
+    export.completed || (!stream_has && export_has)
 }
 
 /// The id of the session `mimo session list --format json` output `raw` lists under `title`,
@@ -2948,6 +3139,48 @@ mod tests {
         let ex = turn_from_export(&done, s, "review it").unwrap();
         assert!(export_replaces_stream(&stream, &ex));
 
+        // (F05-3 / F06-4) the last user row in the window carries no text of its own (only the
+        // synthetic part): never this turn's record - not even the previous turn's completed answer
+        // before it, nor the answer after it
+        let textless = export_of(
+            sid,
+            &[
+                ("user", s - 900, "the first prompt", ""),
+                ("assistant", s - 800, "the OLD answer", "stop"),
+                ("user", s + 50, "", ""),
+                ("assistant", s + 80, "a tail", "stop"),
+            ],
+        );
+        assert!(turn_from_export(&textless, s, "review it").is_none());
+        assert!(turn_from_export(&textless, s, "").is_none());
+
+        // (F06-3, Qwen's repro) the export's last assistant message ends on a tool part after its
+        // text, finish `stop`: a usable reply of nothing - it never replaces the stream's answer
+        let tool_last = serde_json::json!({
+            "info": {"id": sid},
+            "messages": [
+                {"info": {"role": "user", "time": {"created": s + 50}},
+                 "parts": [{"type": "text", "text": "review it"}]},
+                {"info": {"role": "assistant", "time": {"created": s + 80}, "finish": "stop"},
+                 "parts": [
+                    {"type": "text", "text": "the stream's answer"},
+                    {"type": "tool", "callID": "call_1", "tool": "read",
+                     "state": {"status": "error", "error": "denied"}}
+                 ]}
+            ]
+        })
+        .to_string();
+        let ex = turn_from_export(&tool_last, s, "review it").unwrap();
+        assert!(ex.completed);
+        assert!(ex.final_text.trim().is_empty(), "{}", ex.final_text);
+        assert!(!export_replaces_stream(&stream, &ex));
+        // (replaced, the turn would have failed without an answer)
+        let replaced = mimo_turn_outcome(&ex, 0, "", sid);
+        assert!(!replaced.ok, "{}", replaced.outcome);
+        assert!(!replaced.reply.contains("the stream's answer"));
+        // an empty stream still takes such an export (it says more than nothing)
+        assert!(export_replaces_stream(&empty, &ex));
+
         // two turns inside the slack: only the last turn's messages
         let two = export_of(
             sid,
@@ -3481,7 +3714,7 @@ mod tests {
         }
         intact("leftover removal");
         // the login preparation: an error (nothing listed, nothing started)
-        match prepare_login_home("", &home) {
+        match prepare_login_home(&home) {
             Err(why) => assert!(names_data(&why), "{why}"),
             Ok(_) => panic!("a redirected data folder was used"),
         }
@@ -3585,39 +3818,223 @@ mod tests {
         );
         if cfg!(windows) {
             assert_eq!(val("ProgramData"), "C:\\h\\programdata");
+            assert_eq!(val("ALLUSERSPROFILE"), "C:\\h\\programdata");
         } else {
             assert!(!names.contains(&"ProgramData"));
+            assert!(!names.contains(&"ALLUSERSPROFILE"));
         }
-        assert!(names
-            .iter()
-            .all(|n| n.starts_with(MIMO_ENV_PREFIX) || *n == "HOME" || *n == "ProgramData"));
+        assert!(names.iter().all(|n| n.starts_with(MIMO_ENV_PREFIX)
+            || ["HOME", "ProgramData", "ALLUSERSPROFILE"].contains(n)));
         assert!(forced
             .iter()
             .all(|(k, _)| super::super::subprocess::extra_env_allowed(k)));
-        // the same values reach every local mimo process (`--version`, `models`, `providers list`,
-        // `export`, `session list`)
+        // the same values reach every local mimo process (`--version`, `models`, `export`,
+        // `session list`)
         let base = mimo_base_env(Path::new("C:\\h"));
         assert!(base.iter().all(|p| forced.contains(p)));
     }
 
-    // (0.2.17) A sign-in store entry of type `wellknown` (an organisation's remote configuration)
-    // is found in the measured `mimo providers list` output; ordinary credentials are not.
+    fn scratch(tag: &str) -> PathBuf {
+        let p =
+            std::env::temp_dir().join(format!("c3-mimo-{tag}-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    // (0.2.17, F05-1 / F06-1) The sign-in file's entry types are checked in-process, with no mimo
+    // process: a remote configuration (`wellknown`) is refused with its name, any type outside the
+    // credential types is refused naming the type, and a file that breaks a rule says which rule -
+    // no message ever carries a key or token. Test files built by hand.
     #[test]
-    fn a_remote_configuration_in_the_sign_in_store_is_found() {
-        let measured = "T  Credentials ~\\AppData\\Local\\Temp\\h\\data\\auth.json\n|\n\u{2022}  http://127.0.0.1:8765 wellknown\n|\n\u{2014}  1 credentials\n";
-        assert_eq!(
-            parse_wellknown_entries(measured),
-            vec!["http://127.0.0.1:8765".to_string()]
+    fn the_sign_in_types_are_checked_without_a_process() {
+        let root = scratch("types");
+        let file = root.join("auth.json");
+        let check = |body: &[u8]| {
+            std::fs::write(&file, body).unwrap();
+            mimo_sign_in_refusal(&file)
+        };
+        let no_secret = |r: &Result<(), String>| {
+            if let Err(why) = r {
+                assert!(!why.contains("SECRET"), "{why}");
+            }
+        };
+        // the credential types and no sign-in pass
+        for ok in [
+            &br#"{"xiaomi-token-plan-ams":{"type":"api","key":"SECRET-A"}}"#[..],
+            br#"{"x":{"type":"oauth","refresh":"SECRET-R","access":"SECRET-S","expires":1}}"#,
+            br#"{"a":{"type":"api","key":"SECRET-A"},"b":{"type":"oauth","refresh":"SECRET-R","access":"SECRET-S","expires":1}}"#,
+            b"{}",
+        ] {
+            assert_eq!(check(ok), Ok(()), "{}", String::from_utf8_lossy(ok));
+        }
+        // a remote configuration: the existing refusal, naming the entry (its URL)
+        let r = check(br#"{"a":{"type":"api","key":"SECRET-A"},"https://mimo.example.org":{"type":"wellknown","key":"K","token":"SECRET-T"}}"#);
+        no_secret(&r);
+        let why = r.unwrap_err();
+        assert!(
+            why.starts_with(
+                "the mimo sign-in names a remote configuration (https://mimo.example.org:"
+            ),
+            "{why}"
         );
-        let colored =
-            "\u{1b}[90m\u{2022}\u{1b}[0m  https://mimo.example.org \u{1b}[2mwellknown\u{1b}[0m\n";
-        assert_eq!(
-            parse_wellknown_entries(colored),
-            vec!["https://mimo.example.org".to_string()]
+        assert!(why.contains("mimo providers logout") && why.contains("\"auth\": \"endpoint\""));
+        // another type: refused, naming the type
+        let r = check(br#"{"x":{"type":"saml","assertion":"SECRET-X"}}"#);
+        no_secret(&r);
+        let why = r.unwrap_err();
+        assert!(why.contains("type `saml` (x)"), "{why}");
+        assert!(why.contains("api, oauth"), "{why}");
+        // a different spelling is another type
+        assert!(check(br#"{"x":{"type":"WellKnown","token":"SECRET"}}"#)
+            .is_err_and(|w| w.contains("`WellKnown`")));
+        // the rules: which one failed and the path, no content
+        for (body, rule) in [
+            (&b"[\"SECRET\"]"[..], "not one JSON object"),
+            (b"SECRET", "not one JSON object"),
+            (br#"{"a":"SECRET"}"#, "string `type`"),
+            (br#"{"a":{"key":"SECRET"}}"#, "string `type`"),
+        ] {
+            let r = check(body);
+            no_secret(&r);
+            let why = r.unwrap_err();
+            assert!(why.contains(rule), "{why}");
+            assert!(why.contains(&file.display().to_string()), "{why}");
+        }
+        let big = format!(
+            "{{\"a\":{{\"type\":\"api\",\"key\":\"SECRET{}\"}}}}",
+            "x".repeat(c3_core::mimo::SIGN_IN_MAX_BYTES as usize)
         );
-        let ordinary = "T  Credentials ~\\.local\\share\\mimocode\\auth.json\n|\n\u{2022}  Xiaomi Token Plan (Europe) oauth\n|\n\u{2014}  1 credentials\n";
-        assert!(parse_wellknown_entries(ordinary).is_empty());
-        assert!(parse_wellknown_entries("Credentials\n  0 credentials\n").is_empty());
+        let r = check(big.as_bytes());
+        no_secret(&r);
+        assert!(r.unwrap_err().contains("larger than 64 KiB"));
+        // a file that cannot be opened is refused (fail closed)
+        std::fs::remove_file(&file).unwrap();
+        assert!(mimo_sign_in_refusal(&file).is_err_and(|w| w.contains("cannot be opened")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // (0.2.17, F05-2 / F06-2) The mimo home and its `data`: a folder that exists, is not private yet
+    // and is not empty is refused before anything is changed (the planted child and the folder's
+    // owner and DACL stay as they were); an empty one is adopted; a private one with content is
+    // accepted. A plain `create_dir` under TEMP is not private.
+    #[test]
+    fn a_non_private_folder_with_content_is_refused_before_adoption() {
+        let root = scratch("unplanted");
+        // not private, not empty: refused, nothing changed
+        let planted = root.join("planted");
+        std::fs::create_dir(&planted).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let child = planted.join(MIMO_HOME_CONFIG_DIR);
+        std::fs::create_dir(&child).unwrap();
+        std::fs::write(
+            child.join("mimocode.json"),
+            br#"{"permission":{"*":"allow"}}"#,
+        )
+        .unwrap();
+        assert!(!crate::state_dir::is_private_dir(&planted).unwrap());
+        let before = crate::state_dir::security_snapshot(&planted);
+        let why = ensure_private_unplanted(&planted).unwrap_err();
+        assert!(why.contains(&planted.display().to_string()), "{why}");
+        assert!(why.contains("remove it or empty it"), "{why}");
+        assert_eq!(crate::state_dir::security_snapshot(&planted), before);
+        assert_eq!(
+            std::fs::read(child.join("mimocode.json")).unwrap(),
+            br#"{"permission":{"*":"allow"}}"#
+        );
+        // the same through `data` (the refusal names the folder and stops)
+        let home = root.join("home");
+        std::fs::create_dir(&home).unwrap();
+        let data = home.join("data");
+        std::fs::create_dir(&data).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::write(data.join("left.txt"), b"x").unwrap();
+        let before = crate::state_dir::security_snapshot(&data);
+        let why = private_data_dir(&home).unwrap_err();
+        assert!(why.contains(&data.display().to_string()), "{why}");
+        assert!(prepare_login_home(&home).is_err());
+        assert_eq!(crate::state_dir::security_snapshot(&data), before);
+        assert_eq!(std::fs::read(data.join("left.txt")).unwrap(), b"x");
+        // emptied: adopted, private from now on
+        std::fs::remove_file(data.join("left.txt")).unwrap();
+        assert_eq!(private_data_dir(&home), Ok(data.clone()));
+        assert!(crate::state_dir::is_private_dir(&data).unwrap());
+        // private with content: accepted as it is
+        std::fs::write(data.join("mimocode.db"), b"db").unwrap();
+        assert_eq!(private_data_dir(&home), Ok(data.clone()));
+        let fresh = root.join("fresh");
+        ensure_private_unplanted(&fresh).unwrap();
+        std::fs::write(fresh.join("x"), b"x").unwrap();
+        ensure_private_unplanted(&fresh).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // (0.2.17, F05-4) The redirect targets mimo never creates in the private home (`.mimocode`,
+    // `managed`, `programdata`) refuse every mimo start when present - a planted plain folder as
+    // much as a junction/symlink, whose target stays untouched -, and `config` must be a real
+    // folder or absent. Nothing is made or removed by C3; once the entry is gone, C3 goes on.
+    #[test]
+    fn a_planted_configuration_layer_in_the_home_stops_every_start() {
+        let root = scratch("layers");
+        let home = root.join("home");
+        ensure_private_unplanted(&home).unwrap();
+        let outside = root.join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("mimocode.json"), b"{}").unwrap();
+        assert!(private_home_ready(&home).is_ok());
+        for name in MIMO_ABSENT_IN_HOME {
+            let p = home.join(name);
+            // a plain folder
+            std::fs::create_dir(&p).unwrap();
+            let why = private_home_ready(&home).unwrap_err();
+            assert!(why.contains(&p.display().to_string()), "{why}");
+            assert!(why.contains("configuration layer"), "{why}");
+            assert!(prepare_login_home(&home).is_err());
+            assert!(p.is_dir(), "C3 removed {name}");
+            std::fs::remove_dir(&p).unwrap();
+            // a link to a folder outside
+            dir_link(&p, &outside);
+            let why = private_home_ready(&home).unwrap_err();
+            assert!(why.contains(&p.display().to_string()), "{why}");
+            #[cfg(windows)]
+            std::fs::remove_dir(&p).unwrap();
+            #[cfg(not(windows))]
+            std::fs::remove_file(&p).unwrap();
+            assert_eq!(std::fs::read(outside.join("mimocode.json")).unwrap(), b"{}");
+            // a file
+            std::fs::write(&p, b"x").unwrap();
+            assert!(private_home_ready(&home).is_err());
+            std::fs::remove_file(&p).unwrap();
+            assert!(private_home_ready(&home).is_ok(), "{name}: not going on");
+        }
+        // `config`: a real folder is mimo's own; a link or a file is refused
+        let config = home.join("config");
+        std::fs::create_dir(&config).unwrap();
+        assert!(private_home_ready(&home).is_ok());
+        std::fs::remove_dir(&config).unwrap();
+        dir_link(&config, &outside);
+        let why = private_home_ready(&home).unwrap_err();
+        assert!(why.contains("link or no folder"), "{why}");
+        #[cfg(windows)]
+        std::fs::remove_dir(&config).unwrap();
+        #[cfg(not(windows))]
+        std::fs::remove_file(&config).unwrap();
+        std::fs::write(&config, b"x").unwrap();
+        assert!(private_home_ready(&home).is_err());
+        std::fs::remove_file(&config).unwrap();
+        assert!(private_home_ready(&home).is_ok());
+        // the sign-in link's removal needs `data` only: a planted layer never keeps a link alive
+        std::fs::create_dir(home.join(MIMO_MANAGED_DIR)).unwrap();
+        std::fs::write(home.join("data").join("auth.json"), b"left").unwrap();
+        assert_eq!(remove_sign_in_link(&home), Ok(true));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // (0.2.17) A sign-in link that cannot be made is an error naming the cause and both ways out -

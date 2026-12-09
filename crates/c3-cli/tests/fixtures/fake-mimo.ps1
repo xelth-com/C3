@@ -7,7 +7,8 @@
 # `models` lists the Token Plan provider then, and a login turn (no `{env:` in the config) without it
 # answers 401 "Invalid API Key" (exit 0), as measured. Every log line carries `auth_visible`.
 # Controlled via FAKE_MIMO_* env vars (they reach the child through CODEX_CONSULT_TEST_CHILD_ENV_PASS):
-#   FAKE_MIMO_ARGV_LOG=<path>      one JSON line per invocation (argv, env NAMES, MIMOCODE_* values)
+#   FAKE_MIMO_ARGV_LOG=<path>      one JSON line per invocation (argv, env NAMES, the values of
+#                                  MIMOCODE_*, C3_CHILD*, HOME, ProgramData, ALLUSERSPROFILE)
 #   FAKE_MIMO_REPLY=<file>         the answer text (default OK)
 #   FAKE_MIMO_TOOLCALL=<n>         completed read calls on a new turn (each emitted twice, as mimo does)
 #   FAKE_MIMO_RESUME_TOOLCALL=<n>  the same on a resumed turn
@@ -17,7 +18,6 @@
 #   FAKE_MIMO_WRITE=<rel>          a rogue write into the working directory
 #   FAKE_MIMO_HANG=1               a new turn emits step_start + text, then hangs
 #   FAKE_MIMO_DELAY_MS=<n>         sleep before answering (overlap test)
-#   FAKE_MIMO_PROVIDERS_OUT=<file> `providers list` prints this (default: 0 credentials)
 #   FAKE_MIMO_MODELS_OUT=<file>    the signed-in lines `models` adds (default: xiaomi-token-plan-ams/*)
 $ErrorActionPreference = 'Stop'
 $u8 = New-Object System.Text.UTF8Encoding($false)
@@ -94,7 +94,7 @@ function Write-Log {
     if (-not $env:FAKE_MIMO_ARGV_LOG) { return }
     $names = @(Get-ChildItem Env: | ForEach-Object { $_.Name } | Sort-Object)
     $settings = [ordered]@{}
-    foreach ($n in $names) { if ($n -like 'MIMOCODE_*' -or $n -eq 'C3_CHILD' -or $n -eq 'C3_CHILD_ROLE' -or $n -eq 'HOME' -or $n -eq 'ProgramData') { $settings[$n] = [Environment]::GetEnvironmentVariable($n) } }
+    foreach ($n in $names) { if ($n -like 'MIMOCODE_*' -or $n -eq 'C3_CHILD' -or $n -eq 'C3_CHILD_ROLE' -or $n -eq 'HOME' -or $n -eq 'ProgramData' -or $n -eq 'ALLUSERSPROFILE') { $settings[$n] = [Environment]::GetEnvironmentVariable($n) } }
     $rec = [ordered]@{
         kind = $kind; argv = $argv; cwd = (Get-Location).Path
         model = $model; variant = $variant; session = $session; title = $title
@@ -109,13 +109,11 @@ function Write-Log {
 
 if ($kind -eq 'version') { Write-Log (Now-Ms); Out-Bytes "0.1.18`n"; exit 0 }
 
+# C3 starts no `providers` command (0.2.17: the sign-in's entry types are read in-process); a call
+# is still logged as kind `providers`, so a test sees it
 if ($kind -eq 'providers') {
     Write-Log (Now-Ms)
-    if ($env:FAKE_MIMO_PROVIDERS_OUT -and (Test-Path -LiteralPath $env:FAKE_MIMO_PROVIDERS_OUT)) {
-        Out-Bytes ([IO.File]::ReadAllText($env:FAKE_MIMO_PROVIDERS_OUT, $u8))
-    } else {
-        Out-Bytes ("Credentials`n  0 credentials`n")
-    }
+    Out-Bytes ("Credentials`n  0 credentials`n")
     exit 0
 }
 

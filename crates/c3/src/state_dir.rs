@@ -2579,10 +2579,11 @@ pub fn migrate_collab_cache(repo_root: &Path, collab_root: &Path) -> Vec<String>
 /// (symlink, junction, any reparse point) or no folder is refused, and so is one of another
 /// account (unix: `chmod` refused; Windows: an owner that is neither the current user nor the
 /// owner the system gives this process's own plain folders - the Administrators group when it
-/// runs elevated; such a folder becomes the user's own when it is adopted) - never re-used. For
-/// files that hold a
-/// secret only for the length of a run (the Z.ai key a `zcode` turn reads); the error names the
-/// folder, never what goes into it.
+/// runs elevated; (0.2.17) such a folder becomes the user's own when it is adopted, or is refused
+/// when it cannot - never adopted with the DACL alone) - never re-used. Adoption secures the
+/// folder entry, not what is already inside it: a caller that cannot vouch for those children
+/// asks [`is_private_dir`] first. For files that hold a secret only for the length of a run (the
+/// Z.ai key a `zcode` turn reads); the error names the folder, never what goes into it.
 pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
     if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
@@ -2590,6 +2591,41 @@ pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
     }
     private::make_dir(dir)
         .map_err(|e| format!("cannot make the private folder {}: {e}", dir.display()))
+}
+
+/// (0.2.17, F05-2 / F06-2) Whether `dir` already is a private folder as [`ensure_private_dir`]
+/// makes it - read only, nothing is changed: a real folder (no link) whose owner is the current
+/// user and that only the owner can open (Windows: a protected DACL with exactly the user's one
+/// full-control entry, inherited by what is created inside; unix: the effective user as owner and
+/// no group or other bits). `Ok(false)` for a link or no folder; `Err` when it cannot be read (a
+/// missing folder included).
+pub fn is_private_dir(dir: &Path) -> std::io::Result<bool> {
+    let m = std::fs::symlink_metadata(dir)?;
+    if is_link(&m) || !m.is_dir() {
+        return Ok(false);
+    }
+    private::is_private(dir)
+}
+
+/// (tests) What a refusal must leave as it was: Windows the owner and DACL of `path` (its security
+/// descriptor's bytes), unix its owner and mode.
+#[cfg(test)]
+pub(crate) fn security_snapshot(path: &Path) -> Vec<u8> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
+        private::security_of(path, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION)
+            .unwrap()
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect()
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::symlink_metadata(path).unwrap();
+        format!("{} {:o}", m.uid(), m.mode()).into_bytes()
+    }
 }
 
 /// (0.2.16) Create `path` - it must not exist yet (exclusive create, so a link planted at the name
@@ -2646,6 +2682,13 @@ mod private {
             .create_new(true)
             .mode(0o600)
             .open(path)
+    }
+
+    /// The effective user owns `dir` and no group or other bit is set.
+    pub(super) fn is_private(dir: &Path) -> io::Result<bool> {
+        use std::os::unix::fs::MetadataExt;
+        let m = std::fs::symlink_metadata(dir)?;
+        Ok(m.uid() == rustix::process::geteuid().as_raw() && m.mode() & 0o077 == 0)
     }
 }
 
@@ -2878,22 +2921,49 @@ mod private {
                 "it exists and belongs to another account; refusing to use it",
             ));
         }
-        // Ours: put the owner-only DACL back (a folder made by hand may inherit more). A folder
-        // of the process's default owner (an elevated administrator's plain folder) is also made
-        // the user's own - the descriptor names the user as owner. That needs WRITE_OWNER, which
-        // the folder's old DACL may not grant: then the DACL alone is set.
+        // Ours: put the owner-only DACL back (a folder made by hand may inherit more). (0.2.17,
+        // F05-2) A folder of the process's default owner (an elevated administrator's plain
+        // folder) BECOMES the user's own: owner and DACL are set in one call, which needs
+        // WRITE_OWNER - without it the folder is refused, never adopted with the DACL alone (its
+        // old owner could rewrite that DACL). The owner is read back either way.
         let dacl = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
-        let psd = &mut sec.sd as *mut SECURITY_DESCRIPTOR as PSECURITY_DESCRIPTOR;
-        // SAFETY: as above; the owner always holds WRITE_DAC.
-        let ok = unsafe {
-            (owner == Owner::ProcessDefault
-                && SetFileSecurityW(w.as_ptr(), OWNER_SECURITY_INFORMATION | dacl, psd) != 0)
-                || SetFileSecurityW(w.as_ptr(), dacl, psd) != 0
+        let info = if owner == Owner::ProcessDefault {
+            OWNER_SECURITY_INFORMATION | dacl
+        } else {
+            dacl
         };
-        if !ok {
-            return Err(io::Error::last_os_error());
+        let psd = &mut sec.sd as *mut SECURITY_DESCRIPTOR as PSECURITY_DESCRIPTOR;
+        // SAFETY: as above; the user as owner holds WRITE_DAC.
+        if unsafe { SetFileSecurityW(w.as_ptr(), info, psd) } == 0 {
+            let e = io::Error::last_os_error();
+            if owner == Owner::ProcessDefault {
+                return Err(io::Error::new(
+                    e.kind(),
+                    format!("it belongs to this process's default owner and cannot be made the user's own ({e}); refusing to use it - remove it and run again"),
+                ));
+            }
+            return Err(e);
+        }
+        if owner_kind(dir, &user)? != Owner::User {
+            return Err(io::Error::other(
+                "it did not become the user's own; refusing to use it",
+            ));
         }
         Ok(())
+    }
+
+    /// The current user owns `dir`, and its DACL is protected and holds exactly the user's one
+    /// full-control entry, inherited by folders and files inside - the descriptor [`make_dir`]
+    /// gives.
+    pub(super) fn is_private(dir: &Path) -> io::Result<bool> {
+        const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+        let user = UserSid::current()?;
+        if owner_kind(dir, &user)? != Owner::User {
+            return Ok(false);
+        }
+        let (protected, aces) = dacl_of(dir)?;
+        let inherit = (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE) as u8;
+        Ok(protected && aces == [(ACCESS_ALLOWED_ACE_TYPE, true, FILE_ALL_ACCESS, inherit)])
     }
 
     pub(super) fn create_file(path: &Path) -> io::Result<std::fs::File> {
@@ -2920,13 +2990,10 @@ mod private {
         Ok(unsafe { std::fs::File::from_raw_handle(h) })
     }
 
-    /// (tests) One DACL entry: its type, whether it names the current user, its access mask and
-    /// its flags.
-    #[cfg(test)]
+    /// One DACL entry: its type, whether it names the current user, its access mask and its flags.
     pub(super) type AceSummary = (u8, bool, u32, u8);
 
-    /// (tests) The DACL of `path`: whether it is protected, and its entries.
-    #[cfg(test)]
+    /// The DACL of `path`: whether it is protected, and its entries (`Err` for no DACL at all).
     pub(super) fn dacl_of(path: &Path) -> io::Result<(bool, Vec<AceSummary>)> {
         use windows_sys::Win32::Security::{
             GetAce, GetSecurityDescriptorControl, GetSecurityDescriptorDacl, ACE_HEADER,
@@ -2999,6 +3066,7 @@ mod private_tests {
         );
         // adopting the folder again is fine and keeps it private
         ensure_private_dir(&dir).unwrap();
+        assert!(is_private_dir(&dir).unwrap());
 
         #[cfg(unix)]
         {
@@ -3043,7 +3111,17 @@ mod private_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let left = dir.join("c3-zcode-prov-left.json");
         std::fs::write(&left, "{}").unwrap();
+        // (0.2.17) a folder made the ordinary way is not private yet (inherited entries, or the
+        // umask's group/other bits) - the read-only query changes nothing
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(!is_private_dir(&dir).unwrap());
+        assert!(!is_private_dir(&dir).unwrap());
         ensure_private_dir(&dir).unwrap();
+        assert!(is_private_dir(&dir).unwrap(), "adopted: private now");
         std::fs::remove_file(&left).unwrap();
         create_private_file(&dir.join("c3-zcode-prov-test.json"), b"{}").unwrap();
         #[cfg(windows)]
@@ -3067,6 +3145,9 @@ mod private_tests {
         let file = root.join("not-a-folder");
         std::fs::write(&file, "x").unwrap();
         assert!(ensure_private_dir(&file).is_err());
+        // (0.2.17) the query: a file is no private folder, a missing one cannot be read
+        assert!(!is_private_dir(&file).unwrap());
+        assert!(is_private_dir(&root.join("missing")).is_err());
         #[cfg(unix)]
         {
             let real = root.join("real");

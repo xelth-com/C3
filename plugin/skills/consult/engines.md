@@ -136,18 +136,23 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   `MIMOCODE_PERMISSION` (read, glob, grep only - the write/edit/bash/web/task/skill/MCP tools are
   not even offered, and are denied by name too) and 16 `MIMOCODE_*` isolation switches (no project
   config, plugins, skills, Claude Code imports, checkpoints, provider env keys, git or cron);
-  `HOME` and mimo's managed-config folder point into c3's private home, so the CLI's
-  `~/.mimocode` and `%ProgramData%\opencode` layers (read regardless of `MIMOCODE_HOME`, measured
-  to widen the permission) never load. The login route shares exactly
+  `HOME` and mimo's managed-config folder (Windows: also `ProgramData`, `ALLUSERSPROFILE`) point
+  into c3's private home, so the CLI's `~/.mimocode` and `%ProgramData%\opencode` layers (read
+  regardless of `MIMOCODE_HOME`, measured to widen the permission) never load; anything at
+  `mimo-home/.mimocode`, `/managed` or `/programdata` (mimo never creates them) or a link at
+  `mimo-home/config` stops every mimo start. The login route shares exactly
   one file of the user's home - the sign-in `auth.json`, reached through a file link in c3's private
   mimo home (`<codex home>/c3/mimo-home`) that exists only while a mimo process runs under the home
   lock (removed on every exit; a crashed run's leftover goes at the next start or sign-in check;
-  `export`/`session list` run without it); its content is never read, and nothing else of the
-  user's home loads. When the link cannot be made (a hard link joins two names on ONE volume) the
+  `export`/`session list` run without it); c3 reads only each entry's type in the sign-in file, to
+  refuse a remote configuration; never a key or token - and nothing else of the user's home loads.
+  When the link cannot be made (a hard link joins two names on ONE volume) the
   login turn is refused before anything starts - move the codex home to the sign-in's volume, or
   use `"auth": "endpoint"`; c3 never runs a mimo turn in the user's own mimo home (its global
   config could widen the child - measured). A sign-in naming a remote configuration (`mimo
-  providers login <url>`) and a link or junction at c3's `mimo-home/data` stop the turn too. Two
+  providers login <url>`, type `wellknown`) or an entry of a type other than `api`/`oauth` is
+  refused before any link and any mimo process; a link or junction at c3's `mimo-home/data`, or a
+  non-private `mimo-home` or `data` that is not empty, stops the turn too. Two
   mimo processes on one home collide on its SQLite database, so mimo members are one
   scheduling group and a turn holds the home's lock. Enforces the zero-tool review guard plus
   `read-insist`. Reviewer use only (no `c3 work`).

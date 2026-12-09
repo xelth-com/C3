@@ -217,7 +217,8 @@ user's Xiaomi MiMo Token Plan. Reviewer use only - `c3 work` (write mode) is out
    own provider id - `xiaomi-token-plan-cn` / `-ams` / `-sgp` - so the pay-as-you-go `xiaomi`
    credential and the Token Plan one can coexist). You never handle a login, a token or a
    credential, and never read `~/.local/share/mimocode/auth.json`. c3 checks the sign-in as a
-   LOCAL file (it exists - never its contents); `c3 providers` names the signed-in Token Plan
+   LOCAL file: it exists, and c3 reads only each entry's type in it, to refuse a remote
+   configuration; never a key or token. `c3 providers` names the signed-in Token Plan
    provider from `mimo models` (it lists `xiaomi-token-plan-<region>/<model>` only while the
    CLI sees that sign-in; no model request, no account data - never `mimo providers whoami`,
    which prints the user id).
@@ -245,13 +246,16 @@ user's Xiaomi MiMo Token Plan. Reviewer use only - `c3 work` (write mode) is out
    permission (read, glob, grep only) and the isolation switches (no project config, plugins,
    skills, Claude Code imports, provider env keys, git or cron). A login turn runs in c3's own
    mimo home with EXACTLY the sign-in shared (the `auth.json` file link, made under c3's home lock
-   only while a mimo process runs and removed after it; content never read) - nothing else of the
-   user's home loads, and the user's session database is never touched. When the link cannot be
+   only while a mimo process runs and removed after it) - nothing else of the user's home loads,
+   and the user's session database is never touched. When the link cannot be
    made (the codex home on another volume than the sign-in) the login turn is REFUSED - move the
    codex home (`CODEX_HOME`) to the sign-in's volume, or use auth `endpoint` (step 5); c3 never
    runs a mimo turn in the user's own mimo home. A sign-in that names a remote configuration
-   (`mimo providers login <url>`, listed as `wellknown` by `mimo providers list`) is refused as
-   well - remove it with `mimo providers logout` or use auth `endpoint`.
+   (`mimo providers login <url>`, an entry of type `wellknown`) or an entry of a type other than
+   `api`/`oauth` is refused before any link and any mimo process (c3 reads only the entry types) -
+   remove it with `mimo providers logout` or use auth `endpoint`. Anything at
+   `mimo-home/.mimocode`, `/managed` or `/programdata`, a link at `mimo-home/config`, or a
+   `mimo-home` / `mimo-home/data` that is not private and not empty stops the turn, naming it.
 7. **Check:** `c3 providers` shows the mimo row `engine mimo` with `ok: signed in (Token Plan
    provider ...)`. Then a dry run: `c3 consult --task setup-check --prompt ping --dry-run --engine
    mimo --model mimo-v2.6-flash` - its `preflight :`, `child env :` and `command :` lines (`-m
