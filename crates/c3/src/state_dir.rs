@@ -2579,7 +2579,8 @@ pub fn migrate_collab_cache(repo_root: &Path, collab_root: &Path) -> Vec<String>
 /// (symlink, junction, any reparse point) or no folder is refused, and so is one of another
 /// account (unix: `chmod` refused; Windows: an owner that is neither the current user nor the
 /// owner the system gives this process's own plain folders - the Administrators group when it
-/// runs elevated) - never re-used. For files that hold a
+/// runs elevated; such a folder becomes the user's own when it is adopted) - never re-used. For
+/// files that hold a
 /// secret only for the length of a run (the Z.ai key a `zcode` turn reads); the error names the
 /// folder, never what goes into it.
 pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
@@ -2797,14 +2798,32 @@ mod private {
         Ok(buf)
     }
 
-    /// Whether `path` is this account's: its owner is the current user, or the owner the system
-    /// gives to what this process creates without naming one (`TokenOwner`). The two differ for
-    /// an elevated administrator, whose plain folders belong to the Administrators group: a
-    /// folder made in an elevated shell - or by a test on a CI runner - is still this account's
-    /// (it was refused as another account's). Another account cannot plant such a folder: naming
-    /// a group as owner takes the membership with the owner right, or a restore privilege, and
-    /// whoever holds one of them opens the folder anyway.
+    /// Whose `path` is, by its owner.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum Owner {
+        /// The current user.
+        User,
+        /// Not the user, but the owner the system gives to what this process creates without
+        /// naming one (`TokenOwner`): the Administrators group for an elevated administrator.
+        ProcessDefault,
+        /// Anyone else.
+        Other,
+    }
+
+    /// (tests) Whether `path` is this account's ([`owner_kind`] is not [`Owner::Other`]).
+    #[cfg(test)]
     pub(super) fn owned_by(path: &Path, user: &UserSid) -> io::Result<bool> {
+        Ok(owner_kind(path, user)? != Owner::Other)
+    }
+
+    /// The owner of `path`, classed. It is this account's when the owner is the current user, or
+    /// the owner the system gives to what this process creates without naming one
+    /// (`TokenOwner`). The two differ for an elevated administrator, whose plain folders belong
+    /// to the Administrators group: a folder made in an elevated shell - or by a test on a CI
+    /// runner - is still this account's (it was refused as another account's). Another account
+    /// cannot plant such a folder: naming a group as owner takes the membership with the owner
+    /// right, or a restore privilege, and whoever holds one of them opens the folder anyway.
+    pub(super) fn owner_kind(path: &Path, user: &UserSid) -> io::Result<Owner> {
         let mut sd = security_of(path, OWNER_SECURITY_INFORMATION)?;
         let mut owner: PSID = null_mut();
         let mut defaulted = 0;
@@ -2817,18 +2836,21 @@ mod private {
             return Err(io::Error::last_os_error());
         }
         if owner.is_null() {
-            return Ok(false);
+            return Ok(Owner::Other);
         }
         // SAFETY: two valid SIDs.
         if unsafe { EqualSid(owner, user.psid()) } != 0 {
-            return Ok(true);
+            return Ok(Owner::User);
         }
         let default_owner = token_information(TokenOwner)?;
         // SAFETY: `default_owner` starts with the TOKEN_OWNER the call wrote; its SID points into
         // that buffer, which lives to the end of this function.
         let default_sid = unsafe { (*(default_owner.as_ptr() as *const TOKEN_OWNER)).Owner };
         // SAFETY: two valid SIDs.
-        Ok(!default_sid.is_null() && unsafe { EqualSid(owner, default_sid) } != 0)
+        if !default_sid.is_null() && unsafe { EqualSid(owner, default_sid) } != 0 {
+            return Ok(Owner::ProcessDefault);
+        }
+        Ok(Owner::Other)
     }
 
     pub(super) fn make_dir(dir: &Path) -> io::Result<()> {
@@ -2850,21 +2872,25 @@ mod private {
                 "it exists as a link or as no folder; refusing to use it",
             ));
         }
-        if !owned_by(dir, &user)? {
+        let owner = owner_kind(dir, &user)?;
+        if owner == Owner::Other {
             return Err(io::Error::other(
                 "it exists and belongs to another account; refusing to use it",
             ));
         }
-        // Ours: put the owner-only DACL back (a folder made by hand may inherit more).
+        // Ours: put the owner-only DACL back (a folder made by hand may inherit more). A folder
+        // of the process's default owner (an elevated administrator's plain folder) is also made
+        // the user's own - the descriptor names the user as owner. That needs WRITE_OWNER, which
+        // the folder's old DACL may not grant: then the DACL alone is set.
+        let dacl = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+        let psd = &mut sec.sd as *mut SECURITY_DESCRIPTOR as PSECURITY_DESCRIPTOR;
         // SAFETY: as above; the owner always holds WRITE_DAC.
         let ok = unsafe {
-            SetFileSecurityW(
-                w.as_ptr(),
-                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                &mut sec.sd as *mut SECURITY_DESCRIPTOR as PSECURITY_DESCRIPTOR,
-            )
+            (owner == Owner::ProcessDefault
+                && SetFileSecurityW(w.as_ptr(), OWNER_SECURITY_INFORMATION | dacl, psd) != 0)
+                || SetFileSecurityW(w.as_ptr(), dacl, psd) != 0
         };
-        if ok == 0 {
+        if !ok {
             return Err(io::Error::last_os_error());
         }
         Ok(())
@@ -3022,8 +3048,12 @@ mod private_tests {
         create_private_file(&dir.join("c3-zcode-prov-test.json"), b"{}").unwrap();
         #[cfg(windows)]
         {
+            // the user's own after adoption - on an elevated runner it was the group's before
             let user = private::UserSid::current().unwrap();
-            assert!(private::owned_by(&dir, &user).unwrap());
+            assert_eq!(
+                private::owner_kind(&dir, &user).unwrap(),
+                private::Owner::User
+            );
             let (protected, aces) = private::dacl_of(&dir).unwrap();
             assert!(protected, "the adopted folder's DACL must not inherit");
             assert_eq!(aces.len(), 1, "one entry, the current user's");
