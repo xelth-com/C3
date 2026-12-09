@@ -29,6 +29,26 @@ fn c3_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_c3"))
 }
 
+/// (0.2.17) A sealed panel asks no vendor. Removed from the child: every variable the budget and
+/// provider code read a vendor key from - each name C3 itself calls a provider secret
+/// (`c3::maintain::env::is_secret_env`: `*_API_KEY`, `*_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`,
+/// `ANTHROPIC_*` - among them the budget's `KIMI_API_KEY`, `ZAI_API_KEY`, `MINIMAX_API_KEY` and an
+/// endpoint entry's `env_key`) - and the budget's two quota locators that carry no secret-shaped
+/// name (`GROK_HOME`, the credits log; `AGY_ACCOUNT`). Found by the local gate: the kimi member's
+/// budget read the operator's REAL monthly window with the inherited `KIMI_API_KEY` (a live
+/// `/usages` GET - its fresh cache appeared in the test's own codex home) and skipped the member.
+/// The test's own dummy key (`RT_ZAI_KEY`) is set after this.
+fn scrub_vendor_credentials(cmd: &mut Command) {
+    for (k, _) in std::env::vars_os() {
+        let Some(name) = k.to_str() else { continue };
+        let upper = name.to_ascii_uppercase();
+        if c3::maintain::env::is_secret_env(name) || upper == "GROK_HOME" || upper == "AGY_ACCOUNT"
+        {
+            cmd.env_remove(&k);
+        }
+    }
+}
+
 /// A fresh scratch directory under the system temp dir.
 fn scratch(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -142,6 +162,7 @@ impl Fixture {
                 cmd.env_remove(&k);
             }
         }
+        scrub_vendor_credentials(&mut cmd);
         cmd.current_dir(&self.repo)
             .env("CODEX_HOME", &self.home)
             .env("RT_ZAI_KEY", "zai-test-key")
@@ -484,6 +505,7 @@ fn a_rev_panel_runs_each_member_in_its_own_worktree_of_the_same_sha() {
             cmd.env_remove(&k);
         }
     }
+    scrub_vendor_credentials(&mut cmd);
     let out = cmd
         .current_dir(&f.repo)
         .env("CODEX_HOME", &f.home)
@@ -675,6 +697,7 @@ fn a_staging_refusal_is_reseated_from_the_reserve() {
             cmd.env_remove(&k);
         }
     }
+    scrub_vendor_credentials(&mut cmd);
     let out = cmd
         .current_dir(&f.repo)
         .env("PATH", path_without_kimi())

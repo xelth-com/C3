@@ -109,6 +109,17 @@ pub trait Env {
     fn is_system(&self) -> bool {
         false
     }
+
+    /// (0.2.17, F08-1 / F09-1) mimo's installed version through the ENGINE's own probe
+    /// ([`crate::engines::mimo::mimo_version`]: C3's private mimo home, its lock without waiting, the
+    /// home checks, a leftover sign-in link removed, the engine's child environment) - a pass never
+    /// starts a mimo process of its own. `Err` (a turn holds the home, a refusal) = the version is
+    /// unknown for this pass. The default (the unit-test fakes) starts nothing and knows no
+    /// version; [`SystemEnv`] runs the engine's probe.
+    fn mimo_version(&self, launcher: &str) -> Result<String, String> {
+        let _ = launcher;
+        Err("no mimo probe in this environment".to_string())
+    }
 }
 
 /// The production environment: a real `std::process::Command` (host markers scrubbed from the
@@ -119,6 +130,10 @@ pub struct SystemEnv;
 impl Env for SystemEnv {
     fn is_system(&self) -> bool {
         true
+    }
+
+    fn mimo_version(&self, launcher: &str) -> Result<String, String> {
+        crate::engines::mimo::mimo_version(launcher)
     }
 
     fn run(

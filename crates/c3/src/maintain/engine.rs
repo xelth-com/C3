@@ -99,19 +99,17 @@ pub fn installed_version(env: &dyn Env, launcher: &str) -> Option<CliVersion> {
     parse_cli_version(&r.combined())
 }
 
-/// (C3) [`installed_version`] of the engine `name`: mimo's `--version` names C3's own mimo home
-/// (`MIMOCODE_HOME`), so the probe never creates a data directory for the operator's own mimo.
+/// (C3) [`installed_version`] of the engine `name`. (0.2.17, F08-1 / F09-1) mimo's comes from the
+/// engine's own probe ([`Env::mimo_version`]: C3's private mimo home, its lock without waiting, the
+/// home checks, no sign-in, the engine's environment) - never a `run_clean` of the launcher, whose
+/// inherited `HOME` / `ProgramData` would let the operator's configuration layers load. A busy home
+/// or a refusal is "version unknown" for this pass.
 pub fn installed_version_of(env: &dyn Env, name: &str, launcher: &str) -> Option<CliVersion> {
     if name == "mimo" {
-        let home = crate::engines::mimo::mimo_home().ok()?;
-        let home = home.to_string_lossy().into_owned();
-        let r = env.run_clean(
-            launcher,
-            &["--version"],
-            &[("MIMOCODE_HOME", home.as_str())],
-            None,
-        );
-        return parse_cli_version(&r.combined());
+        return env
+            .mimo_version(launcher)
+            .ok()
+            .and_then(|v| parse_cli_version(&v));
     }
     installed_version(env, launcher)
 }
@@ -440,6 +438,86 @@ mod tests {
             env.ran.borrow()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A fake Env that records every command and answers mimo's version probe with `mimo`
+    /// (`None` = the trait's default, which starts nothing and knows no version).
+    struct MimoProbeEnv {
+        ran: std::cell::RefCell<Vec<String>>,
+        mimo: Option<Result<String, String>>,
+    }
+    impl Env for MimoProbeEnv {
+        fn run(
+            &self,
+            program: &str,
+            args: &[&str],
+            _env: &[(&str, &str)],
+            _cwd: Option<&Path>,
+        ) -> RunResult {
+            self.ran
+                .borrow_mut()
+                .push(format!("{program} {}", args.join(" ")));
+            RunResult {
+                code: Some(0),
+                stdout: "9.9.9".to_string(),
+                ..Default::default()
+            }
+        }
+        fn http_get(
+            &self,
+            _url: &str,
+            _h: &[(&str, &str)],
+            _p: GetPolicy,
+        ) -> Result<(u16, String), String> {
+            Err("no network".to_string())
+        }
+        fn mimo_version(&self, launcher: &str) -> Result<String, String> {
+            match &self.mimo {
+                Some(r) => r.clone(),
+                None => {
+                    let _ = launcher;
+                    Err("no mimo probe in this environment".to_string())
+                }
+            }
+        }
+    }
+
+    // (0.2.17, F08-1 / F09-1) mimo's version in a pass comes from the engine's probe only: never a
+    // command of the pass's own (no `run` / `run_clean` of the launcher); a busy home, a refusal or
+    // an environment without the probe is "version unknown".
+    #[test]
+    fn the_mimo_version_comes_from_the_engine_probe_only() {
+        let ok = MimoProbeEnv {
+            ran: std::cell::RefCell::new(Vec::new()),
+            mimo: Some(Ok("0.1.18".to_string())),
+        };
+        let v = installed_version_of(&ok, "mimo", "C:\\x\\mimo.exe").unwrap();
+        assert_eq!(v.text(), "0.1.18");
+        assert!(ok.ran.borrow().is_empty(), "{:?}", ok.ran.borrow());
+        for mimo in [
+            Some(Err(crate::engines::mimo::MIMO_HOME_BUSY.to_string())),
+            Some(Err(
+                "C3's private mimo home is not as C3 made it".to_string()
+            )),
+            None,
+        ] {
+            let env = MimoProbeEnv {
+                ran: std::cell::RefCell::new(Vec::new()),
+                mimo,
+            };
+            assert!(installed_version_of(&env, "mimo", "C:\\x\\mimo.exe").is_none());
+            assert!(env.ran.borrow().is_empty(), "{:?}", env.ran.borrow());
+        }
+        // another engine still asks its launcher
+        let other = MimoProbeEnv {
+            ran: std::cell::RefCell::new(Vec::new()),
+            mimo: None,
+        };
+        assert_eq!(
+            installed_version_of(&other, "grok", "grok").unwrap().text(),
+            "9.9.9"
+        );
+        assert_eq!(other.ran.borrow().len(), 1);
     }
 
     #[test]

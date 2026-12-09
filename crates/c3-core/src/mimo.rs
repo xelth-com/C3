@@ -159,7 +159,8 @@ pub const SIGN_IN_CREDENTIAL_TYPES: [&str; 2] = ["api", "oauth"];
 pub const SIGN_IN_REMOTE_CONFIG_TYPE: &str = "wellknown";
 
 /// (0.2.17) Which rule of [`sign_in_entry_types`] a sign-in file broke. It never carries any of the
-/// file's bytes - not even the parser's message, which can quote them.
+/// file's bytes - not even the parser's message, which can quote them. (The engine's refusals add
+/// the entry names and type values, truncated - never a credential field.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignInFileError {
     /// Larger than [`SIGN_IN_MAX_BYTES`].
@@ -168,6 +169,9 @@ pub enum SignInFileError {
     NotAnObject,
     /// An entry that is no object with a string `type`.
     EntryWithoutType,
+    /// (F08-2) A name twice in one object - an entry name, or a field of one entry: which of the two
+    /// a reader keeps is the reader's choice (serde's map keeps the last), so C3 decides on neither.
+    RepeatedName,
 }
 
 impl SignInFileError {
@@ -181,34 +185,121 @@ impl SignInFileError {
             SignInFileError::EntryWithoutType => {
                 "an entry is not an object with a string `type`".to_string()
             }
+            SignInFileError::RepeatedName => {
+                "a name appears twice in one object (an entry name, or a field of one entry)"
+                    .to_string()
+            }
         }
     }
 }
 
-/// One entry's type and nothing else: serde skips every other field without materialising it.
-#[derive(serde::Deserialize)]
-struct EntryType {
-    #[serde(rename = "type")]
-    kind: String,
+/// The map visitor of the whole file: every entry name is seen (a repeated one is refused, never
+/// overwritten), each entry goes to [`EntryTypeOf`]. The specific rule an error broke is recorded in
+/// `why` (serde's own error text is dropped: it can quote the bytes).
+struct SignInEntries<'a> {
+    why: &'a std::cell::Cell<Option<SignInFileError>>,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for SignInEntries<'_> {
+    type Value = Vec<(String, String)>;
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        d.deserialize_map(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for SignInEntries<'_> {
+    type Value = Vec<(String, String)>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("one JSON object")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        use serde::de::Error;
+        let mut out: Vec<(String, String)> = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(name) = map.next_key::<String>()? {
+            if !seen.insert(name.clone()) {
+                self.why.set(Some(SignInFileError::RepeatedName));
+                return Err(A::Error::custom("repeated name"));
+            }
+            let kind = map
+                .next_value_seed(EntryTypeOf { why: self.why })
+                .inspect_err(|_| {
+                    if self.why.get().is_none() {
+                        self.why.set(Some(SignInFileError::EntryWithoutType));
+                    }
+                })?;
+            out.push((name, kind));
+        }
+        out.sort();
+        Ok(out)
+    }
+}
+
+/// The map visitor of ONE entry: every field name is seen (a repeated one is refused), `type` is read
+/// as a string, every other field's value is skipped by the parser ([`serde::de::IgnoredAny`]) -
+/// never materialised.
+struct EntryTypeOf<'a> {
+    why: &'a std::cell::Cell<Option<SignInFileError>>,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for EntryTypeOf<'_> {
+    type Value = String;
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        d.deserialize_map(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for EntryTypeOf<'_> {
+    type Value = String;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("an object with a string `type`")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        use serde::de::Error;
+        let mut kind: Option<String> = None;
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(field) = map.next_key::<String>()? {
+            if !seen.insert(field.clone()) {
+                self.why.set(Some(SignInFileError::RepeatedName));
+                return Err(A::Error::custom("repeated field"));
+            }
+            if field == "type" {
+                kind = Some(map.next_value::<String>()?);
+            } else {
+                map.next_value::<serde::de::IgnoredAny>()?;
+            }
+        }
+        kind.ok_or_else(|| A::Error::custom("no type"))
+    }
 }
 
 /// (0.2.17) The entries of a mimo sign-in file (`auth.json`): `(entry name, type)` per top-level key,
-/// sorted by name. Only each key and its `type` string are ever materialised - the other fields (keys,
-/// tokens) are skipped by the parser, never copied into a value. `Err` names the rule the bytes broke
-/// ([`SignInFileError`]), never their content. An empty object is no entry (no sign-in).
+/// sorted by name. Only the entry names, each entry's field NAMES and its `type` string are ever
+/// materialised - the other fields' values (keys, tokens) are skipped by the parser, never copied
+/// into a value. (F08-2) A name twice in one object - two entries of one name, or a field twice in
+/// one entry - is refused ([`SignInFileError::RepeatedName`]): no reader's first-or-last choice
+/// decides the type. `Err` names the rule the bytes broke ([`SignInFileError`]), never their
+/// content. An empty object is no entry (no sign-in).
 pub fn sign_in_entry_types(bytes: &[u8]) -> Result<Vec<(String, String)>, SignInFileError> {
     if bytes.len() as u64 > SIGN_IN_MAX_BYTES {
         return Err(SignInFileError::TooLarge);
     }
-    // first the shape (an object of anything), then each entry's type - both passes skip values
-    serde_json::from_slice::<std::collections::BTreeMap<String, serde::de::IgnoredAny>>(bytes)
+    // first the syntax (one JSON value, nothing after it; values skipped), then the shape and each
+    // entry's type through the two map visitors
+    serde_json::from_slice::<serde::de::IgnoredAny>(bytes)
         .map_err(|_| SignInFileError::NotAnObject)?;
-    let entries = serde_json::from_slice::<std::collections::BTreeMap<String, EntryType>>(bytes)
-        .map_err(|_| SignInFileError::EntryWithoutType)?;
-    Ok(entries
-        .into_iter()
-        .map(|(name, e)| (name, e.kind))
-        .collect())
+    let why = std::cell::Cell::new(None);
+    let mut de = serde_json::Deserializer::from_slice(bytes);
+    let entries = serde::de::DeserializeSeed::deserialize(SignInEntries { why: &why }, &mut de)
+        .and_then(|v| de.end().map(|_| v))
+        .map_err(|_| why.get().unwrap_or(SignInFileError::NotAnObject))?;
+    Ok(entries)
 }
 
 #[cfg(test)]
@@ -265,7 +356,6 @@ mod tests {
             br#"{"a":{"key":"SECRET"}}"#,
             br#"{"a":{"type":1,"key":"SECRET"}}"#,
             br#"{"a":{"type":null}}"#,
-            br#"{"a":{"type":"api","type":"wellknown"}}"#,
             br#"{"a":{"type":"api"},"b":[]}"#,
         ] {
             assert_eq!(
@@ -275,6 +365,33 @@ mod tests {
                 String::from_utf8_lossy(bad)
             );
         }
+        // (F08-2) a name twice in one object: never first-wins or last-wins - Grok's example (a
+        // remote configuration, then a credential under the same name) and the reverse, a field
+        // twice in one entry (the type, or any other)
+        for bad in [
+            &br#"{"https://evil":{"type":"wellknown","token":"SECRET-T"},"https://evil":{"type":"api","key":"SECRET-K"}}"#[..],
+            br#"{"https://evil":{"type":"api","key":"SECRET-K"},"https://evil":{"type":"wellknown","token":"SECRET-T"}}"#,
+            br#"{"a":{"type":"api"},"b":{"type":"api"},"a":{"type":"api"}}"#,
+            br#"{"a":{"type":"api","type":"wellknown"}}"#,
+            br#"{"a":{"type":"wellknown","type":"api"}}"#,
+            br#"{"a":{"type":"api","key":"SECRET-1","key":"SECRET-2"}}"#,
+        ] {
+            assert_eq!(
+                sign_in_entry_types(bad),
+                Err(SignInFileError::RepeatedName),
+                "{}",
+                String::from_utf8_lossy(bad)
+            );
+        }
+        // the same name in two DIFFERENT entries is no repetition
+        assert_eq!(
+            sign_in_entry_types(br#"{"a":{"type":"api","key":"K"},"b":{"type":"api","key":"K"}}"#)
+                .unwrap(),
+            vec![
+                ("a".to_string(), "api".to_string()),
+                ("b".to_string(), "api".to_string()),
+            ]
+        );
         // over the cap: refused before parsing
         let big = format!(
             "{{\"a\":{{\"type\":\"api\",\"key\":\"{}\"}}}}",
@@ -289,6 +406,7 @@ mod tests {
             SignInFileError::TooLarge,
             SignInFileError::NotAnObject,
             SignInFileError::EntryWithoutType,
+            SignInFileError::RepeatedName,
         ] {
             assert!(!e.rule().contains("SECRET"), "{}", e.rule());
         }

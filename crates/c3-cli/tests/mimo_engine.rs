@@ -1407,3 +1407,43 @@ fn mimo_two_turns_on_one_home_serialise_and_both_answer() {
         .unwrap_or(0);
     assert_eq!(metas, 2, "two sessions in {}'s store", store.display());
 }
+
+// (0.2.17, F08-1 / F09-2) A sign-in link a crashed run left (here a hard link to a sign-in naming a
+// remote configuration) is removed before the harness's `mimo --version` starts: the version
+// process - and every later one of the endpoint turn - never sees the sign-in, the leftover is gone
+// and the operator's own name stays. A leftover that cannot be removed (a folder at its name) starts
+// no mimo process at all, not even the version probe.
+#[test]
+fn mimo_the_version_probe_removes_a_leftover_sign_in_first() {
+    let e = setup("leftover");
+    e.sign_in_with(
+        br#"{"https://mimo.example.org":{"type":"wellknown","key":"ORG_TOKEN","token":"dummy-token-value"}}"#,
+    );
+    let mimo_home = e.home.join("c3").join("mimo-home");
+    c3::state_dir::ensure_private_dir(&mimo_home).unwrap();
+    c3::state_dir::ensure_private_dir(&mimo_home.join("data")).unwrap();
+    std::fs::hard_link(e.user_auth(), e.link()).unwrap();
+    let o = e.consult("framing", &[], &[("FAKE_MIMO_TOOLCALL", "1")]);
+    let t = text(&o);
+    assert!(o.status.success(), "{t}");
+    let logs = e.logs();
+    let version = logs
+        .iter()
+        .find(|l| l["kind"] == "version")
+        .unwrap_or_else(|| panic!("no version probe: {logs:?}"));
+    assert_eq!(version["auth_visible"], false, "{version}");
+    assert!(logs.iter().all(|l| l["auth_visible"] == false), "{logs:?}");
+    assert!(logs.iter().any(|l| l["kind"] == "turn"), "{logs:?}");
+    assert!(!e.link().exists());
+    assert!(e.user_auth().is_file());
+    // a folder at the link's name cannot be removed: nothing starts
+    std::fs::create_dir(e.link()).unwrap();
+    let before = e.logs().len();
+    let o = e.consult("framing", &[], &[("FAKE_MIMO_TOOLCALL", "1")]);
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(t.contains("cannot be removed"), "{t}");
+    assert_eq!(e.logs().len(), before, "{:?}", e.logs());
+    assert!(e.link().is_dir());
+    std::fs::remove_dir(e.link()).unwrap();
+}

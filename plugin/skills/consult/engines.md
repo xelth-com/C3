@@ -143,16 +143,19 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   `mimo-home/config` stops every mimo start. The login route shares exactly
   one file of the user's home - the sign-in `auth.json`, reached through a file link in c3's private
   mimo home (`<codex home>/c3/mimo-home`) that exists only while a mimo process runs under the home
-  lock (removed on every exit; a crashed run's leftover goes at the next start or sign-in check;
+  lock (removed on every exit; a crashed run's leftover goes before any later mimo process - the
+  harness and `c3 maintain` version probes included - or at the sign-in check;
   `export`/`session list` run without it); c3 reads only each entry's type in the sign-in file, to
   refuse a remote configuration; never a key or token - and nothing else of the user's home loads.
+  A refusal shows entry names and type values, truncated; never a credential field.
   When the link cannot be made (a hard link joins two names on ONE volume) the
   login turn is refused before anything starts - move the codex home to the sign-in's volume, or
   use `"auth": "endpoint"`; c3 never runs a mimo turn in the user's own mimo home (its global
   config could widen the child - measured). A sign-in naming a remote configuration (`mimo
-  providers login <url>`, type `wellknown`) or an entry of a type other than `api`/`oauth` is
-  refused before any link and any mimo process; a link or junction at c3's `mimo-home/data`, or a
-  non-private `mimo-home` or `data` that is not empty, stops the turn too. Two
+  providers login <url>`, type `wellknown`), an entry of a type other than `api`/`oauth` or a name
+  twice in one object is refused before any link and any mimo process; a link or junction at c3's
+  `mimo-home/data`, or a non-private `mimo-home` or `data` that is not empty (or holds something
+  right after c3 made it private), stops the turn too. Two
   mimo processes on one home collide on its SQLite database, so mimo members are one
   scheduling group and a turn holds the home's lock. Enforces the zero-tool review guard plus
   `read-insist`. Reviewer use only (no `c3 work`).

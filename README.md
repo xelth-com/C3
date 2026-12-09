@@ -194,13 +194,16 @@ passes; the built-in models take no effort levels, `--variant` is silently ignor
   failure with the sign-in step. The sign-in lives in the default data directory's `auth.json`
   (`~/.local/share/mimocode`); a login turn runs in c3's own mimo home with EXACTLY that one file
   shared - a file link made under c3's home lock only while the mimo process runs and removed
-  after it on every exit (a crashed run's leftover goes at the next start; `export` and
-  `session list` need no link) - and loads nothing else of the user's home (private
+  after it on every exit (a crashed run's leftover goes before the next mimo process of any kind,
+  the `--version` probes of the harness and `c3 maintain` included; `export` and `session list`
+  need no link) - and loads nothing else of the user's home (private
   data/cache/config/state, the isolation switches below). c3 reads only each entry's type in the
   sign-in file, to refuse a remote configuration; never a key or token. A sign-in that names a
   remote configuration (a `wellknown` entry from `mimo providers login <url>`, which mimo fetches
-  and merges in every process) or an entry of a type other than `api` / `oauth` is refused before
-  any link and any mimo process (`c3 providers` reports it too, without a process). If the file
+  and merges in every process) or an entry of a type other than `api` / `oauth`, or a name twice in
+  one object, is refused before any link and any mimo process (`c3 providers` reports it too,
+  without a process); a refusal shows entry names and type values, truncated; never a credential
+  field (a URL name without its userinfo). If the file
   system refuses the link (a hard link joins two names on ONE volume), the login turn is refused
   before any mimo process starts - move the codex home to the sign-in's volume, or use
   `"auth": "endpoint"`; c3 never runs a mimo turn in the user's own mimo home (its global config
