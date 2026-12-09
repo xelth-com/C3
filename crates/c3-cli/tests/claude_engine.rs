@@ -806,8 +806,9 @@ fn the_endpoint_route_takes_its_own_variables_and_refuses_without_its_token() {
 /// (F02-1 of the qwen engine's diff review) An endpoint entry whose base URL the claude CLI (WHATWG:
 /// a backslash is a `/`) reads as evil.example while C3's lineage reading took api.z.ai after the
 /// last `@` - so the dry run, the ledger and the z.ai plan named one host while the token went to
-/// the other - is refused when the roster is read: `providers` names the rule, a dry run and a run
-/// with the token set are refused, the URL is never echoed and no claude process starts.
+/// the other - is refused when the roster is read: `providers` names the rule, a dry run, a run with
+/// the token set and a run with `--skip-preflight` are refused, the URL and the token are never
+/// echoed and no claude process starts.
 #[test]
 fn an_endpoint_url_with_two_hosts_is_refused_and_no_claude_starts() {
     let e = setup("eptwo");
@@ -817,7 +818,11 @@ fn an_endpoint_url_with_two_hosts_is_refused_and_no_claude_starts() {
     let t = text(&p);
     assert!(t.contains(want), "{t}");
     assert!(!t.contains("evil.example"), "{t}");
-    for extra in [&["--dry-run"][..], &["--reply-name", "two"][..]] {
+    for extra in [
+        &["--dry-run"][..],
+        &["--reply-name", "two"][..],
+        &["--skip-preflight", "--reply-name", "skip"][..],
+    ] {
         let mut args = vec!["--provider", "ZAI-claude"];
         args.extend_from_slice(extra);
         let x = e.consult(

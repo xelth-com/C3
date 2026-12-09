@@ -1327,6 +1327,27 @@ fn mimo_an_endpoint_url_with_two_hosts_is_refused_before_anything_starts() {
     let e = setup("twohosts");
     e.sign_in();
     let two = "https://evil.example\\@token-plan-ams.xiaomimimo.com/v1";
+    // (F04-3) the key variable holds a fabricated marker for the refused runs: it must not appear
+    // in any output or in any file under the collab folder
+    let marker = "f043-fabricated-key-marker-0815";
+    let collab_has_marker = || {
+        fn walk(dir: &Path, marker: &[u8], hits: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    walk(&p, marker, hits);
+                } else if std::fs::read(&p)
+                    .map(|b| b.windows(marker.len()).any(|w| w == marker))
+                    .unwrap_or(false)
+                {
+                    hits.push(p);
+                }
+            }
+        }
+        let mut hits = Vec::new();
+        walk(&e.repo.join(".collab"), marker.as_bytes(), &mut hits);
+        hits
+    };
     let brief = e.brief();
     for extra in [&[][..], &["--dry-run"][..], &["--skip-preflight"][..]] {
         let mut args = vec![
@@ -1349,7 +1370,7 @@ fn mimo_an_endpoint_url_with_two_hosts_is_refused_before_anything_starts() {
             "review it",
         ];
         args.extend_from_slice(extra);
-        let o = e.run(&args, &[("FAKE_MIMO_TOOLCALL", "1")]);
+        let o = e.run(&args, &[("FAKE_MIMO_TOOLCALL", "1"), (KEY_ENV, marker)]);
         let t = text(&o);
         assert!(!o.status.success(), "{extra:?}: {t}");
         assert!(
@@ -1359,6 +1380,7 @@ fn mimo_an_endpoint_url_with_two_hosts_is_refused_before_anything_starts() {
             "{extra:?}: {t}"
         );
         assert!(!t.contains("evil.example"), "{extra:?}: {t}");
+        assert!(!t.contains(marker), "{extra:?}: the key was printed: {t}");
     }
     // the roster route: an endpoint entry with the same URL (and per-token billing accepted, so
     // only the URL can refuse it)
@@ -1366,7 +1388,11 @@ fn mimo_an_endpoint_url_with_two_hosts_is_refused_before_anything_starts() {
         r#"{{"roster_version":1,"reviewers":[{{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{{"base_url":"{}","env_key":"{KEY_ENV}"}},"ext":{{"c3":{{"api_billing":"accepted"}}}}}}]}}"#,
         two.replace('\\', "\\\\")
     ));
-    let o = e.consult_provider("mimo", &rp, &[("FAKE_MIMO_TOOLCALL", "1")]);
+    let o = e.consult_provider(
+        "mimo",
+        &rp,
+        &[("FAKE_MIMO_TOOLCALL", "1"), (KEY_ENV, marker)],
+    );
     let t = text(&o);
     assert!(!o.status.success(), "{t}");
     assert!(
@@ -1374,6 +1400,12 @@ fn mimo_an_endpoint_url_with_two_hosts_is_refused_before_anything_starts() {
         "{t}"
     );
     assert!(!t.contains("evil.example"), "{t}");
+    assert!(!t.contains(marker), "the key was printed: {t}");
+    let hits = collab_has_marker();
+    assert!(
+        hits.is_empty(),
+        "the key landed in the collab folder: {hits:?}"
+    );
     let logs = e.logs();
     assert!(logs.is_empty(), "a mimo process started: {logs:?}");
     // the same entry on the Token Plan host as written runs (the refusal is the URL's shape)

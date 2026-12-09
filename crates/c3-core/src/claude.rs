@@ -329,6 +329,17 @@ pub fn endpoint_problem(ep: Option<&ClaudeEndpoint>) -> String {
     if ep.base_url.is_empty() || !ok {
         return "endpoint.base_url does not parse as an absolute https URL".to_string();
     }
+    // (F02-1, F04-5) the rule `endpoint_from_value` applies, and the host the endpoint carries must
+    // be the one it yields - so an endpoint built on any other path cannot launch with a host C3
+    // did not agree on (neither value is shown)
+    match endpoint_url_host(&ep.base_url) {
+        None => return ENDPOINT_URL_WHY.to_string(),
+        Some(host) if host != ep.host_name => {
+            return "endpoint.host_name is not the host of endpoint.base_url (the values are not shown)"
+                .to_string()
+        }
+        Some(_) => {}
+    }
     if !re(ENDPOINT_ENV_KEY_RE).is_match(&ep.env_key) {
         return "endpoint.env_key is not a variable name".to_string();
     }
@@ -1101,12 +1112,38 @@ mod tests {
         assert!(!ENDPOINT_URL_WHY.contains("evil"));
     }
 
-    /// (F02-1) The property behind the table: for a few hundred strings over a small alphabet of
-    /// the characters the two readings treat differently, whenever an endpoint is accepted the host
-    /// `url::Url` reads is the recorded `host_name` (and `canonical_base_url`'s host).
+    /// (F02-1, F04-1) The property behind the table: for strings over a small alphabet of the
+    /// characters the readings treat differently - a backslash, a tab, `@`, `%`, `?`, `#`, `[`,
+    /// `]`, `x` (hex IPv4 numbers), an upper-case letter and a non-ASCII full-width dot - whenever
+    /// an endpoint is accepted, its `host_name` is the LITERAL authority (between `://` and the first
+    /// `/`, without the port, lower-cased; read here by hand, not through `canonical_base_url` or
+    /// `agreed_host`) and the host `url::Url` reads; a string with a backslash, a tab or a non-ASCII
+    /// character is never accepted. Many generated strings have a backslash before an `@` (the
+    /// defect's two-host shape) and every one of them is refused.
     #[test]
     fn whenever_an_endpoint_is_accepted_the_url_parser_reads_its_host() {
-        const ALPHABET: &[u8] = b"a.@\\/:%?#0123456789";
+        const ALPHABET: &[char] = &[
+            'a', 'A', 'x', '.', '@', '\\', '/', ':', '%', '?', '#', '[', ']', '\t', '\u{FF0E}',
+            '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+        ];
+        // the literal authority's host, read by hand: up to the first `/`, without `:port` (an
+        // IPv6 literal keeps its brackets), lower-cased
+        fn literal_host(bu: &str) -> String {
+            let rest = &bu[bu.find("://").expect("a scheme") + 3..];
+            let authority = rest.split('/').next().unwrap_or("");
+            let host = if authority.starts_with('[') {
+                match authority.find(']') {
+                    Some(close) => &authority[..=close],
+                    None => authority,
+                }
+            } else {
+                match authority.rfind(':') {
+                    Some(colon) => &authority[..colon],
+                    None => authority,
+                }
+            };
+            host.to_ascii_lowercase()
+        }
         let mut state: u64 = 0x2545_F491_4F6C_DD1D;
         let mut next = move || {
             state ^= state << 13;
@@ -1114,45 +1151,135 @@ mod tests {
             state ^= state << 17;
             state
         };
-        let (mut accepted, mut refused, mut split) = (0, 0, 0);
-        for i in 0..800 {
+        let (mut accepted, mut refused, mut two_host) = (0, 0, 0);
+        for i in 0..3000 {
             let len = 1 + (next() % 14) as usize;
             let tail: String = (0..len)
-                .map(|_| ALPHABET[(next() % ALPHABET.len() as u64) as usize] as char)
+                .map(|_| ALPHABET[(next() % ALPHABET.len() as u64) as usize])
                 .collect();
-            // every other string starts with a host letter, so more of them pass
-            let bu = if i % 2 == 0 {
-                format!("https://{tail}")
-            } else {
-                format!("https://a{tail}")
+            // a third of the strings start with a host letter, a third with an upper-case scheme
+            let bu = match i % 3 {
+                0 => format!("https://{tail}"),
+                1 => format!("https://a{tail}"),
+                _ => format!("HTTPS://A{tail}"),
             };
+            if bu.find('\\').is_some_and(|b| bu[b..].contains('@')) {
+                two_host += 1;
+            }
             match endpoint_from_value(&json!({"base_url": bu, "env_key": "ABC"}), "") {
                 Ok(ep) => {
                     accepted += 1;
-                    let parsed = url::Url::parse(&bu).unwrap();
-                    assert_eq!(parsed.host_str(), Some(ep.host_name.as_str()), "{bu:?}");
-                    assert_eq!(
-                        crate::config::canonical_base_url(&bu).1,
-                        ep.host_name,
+                    assert!(
+                        !bu.contains('\\') && !bu.contains('\t') && bu.is_ascii(),
                         "{bu:?}"
                     );
+                    let literal = literal_host(&bu);
+                    assert_eq!(ep.host_name, literal, "{bu:?}");
+                    let parsed = url::Url::parse(&bu).unwrap();
+                    assert_eq!(parsed.host_str(), Some(literal.as_str()), "{bu:?}");
                 }
                 Err(why) => {
                     refused += 1;
                     assert_eq!(why, ENDPOINT_URL_WHY, "{bu:?}");
-                    let parsed = url::Url::parse(&bu)
-                        .ok()
-                        .and_then(|u| u.host_str().map(str::to_string));
-                    if parsed.is_some_and(|h| h != crate::config::canonical_base_url(&bu).1) {
-                        split += 1;
-                    }
                 }
             }
         }
-        // the alphabet does produce strings the two readings split (all of them refused)
         assert!(
-            accepted >= 50 && refused >= 50 && split >= 10,
-            "{accepted} accepted, {refused} refused, {split} split: the property is not exercised"
+            accepted >= 100 && refused >= 100 && two_host >= 100,
+            "{accepted} accepted, {refused} refused, {two_host} of the two-host shape: the property is not exercised"
+        );
+    }
+
+    /// (F02-1) The cross-check with Node (the runtime of the reviewer CLIs): of 5.7 million strings
+    /// the endpoint pattern takes, `new URL()` of Node 26 names another host than the literal
+    /// authority only for IPv4 number forms and non-normalised IPv6 literals - the 2011 distinct
+    /// hosts of the fixture (`host<TAB>host Node names`). Every one of them is refused as an
+    /// endpoint host, and `agreed_host` vouches for none of them.
+    #[test]
+    fn every_host_node_normalises_is_refused() {
+        let rows = include_str!("../tests/fixtures/endpoint_hosts_node_normalises.tsv");
+        let (mut n, mut accepted, mut vouched) = (0, Vec::new(), Vec::new());
+        for line in rows.lines() {
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            if line.is_empty() {
+                continue;
+            }
+            let (host, _node) = line
+                .split_once('\t')
+                .unwrap_or_else(|| panic!("not host<TAB>host: {line:?}"));
+            n += 1;
+            let bu = format!("https://{host}/v1");
+            if endpoint_from_value(&json!({"base_url": bu, "env_key": "ABC"}), "").is_ok() {
+                accepted.push(line.to_string());
+            }
+            if crate::config::agreed_host(&bu).is_some() {
+                vouched.push(line.to_string());
+            }
+        }
+        assert_eq!(n, 2011, "the fixture's rows");
+        assert!(accepted.is_empty(), "accepted: {accepted:?}");
+        assert!(vouched.is_empty(), "agreed_host vouched for: {vouched:?}");
+    }
+
+    /// (F04-5) `endpoint_problem` applies the rule `endpoint_from_value` applies and requires the
+    /// endpoint's `host_name` to be the host it yields: a hand-built endpoint whose host disagrees
+    /// with its base URL cannot launch; the cases that existed before keep their messages.
+    #[test]
+    fn endpoint_problem_requires_the_agreed_host() {
+        let good = endpoint_from_value(
+            &json!({"base_url": "https://plan.example/v1", "env_key": "ABC"}),
+            "",
+        )
+        .unwrap();
+        assert_eq!(endpoint_problem(Some(&good)), "");
+        let with = |base_url: &str, host_name: &str| ClaudeEndpoint {
+            base_url: base_url.to_string(),
+            host_name: host_name.to_string(),
+            ..good.clone()
+        };
+        let mismatch =
+            "endpoint.host_name is not the host of endpoint.base_url (the values are not shown)";
+        // the host it carries is not its base URL's host
+        assert_eq!(
+            endpoint_problem(Some(&with("https://plan.example/v1", "evil.example"))),
+            mismatch
+        );
+        assert_eq!(
+            endpoint_problem(Some(&with("https://evil.example/v1", "plan.example"))),
+            mismatch
+        );
+        assert_eq!(
+            endpoint_problem(Some(&with("https://PLAN.example:8443/v1", "plan.example"))),
+            ""
+        );
+        // a base URL the endpoint rule refuses, though it parses as https with a host
+        for bu in [
+            "https://evil.example\\@plan.example/v1",
+            "https://plan.example./v1",
+            "https://user@plan.example/v1",
+            "https://0x7f.1/v1",
+        ] {
+            assert_eq!(
+                endpoint_problem(Some(&with(bu, "plan.example"))),
+                ENDPOINT_URL_WHY,
+                "{bu:?}"
+            );
+        }
+        // the cases that existed before: the same messages
+        for bu in ["", "http://plan.example/v1", "/v1"] {
+            assert_eq!(
+                endpoint_problem(Some(&with(bu, "plan.example"))),
+                "endpoint.base_url does not parse as an absolute https URL",
+                "{bu:?}"
+            );
+        }
+        let bad_key = ClaudeEndpoint {
+            env_key: "sk-1".to_string(),
+            ..good.clone()
+        };
+        assert_eq!(
+            endpoint_problem(Some(&bad_key)),
+            "endpoint.env_key is not a variable name"
         );
     }
 
