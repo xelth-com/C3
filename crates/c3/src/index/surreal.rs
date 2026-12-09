@@ -180,7 +180,21 @@ impl SurrealIndex {
     }
 
     /// Open for reading only: no schema/index `DEFINE` on the connection (see [`open`]).
+    ///
+    /// (0.2.16) A read never creates a store: opening an embedded store makes its folder, so an
+    /// embedded path that is not a folder, or an empty one, is `Err` ([`super::NO_STORE`]) before
+    /// anything is opened - a query or `stats` in a repository without an index, or a peer whose
+    /// store is gone, leaves no folder behind (in this project or another one).
     pub fn open_read(backend: Backend, ns: &str, db_name: &str) -> Result<Self, String> {
+        if let Backend::SurrealKv(path) = &backend {
+            if !holds_a_store(path) {
+                return Err(format!(
+                    "{}{}; run `c3 index build`",
+                    super::NO_STORE,
+                    path.to_string_lossy().replace('\\', "/")
+                ));
+            }
+        }
         Self::open_with(backend, ns, db_name, false)
     }
 
@@ -457,6 +471,12 @@ impl SurrealIndex {
             })
             .map_err(|e| redact_err(&e))
     }
+}
+
+/// (0.2.16) Whether `path` holds an embedded store a read may open: a folder with at least one
+/// entry. A missing path, a file or an empty folder holds none (opening it would make a store).
+fn holds_a_store(path: &std::path::Path) -> bool {
+    std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
 }
 
 // --------------------------------------------------------------------------- generic core

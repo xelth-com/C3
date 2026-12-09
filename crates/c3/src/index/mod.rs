@@ -33,6 +33,11 @@ pub use federation::{fuse_sourced, PeerSelection, ResolvedPeer};
 /// Refusal / status prefix, matching the rest of C3.
 pub const PREFIX: &str = "codex-consult:";
 
+/// (0.2.16) How the reason begins when a read finds no embedded store at its path: a reader
+/// never creates one (`SurrealIndex::open_read`), so a query or `stats` reports `none` with it
+/// and `c3 index peers` shows such a peer as `no index`.
+pub const NO_STORE: &str = "no index store at ";
+
 /// The backend chosen by a connection string.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Backend {

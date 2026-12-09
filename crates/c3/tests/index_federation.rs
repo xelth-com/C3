@@ -216,6 +216,64 @@ fn a_held_peer_is_busy_and_the_query_goes_on_without_it() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+// (0.2.16) A read never creates a store: `open_read` on a missing path, an empty folder or a file is
+// `Err` before anything is opened and leaves the path as it was - so a query in a repository
+// without an index makes no `.c3/index/`, and a peer whose store is gone gets no folder in its
+// project. Such a peer is `no index`, and a federated read skips it with that word.
+#[test]
+fn a_read_of_a_missing_or_empty_store_creates_nothing() {
+    let root = scratch("nostore");
+    let missing = root.join("missing").join("index");
+    let empty = root.join("empty").join("index");
+    let file = root.join("file").join("index");
+    std::fs::create_dir_all(&empty).unwrap();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "not a store").unwrap();
+    for store in [&missing, &empty, &file] {
+        let err = SurrealIndex::open_read(Backend::SurrealKv(store.clone()), "c3", "peer")
+            .err()
+            .expect("no store, no open");
+        assert!(err.starts_with(c3::index::NO_STORE), "{err}");
+        assert!(err.contains("c3 index build"), "{err}");
+        let peer = federation::ResolvedPeer {
+            name: "gone".to_string(),
+            backend: Backend::SurrealKv(store.clone()),
+            namespace: "c3".to_string(),
+            database: "peer".to_string(),
+            use_in_packs: true,
+        };
+        assert_eq!(federation::probe_peer(&peer), Availability::NoIndex);
+        assert_eq!(Availability::NoIndex.as_str(), "no index");
+        assert_eq!(
+            federation::retrieve_peer(&peer, "hello", 0).unwrap_err(),
+            "no index"
+        );
+    }
+    assert!(!missing.exists() && !missing.parent().unwrap().exists());
+    assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0, "still empty");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "not a store");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// (0.2.16) The control: a store a build wrote still opens for reading and answers a query.
+#[test]
+fn a_built_store_still_opens_for_reading() {
+    let root = scratch("built");
+    let store = root.join("peerrepo").join(".c3").join("index");
+    build_peer_store_in_child(&store, &[("lib.rs", "pub fn hello_peer() {}\n")]);
+    let idx = SurrealIndex::open_read(Backend::SurrealKv(store.clone()), "c3", "peer")
+        .expect("a built store opens for reading");
+    assert!(idx.schema_ok());
+    let hits = idx.retrieve("hello_peer", 0).expect("retrieve");
+    assert!(
+        hits.iter().any(|h| h.name == "hello_peer"),
+        "{:?}",
+        hits.iter().map(|h| &h.name).collect::<Vec<_>>()
+    );
+    drop(idx);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 // -------------------------------------------------------------------- item 4: pack peer paths
 
 #[test]

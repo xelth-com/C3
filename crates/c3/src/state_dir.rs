@@ -2577,7 +2577,9 @@ pub fn migrate_collab_cache(repo_root: &Path, collab_root: &Path) -> Vec<String>
 /// (nothing inherited from the parent) with ONE entry - the current user, full control, inherited
 /// by what is created inside. The parent is created as usual. An existing `dir` that is a link
 /// (symlink, junction, any reparse point) or no folder is refused, and so is one of another
-/// account (unix: `chmod` refused; Windows: another owner) - never re-used. For files that hold a
+/// account (unix: `chmod` refused; Windows: an owner that is neither the current user nor the
+/// owner the system gives this process's own plain folders - the Administrators group when it
+/// runs elevated) - never re-used. For files that hold a
 /// secret only for the length of a run (the Z.ai key a `zcode` turn reads); the error names the
 /// folder, never what goes into it.
 pub fn ensure_private_dir(dir: &Path) -> Result<(), String> {
@@ -2664,10 +2666,11 @@ mod private {
         AddAccessAllowedAceEx, EqualSid, GetFileSecurityW, GetLengthSid,
         GetSecurityDescriptorOwner, GetTokenInformation, InitializeAcl,
         InitializeSecurityDescriptor, SetFileSecurityW, SetSecurityDescriptorControl,
-        SetSecurityDescriptorDacl, SetSecurityDescriptorOwner, TokenUser, ACCESS_ALLOWED_ACE, ACL,
-        ACL_REVISION, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE,
-        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-        PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SE_DACL_PROTECTED, TOKEN_USER,
+        SetSecurityDescriptorDacl, SetSecurityDescriptorOwner, TokenOwner, TokenUser,
+        ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION,
+        OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+        PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
+        TOKEN_INFORMATION_CLASS, TOKEN_OWNER, TOKEN_USER,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateDirectoryW, CreateFileW, CREATE_NEW, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL,
@@ -2691,31 +2694,37 @@ mod private {
         buf: Vec<u64>,
     }
 
+    /// What the process token says for `class`, in a buffer 8-aligned for the pointer the
+    /// answer's struct starts with (`TOKEN_USER`, `TOKEN_OWNER`).
+    fn token_information(class: TOKEN_INFORMATION_CLASS) -> io::Result<Vec<u64>> {
+        let mut need = 0u32;
+        // SAFETY: a size query - no buffer, length 0 - on the process token pseudo-handle.
+        unsafe { GetTokenInformation(CURRENT_PROCESS_TOKEN, class, null_mut(), 0, &mut need) };
+        if need == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut buf = vec![0u64; (need as usize).div_ceil(8)];
+        // SAFETY: `buf` holds at least `need` bytes, 8-aligned for the pointer in the struct.
+        let ok = unsafe {
+            GetTokenInformation(
+                CURRENT_PROCESS_TOKEN,
+                class,
+                buf.as_mut_ptr().cast(),
+                need,
+                &mut need,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(buf)
+    }
+
     impl UserSid {
         pub(super) fn current() -> io::Result<Self> {
-            let mut need = 0u32;
-            // SAFETY: a size query - no buffer, length 0 - on the process token pseudo-handle.
-            unsafe {
-                GetTokenInformation(CURRENT_PROCESS_TOKEN, TokenUser, null_mut(), 0, &mut need)
-            };
-            if need == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let mut buf = vec![0u64; (need as usize).div_ceil(8)];
-            // SAFETY: `buf` holds at least `need` bytes, 8-aligned for the pointer in TOKEN_USER.
-            let ok = unsafe {
-                GetTokenInformation(
-                    CURRENT_PROCESS_TOKEN,
-                    TokenUser,
-                    buf.as_mut_ptr().cast(),
-                    need,
-                    &mut need,
-                )
-            };
-            if ok == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(UserSid { buf })
+            Ok(UserSid {
+                buf: token_information(TokenUser)?,
+            })
         }
 
         pub(super) fn psid(&self) -> PSID {
@@ -2788,7 +2797,13 @@ mod private {
         Ok(buf)
     }
 
-    /// Whether the current user owns `path`.
+    /// Whether `path` is this account's: its owner is the current user, or the owner the system
+    /// gives to what this process creates without naming one (`TokenOwner`). The two differ for
+    /// an elevated administrator, whose plain folders belong to the Administrators group: a
+    /// folder made in an elevated shell - or by a test on a CI runner - is still this account's
+    /// (it was refused as another account's). Another account cannot plant such a folder: naming
+    /// a group as owner takes the membership with the owner right, or a restore privilege, and
+    /// whoever holds one of them opens the folder anyway.
     pub(super) fn owned_by(path: &Path, user: &UserSid) -> io::Result<bool> {
         let mut sd = security_of(path, OWNER_SECURITY_INFORMATION)?;
         let mut owner: PSID = null_mut();
@@ -2801,8 +2816,19 @@ mod private {
         if ok == 0 {
             return Err(io::Error::last_os_error());
         }
+        if owner.is_null() {
+            return Ok(false);
+        }
         // SAFETY: two valid SIDs.
-        Ok(!owner.is_null() && unsafe { EqualSid(owner, user.psid()) } != 0)
+        if unsafe { EqualSid(owner, user.psid()) } != 0 {
+            return Ok(true);
+        }
+        let default_owner = token_information(TokenOwner)?;
+        // SAFETY: `default_owner` starts with the TOKEN_OWNER the call wrote; its SID points into
+        // that buffer, which lives to the end of this function.
+        let default_sid = unsafe { (*(default_owner.as_ptr() as *const TOKEN_OWNER)).Owner };
+        // SAFETY: two valid SIDs.
+        Ok(!default_sid.is_null() && unsafe { EqualSid(owner, default_sid) } != 0)
     }
 
     pub(super) fn make_dir(dir: &Path) -> io::Result<()> {
@@ -2976,6 +3002,31 @@ mod private_tests {
                     path.display()
                 );
             }
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // (0.2.16, the Windows CI runner) A folder this very process made the ordinary way is
+    // adopted - also when the process is an elevated administrator, whose plain folders belong
+    // to the Administrators group and not to the user (there it was refused as another
+    // account's). What a killed run left in it can still be removed.
+    #[test]
+    fn a_private_dir_made_the_ordinary_way_is_adopted() {
+        let root = scratch("plain");
+        let dir = root.join("c3").join("zcode-prov");
+        std::fs::create_dir_all(&dir).unwrap();
+        let left = dir.join("c3-zcode-prov-left.json");
+        std::fs::write(&left, "{}").unwrap();
+        ensure_private_dir(&dir).unwrap();
+        std::fs::remove_file(&left).unwrap();
+        create_private_file(&dir.join("c3-zcode-prov-test.json"), b"{}").unwrap();
+        #[cfg(windows)]
+        {
+            let user = private::UserSid::current().unwrap();
+            assert!(private::owned_by(&dir, &user).unwrap());
+            let (protected, aces) = private::dacl_of(&dir).unwrap();
+            assert!(protected, "the adopted folder's DACL must not inherit");
+            assert_eq!(aces.len(), 1, "one entry, the current user's");
         }
         std::fs::remove_dir_all(&root).unwrap();
     }

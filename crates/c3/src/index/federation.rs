@@ -139,6 +139,9 @@ pub enum Availability {
     Unreachable,
     /// Opened, but does not look like a C3 index.
     SchemaMismatch,
+    /// (0.2.16) No embedded store at the peer's path (missing, or an empty folder): nothing was
+    /// opened, so nothing was created there.
+    NoIndex,
     /// The `index-surreal` feature is off, so no probe was done.
     FeatureOff,
 }
@@ -150,6 +153,7 @@ impl Availability {
             Availability::Busy => "busy",
             Availability::Unreachable => "unreachable",
             Availability::SchemaMismatch => "schema mismatch",
+            Availability::NoIndex => "no index",
             Availability::FeatureOff => "unknown (index feature off)",
         }
     }
@@ -188,9 +192,14 @@ mod backend_ops {
         hits
     }
 
-    /// Map an open error to an availability class. The embedded store's RC1 lock violation
-    /// (os error 32/33, surfaced in the message) is `busy`; anything else is `unreachable`.
+    /// Map an open error to an availability class. A path without a store is `no index` (read
+    /// first: the reason carries the path, which may hold any word); the embedded store's RC1
+    /// lock violation (os error 32/33, surfaced in the message) is `busy`; anything else is
+    /// `unreachable`.
     fn classify_open_error(reason: &str) -> Availability {
+        if reason.starts_with(crate::index::NO_STORE) {
+            return Availability::NoIndex;
+        }
         let r = reason.to_ascii_lowercase();
         if r.contains("os error 32")
             || r.contains("os error 33")
