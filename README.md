@@ -774,11 +774,14 @@ thing the table is used for: it never seats, holds or refuses a reviewer.
   of at most 2 MB each, a row only with a clean name (at most 120 characters, no control
   characters) and a rating between 300 and 4000, only the latest publish date, and at least 20 such
   rows; anything else leaves the previous table as it was. A dry run fetches nothing.
-- **The file.** `<codex home>/c3/maintain/arena.json`, written atomically. A table older than 35
-  days, or no table, means equal ranks for every acceptor (the draw line says why). `c3 maintain`
-  prints which table is in use (`ranking table: Arena coding board of <date>, fetched <date>, <n>
-  rows`), and `c3 router explain --purpose acceptance` prints each acceptor's rank, matched row,
-  budget multiplier and weight.
+- **The file.** `<codex home>/c3/maintain/arena.json`, written atomically, and read by the same
+  rules as the download's answer: a row with an unclean name or org or a rating out of bounds is
+  left out; a file over 8 MiB, with more than 4000 rows, an unclean metadata string or a
+  `fetched_at` more than a day ahead is no table. A table older than 35 days, or no table, means
+  equal ranks for every acceptor (the draw line says why). For a roster that marks an active
+  acceptor `c3 maintain` prints which table is in use (`ranking table: Arena coding board of
+  <date>, fetched <date>, <n> rows`), and `c3 router explain --purpose acceptance` prints each
+  acceptor's rank, matched row, budget multiplier and weight.
 - **The switch (default ON).** `C3_MODEL_RANKING=off` turns the download off and the table is not
   read either: every acceptor ranks equal (`switched off`). `C3_MAINTAIN_MODELS=off` and
   `C3_MODEL_WEB=off` / `"model_web": false` stop the download as they stop the catalogs.

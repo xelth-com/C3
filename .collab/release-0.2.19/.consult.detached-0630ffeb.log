@@ -1,0 +1,222 @@
+codex-consult: detached run 0630ffeb (detach id 0630ffeb-e197-4f23-9801-d3a1f34d65c3) - pid 20208 on LAPTOP-9SGIHQ03, started 2026-12-09T22:13:34+01:00; status file C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\.consult.detached-0630ffeb.status.json
+Panel 4f7e5c8c: 2 of 29 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id 4f7e5c8c-67b1-486e-a8d9-3f7d931a44ad)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #2 openai :: gpt-6.2-astra - skipped: weekly window 89% used at 19% of the week, reserve 15%; kept for acceptance and core-contract (use --spend-reserve)
+  #3 openai :: gpt-6.2-sol - not picked: panel size 2
+  #4 zai :: GLM-5.4 [zcode] - skipped: 5-hour window 100 % used, resets 2026-12-09T23:41:06+01:00
+  #5 zai :: GLM-5.3-Flash [zcode] - skipped: 5-hour window 100 % used, resets 2026-12-09T23:41:06+01:00
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 2
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 2
+  #13 mistral :: mistral-large-4 [vibe] - member, n=1, handoff 02, required
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - not picked: panel size 2
+  #15 minimax :: MiniMax-M4 [mcode] - member, n=2, handoff 03, required
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: lab minimax already seated by #15
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: usage limit hit 2026-12-09T21:48:13+01:00, reset unknown; retry after 2026-12-09T22:48:13+01:00
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - skipped: usage limit hit 2026-12-09T21:48:13+01:00, reset unknown; retry after 2026-12-09T22:48:13+01:00
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: 5-hour window 100 % used, resets 2026-12-09T23:41:06+01:00
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: 5-hour window 100 % used, resets 2026-12-09T23:41:06+01:00
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: coordinator's lab (anthropic) - name it with --require
+  #31 alibaba-claude :: qwen3.8-flash [claude] - skipped: usage limit hit 2026-12-09T21:48:13+01:00, reset unknown; retry after 2026-12-09T22:48:13+01:00
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed f9e5a47e246d (nonce 2026-12-09 from date); exploration 0.2 per slot
+  eligible: #3 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.841 purpose of 9), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.94 purpose of 27), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.125 neutral; required), #14 mistral :: deepseek-v4-1-flash-1017 [vibe] (lab deepseek by vendor; score 1.125 neutral), #15 minimax :: MiniMax-M4 [mcode] (lab minimax by vendor; score 1.125 neutral; required), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral)
+  picked  : 1. #13 mistral :: mistral-large-4 [vibe] (required), 2. #15 minimax :: MiniMax-M4 [mcode] (required)
+  required: mistral :: mistral-large-4 [vibe], minimax :: MiniMax-M4 [mcode]
+1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require
+Concurrency: at once - endpoint groups: mistral x1, minimax x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 2 of 2 waits: 2 run(s) elsewhere on this machine use its endpoint or its plan minimax (parallel limit 1): minimax in C:\Users\Dmytro\xelixir task android-agent-shape handoff 160 (pid 32628); minimax-claude in C:\Users\Dmytro\9eck.com task einvoice handoff 39 (plan minimax, pid 21924)
+  panel member 2 of 2 finished: minimax :: MiniMax-M4 [mcode] - usable reply (487.6 s)
+  panel member 1 of 2 finished: mistral :: mistral-large-4 [vibe] - usable reply (970.5 s)
+
+=== panel 4f7e5c8c member 1 of 2: mistral :: mistral-large-4 [vibe] (roster #13) ===
+codex-consult: usable reply - mistral :: mistral-large-4 [vibe], mode new, thread 69f81607-f389-38d0-9b05-39e85dcbc762 (source: events), wall 880.3 s
+format repair: succeeded in 58.2 s; drift: 1 note(s)
+  drift: 19 of the 19 prose sentences (>= 60 chars) are not in reply_markdown (first: 'the logic is also covered by unit tests in providers.rs/pane...')
+verdict    : ACCEPT - All ten invariants hold on the code as read; the four findings are display/hardening/coverage notes, none of which breaks a stated invariant for a marked or unmarked roster.
+findings   : 0 blocker, 0 major, 2 minor, 2 note -> F02-1..F02-4 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\02-vibe-diff-review-mistral.md
+reply json : C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\02-vibe-diff-review-mistral.reply.json
+events file: C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\02-vibe-diff-review-mistral.events.jsonl
+
+# Verdict: ACCEPT
+
+I read the brief, the entire 6,900-line patch (all 34 files), and the surrounding source at the risky spots: `c3-core/src/claude.rs` (endpoint refusal strings), `panel/routing.rs` (`pick_slot`, the tiered draws), `budget/mod.rs` (multiplier clamps), `providers.rs` (walk refactor, `apply_stand_in_rule`, panel member ordering, the `c3 providers` table), `maintain/mod.rs` (`run_report`, `run_models`), `maintain/web.rs` + `maintain/env.rs` (the public GET path), `router/arena.rs`, `router/replay.rs`, and the `orchestrate/mod.rs` wiring.
+
+## Invariants
+- **I1** holds for consult, panel and the `maintain --models` step: every new read/request is gated on `active_entries().any(acceptor)` and the model step is unit-tested to print nothing and request nothing without the mark. One exception on the plain `c3 maintain` report line - finding 1.
+- **I2** holds: a stand-in is released only when the primary's row is `refused`/`unavailable` or `primary_outage` (launch block, else preflight+plan not available) says so; policy kinds (`reserve`, `request`, `weighty`, `light`, `context`, coordinator's lab, inactive) never release it, `--panel-all` keeps the twin out, and naming it runs it. Covered by unit and (Windows) e2e tests.
+- **I3** holds: `on_request` is the first gate in `walk_gate` and keeps skip kind `request` in the panel; the stand-in rule never touches a `request` row; the acceptor draw goes through `walk_gate`.
+- **I4** holds: the coordinator-lab rule runs before eligibility (test: its acceptor never takes an owed seat); pins seat first and `tier_owed_by` keeps the acceptor tier owed even when a pin is an acceptor; a `--require`d stand-in rejoins.
+- **I5** holds: 40 pages x 2 MB, 120 s total budget, >=20 rows, clean names (<=120 chars, no control chars), rating 300..4000 finite, latest publish date only, atomic tmp+rename, any failure leaves the old file byte-for-byte (unit-tested); the GET is keyless with zero headers at the `Env` boundary, named-public-host only, public-DNS-only, same-origin redirects, one deadline. See finding 3 for the read path.
+- **I6** holds: matching is exact alnum-key equality with variant/effort disambiguation and a strict `ext.c3.arena` override that refuses to fall back; Flash/Pro and 5.3/5.4 stay distinct in the fixture tests.
+- **I7** holds: Gemini 4 ids added to the google closed list at all four levels; the level-suffix pass is google-only, strips one level, and only when the base is published for the class; doubled levels and other classes stay `other` (tested).
+- **I8** holds: the yearless `MM-DD HH:MM[:SS] UTC` form reads this year's else next year's first instant >= reference, only within 62 days; impossible dates, past moments, >62 days and missing UTC/GMT fall through (tested at the boundary).
+- **I9** holds: on an explicit `--engine` the endpoint flags are judged before the roster walk (`orchestrate/mod.rs`); `endpoint_from_value`'s refusals are fixed strings that never echo the URL (read in `claude.rs`); the e2e test asserts no process started and the URL absent from output.
+- **I10** holds: the draw seeds from (task, purpose, brief sha, lineages, nonce) with `--panel-seed` pinning the nonce (same seed -> same pick, tested); `router replay` reads `tier_kind`/`tier_weights` and replays the acceptor tier (100-nonce replay test).
+
+## Also judge
+- **Tests that cannot fail:** none found; assertions are on specific lines, states and file bytes. But the new end-to-end acceptor/stand-in suite is `#![cfg(windows)]` and dry-run only - finding 4.
+- **Weight arithmetic:** no division by zero anywhere (`pick_slot` sums weights cumulatively and falls back to the last candidate on a zero/NaN total); rank `10^((rating-top)/400)` clamped 0.10..1.0; median factor for a missing row; non-finite/non-positive budget counts 1.0; empty candidate set -> `NoneAvailable`, not a crash.
+- **providers/explain vs real selection:** `router explain` states its own two differences (recorded availability; ranks over all active acceptors vs the draw's available ones). `c3 providers`'s `would select` line still shows the plain walk pick and can contradict the acceptor draw - finding 2.
+
+## Findings
+1. (minor) Plain `c3 maintain` prints the ranking-table line and reads `arena.json` even for a roster without acceptor marks - a small I1 deviation on the report path.
+2. (minor) `c3 providers`'s `would select` line does not reflect the acceptor draw on standing purposes.
+3. (note) The `arena.json` read path validates less than the download: no file-size/row-count cap and no name/rating re-checks; a hand-edited row name is printed verbatim by `router explain`.
+4. (note) The new e2e routing tests run only on Windows and only as dry runs.
+
+## What I did not read
+The full text of `providers.rs` (6,122 lines), `panel/run.rs` (3,914), `roster.rs`, `orchestrate/mod.rs` (8,804) beyond the patch hunks and the regions cited; the production `SystemEnv::http_get` body (the unit test asserts zero headers at the `Env` boundary); `maintain/env.rs` beyond the public-GET validation region; the plugin skill files beyond the patched hunks; `docs/`. No command was run (no shell in this consultation), so no test was executed - all test claims are from reading the test code.
+
+## Requested checks
+- **RC1** (workspace-write, `cargo test -p c3-core -p c3` at the repo root, budget ~10 min): all 0.2.19 unit tests pass, including `acceptor_tests`, the stand-in tests, `ranking` tests and the arena fixture tests.
+- **RC2** (read-only, run a built `c3 maintain` with CODEX_HOME pointing at a home whose roster has no `ext.c3` marks and no `arena.json`): observe whether the report prints a `ranking table: none (...)` line that 0.2.18 did not print (finding 1).
+- **RC3** (read-only, on Windows: `cargo test -p c3-cli --test acceptor_routing`): the five e2e tests pass (finding 4).
+- **RC4** (read-only, `c3 providers` with an acceptor-marked roster, then a bare `c3 consult --purpose acceptance --dry-run --panel-seed s1` twice): the `would select` line vs the drawn acceptor (finding 2), and that the same seed draws the same acceptor (I10).
+
+### Findings
+
+- **F02-1** [minor] `crates/c3/src/maintain/mod.rs:2008` - Plain `c3 maintain` (run_report) unconditionally prints the ranking-table status line and calls arena::load, which reads <codex home>/c3/maintain/arena.json whenever C3_MODEL_RANKING is not off - even when the roster marks no acceptor. This breaks invariant I1's 'same printed lines, no table read' for a roster without the marks on the report path; only the model step (run_models) is guarded by the acceptor check, and only that step is tested for the no-mark case. Trigger: A roster without any ext.c3.acceptor mark; run `c3 maintain` (no --models) with default C3_MODEL_RANKING and no arena.json present. Evidence: read-code: The patch adds `println!(" {}", arena::status_line(&arena::load(Utc::now())))` with no roster or acceptor guard; run_report has no roster in scope.; read-code: The model step gates the download and its line on `roster.active_entries().any(|e| e.acceptor)`; the report does not.; read-code: load() reads the file whenever the switch is not off; only C3_MODEL_RANKING=off avoids the read.; read-code: The no-acceptor phase asserts no 'ranking table' line only for `maintain --models`, never for the plain report. Verify: RC2: run a built `c3 maintain` with an unmarked roster and no arena.json; a `ranking table: none (...)` line in the report is the deviation (0.2.18 printed nothing). Remedy: Gate the report line on the roster marking an active acceptor (load the roster in run_report as run_models does), or print the line only when the switch is on AND an acceptor-marked roster is in use; add a test asserting the report is byte-identical to 0.2.18 for an unmarked roster.
+- **F02-2** [minor] `crates/c3/src/providers.rs:2863` - `c3 providers`'s `roster: ... -> would select <walk pick>` line shows the plain standing walk's first available entry, but on a standing purpose (acceptance/core-contract) of a roster with an active acceptor the real bare consult draws one acceptor by a seeded weighted draw - so the displayed 'would select' can name a reviewer the real selection would not pick. The rows do carry `[acceptor]`/`[stand-in for #n]` marks, so it is inferable, but the line itself does not say the draw happens. Trigger: A roster with an active acceptor whose first available entry is not an acceptor; compare `c3 providers` output with a bare `c3 consult --purpose acceptance --dry-run`. Evidence: read-code: The line is built from `walk` (select_roster_reviewer), the plain walk; no acceptor-draw note is appended.; read-code: With acceptors marked, the bare standing consult calls route_acceptor_default, a weighted draw over available acceptors, not the walk's first entry.; read-code: The draw is seeded per consultation unless --panel-seed pins it, so no static display line can match it exactly - but a note could say so. Verify: RC4: with an acceptor-marked roster, diff the `would select` reviewer against the drawn acceptor of a seeded dry-run consult. Remedy: When the roster has an active acceptor, append to the `would select` line something like `(on acceptance/core-contract an acceptor is drawn; see c3 router explain --purpose acceptance)` so the display cannot be read as the real pick.
+- **F02-3** [note] `crates/c3/src/router/arena.rs` - The arena.json READ path (parse_table) validates less than the download: no file-size or row-count cap, and rows need only a non-empty name and a finite rating - no length/control-character re-check and no 300..4000 bounds. A row name from a hand-edited arena.json is printed verbatim by `c3 router explain` (`row "{}"`), so control characters could reach a terminal. The write path (maintain/ranking.rs clean_name) enforces all of this, so the gap only matters for a file written by something other than `c3 maintain` inside the user's own codex home. Trigger: Hand-edit <codex home>/c3/maintain/arena.json with a row name containing an escape sequence and a huge rating, then run `c3 router explain --purpose acceptance` with an acceptor-marked roster. Evidence: read-code: Rows are kept with `name` non-empty and `rating.is_finite()` only; no cap on text length, row count, name characters or rating bounds.; read-code: The download enforces NAME_MAX=120, no control chars, RATING_MIN..RATING_MAX, and per-page caps; the reader does not repeat them.; read-code: The matched row's name is printed as `row \"{}\"` in explain output. Verify: Craft an arena.json with a control-character name and a 1e300 rating, run `c3 router explain --purpose acceptance`; observe the printed name and that the factor clamps to 1.0 (no crash, but the raw name is printed). Remedy: Apply the same checks in parse_table (name length/control chars, rating bounds, a file-size cap before read_to_string) so a bad file is 'no table' rather than partially trusted.
+- **F02-4** [note] `crates/c3-cli/tests/acceptor_routing.rs:8` - The end-to-end coverage of the acceptor draw and the stand-in rule (crates/c3-cli/tests/acceptor_routing.rs) is `#![cfg(windows)]` and every check is a `--dry-run` or a roster refusal - no model turn ever runs, and on non-Windows CI none of it executes. The logic is also covered by unit tests in providers.rs/panel/run.rs/panel/plan.rs, so this is a coverage note, not a correctness gap. Trigger: Run the test suite on Linux/macOS: acceptor_routing.rs compiles to nothing. Evidence: read-code: `#![cfg(windows)]`; header says every check is a --dry-run or a roster refusal, no model turn runs.; read-code: Unit tests cover walk_gate, apply_stand_in_rule, route_acceptor_default, the acceptor tier and replay on all platforms. Verify: RC3 on Windows: `cargo test -p c3-cli --test acceptor_routing`; on Linux the same suite is empty - confirm with `cargo test -p c3-cli -- --list | grep acc-`. Remedy: Either port the fixture off the z.ai-host/Windows-only codex fake so the e2e tests run everywhere, or state in the release notes that the e2e routing coverage is Windows-only and dry-run-only.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+All ten invariants hold on the code as read; the four findings are display/hardening/coverage notes, none of which breaks a stated invariant for a marked or unmarked roster.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- No command was run in this consultation (no shell), so no test was executed; every test-related claim is from reading the test code, not from a run.
+- The production SystemEnv::http_get body was not read; the keyless/UA claim rests on the unit test asserting zero headers at the Env boundary and on the shared, previously-accepted catalog GET path.
+- The resume/fork + all-acceptors-out edge (NoneAvailable falls back to the walk while o.mode stays resume) matches 0.2.18's standing-purpose behavior and was not traced through the later thread-resolution code.
+- Whether `c3 router explain`'s second application of the stand-in rule can ever disagree with a live panel selection when live preflight differs from recorded availability was not traced end to end; the code comments claim idempotence and the unit tests cover the recorded path.
+- Files not read in full: providers.rs, panel/run.rs, roster.rs, orchestrate/mod.rs, maintain/env.rs, the plugin skills beyond the patched hunks, and docs/.
+
+### First-run checklist (observable)
+
+- [ ] On the first real bare `c3 consult --purpose acceptance` against an acceptor-marked roster, observe the `roster: acceptor draw (acceptance purpose) picked ...` line and that the `reviewer :` line names an entry `c3 providers` marks `[acceptor]`.
+- [ ] Re-run the same consult with the same `--panel-seed`: the picked acceptor is identical (I10).
+- [ ] With no acceptor available (fabricated quota), observe the `no acceptor is available (... stands in - not an acceptor)` line and that the walk's pick is a non-acceptor.
+- [ ] On the first `c3 maintain --models` with an acceptor-marked roster, observe the `ranking table:` line and that the datasets-server request appears in the HTTP log; with `C3_MODEL_RANKING=off` observe `switched off` and no request.
+- [ ] With an unmarked roster, confirm no new lines, no draw, no datasets-server request and no arena.json read on consult, panel and `maintain --models` (finding 1 covers the plain report).
+
+=== panel 4f7e5c8c member 2 of 2: minimax :: MiniMax-M4 [mcode] (roster #15) ===
+codex-consult: usable reply - minimax :: MiniMax-M4 [mcode], mode new, thread mvs_7b7fe91cd3d5417ca2013f80ee5cc5d9 (source: events), wall 448.1 s
+verdict    : HOLD - The routing itself is coherent and the invariants hold on the paths I read, but `c3 providers` and `c3 router explain` can now state a pick/rank the real selection contradicts, and the ranking-table reader validates less than the downloader it is paired with.
+findings   : 0 blocker, 2 major, 4 minor, 2 note -> F03-1..F03-8 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\03-mcode-diff-review-minimax.md
+reply json : C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\03-mcode-diff-review-minimax.reply.json
+events file: C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\03-mcode-diff-review-minimax.events.jsonl
+
+## Verdict: HOLD
+
+Read the patch hunk by hunk (roster marks, acceptor draw, stand-in rule, arena reader/matcher, the weekly download, health, telemetry, replay, the CLI tests). No shell was available, so nothing was run.
+
+### Invariants
+- **I1** holds on the consult path: `arena::load` runs only when an active acceptor exists (`orchestrate/mod.rs:1913`), `walk_gate` keeps the 0.2.18 gate order, and `tier_owed_by`/`room` reduce to the old weighty tier for `seats == 1`. It does **not** hold for `c3 maintain`'s report, which reads and prints the table for every roster (finding #4).
+- **I2** holds: the rule is last in `walk_gate`, `apply_stand_in_rule` runs before the light stand-in, `--panel-all` only appends text, and `--require` (`positions`) switches it off. `primary_outage` and the panel agree because preflight is judged before the policy gates in both.
+- **I3** holds (`on_request` first in `walk_gate`; the panel's `request` kind keeps an entry out of `eligible_idx`).
+- **I4** holds: pins seat first, the coordinator lab is applied before `prepare`.
+- **I5** holds for the download (40 pages, 2 MB, clean names, rating bounds, latest date, >= 20 rows, atomic write, keyless GET). The **reader** validates less (finding #3).
+- **I6** holds for different models in every case I traced; the variant fallback contradicts the module's own "nothing fuzzier" claim (finding #6).
+- **I7** holds: one level, google class only, base must be published.
+- **I8** holds: the regex is anchored at `reset(s) at MM-DD`, so a full `YYYY-MM-DD` date cannot be read as yearless; past, impossible and > 62-day dates fall through.
+- **I9** holds, and the new test has a control run proving the fake would otherwise start.
+- **I10** holds when the tier seated someone; otherwise the record omits the tier (finding #5).
+
+### Also judged
+- **Weight arithmetic** is safe: `top` is finite whenever anything matched, the clamp bounds the factor to 0.10..1.0, a non-finite or non-positive budget becomes 1.0, and an empty candidate set returns `None`.
+- **Explain / providers** can contradict the real selection (findings #1, #2).
+- **Tests**: the draw tests only ever run with "no ranking table", and the eight-seed test never requires both acceptors to appear (finding #8).
+
+### Not read
+The Arena fixture, the tail of `ranking.rs` tests, `panel/run.rs` `acceptor_tests`, the skills/README text, `replay.rs` beyond the tier wiring, and `maintain/mod.rs` outside `run_models`/`run_report`.
+
+## Requested checks
+- **RC1** (finding #1) — in a scratch repo with a roster whose first available entry is not an acceptor and whose second is, run `c3 providers` and then `c3 consult --purpose acceptance --dry-run`; workspace-write, 2 min. Settled if providers names the non-acceptor while the consult picks the acceptor.
+- **RC2** (finding #2) — mark a codex acceptor with no `model` and a config `model = "gpt-6.2-astra"`, place a current `arena.json`, run `c3 router explain --purpose acceptance` and a seeded dry run; workspace-write, 5 min. Settled if explain prints `no row` while the draw line names a rank.
+- **RC3** (finding #3) — write `arena.json` with a `publish_date` holding an ANSI escape and `fetched_at` in 2099, run `c3 maintain` and `c3 router explain --purpose acceptance`; workspace-write, 2 min. Settled if the escape reaches the terminal or the 2099 table is accepted as fresh.
+
+### Findings
+
+- **F03-1** [major] `crates/c3/src/providers.rs:1804`, `crates/c3/src/consult/orchestrate/mod.rs:1934` - `c3 providers` still prints the plain walk's pick as "would select", while a real bare-default consult on a standing purpose of a roster with acceptors draws among the acceptors only, so the two can name different reviewers. Trigger: A roster whose first available entry is not an acceptor and whose second entry is an acceptor; `c3 providers` says "would select #1" while `c3 consult --purpose acceptance` picks #2. Evidence: read-code: The displayed pick comes from the walk, which has no acceptor tier.; read-code: When `acceptors` is true the bare default calls route_acceptor_default and never consults the walk unless no acceptor is available. Verify: Build a two-entry roster (non-acceptor first, acceptor second, both available) and compare `c3 providers` with `c3 consult --purpose acceptance --dry-run`. Remedy: Make the providers "would select" line use the acceptor draw on a standing purpose when the roster marks an acceptor, or print that the standing purposes draw among acceptors.
+- **F03-2** [major] `crates/c3/src/cli/router.rs:579`, `crates/c3/src/panel/run.rs:240` - `c3 router explain` matches each acceptor's board row with the roster's declared `model`, while the draw and the panel use the resolved identity model, so an acceptor whose roster entry names no model is shown as `no row` (median rank) although the real draw matches the config model's row. Trigger: A codex acceptor with no `model` in the roster and a codex config `model = "gpt-6.2-astra"`, with a current arena.json. Evidence: read-code: explain uses the declared model.; read-code: the draw uses the resolved identity model.; read-code: With an empty model argument the identity takes the config's top-level model, so declared and resolved models differ. Verify: Run `c3 router explain --purpose acceptance` and a seeded `c3 consult --purpose acceptance --dry-run` on such a roster and compare the row/rank printed. Remedy: Resolve the identity in `acceptor_lines` (as `seat_marks` already does) or state this difference in the printed header.
+- **F03-3** [minor] `crates/c3/src/router/arena.rs` - The ranking-table reader validates far less than the downloader: `parse_table` accepts arbitrary `source`, `table`, `category`, `license`, `publish_date` and row `name` strings (no control-character or length check) and prints them, accepts a `fetched_at` in the future as fresh, and reads the file without a size cap. Trigger: A hand-placed or foreign `<codex home>/c3/maintain/arena.json` with `publish_date` containing ANSI escapes and `fetched_at` in 2099; `c3 maintain` and `c3 router explain` print the escape and the 35-day staleness rule never fires. Evidence: read-code: Only `name` non-empty and `rating` finite are checked; the metadata strings are trimmed and printed verbatim, and `age_days > MAX_AGE_DAYS` has no lower bound.; read-code: The download path does apply the 120-character and control-character rules, so the guarantees hold only for files C3 wrote itself. Verify: Write such a file and run `c3 maintain` plus `c3 router explain --purpose acceptance`; check for the escape in the output and for the table being accepted. Remedy: Apply the download's `clean_name` rules (and a length cap) to the metadata fields and row names at read time, reject a `fetched_at` later than `now`, and cap the file read.
+- **F03-4** [minor] `crates/c3/src/maintain/mod.rs` - `c3 maintain`'s report reads `arena.json` and prints a `ranking table:` line for every roster, including one that marks no acceptor, so a roster without the new marks gets a new printed line and a table read. Trigger: `c3 maintain` on a 0.2.18-style roster. Evidence: read-code: The `println!` of `arena::status_line(&arena::load(Utc::now()))` is unconditional, while `run_models` gates the fetch on `roster.active_entries().any(|e| e.acceptor)`.; read-code: The test only asserts the no-acceptor case for `maintain --models`, not for the report. Verify: Run `c3 maintain` with a roster without acceptors and observe the extra line. Remedy: Gate the report line on the roster marking an active acceptor, or accept and document it.
+- **F03-5** [minor] `crates/c3/src/panel/plan.rs:1411` - `ext.c3.seating` (and with it `tier_kind` / `tier_weights`) is written only when `lab_rule && (labs_shared || tier_seated)`, so a panel in which the acceptor tier was in force but seated nobody and no two candidates share a lab records no seating and `c3 router replay` falls back to the plugin draw for a run that used the tiered lab draw. Trigger: A standing-purpose panel whose only acceptors share a lab with pinned entries, with all other candidates in distinct labs. Evidence: read-code: The tier block is inside `if lab_rule && (labs_shared || tier_seated)`.; read-code: With `seating` absent the replay uses `invoke_panel_draw` instead of the tiered lab draw. Verify: Record such a panel and run `c3 router replay` on it. Remedy: Record the seating block whenever the acceptor tier was in force, not only when it seated or labs collided.
+- **F03-6** [minor] `crates/c3/src/router/arena.rs` - When several board rows share a key and none carries the model's effort variant, `match_row` takes the highest-rated row, so a roster model at one reasoning level is paired with the row of another level (`claude-sonnet-5-5-low` matches the `xHigh` row), which the module doc rules out with "nothing fuzzier: a wrong match is worse than none". Trigger: A roster acceptor `claude-sonnet-5-5-low` with a board that has `(xHigh)` but no `(Low)` row. Evidence: read-code: The fallback to the highest rating is deliberate and asserted by a test. Verify: Call `match_row` with that model against the shipped fixture and inspect the returned row name. Remedy: Return `None` (median factor) when an effort suffix is present and no variant matches, or document the fallback in the module doc.
+- **F03-7** [note] `crates/c3/src/providers.rs` - `acceptor_candidates` turns `WalkGate::IdError` into an ordinary skip, so with `--skip-preflight` an acceptor whose identity does not resolve is passed over and another acceptor is drawn, while the plain walk still ends the run with that error. Trigger: `--skip-preflight` on a standing purpose with one acceptor whose identity does not resolve and another that does. Evidence: read-code: The two paths treat the same gate differently. Verify: Run a seeded dry run with `--skip-preflight` on such a roster and compare with the same roster without acceptors. Remedy: Either propagate the identity error as the walk does or state that the acceptor draw tolerates it.
+- **F03-8** [note] `crates/c3-cli/tests/acceptor_routing.rs` - The acceptor-draw coverage is weak: the eight-seed test only asserts the pick is one of two acceptors (a constant-weight or always-first bug passes), every draw test runs with no ranking table so the weighting is never exercised end to end, and no test seats or excludes a stand-in that is also an acceptor. Trigger: A regression in `acceptor_weights` or in the interaction of the stand-in rule with the acceptor tier. Evidence: read-code: The integration tests assert "no ranking table - equal ranks"; the unit tests in arena.rs cover `acceptor_weights` only directly. Verify: Run the CLI draw test against a home with a current arena.json and check that a lower-ranked acceptor can lose. Remedy: Add a draw test with a table whose rows give the two acceptors different factors, and one with an acceptor that stands in for an available primary.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+The routing itself is coherent and the invariants hold on the paths I read, but `c3 providers` and `c3 router explain` can now state a pick/rank the real selection contradicts, and the ranking-table reader validates less than the downloader it is paired with.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- Nothing was executed: no test, no build, no CLI run (no shell in this consultation).
+- The Arena fixture was not read, so I could not search it for key collisions that the prefix-strip pass in match_row might pair; I6 is judged only from the matcher code and its asserted cases.
+- The `panel/run.rs` acceptor_tests module and the tail of the `ranking.rs` tests were not read, so the unit coverage of the draw and of the download bounds is judged from the integration tests and the source only.
+- The skills and README text changes were not read.
+- `c3 router replay` was not traced beyond the tier wiring, so the fallback divergence in finding #5 is inferred from the two branches, not observed.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel 4f7e5c8c: 2 of 29 entries ran (asked 2, started 2, usable 2; wall clock 970.5 s; at once)
+  gemini :: gemini-4-neon-high [agy]                   skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  openai :: gpt-6.2-astra                              skipped  weekly window 89% used at 19% of the week, reserve 15%; kept for acceptance and core-contract (use --spend-reserve)
+  zai :: GLM-5.4 [zcode]                               skipped  5-hour window 100 % used, resets 2026-12-09T23:41:06+01:00
+  zai :: GLM-5.3-Flash [zcode]                         skipped  5-hour window 100 % used, resets 2026-12-09T23:41:06+01:00
+  gemini :: gemini-4-carbon-high [agy]                 skipped  on request only
+  kimi :: kimi-code/k3.1-pro [kimi]                    skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]             skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-spark-1.3-contributor [muse]            skipped  usage limit until 2026-12-14T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                       skipped  usage limit until 2026-12-14T01:00:00+01:00
+  mistral :: mistral-large-4 [vibe]                    ACCEPT   0 blocker, 0 major, 2 minor, 2 note  prior: none  880.3 s  handoffs/02-vibe-diff-review-mistral.md
+  minimax :: MiniMax-M4 [mcode]                        HOLD     0 blocker, 2 major, 4 minor, 2 note  prior: none  448.1 s  handoffs/03-mcode-diff-review-minimax.md
+  mimo-claude :: mimo-v2.6-pro [claude]                skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]                 skipped  usage limit hit 2026-12-09T21:48:13+01:00, reset unknown; retry after 2026-12-09T22:48:13+01:00
+  alibaba-claude :: deepseek-v4.1-flash-1017 [claude]  skipped  usage limit hit 2026-12-09T21:48:13+01:00, reset unknown; retry after 2026-12-09T22:48:13+01:00
+  ZAI-claude :: glm-5.4 [claude]                       skipped  5-hour window 100 % used, resets 2026-12-09T23:41:06+01:00
+  ZAI-claude :: glm-5.3-flash [claude]                 skipped  5-hour window 100 % used, resets 2026-12-09T23:41:06+01:00
+  kimi-claude :: k3.1-pro [claude]                     skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]                skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]        skipped  on request only
+  anthropic :: opus [claude]                           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-opus-5-5-high [agy]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-sonnet-5-5-high [agy]        skipped  coordinator's lab (anthropic) - name it with --require
+  alibaba-claude :: qwen3.8-flash [claude]             skipped  usage limit hit 2026-12-09T21:48:13+01:00, reset unknown; retry after 2026-12-09T22:48:13+01:00
+  not picked (panel size 2): openai :: gpt-6.2-sol, gemini :: gemini-4-hydrogen-high [agy], grok :: grok-4.7 [grok], mistral :: deepseek-v4-1-flash-1017 [vibe], mimo :: mimo-v2.6-pro [mimo]
+  not picked (one seat per lab): minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax already seated by #15)

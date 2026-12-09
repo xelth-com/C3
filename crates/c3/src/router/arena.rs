@@ -4,10 +4,12 @@
 //!
 //! The file (format 1): `{ "format": 1, "source": "...", "table": "webdev", "category": "overall",
 //! "license": "CC-BY-4.0", "fetched_at": "<RFC 3339>", "publish_date": "YYYY-MM-DD", "rows": [ {
-//! "name": "...", "org": "...", "rating": 1758.6, "votes": 3933 } ] }`. A missing file, JSON that
-//! does not parse, another `format`, no usable row, or a `fetched_at` older than [`MAX_AGE_DAYS`]
-//! days is no table: every rank factor is 1.0 and the note says why. Never an error that stops a
-//! consultation.
+//! "name": "...", "org": "...", "rating": 1758.6, "votes": 3933 } ] }`. The file is untrusted like
+//! the download's answer and is judged by the download's own rules ([`parse_table`]). A missing
+//! file, one larger than [`MAX_FILE_BYTES`], JSON that does not parse, another `format`, an unclean
+//! metadata string, a `fetched_at` more than a day ahead or older than [`MAX_AGE_DAYS`] days, too
+//! many rows, or no usable row is no table: every rank factor is 1.0 and the note says why. Never an
+//! error that stops a consultation.
 //!
 //! A roster entry meets its board row by name ([`match_row`]): the entry's `ext.c3.arena` names the
 //! row exactly (case-insensitive, trimmed); otherwise both names are normalised (a board name loses
@@ -15,17 +17,29 @@
 //! `vendor/` prefix, a trailing `[1m]`, a trailing effort suffix and a trailing 4-, 6- or 8-digit
 //! date; both are lower-cased to letters and digits) and equal keys match. When nothing matches, the
 //! board row's `org` word and the entry's lab are stripped from the front of either key (`moonshot`
-//! and `kimi` count as one lab). Nothing fuzzier: a wrong match is worse than none.
+//! and `kimi` count as one lab). When the keys meet several rows - the variants of ONE model - the
+//! row whose variant tag names the roster's effort wins; the SAME model at an effort the board does
+//! not list (`gemini-4-neon-high` while the board lists only `Gemini 4 Neon (xHigh)`) takes that
+//! model's highest-rated variant row. Nothing fuzzier: different models never match (no similarity,
+//! no family, no other prefix than the lab word) - a wrong match is worse than none.
 
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
+use crate::maintain::ranking;
+
 /// The table's file name under `<codex home>/c3/maintain/`.
 pub const FILE_NAME: &str = "arena.json";
 /// A table fetched longer ago than this is stale: no table.
 pub const MAX_AGE_DAYS: i64 = 35;
+/// The largest file read (bytes); a larger one is no table, and it is not read whole. The download
+/// writes at most [`ranking::MAX_ROWS`] (4000) rows of at most about 830 bytes each (a 120-character
+/// name and a 60-character org at 4 UTF-8 bytes a character, plus the pretty-printed keys and
+/// numbers): about 3.3 MB at the very most, a real table well under 1 MB. 8 MiB is clearly above
+/// anything the download can write.
+pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 /// The attribution line `c3 router explain` prints with the table's numbers.
 pub const ATTRIBUTION: &str =
     "Arena leaderboard dataset (lmarena-ai/leaderboard-dataset, CC BY 4.0)";
@@ -138,79 +152,118 @@ pub fn load(now: DateTime<Utc>) -> Ranking {
     }
 }
 
-/// The ranking of the table at `path` at `now`.
+/// The ranking of the table at `path` at `now`. A file larger than [`MAX_FILE_BYTES`] is not read
+/// (no table).
 pub fn load_from(path: &Path, now: DateTime<Utc>) -> Ranking {
-    match std::fs::read_to_string(path) {
-        Ok(text) => match parse_table(&text, now) {
-            Ok(t) => Ranking::Table(t),
-            Err(why) => Ranking::None(why),
-        },
-        Err(_) => Ranking::None(format!("no {FILE_NAME} under <codex home>/c3/maintain")),
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(path) else {
+        return Ranking::None(format!("no {FILE_NAME} under <codex home>/c3/maintain"));
+    };
+    let too_large = || Ranking::None(format!("{FILE_NAME} is larger than {MAX_FILE_BYTES} bytes"));
+    if file.metadata().is_ok_and(|m| m.len() > MAX_FILE_BYTES) {
+        return too_large();
+    }
+    let mut text = String::new();
+    if file
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_string(&mut text)
+        .is_err()
+    {
+        return Ranking::None(format!("{FILE_NAME} cannot be read as UTF-8 text"));
+    }
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return too_large();
+    }
+    match parse_table(&text, now) {
+        Ok(t) => Ranking::Table(t),
+        Err(why) => Ranking::None(why),
     }
 }
 
 /// Parse a table's text and judge it at `now`: `Err(why)` for JSON that does not parse, another
-/// `format`, a missing or unreadable `fetched_at`, a table older than [`MAX_AGE_DAYS`] days, or no
-/// usable row (a row needs a non-empty `name` and a finite `rating`; others are left out).
+/// `format`, a metadata string (`source`, `table`, `category`, `license`, `publish_date`) with a
+/// control character or longer than [`ranking::NAME_MAX`] characters, a missing or unreadable
+/// `fetched_at`, one more than a day in the future, a table older than [`MAX_AGE_DAYS`] days, more
+/// than [`ranking::MAX_ROWS`] rows, or no usable row. The file is untrusted like the download's
+/// answer, so a row is judged by the download's own rules ([`crate::maintain::ranking`]): a clean
+/// `name` (at most [`ranking::NAME_MAX`] characters, no control character, not empty), an `org`
+/// that is absent or clean (at most [`ranking::ORG_MAX`] characters, no control character) and a
+/// finite `rating` within [`ranking::RATING_MIN`]..[`ranking::RATING_MAX`]; other rows are left
+/// out. A reason never quotes the file's text.
 pub fn parse_table(text: &str, now: DateTime<Utc>) -> Result<ArenaTable, String> {
     let v: Value =
         serde_json::from_str(text).map_err(|_| format!("{FILE_NAME} does not parse as JSON"))?;
     if v.get("format").and_then(Value::as_i64) != Some(1) {
         return Err(format!("{FILE_NAME} is not format 1"));
     }
-    let s = |k: &str| {
-        v.get(k)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string()
+    let s = |k: &str| -> Result<String, String> {
+        let raw = v.get(k).and_then(Value::as_str).unwrap_or("");
+        ranking::clean_text(raw, ranking::NAME_MAX).ok_or_else(|| {
+            format!(
+                "{FILE_NAME}: {k} holds a control character or is longer than {} characters",
+                ranking::NAME_MAX
+            )
+        })
     };
-    let fetched_at = DateTime::parse_from_rfc3339(&s("fetched_at"))
+    let (source, table, category, license, publish_date) = (
+        s("source")?,
+        s("table")?,
+        s("category")?,
+        s("license")?,
+        s("publish_date")?,
+    );
+    let fetched_at = DateTime::parse_from_rfc3339(&s("fetched_at")?)
         .map(|d| d.with_timezone(&Utc))
         .map_err(|_| format!("{FILE_NAME} has no readable fetched_at"))?;
+    if fetched_at - now > chrono::Duration::days(1) {
+        return Err(format!("{FILE_NAME}: fetched_at lies in the future"));
+    }
     let age_days = (now - fetched_at).num_days();
     if age_days > MAX_AGE_DAYS {
         return Err(format!(
             "{FILE_NAME} is stale: fetched {age_days} days ago (at most {MAX_AGE_DAYS})"
         ));
     }
-    let rows: Vec<ArenaRow> = v
-        .get("rows")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|r| {
-                    let name = r.get("name")?.as_str()?.trim().to_string();
-                    let rating = r.get("rating")?.as_f64()?;
-                    if name.is_empty() || !rating.is_finite() {
-                        return None;
-                    }
-                    Some(ArenaRow {
-                        name,
-                        org: r
-                            .get("org")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .trim()
-                            .to_string(),
-                        rating,
-                        votes: r.get("votes").and_then(Value::as_i64).unwrap_or(0),
-                    })
-                })
-                .collect()
-        })
+    let raw_rows = v.get("rows").and_then(Value::as_array);
+    if raw_rows.is_some_and(|a| a.len() > ranking::MAX_ROWS) {
+        return Err(format!(
+            "{FILE_NAME} holds more than {} rows",
+            ranking::MAX_ROWS
+        ));
+    }
+    let rows: Vec<ArenaRow> = raw_rows
+        .map(|a| a.iter().filter_map(table_row).collect())
         .unwrap_or_default();
     if rows.is_empty() {
         return Err(format!("{FILE_NAME} has no rows"));
     }
     Ok(ArenaTable {
-        source: s("source"),
-        table: s("table"),
-        category: s("category"),
-        license: s("license"),
+        source,
+        table,
+        category,
+        license,
         fetched_at,
-        publish_date: s("publish_date"),
+        publish_date,
         rows,
+    })
+}
+
+/// One row of the file by the download's rules ([`parse_table`]), or `None` (left out).
+fn table_row(r: &Value) -> Option<ArenaRow> {
+    let name = ranking::clean_name(r.get("name")?.as_str()?)?;
+    let rating = r
+        .get("rating")?
+        .as_f64()
+        .filter(|x| ranking::rating_ok(*x))?;
+    let org = match r.get("org") {
+        None | Some(Value::Null) => String::new(),
+        Some(o) => ranking::clean_org(o.as_str()?)?,
+    };
+    Some(ArenaRow {
+        name,
+        org,
+        rating,
+        votes: r.get("votes").and_then(Value::as_i64).unwrap_or(0),
     })
 }
 
@@ -326,8 +379,11 @@ fn lab_words(org: &str, labs: &[String]) -> Vec<String> {
 /// The board row a roster entry's model meets, or `None` ([`board_key`], [`model_keys`]). `labs` are
 /// the entry's lab words (its declared lab, the lab the vendor table gives its model); `arena` is its
 /// `ext.c3.arena` (then only the row of exactly that name, case-insensitive and trimmed, matches).
-/// Several matching rows (variants): the one whose variant tag's first word equals the model's
-/// effort suffix, else the highest rating (the first on a tie).
+/// Several matching rows - the variants of one model, whose keys are equal once the variant tag is
+/// dropped: the one whose variant tag's first word equals the model's effort suffix, else the
+/// highest rating (the first on a tie). So the SAME model at an effort level the board does not list
+/// takes that model's highest-rated variant row (`gemini-4-neon-high` meets `Gemini 4 Neon (xHigh)`
+/// when no `(High)` row exists); different models never match, since their keys differ.
 pub fn match_row<'a>(
     table: &'a ArenaTable,
     model: &str,
@@ -754,6 +810,99 @@ mod tests {
         assert!(parse_table(no_date, now)
             .unwrap_err()
             .contains("no readable fetched_at"));
+    }
+
+    /// (0.2.19, F02-3/F03-3) The reader judges the file by the download's rules: an unclean row is
+    /// left out, an unclean metadata string, a future `fetched_at`, too many rows or too large a
+    /// file is no table - and no reason quotes the file's text.
+    #[test]
+    fn the_reader_applies_the_download_rules() {
+        let now = at("2026-12-10T00:00:00Z");
+        let table = |meta: &str, rows: &str| {
+            format!(
+                r#"{{"format":1,"source":"s","table":"webdev","category":"overall","license":"CC-BY-4.0","fetched_at":"2026-12-09T18:30:00Z","publish_date":"2026-12-08"{meta},"rows":[{rows}]}}"#
+            )
+        };
+        let good = r#"{"name":"Good Model","org":"lab","rating":1500.0,"votes":10}"#;
+        // a clean table parses
+        let t = parse_table(&table("", good), now).unwrap();
+        assert_eq!(t.rows.len(), 1);
+        // rows: an ANSI escape in the name, a name over 120 characters, an org with a control
+        // character or over 60 characters, a rating below / above the bounds - each left out
+        let long_name = "n".repeat(121);
+        let long_org = "o".repeat(61);
+        let bad_rows = [
+            r#"{"name":"Evil\u001b[31m Model","org":"lab","rating":1500.0}"#.to_string(),
+            format!(r#"{{"name":"{long_name}","rating":1500.0}}"#),
+            r#"{"name":"Org Ctl","org":"la\u0007b","rating":1500.0}"#.to_string(),
+            format!(r#"{{"name":"Org Long","org":"{long_org}","rating":1500.0}}"#),
+            r#"{"name":"Low","rating":299.9}"#.to_string(),
+            r#"{"name":"High","rating":4000.1}"#.to_string(),
+            r#"{"name":"Org Number","org":7,"rating":1500.0}"#.to_string(),
+        ];
+        for bad in &bad_rows {
+            let t = parse_table(&table("", &format!("{good},{bad}")), now).unwrap();
+            assert_eq!(t.rows.len(), 1, "{bad}");
+            assert_eq!(t.rows[0].name, "Good Model", "{bad}");
+            // alone, the row leaves no table
+            let why = parse_table(&table("", bad), now).unwrap_err();
+            assert!(why.contains("has no rows"), "{bad}: {why}");
+        }
+        // the bounds themselves and a missing org are kept
+        let edge = r#"{"name":"Min","rating":300.0},{"name":"Max","org":null,"rating":4000.0}"#;
+        assert_eq!(parse_table(&table("", edge), now).unwrap().rows.len(), 2);
+        // a metadata string with a control character (an ANSI escape) or over 120 characters
+        for key in ["source", "table", "category", "license", "publish_date"] {
+            let doc = table("", good).replacen(
+                &format!(r#""{key}":""#),
+                &format!(r#""{key}":"\u001b[2J"#),
+                1,
+            );
+            let why = parse_table(&doc, now).unwrap_err();
+            assert_eq!(
+                why,
+                format!(
+                    "arena.json: {key} holds a control character or is longer than 120 characters"
+                )
+            );
+            assert!(!why.contains('\u{1b}'), "{why}");
+            let doc = table("", good).replacen(
+                &format!(r#""{key}":""#),
+                &format!(r#""{key}":"{}"#, "x".repeat(121)),
+                1,
+            );
+            assert!(parse_table(&doc, now).unwrap_err().contains(key));
+        }
+        // fetched_at: up to a day ahead is tolerated (clock skew), 2099 is not
+        let soon = table("", good).replace("2026-12-09T18:30:00Z", "2026-12-10T23:00:00Z");
+        assert!(parse_table(&soon, now).is_ok());
+        let future = table("", good).replace("2026-12-09T18:30:00Z", "2099-01-01T00:00:00Z");
+        assert_eq!(
+            parse_table(&future, now).unwrap_err(),
+            "arena.json: fetched_at lies in the future"
+        );
+        // more rows than a download can write
+        let many = vec![good; ranking::MAX_ROWS + 1].join(",");
+        assert_eq!(
+            parse_table(&table("", &many), now).unwrap_err(),
+            format!("arena.json holds more than {} rows", ranking::MAX_ROWS)
+        );
+        let most = vec![good; ranking::MAX_ROWS].join(",");
+        assert!(parse_table(&table("", &most), now).is_ok());
+        // a file over the size cap is not read: no table
+        let dir = std::env::temp_dir().join(format!("c3-arena-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let big = dir.join("big.json");
+        let pad = " ".repeat(MAX_FILE_BYTES as usize);
+        std::fs::write(&big, format!("{}{pad}", table("", good))).unwrap();
+        match load_from(&big, now) {
+            Ranking::None(why) => assert_eq!(why, "arena.json is larger than 8388608 bytes"),
+            other => panic!("{other:?}"),
+        }
+        let ok = dir.join("ok.json");
+        std::fs::write(&ok, table("", good)).unwrap();
+        assert!(matches!(load_from(&ok, now), Ranking::Table(_)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

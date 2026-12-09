@@ -1408,7 +1408,10 @@ pub fn select_panel_routing_with(
         .enumerate()
         .any(|(i, c)| cands[..i].iter().any(|o| o.lab == c.lab));
     let tier_seated = seats.iter().any(|(_, _, r)| r.starts_with("tier"));
-    if lab_rule && (labs_shared || tier_seated) {
+    // (0.2.19, F03-5) the acceptor tier is recorded whenever it was in force (an eligible acceptor
+    // on a standing purpose), even when the pins left it no seat and no labs collide: replay must
+    // know the tier was there. An unmarked roster never has it, so its record is unchanged.
+    if lab_rule && (labs_shared || tier_seated || acceptor_tier) {
         let v = ext.get_or_insert_with(|| serde_json::json!({ "c3": {} }));
         v["c3"]["seating"] = serde_json::json!({ "labs": "one-per-lab", "tier": tier });
         // (0.2.19) the acceptor tier: its kind and its draw weights, so `c3 router replay` draws the
@@ -2866,6 +2869,25 @@ mod tests {
             .map(|p| (p.position, p.reason.as_str()))
             .collect();
         assert_eq!(seated, vec![(4, "not an acceptor"), (2, "acceptor")]);
+        // (F03-5) the tier in force without a seat (the pin takes the only one) and no shared lab:
+        // the record still names the acceptor tier, and it replays identically
+        let two = vec![
+            member(1, "ZAI", "glm-5.3", "run"),
+            acceptor(member(2, "mimo", "mimo-v2.6-pro", "run")),
+        ];
+        let res = select_panel_routing(&input(&two, 1, "-PanelSize", "acceptance", "n", &[1]));
+        let seated: Vec<i64> = res.picked.iter().map(|p| p.position).collect();
+        assert_eq!(seated, vec![1]);
+        let seating = &res.routing.ext.as_ref().unwrap()["c3"]["seating"];
+        assert_eq!(seating["tier_kind"], "acceptor");
+        assert_eq!(seating["tier"], serde_json::json!([2]));
+        let v = crate::panel::run::routing_value(&res.routing);
+        let rec: c3_core::ledger::PanelRouting = serde_json::from_value(v).unwrap();
+        assert!(
+            crate::router::replay::replay_record(&rec).is_none(),
+            "{:?}",
+            crate::router::replay::replay_record(&rec)
+        );
         // not a standing purpose: the acceptor mark changes nothing
         let res = select_panel_routing(&input(&members, 3, "purpose", "framing", "n", &[]));
         assert!(res

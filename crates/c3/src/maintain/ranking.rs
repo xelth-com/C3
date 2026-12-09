@@ -46,10 +46,13 @@ pub const MIN_ROWS: usize = 20;
 /// The longest model name kept (characters).
 pub const NAME_MAX: usize = 120;
 /// The longest organisation word kept (characters); a longer or unclean one is dropped (`""`).
-const ORG_MAX: usize = 60;
+pub const ORG_MAX: usize = 60;
 /// The rating bounds of a kept row.
 pub const RATING_MIN: f64 = 300.0;
 pub const RATING_MAX: f64 = 4000.0;
+/// The most rows a download can write ([`MAX_PAGES`] pages of [`PAGE_ROWS`] rows): the reader
+/// refuses a table that holds more ([`crate::router::arena`]).
+pub const MAX_ROWS: usize = MAX_PAGES * PAGE_ROWS;
 /// The whole download's budget across its pages (each GET has the catalogs' own deadline too).
 const TOTAL_BUDGET: Duration = Duration::from_secs(120);
 
@@ -170,19 +173,14 @@ fn kept_row(item: &Value) -> Option<Kept> {
         return None;
     }
     let name = clean_name(r.get("model_name")?.as_str()?)?;
-    let rating = r.get("rating")?.as_f64()?;
-    if !rating.is_finite() || !(RATING_MIN..=RATING_MAX).contains(&rating) {
-        return None;
-    }
+    let rating = r.get("rating")?.as_f64().filter(|r| rating_ok(*r))?;
     let date =
         NaiveDate::parse_from_str(r.get("leaderboard_publish_date")?.as_str()?, "%Y-%m-%d").ok()?;
     let org = r
         .get("organization")
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|o| o.chars().count() <= ORG_MAX && !o.chars().any(char::is_control))
-        .unwrap_or("")
-        .to_string();
+        .and_then(clean_org)
+        .unwrap_or_default();
     let votes = r
         .get("vote_count")
         .and_then(Value::as_i64)
@@ -198,13 +196,30 @@ fn kept_row(item: &Value) -> Option<Kept> {
 }
 
 /// A model name as it is kept: at most [`NAME_MAX`] characters, no control character, not empty
-/// once trimmed (the trimmed name).
-fn clean_name(raw: &str) -> Option<String> {
-    if raw.chars().count() > NAME_MAX || raw.chars().any(char::is_control) {
+/// once trimmed (the trimmed name). The reader applies the same rule ([`crate::router::arena`]).
+pub(crate) fn clean_name(raw: &str) -> Option<String> {
+    clean_text(raw, NAME_MAX).filter(|t| !t.is_empty())
+}
+
+/// An organisation word as it is kept: at most [`ORG_MAX`] characters, no control character (the
+/// trimmed word, possibly empty); `None` when it fails. The download keeps `""` then, the reader
+/// leaves the row out.
+pub(crate) fn clean_org(raw: &str) -> Option<String> {
+    clean_text(raw, ORG_MAX)
+}
+
+/// A text of at most `max` characters without a control character (an ANSI escape included),
+/// trimmed; `None` otherwise.
+pub(crate) fn clean_text(raw: &str, max: usize) -> Option<String> {
+    if raw.chars().count() > max || raw.chars().any(char::is_control) {
         return None;
     }
-    let t = raw.trim();
-    (!t.is_empty()).then(|| t.to_string())
+    Some(raw.trim().to_string())
+}
+
+/// A rating a row may carry: finite, within [`RATING_MIN`]..[`RATING_MAX`].
+pub(crate) fn rating_ok(rating: f64) -> bool {
+    rating.is_finite() && (RATING_MIN..=RATING_MAX).contains(&rating)
 }
 
 /// Keep the rows of the latest publish date (one per name, the higher rating), check the count and

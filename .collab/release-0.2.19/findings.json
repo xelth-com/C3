@@ -1,0 +1,827 @@
+{
+    "task_id":  "release-0.2.19",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  2008
+                                           }
+                                       ],
+                         "claim":  "Plain `c3 maintain` (run_report) unconditionally prints the ranking-table status line and calls arena::load, which reads \u003ccodex home\u003e/c3/maintain/arena.json whenever C3_MODEL_RANKING is not off - even when the roster marks no acceptor. This breaks invariant I1\u0027s \u0027same printed lines, no table read\u0027 for a roster without the marks on the report path; only the model step (run_models) is guarded by the acceptor check, and only that step is tested for the no-mark case.",
+                         "trigger":  "A roster without any ext.c3.acceptor mark; run `c3 maintain` (no --models) with default C3_MODEL_RANKING and no arena.json present.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs run_report (~line 1974-2012)",
+                                              "observation":  "The patch adds `println!(\"  {}\", arena::status_line(\u0026arena::load(Utc::now())))` with no roster or acceptor guard; run_report has no roster in scope."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs run_models ranking block",
+                                              "observation":  "The model step gates the download and its line on `roster.active_entries().any(|e| e.acceptor)`; the report does not."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/arena.rs load/load_from",
+                                              "observation":  "load() reads the file whenever the switch is not off; only C3_MODEL_RANKING=off avoids the read."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/maintain.rs the_ranking_table_is_downloaded...",
+                                              "observation":  "The no-acceptor phase asserts no \u0027ranking table\u0027 line only for `maintain --models`, never for the plain report."
+                                          }
+                                      ],
+                         "verification":  "RC2: run a built `c3 maintain` with an unmarked roster and no arena.json; a `ranking table: none (...)` line in the report is the deviation (0.2.18 printed nothing).",
+                         "remedy":  "Gate the report line on the roster marking an active acceptor (load the roster in run_report as run_models does), or print the line only when the switch is on AND an acceptor-marked roster is in use; add a test asserting the report is byte-identical to 0.2.18 for an unmarked roster.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-diff-review-mistral.md",
+                                        "thread":  "69f81607-f389-38d0-9b05-39e85dcbc762",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:29:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:51+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "run_report prints the ranking line and reads arena.json only for a roster with an active acceptor; maintain.rs asserts both cases",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  2863
+                                           }
+                                       ],
+                         "claim":  "`c3 providers`\u0027s `roster: ... -\u003e would select \u003cwalk pick\u003e` line shows the plain standing walk\u0027s first available entry, but on a standing purpose (acceptance/core-contract) of a roster with an active acceptor the real bare consult draws one acceptor by a seeded weighted draw - so the displayed \u0027would select\u0027 can name a reviewer the real selection would not pick. The rows do carry `[acceptor]`/`[stand-in for #n]` marks, so it is inferable, but the line itself does not say the draw happens.",
+                         "trigger":  "A roster with an active acceptor whose first available entry is not an acceptor; compare `c3 providers` output with a bare `c3 consult --purpose acceptance --dry-run`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs print_table (~2860-2877)",
+                                              "observation":  "The line is built from `walk` (select_roster_reviewer), the plain walk; no acceptor-draw note is appended."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs build_context (~1910-1960)",
+                                              "observation":  "With acceptors marked, the bare standing consult calls route_acceptor_default, a weighted draw over available acceptors, not the walk\u0027s first entry."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs route_acceptor_default",
+                                              "observation":  "The draw is seeded per consultation unless --panel-seed pins it, so no static display line can match it exactly - but a note could say so."
+                                          }
+                                      ],
+                         "verification":  "RC4: with an acceptor-marked roster, diff the `would select` reviewer against the drawn acceptor of a seeded dry-run consult.",
+                         "remedy":  "When the roster has an active acceptor, append to the `would select` line something like `(on acceptance/core-contract an acceptor is drawn; see c3 router explain --purpose acceptance)` so the display cannot be read as the real pick.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-diff-review-mistral.md",
+                                        "thread":  "69f81607-f389-38d0-9b05-39e85dcbc762",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:29:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:52+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "would-select line ends with \u0027; acceptance and core-contract draw an acceptor first (c3 router explain --purpose acceptance)\u0027 for a roster with an active acceptor; unmarked roster unchanged (unit test + acceptor_routing e2e)",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/router/arena.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "The arena.json READ path (parse_table) validates less than the download: no file-size or row-count cap, and rows need only a non-empty name and a finite rating - no length/control-character re-check and no 300..4000 bounds. A row name from a hand-edited arena.json is printed verbatim by `c3 router explain` (`row \"{}\"`), so control characters could reach a terminal. The write path (maintain/ranking.rs clean_name) enforces all of this, so the gap only matters for a file written by something other than `c3 maintain` inside the user\u0027s own codex home.",
+                         "trigger":  "Hand-edit \u003ccodex home\u003e/c3/maintain/arena.json with a row name containing an escape sequence and a huge rating, then run `c3 router explain --purpose acceptance` with an acceptor-marked roster.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/arena.rs parse_table",
+                                              "observation":  "Rows are kept with `name` non-empty and `rating.is_finite()` only; no cap on text length, row count, name characters or rating bounds."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/ranking.rs kept_row/clean_name",
+                                              "observation":  "The download enforces NAME_MAX=120, no control chars, RATING_MIN..RATING_MAX, and per-page caps; the reader does not repeat them."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/router.rs acceptor_lines",
+                                              "observation":  "The matched row\u0027s name is printed as `row \\\"{}\\\"` in explain output."
+                                          }
+                                      ],
+                         "verification":  "Craft an arena.json with a control-character name and a 1e300 rating, run `c3 router explain --purpose acceptance`; observe the printed name and that the factor clamps to 1.0 (no crash, but the raw name is printed).",
+                         "remedy":  "Apply the same checks in parse_table (name length/control chars, rating bounds, a file-size cap before read_to_string) so a bad file is \u0027no table\u0027 rather than partially trusted.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-diff-review-mistral.md",
+                                        "thread":  "69f81607-f389-38d0-9b05-39e85dcbc762",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:29:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:53+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "reader applies the download\u0027s rules (shared clean_name/clean_org/clean_text/rating_ok), 8 MiB file cap read through take(), 4000-row cap, unclean metadata or fetched_at \u003e 1 day ahead = no table; unit test the_reader_applies_the_download_rules",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/acceptor_routing.rs",
+                                               "line":  8
+                                           }
+                                       ],
+                         "claim":  "The end-to-end coverage of the acceptor draw and the stand-in rule (crates/c3-cli/tests/acceptor_routing.rs) is `#![cfg(windows)]` and every check is a `--dry-run` or a roster refusal - no model turn ever runs, and on non-Windows CI none of it executes. The logic is also covered by unit tests in providers.rs/panel/run.rs/panel/plan.rs, so this is a coverage note, not a correctness gap.",
+                         "trigger":  "Run the test suite on Linux/macOS: acceptor_routing.rs compiles to nothing.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/acceptor_routing.rs line 8 and header comment",
+                                              "observation":  "`#![cfg(windows)]`; header says every check is a --dry-run or a roster refusal, no model turn runs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs / panel/run.rs / panel/plan.rs test modules",
+                                              "observation":  "Unit tests cover walk_gate, apply_stand_in_rule, route_acceptor_default, the acceptor tier and replay on all platforms."
+                                          }
+                                      ],
+                         "verification":  "RC3 on Windows: `cargo test -p c3-cli --test acceptor_routing`; on Linux the same suite is empty - confirm with `cargo test -p c3-cli -- --list | grep acc-`.",
+                         "remedy":  "Either port the fixture off the z.ai-host/Windows-only codex fake so the e2e tests run everywhere, or state in the release notes that the e2e routing coverage is Windows-only and dry-run-only.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-vibe-diff-review-mistral.md",
+                                        "thread":  "69f81607-f389-38d0-9b05-39e85dcbc762",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:29:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T22:46:57+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "The c3-cli fake-engine harness is Windows-only throughout; the acceptor/stand-in logic is covered by unit tests in providers.rs, panel/run.rs, panel/plan.rs and router/arena.rs, which run on Linux CI too.",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  1804
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1934
+                                           }
+                                       ],
+                         "claim":  "`c3 providers` still prints the plain walk\u0027s pick as \"would select\", while a real bare-default consult on a standing purpose of a roster with acceptors draws among the acceptors only, so the two can name different reviewers.",
+                         "trigger":  "A roster whose first available entry is not an acceptor and whose second entry is an acceptor; `c3 providers` says \"would select #1\" while `c3 consult --purpose acceptance` picks #2.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:1804 select_roster_reviewer and :272 the `walk = ctx.select_roster_reviewer()` used for the \"would select\" line",
+                                              "observation":  "The displayed pick comes from the walk, which has no acceptor tier."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:1913-1936",
+                                              "observation":  "When `acceptors` is true the bare default calls route_acceptor_default and never consults the walk unless no acceptor is available."
+                                          }
+                                      ],
+                         "verification":  "Build a two-entry roster (non-acceptor first, acceptor second, both available) and compare `c3 providers` with `c3 consult --purpose acceptance --dry-run`.",
+                         "remedy":  "Make the providers \"would select\" line use the acceptor draw on a standing purpose when the roster marks an acceptor, or print that the standing purposes draw among acceptors.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_7b7fe91cd3d5417ca2013f80ee5cc5d9",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:28:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:52+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "same change as F02-2",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/router.rs",
+                                               "line":  579
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  240
+                                           }
+                                       ],
+                         "claim":  "`c3 router explain` matches each acceptor\u0027s board row with the roster\u0027s declared `model`, while the draw and the panel use the resolved identity model, so an acceptor whose roster entry names no model is shown as `no row` (median rank) although the real draw matches the config model\u0027s row.",
+                         "trigger":  "A codex acceptor with no `model` in the roster and a codex config `model = \"gpt-6.2-astra\"`, with a current arena.json.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/router.rs:579 `entry_row(t, e, \u0026e.model)`",
+                                              "observation":  "explain uses the declared model."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:240 `model: m.identity.model.clone()` and fill_arena_ratings / route_acceptor_default using that resolved model",
+                                              "observation":  "the draw uses the resolved identity model."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/lineage.rs:861-876",
+                                              "observation":  "With an empty model argument the identity takes the config\u0027s top-level model, so declared and resolved models differ."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 router explain --purpose acceptance` and a seeded `c3 consult --purpose acceptance --dry-run` on such a roster and compare the row/rank printed.",
+                         "remedy":  "Resolve the identity in `acceptor_lines` (as `seat_marks` already does) or state this difference in the printed header.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_7b7fe91cd3d5417ca2013f80ee5cc5d9",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:28:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:54+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "seat_marks returns resolved identity models; acceptor_lines matches on them, declared model only as fallback; test router_explain_matches_an_acceptor_row_on_its_resolved_model",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/router/arena.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "The ranking-table reader validates far less than the downloader: `parse_table` accepts arbitrary `source`, `table`, `category`, `license`, `publish_date` and row `name` strings (no control-character or length check) and prints them, accepts a `fetched_at` in the future as fresh, and reads the file without a size cap.",
+                         "trigger":  "A hand-placed or foreign `\u003ccodex home\u003e/c3/maintain/arena.json` with `publish_date` containing ANSI escapes and `fetched_at` in 2099; `c3 maintain` and `c3 router explain` print the escape and the 35-day staleness rule never fires.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/arena.rs parse_table, Ranking::source_line, status_line, note",
+                                              "observation":  "Only `name` non-empty and `rating` finite are checked; the metadata strings are trimmed and printed verbatim, and `age_days \u003e MAX_AGE_DAYS` has no lower bound."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/ranking.rs clean_name / kept_row",
+                                              "observation":  "The download path does apply the 120-character and control-character rules, so the guarantees hold only for files C3 wrote itself."
+                                          }
+                                      ],
+                         "verification":  "Write such a file and run `c3 maintain` plus `c3 router explain --purpose acceptance`; check for the escape in the output and for the table being accepted.",
+                         "remedy":  "Apply the download\u0027s `clean_name` rules (and a length cap) to the metadata fields and row names at read time, reject a `fetched_at` later than `now`, and cap the file read.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_7b7fe91cd3d5417ca2013f80ee5cc5d9",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:28:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:53+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "same change as F02-3",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/maintain/mod.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "`c3 maintain`\u0027s report reads `arena.json` and prints a `ranking table:` line for every roster, including one that marks no acceptor, so a roster without the new marks gets a new printed line and a table read.",
+                         "trigger":  "`c3 maintain` on a 0.2.18-style roster.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/mod.rs run_report hunk in the patch",
+                                              "observation":  "The `println!` of `arena::status_line(\u0026arena::load(Utc::now()))` is unconditional, while `run_models` gates the fetch on `roster.active_entries().any(|e| e.acceptor)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/maintain.rs new test",
+                                              "observation":  "The test only asserts the no-acceptor case for `maintain --models`, not for the report."
+                                          }
+                                      ],
+                         "verification":  "Run `c3 maintain` with a roster without acceptors and observe the extra line.",
+                         "remedy":  "Gate the report line on the roster marking an active acceptor, or accept and document it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_7b7fe91cd3d5417ca2013f80ee5cc5d9",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:28:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:51+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "same change as F02-1",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1411
+                                           }
+                                       ],
+                         "claim":  "`ext.c3.seating` (and with it `tier_kind` / `tier_weights`) is written only when `lab_rule \u0026\u0026 (labs_shared || tier_seated)`, so a panel in which the acceptor tier was in force but seated nobody and no two candidates share a lab records no seating and `c3 router replay` falls back to the plugin draw for a run that used the tiered lab draw.",
+                         "trigger":  "A standing-purpose panel whose only acceptors share a lab with pinned entries, with all other candidates in distinct labs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1406-1425",
+                                              "observation":  "The tier block is inside `if lab_rule \u0026\u0026 (labs_shared || tier_seated)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/replay.rs replay_one",
+                                              "observation":  "With `seating` absent the replay uses `invoke_panel_draw` instead of the tiered lab draw."
+                                          }
+                                      ],
+                         "verification":  "Record such a panel and run `c3 router replay` on it.",
+                         "remedy":  "Record the seating block whenever the acceptor tier was in force, not only when it seated or labs collided.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_7b7fe91cd3d5417ca2013f80ee5cc5d9",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:28:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:54+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "ext.c3.seating recorded whenever the acceptor tier was in force; plan.rs test: pin takes the only seat, no shared lab, record carries tier_kind and replays identically",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-6",
+                         "status":  "implemented",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/router/arena.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "When several board rows share a key and none carries the model\u0027s effort variant, `match_row` takes the highest-rated row, so a roster model at one reasoning level is paired with the row of another level (`claude-sonnet-5-5-low` matches the `xHigh` row), which the module doc rules out with \"nothing fuzzier: a wrong match is worse than none\".",
+                         "trigger":  "A roster acceptor `claude-sonnet-5-5-low` with a board that has `(xHigh)` but no `(Low)` row.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/arena.rs match_row and its test a_variant_matching_the_effort_suffix_wins",
+                                              "observation":  "The fallback to the highest rating is deliberate and asserted by a test."
+                                          }
+                                      ],
+                         "verification":  "Call `match_row` with that model against the shipped fixture and inspect the returned row name.",
+                         "remedy":  "Return `None` (median factor) when an effort suffix is present and no variant matches, or document the fallback in the module doc.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_7b7fe91cd3d5417ca2013f80ee5cc5d9",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:28:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:55+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "docs only, no behaviour change (gemini-4-neon-high must keep meeting \u0027Gemini 4 Neon (xHigh)\u0027): module doc, match_row doc and CHANGELOG state that the same model at an unlisted effort takes its highest-rated variant and different models never match",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-7",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "`acceptor_candidates` turns `WalkGate::IdError` into an ordinary skip, so with `--skip-preflight` an acceptor whose identity does not resolve is passed over and another acceptor is drawn, while the plain walk still ends the run with that error.",
+                         "trigger":  "`--skip-preflight` on a standing purpose with one acceptor whose identity does not resolve and another that does.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs acceptor_candidates (`WalkGate::Skip(r) | WalkGate::IdError(r) =\u003e r`) versus the walk loop returning a RosterWalk error",
+                                              "observation":  "The two paths treat the same gate differently."
+                                          }
+                                      ],
+                         "verification":  "Run a seeded dry run with `--skip-preflight` on such a roster and compare with the same roster without acceptors.",
+                         "remedy":  "Either propagate the identity error as the walk does or state that the acceptor draw tolerates it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_7b7fe91cd3d5417ca2013f80ee5cc5d9",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:28:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:55+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Walk: without --skip-preflight IdError never occurs; with it the walk fails only when it reaches the entry before a seatable one. When no acceptor passes, the acceptor path falls back to that same walk and fails the same way. Making an acceptor\u0027s IdError fatal would be stricter than the walk ([#1 ok, #2 acceptor unresolvable] would newly fail); tolerating it like any other unusable acceptor is intended.",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-8",
+                         "status":  "implemented",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/acceptor_routing.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "The acceptor-draw coverage is weak: the eight-seed test only asserts the pick is one of two acceptors (a constant-weight or always-first bug passes), every draw test runs with no ranking table so the weighting is never exercised end to end, and no test seats or excludes a stand-in that is also an acceptor.",
+                         "trigger":  "A regression in `acceptor_weights` or in the interaction of the stand-in rule with the acceptor tier.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/acceptor_routing.rs tests 2 and 3; crates/c3/src/panel/run.rs acceptor_tests",
+                                              "observation":  "The integration tests assert \"no ranking table - equal ranks\"; the unit tests in arena.rs cover `acceptor_weights` only directly."
+                                          }
+                                      ],
+                         "verification":  "Run the CLI draw test against a home with a current arena.json and check that a lower-ranked acceptor can lose.",
+                         "remedy":  "Add a draw test with a table whose rows give the two acceptors different factors, and one with an acceptor that stands in for an available primary.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_7b7fe91cd3d5417ca2013f80ee5cc5d9",
+                                        "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                        "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T22:28:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "9069e9676d4a36fde998d142ce38576646a60dfb208a185fddb15b6cb3cecaec"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T23:14:56+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "acceptor_routing: the_ranking_table_weighs_the_acceptor_draw (arena.json written at test time, draw line carries the board note and ranks 1.000/0.316 over 8 seeds) and an_acceptor_standing_in_for_an_available_primary_is_never_drawn",
+                                             "evidence":  "",
+                                             "base_commit":  "6c3a4d4590b7707753169ba6365b2564b06edc05",
+                                             "tree_sha256":  "2ea161b453a211777de6a91f147167b7022e44d8ce70fc6faa25cbcaa0fc7af7"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "fa282442-bd4f-415f-8783-cd4a1ff659c6",
+                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-large-4",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T22:14:09+01:00",
+                        "useful":  "yes",
+                        "note":  "Read the whole patch, checked all ten invariants with locations; its 3 real findings (maintain report line, providers would-select, reader validation) were confirmed in the code. ACCEPT.",
+                        "when":  "2026-12-09T22:46:57+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796852817
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "ca4cbaa8-75dd-4bd5-b91f-3be194c626e2",
+                        "lineage":  "minimax :: MiniMax-M4 [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M4",
+                        "engine":  "mcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T22:21:20+01:00",
+                        "useful":  "yes",
+                        "note":  "8 findings, all confirmed in the code; unique ones: explain matches declared not resolved model (F03-2), seating record gap (F03-5), variant fallback vs module doc (F03-6), IdError parity (F03-7), weak draw tests (F03-8). Majors are display-level, not routing bugs. HOLD.",
+                        "when":  "2026-12-09T22:46:57+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796852817
+                    }
+                ]
+}

@@ -2005,11 +2005,16 @@ pub fn run_report() -> i32 {
     if !s.model_findings.is_empty() {
         println!("  models:    {}", s.model_findings);
     }
-    // (0.2.19) the ranking table the acceptor draw reads now
-    println!(
-        "  {}",
-        crate::router::arena::status_line(&crate::router::arena::load(Utc::now()))
-    );
+    // (0.2.19) the ranking table the acceptor draw reads now - only for a roster that marks an
+    // active acceptor (the table's only reader, as for the download): no roster, an unreadable one
+    // or no acceptor -> no line, and the file is not read
+    let roster = crate::providers::read_reviewer_roster().unwrap_or_default();
+    if roster.active_entries().any(|e| e.acceptor) {
+        println!(
+            "  {}",
+            crate::router::arena::status_line(&crate::router::arena::load(Utc::now()))
+        );
+    }
     for n in &s.model_notes {
         println!("    - {}", one_line_capped(n, 400));
     }

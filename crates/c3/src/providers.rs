@@ -2630,6 +2630,18 @@ fn print_rows_json(rows: &[Row], outcomes: &[ReplyOutcomes]) {
     );
 }
 
+/// (0.2.19, F02-2) The tail of the "would select" line for a roster that marks an active acceptor:
+/// that line is the plain walk's pick, while the standing purposes draw an acceptor first - said,
+/// so the walk's pick is not read as the standing one. `""` for an unmarked roster (the line as
+/// before).
+fn acceptor_draw_note(roster: &Roster) -> &'static str {
+    if roster.active_entries().any(|e| e.acceptor) {
+        "; acceptance and core-contract draw an acceptor first (c3 router explain --purpose acceptance)"
+    } else {
+        ""
+    }
+}
+
 fn print_table(
     ctx: &Ctx,
     rows: &[Row],
@@ -2867,6 +2879,7 @@ fn print_table(
             if !skipped.is_empty() {
                 line.push_str(&format!(" (skipped: {})", format_roster_skips(skipped)));
             }
+            line.push_str(acceptor_draw_note(&ctx.roster));
             println!("{line}");
         } else {
             let skipped = walk.as_ref().map(|w| w.skipped.clone()).unwrap_or_default();
@@ -5200,6 +5213,25 @@ mod roster_walk_tests {
         let e = w.entry.expect("first entry taken");
         assert_eq!(e.position, 1);
         assert!(w.skipped.is_empty());
+    }
+
+    // (0.2.19, F02-2) the "would select" line says that the standing purposes draw an acceptor
+    // first - only for a roster that marks an ACTIVE acceptor; an unmarked roster's line is as before
+    #[test]
+    fn the_would_select_line_names_the_acceptor_draw_only_for_a_marked_roster() {
+        let acceptor = |pos: usize, p: &str, inactive: bool| RosterEntry {
+            acceptor: true,
+            inactive,
+            ..entry(pos, p, "gpt-5.1")
+        };
+        let note = "; acceptance and core-contract draw an acceptor first (c3 router explain --purpose acceptance)";
+        let plain = roster(vec![entry(1, "a", "gpt-5.1"), entry(2, "b", "gpt-5.1")]);
+        assert_eq!(acceptor_draw_note(&plain), "");
+        assert_eq!(acceptor_draw_note(&Roster::default()), "");
+        let only_inactive = roster(vec![entry(1, "a", "gpt-5.1"), acceptor(2, "b", true)]);
+        assert_eq!(acceptor_draw_note(&only_inactive), "");
+        let marked = roster(vec![entry(1, "a", "gpt-5.1"), acceptor(2, "b", false)]);
+        assert_eq!(acceptor_draw_note(&marked), note);
     }
 
     // (ext.c3.inactive) an inactive entry is excluded from every selecting/probing/listing surface

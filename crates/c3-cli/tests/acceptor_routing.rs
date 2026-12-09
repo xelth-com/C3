@@ -172,6 +172,40 @@ impl Fixture {
         .unwrap();
     }
 
+    /// `c3 <args>`: (code, stdout + stderr).
+    fn run(&self, args: &[&str]) -> (Option<i32>, String) {
+        let out = self.cmd().args(args).output().expect("run c3");
+        (
+            out.status.code(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
+            .replace("\r\n", "\n"),
+        )
+    }
+
+    /// A ranking table (format 1, fetched now, published 2026-12-08) in the test's codex home,
+    /// holding `rows` (`(name, rating)`).
+    fn arena(&self, rows: &[(&str, f64)]) {
+        let dir = self.home.join("c3").join("maintain");
+        std::fs::create_dir_all(&dir).unwrap();
+        let doc = serde_json::json!({
+            "format": 1,
+            "source": "lmarena-ai/leaderboard-dataset",
+            "table": "webdev",
+            "category": "overall",
+            "license": "CC-BY-4.0",
+            "fetched_at": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            "publish_date": "2026-12-08",
+            "rows": rows.iter().map(|(name, rating)| serde_json::json!({
+                "name": name, "org": "", "rating": rating, "votes": 100
+            })).collect::<Vec<_>>(),
+        });
+        std::fs::write(dir.join("arena.json"), doc.to_string()).unwrap();
+    }
+
     fn cleanup(self) {
         let _ = std::fs::remove_dir_all(&self.work);
     }
@@ -203,6 +237,14 @@ fn without_marks_bare_acceptance_takes_the_first_available_entry() {
     );
     assert!(!t.contains("acceptor draw"), "{t}");
     assert!(!t.contains("no acceptor is available"), "{t}");
+    // (F02-2) `c3 providers`: the "would select" line as before, no acceptor note
+    let (code, t) = f.run(&["providers"]);
+    assert_eq!(code, Some(0), "{t}");
+    let line = t
+        .lines()
+        .find(|l| l.contains(" -> would select "))
+        .unwrap_or_else(|| panic!("no would-select line: {t}"));
+    assert!(line.ends_with(" -> would select ZAIC :: glm-5.2"), "{line}");
     f.cleanup();
 }
 
@@ -240,6 +282,17 @@ fn bare_acceptance_draws_among_the_acceptors() {
     // the same seed draws the same acceptor
     let (_, again) = f.consult(&["--purpose", "acceptance", "--panel-seed", "s1", "--dry-run"]);
     assert_eq!(reviewer_of(&again), seen[0]);
+    // (F02-2) `c3 providers`: the walk's pick, and that the standing purposes draw an acceptor
+    let (code, t) = f.run(&["providers"]);
+    assert_eq!(code, Some(0), "{t}");
+    let line = t
+        .lines()
+        .find(|l| l.contains(" -> would select "))
+        .unwrap_or_else(|| panic!("no would-select line: {t}"));
+    assert!(
+        line.ends_with(" -> would select ZAIC :: glm-5.2; acceptance and core-contract draw an acceptor first (c3 router explain --purpose acceptance)"),
+        "{line}"
+    );
     f.cleanup();
 }
 
@@ -379,5 +432,99 @@ fn a_stand_in_that_names_itself_refuses_the_roster() {
         ),
         "{t}"
     );
+    f.cleanup();
+}
+
+// 6. (F03-8 a) A ranking table in the codex home: the draw line names it, and the picked
+// acceptor's rank is the one the board implies - GLM-5.3 1600 is the top (1.000), GLM-5.3-Flash
+// 1400 is 200 points below (10^(-200/400) = 0.316) - never "equal ranks". `router explain` shows
+// both ranks with their rows.
+#[test]
+fn the_ranking_table_weighs_the_acceptor_draw() {
+    let f = setup("acc-arena", ROSTER_ACCEPTORS);
+    f.arena(&[("GLM-5.3", 1600.0), ("GLM-5.3-Flash", 1400.0)]);
+    let mut picks: Vec<bool> = Vec::new();
+    for seed in ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"] {
+        let (code, t) = f.consult(&["--purpose", "acceptance", "--panel-seed", seed, "--dry-run"]);
+        assert_eq!(code, Some(0), "{t}");
+        let line = t
+            .lines()
+            .find(|l| l.starts_with("roster: acceptor draw (acceptance purpose) picked "))
+            .unwrap_or_else(|| panic!("{seed}: no draw line: {t}"));
+        assert!(
+            line.contains("2 acceptors; Arena coding board of 2026-12-08)"),
+            "{seed}: {line}"
+        );
+        assert!(!line.contains("equal ranks"), "{seed}: {line}");
+        let top = reviewer_of(&t).starts_with("reviewer    : ZAI :: glm-5.3 ");
+        let rank = if top { "rank 1.000" } else { "rank 0.316" };
+        assert!(line.contains(rank), "{seed}: {line}");
+        picks.push(top);
+    }
+    // the same seed draws the same acceptor
+    let (_, again) = f.consult(&["--purpose", "acceptance", "--panel-seed", "s1", "--dry-run"]);
+    assert_eq!(
+        reviewer_of(&again).starts_with("reviewer    : ZAI :: glm-5.3 "),
+        picks[0]
+    );
+    let (code, t) = f.run(&["router", "explain", "--purpose", "acceptance"]);
+    assert_eq!(code, Some(0), "{t}");
+    assert!(t.contains("rank 1.000 (row \"GLM-5.3\" 1600.0)"), "{t}");
+    assert!(
+        t.contains("rank 0.316 (row \"GLM-5.3-Flash\" 1400.0)"),
+        "{t}"
+    );
+    assert!(t.contains("published 2026-12-08, licence CC-BY-4.0"), "{t}");
+    f.cleanup();
+}
+
+// 7. (F03-8 b) An acceptor that is also a stand-in, its primary available: the acceptor draw never
+// picks it - the other acceptor is the only candidate.
+#[test]
+fn an_acceptor_standing_in_for_an_available_primary_is_never_drawn() {
+    let f = setup(
+        "acc-standin-acceptor",
+        r#"{"roster_version":1,"reviewers":[
+            {"provider":"ZAIC","model":"glm-5.2","lab":"lab-c"},
+            {"provider":"ZAI","model":"glm-5.3","lab":"lab-a","ext":{"c3":{"acceptor":true}}},
+            {"provider":"ZAIB","model":"glm-5.3-flash","lab":"lab-b","ext":{"c3":{"acceptor":true,"stands_in_for":"ZAIC :: glm-5.2"}}}
+        ]}"#,
+    );
+    for seed in ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"] {
+        let (code, t) = f.consult(&["--purpose", "acceptance", "--panel-seed", seed, "--dry-run"]);
+        assert_eq!(code, Some(0), "{t}");
+        assert!(
+            reviewer_of(&t).starts_with("reviewer    : ZAI :: glm-5.3 "),
+            "{seed}: {t}"
+        );
+        assert!(
+            t.contains("roster: acceptor draw (acceptance purpose) picked ZAI :: glm-5.3")
+                && t.contains(", 1 acceptor; "),
+            "{seed}: {t}"
+        );
+    }
+    f.cleanup();
+}
+
+// 8. (F03-2) `router explain` matches an acceptor's board row on the model its identity resolves
+// to, as the draw does: a codex entry without `model` takes its config's (`gpt-5.1`).
+#[test]
+fn router_explain_matches_an_acceptor_row_on_its_resolved_model() {
+    let f = setup(
+        "acc-explain-model",
+        r#"{"roster_version":1,"reviewers":[
+            {"provider":"ZAIC","lab":"lab-c","ext":{"c3":{"acceptor":true}}},
+            {"provider":"ZAI","model":"glm-5.3","lab":"lab-a","ext":{"c3":{"acceptor":true}}}
+        ]}"#,
+    );
+    f.arena(&[("GPT-5.1", 1500.0), ("GLM-5.3", 1600.0)]);
+    let (code, t) = f.run(&["router", "explain", "--purpose", "acceptance"]);
+    assert_eq!(code, Some(0), "{t}");
+    let row = t
+        .lines()
+        .find(|l| l.starts_with("  #1 "))
+        .unwrap_or_else(|| panic!("no acceptor line #1: {t}"));
+    assert!(row.contains("(row \"GPT-5.1\" 1500.0)"), "{t}");
+    assert!(!row.contains("no row"), "{t}");
     f.cleanup();
 }

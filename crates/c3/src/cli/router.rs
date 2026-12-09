@@ -262,6 +262,9 @@ fn recorded_availability(
 /// eligible; one they say nothing about stays eligible and is marked `availability not checked`),
 /// and the seats are judged in the order the real panel would use (`--panel-order`, default
 /// routed with the panel's "no ratings" fallback to the roster order) - which one is returned.
+///
+/// (0.2.19, F03-2) Also the model each entry's identity resolves to, by position (only the resolved
+/// ones): the model the acceptor draw matches a board row on ([`acceptor_lines`]).
 fn seat_marks(
     roster: &c3_core::roster::Roster,
     ratings: &[crate::panel::routing::Rating],
@@ -270,7 +273,7 @@ fn seat_marks(
     collab_root: &std::path::Path,
     now: DateTime<Utc>,
     ranking: Option<&crate::router::arena::Ranking>,
-) -> crate::panel::plan::SeatMarks {
+) -> (crate::panel::plan::SeatMarks, ResolvedModels) {
     let launcher = crate::providers::resolve_codex_launcher("").unwrap_or_default();
     let consults = crate::providers::read_all_task_consults_health(collab_root);
     let mut pctx = crate::providers::Ctx::for_consult(
@@ -283,6 +286,12 @@ fn seat_marks(
     );
     pctx.no_network = true;
     let mut selection = pctx.panel_members("", "", &args.purpose, false, true, 0, false);
+    let models: ResolvedModels = selection
+        .members
+        .iter()
+        .filter(|m| m.identity.resolved && !m.identity.model.trim().is_empty())
+        .map(|m| (m.entry.position, m.identity.model.clone()))
+        .collect();
     let mut not_checked: Vec<i64> = Vec::new();
     // (0.2.19) a held stand-in is judged too: the stand-in rule may release it below
     for m in selection
@@ -382,8 +391,11 @@ fn seat_marks(
     for p in not_checked {
         out.marks.push((p, "availability not checked".to_string()));
     }
-    out
+    (out, models)
 }
+
+/// The model each roster entry's identity resolves to, by position ([`seat_marks`]).
+type ResolvedModels = std::collections::HashMap<usize, String>;
 
 /// (0.2.5 D1, F31-6) The line that says in which order `explain` judged the seats.
 fn seat_order_line(marks: &crate::panel::plan::SeatMarks, asked: &str) -> String {
@@ -476,7 +488,7 @@ fn run_explain(args: ExplainArgs) -> i32 {
     let ranking = (c3_core::purpose::is_standing(&args.purpose)
         && roster.active_entries().any(|e| e.acceptor))
     .then(|| crate::router::arena::load(now));
-    let marks = seat_marks(
+    let (marks, resolved_models) = seat_marks(
         &roster,
         &ratings,
         &args,
@@ -551,7 +563,7 @@ fn run_explain(args: ExplainArgs) -> i32 {
         );
     }
     if let Some(r) = &ranking {
-        for l in acceptor_lines(&roster, r, &budget_mults, &args.purpose) {
+        for l in acceptor_lines(&roster, r, &budget_mults, &resolved_models, &args.purpose) {
             println!("{l}");
         }
     }
@@ -562,11 +574,14 @@ fn run_explain(args: ExplainArgs) -> i32 {
 /// one line per active acceptor - its rank factor, the board row it matched (or `no row`), its plan's
 /// budget multiplier (cached windows only) and the weight - and the table's source line (source,
 /// publish date, licence, attribution). The ranks are taken over every active acceptor; a real draw
-/// ranks over the ones available at its start.
+/// ranks over the ones available at its start. (F03-2) A row is matched on the model the entry's
+/// identity resolves to (`models`, as the draw and the panel match it - a codex entry without
+/// `model` takes its config's), the declared model only when the identity does not resolve.
 fn acceptor_lines(
     roster: &c3_core::roster::Roster,
     ranking: &crate::router::arena::Ranking,
     budget_mults: &std::collections::HashMap<String, f64>,
+    models: &ResolvedModels,
     purpose: &str,
 ) -> Vec<String> {
     let acceptors: Vec<&c3_core::roster::RosterEntry> =
@@ -574,9 +589,10 @@ fn acceptor_lines(
     let rows: Vec<Option<&crate::router::arena::ArenaRow>> = acceptors
         .iter()
         .map(|e| {
-            ranking
-                .table()
-                .and_then(|t| crate::router::arena::entry_row(t, e, &e.model))
+            ranking.table().and_then(|t| {
+                let model = models.get(&e.position).unwrap_or(&e.model);
+                crate::router::arena::entry_row(t, e, model)
+            })
         })
         .collect();
     let ratings: Vec<Option<f64>> = rows.iter().map(|r| r.map(|r| r.rating)).collect();
