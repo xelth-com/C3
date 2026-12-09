@@ -955,6 +955,39 @@ fn fake_launcher(dir: &Path, name: &str, line: &str) -> PathBuf {
     }
 }
 
+/// [`fake_launcher`] that also appends the arguments of every start to `log` - a tracer: an empty
+/// log proves the launcher was never started.
+fn tracer_launcher(dir: &Path, name: &str, line: &str, log: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let p = dir.join(format!("{name}.cmd"));
+        std::fs::write(
+            &p,
+            format!(
+                "@echo off\r\necho [%*]>>\"{}\"\r\necho {line}\r\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        p
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join(name);
+        std::fs::write(
+            &p,
+            format!(
+                "#!/bin/sh\necho \"[$*]\" >> '{}'\necho '{line}'\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+}
+
 /// One z.ai endpoint reviewer on plan `zai`, protected by a reserve (so a `--dry-run` reads its
 /// windows for the reserve hold even with `--skip-preflight`).
 const ROSTER_ZAI: &str = r#"{"roster_version":1,"reviewers":[{"provider":"ZAI-claude","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://api.z.ai/api/anthropic","env_key":"ZAI_API_KEY"},"plan":"zai","ext":{"reserve_percent":15}}]}"#;
@@ -1042,4 +1075,79 @@ fn a_child_reads_the_cached_quota_and_asks_nobody() {
             assert!(cache.is_file(), "{who} {form:?}: {:?}", entries(&cache_dir));
         }
     }
+}
+
+// (0.2.17, F08-1, Grok's note on the third delta review) A reading child's `c3 consult --dry-run`
+// starts no `--version` probe: neither `codex --version` nor a CLI engine's harness probe (here the
+// claude engine's), with or without `--skip-preflight` - tracer launchers through
+// `CODEX_CONSULT_EXE` / `CODEX_CONSULT_CLAUDE_EXE` log every start, and the log stays empty. The
+// same dry run without the mark starts `--version` (the control).
+#[test]
+fn a_child_dry_run_starts_no_version_probe() {
+    let f = Fixture::new("vprobe");
+    let roster = f.base.join("roster.json");
+    std::fs::write(&roster, ROSTER_ZAI).unwrap();
+    let roster = roster.to_string_lossy().into_owned();
+    let log = f.base.join("launch.log");
+    let codex = tracer_launcher(&f.base, "trace-codex", "codex-cli 0.200.0", &log);
+    let codex = codex.to_string_lossy().into_owned();
+    let claude = tracer_launcher(&f.base, "trace-claude", "2.1.0 (Claude Code)", &log);
+    let claude = claude.to_string_lossy().into_owned();
+    let common: Vec<(&str, &str)> = vec![
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_ROSTER", roster.as_str()),
+        ("CODEX_CONSULT_EXE", codex.as_str()),
+        ("CODEX_CONSULT_CLAUDE_EXE", claude.as_str()),
+        ("ZAI_API_KEY", "test-not-a-key"),
+        ("C3_TELEMETRY_HUB", "http://127.0.0.1:9/T"),
+    ];
+    let skip: &[&str] = &[
+        "consult",
+        "--task",
+        "t",
+        "--dry-run",
+        "--skip-preflight",
+        "--prompt",
+        "x",
+        "--provider",
+        "ZAI-claude",
+        "--model",
+        "glm-5.3",
+    ];
+    let full: &[&str] = &[
+        "consult",
+        "--task",
+        "t",
+        "--dry-run",
+        "--prompt",
+        "x",
+        "--provider",
+        "ZAI-claude",
+        "--model",
+        "glm-5.3",
+    ];
+    let logged = || std::fs::read_to_string(&log).unwrap_or_default();
+    for form in [skip, full] {
+        for role in ["reviewer", "worker"] {
+            let _ = std::fs::remove_file(&log);
+            let mut envs = common.clone();
+            envs.extend([("C3_CHILD", "1"), ("C3_CHILD_ROLE", role)]);
+            let (code, out, err) = f.c3(&f.repo, form, &envs);
+            assert!(!err.contains(GUARD), "{role} {form:?} refused: {err}");
+            assert_eq!(code, 0, "{role} {form:?}: {out}\n{err}");
+            assert!(
+                logged().trim().is_empty(),
+                "{role} {form:?} started a launcher: {}\n{out}\n{err}",
+                logged()
+            );
+        }
+    }
+    let _ = std::fs::remove_file(&log);
+    let (code, out, err) = f.c3(&f.repo, skip, &common);
+    assert_eq!(code, 0, "unmarked: {out}\n{err}");
+    assert!(
+        logged().contains("--version"),
+        "the unmarked dry run started no --version probe - the checks above prove nothing: {}",
+        logged()
+    );
 }

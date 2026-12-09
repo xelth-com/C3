@@ -90,7 +90,8 @@ pub(crate) static VENDORS: [Vendor; 12] = [
     Vendor {
         class: "xiaomi",
         hosts: &["xiaomimimo.com"],
-        engine: "",
+        // (C3) the native MiMo Code CLI engine
+        engine: "mimo",
         builtin: "",
         models: &[
             "mimo-v2.6-pro",
@@ -428,8 +429,8 @@ pub(crate) fn vendor_of_reviewer(engine: &str, provider_config: &Value) -> Optio
 // --------------------------------------------------------------------------- the reviewer
 
 /// The engines an event may name (`$script:EngineNames` plus C3's `http`); anything else `other`.
-pub(crate) const ENGINES: [&str; 10] = [
-    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "http",
+pub(crate) const ENGINES: [&str; 11] = [
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "mimo", "http",
 ];
 
 /// `$script:ConsultPurposes`: the purposes an event may name; anything else `other`, none `none`.

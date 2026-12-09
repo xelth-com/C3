@@ -33,7 +33,9 @@ const ZAI_MODELS: &[&str] = &[
     "glm-4.5",
     "glm-4.5-air",
 ];
-const MIMO_MODELS: &[&str] = &[
+/// The known MiMo models (the endpoint rows below and the `mimo` engine; the engine also takes any
+/// id of the MiMo shape, [`crate::mimo::MODEL_RE`]).
+pub(crate) const MIMO_MODELS: &[&str] = &[
     "mimo-v2.6-pro",
     "mimo-v2.6-flash",
     "mimo-v2.6-pro-ultraspeed",
@@ -202,6 +204,17 @@ pub fn caps(key: &str) -> Option<Caps> {
         // in the ephemeral `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE` (`low`/`high`/`max`); no schema flag (`prompt-only`).
         "engine:zcode" => Caps {
             vocabulary: "zcode",
+            models: Models::Any,
+            schema_transport: "prompt-only",
+        },
+        // (C3) the mimo engine (Xiaomi MiMo Code CLI, `mimo run`): vocabulary mimo (mapping
+        // mimo-v1: low / medium / high, xhigh sent as high) as `--variant <v>`, each variant defined
+        // in the turn's inline config as `reasoningEffort` (measured on mimo 0.1.18: an undefined
+        // variant is silently ignored, so the config always defines all three). Any model the
+        // engine takes ([`crate::mimo::model_ok`] is checked before launch); no schema flag
+        // (`prompt-only`).
+        "engine:mimo" => Caps {
+            vocabulary: "mimo",
             models: Models::Any,
             schema_transport: "prompt-only",
         },

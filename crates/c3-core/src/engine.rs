@@ -67,6 +67,13 @@ pub enum EngineKind {
     /// The full prompt is written to a temp file and referenced by path in `-p`, model and effort travel via
     /// ephemeral `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE`, and sessions resume with `--resume <id>`.
     Zcode,
+    /// (C3) Xiaomi MiMo Code CLI headless (`mimo --print-logs --log-level WARN run --format json
+    /// -m c3-mimo/<model>`): a reviewer turn on the Xiaomi MiMo Token Plan through the endpoint the
+    /// roster entry (or `--base-url`/`--key-env`) names. The prompt travels on stdin, the schema is
+    /// prompt-only, the provider, the variants and the deny-by-default permission travel in the
+    /// child's environment (`MIMOCODE_CONFIG_CONTENT`, `MIMOCODE_PERMISSION`), and sessions
+    /// (`ses_*`) resume with `-s <id>`; a resumed turn's outcome is read with `mimo export`.
+    Mimo,
     Http,
 }
 
@@ -230,6 +237,20 @@ pub fn capabilities(kind: EngineKind) -> Capabilities {
             sandbox: true,
             file_prefix: "zcode",
         },
+        EngineKind::Mimo => Capabilities {
+            threads: true,
+            fork: false,
+            resume: true,
+            prompt_delivery: PromptDelivery::Stdin,
+            schema_transport: vec![SchemaTransport::PromptOnly],
+            effort_vocabulary: "mimo",
+            // a deny-by-default MIMOCODE_PERMISSION (read with the .env denials, glob, grep - every
+            // other tool denied), the MIMOCODE_DISABLE_* isolation set (MIMOCODE_DISABLE_GIT=1:
+            // nothing is written into the reviewed repository's .git) + throwaway worktree and
+            // tree_check enforcement.
+            sandbox: true,
+            file_prefix: "mimo",
+        },
         EngineKind::Http => Capabilities {
             threads: false,
             fork: false,
@@ -357,6 +378,7 @@ fn engine_token(kind: EngineKind) -> &'static str {
         EngineKind::Vibe => "vibe",
         EngineKind::Mcode => "mcode",
         EngineKind::Zcode => "zcode",
+        EngineKind::Mimo => "mimo",
         EngineKind::Http => "http",
     }
 }
@@ -1105,6 +1127,26 @@ impl std::error::Error for EngineError {}
 /// guards a pathological composed value (a clear capability refusal, never a silent truncation).
 pub const KIMI_MAX_ARGV_PROMPT: usize = 30_000;
 
+/// (C3) The `--title` of a mimo turn: `c3-<consultation id>` from the prompt's last
+/// `Consultation id: <id>` (kept to letters, digits, `.`, `_` and `-`; at most 64 characters), else
+/// `c3-review`. The runtime adapter finds a turn whose stdout came back empty by this title.
+pub fn mimo_title(prompt: &str) -> String {
+    let id: String = prompt
+        .rfind("Consultation id: ")
+        .map(|i| &prompt[i + "Consultation id: ".len()..])
+        .unwrap_or("")
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .take(64)
+        .collect();
+    let id = id.trim_end_matches('.');
+    if id.is_empty() {
+        "c3-review".to_string()
+    } else {
+        format!("c3-{id}")
+    }
+}
+
 /// (C3) The short pointer text kimi receives in argv (`-p`), naming the absolute path of the
 /// prompt file that holds the full brief. `resume` adds a one-line continuation note (a
 /// format-repair / timeout-continuation turn names its own per-turn prompt file).
@@ -1663,6 +1705,57 @@ impl SubprocessEngine {
         })
     }
 
+    /// (C3) The provider id the mimo engine's inline config defines (`-m <id>/<model>`): one
+    /// provider, the endpoint the roster names, so a model id can never reach another provider.
+    pub const MIMO_PROVIDER_ID: &'static str = "c3-mimo";
+
+    /// (C3) Build argv for a Xiaomi MiMo Code CLI headless reviewer turn:
+    /// `mimo --print-logs --log-level WARN run --format json --title c3-<consultation id>
+    /// -m c3-mimo/<model> [--variant <effort>] [-s <session>]`, the prompt on stdin. The global
+    /// flags come before `run` (measured on mimo 0.1.18): `--print-logs --log-level WARN` puts the
+    /// provider errors on stderr, which a resumed turn's empty stdout would otherwise lose. The
+    /// title names the consultation (`Consultation id: <id>`, the prompt's last line) so a turn
+    /// whose stdout came back empty can be found in `mimo session list`. The runtime adapter gives
+    /// the child its environment (the inline config with the provider, the variants and the
+    /// instructions; the deny-by-default permission; the isolation set). No fork.
+    fn plan_mimo(&self, r: &Request) -> Result<Argv, EngineError> {
+        if let Mode::Fork { .. } = r.mode {
+            return Err(EngineError::UnsupportedMode {
+                engine: EngineKind::Mimo,
+                mode: "fork",
+            });
+        }
+        if r.model.is_empty() {
+            return Err(EngineError::MissingField("model"));
+        }
+        let mut a: Vec<String> = vec![
+            "--print-logs".into(),
+            "--log-level".into(),
+            "WARN".into(),
+            "run".into(),
+            "--format".into(),
+            "json".into(),
+            "--title".into(),
+            mimo_title(&r.prompt),
+            "-m".into(),
+            format!("{}/{}", Self::MIMO_PROVIDER_ID, r.model),
+        ];
+        if let Some(e) = &r.effort {
+            if !e.trim().is_empty() {
+                a.push("--variant".into());
+                a.push(e.clone());
+            }
+        }
+        if let Mode::Resume { thread, .. } = &r.mode {
+            a.push("-s".into());
+            a.push(thread.clone());
+        }
+        Ok(Argv {
+            command: "mimo".into(),
+            args: a,
+        })
+    }
+
     fn plan_http(&self, r: &Request) -> Result<HttpPlan, EngineError> {
         if r.model.is_empty() {
             return Err(EngineError::MissingField("model"));
@@ -1694,6 +1787,7 @@ impl Engine for SubprocessEngine {
             EngineKind::Vibe => Ok(LaunchPlan::Subprocess(self.plan_vibe(request)?)),
             EngineKind::Mcode => Ok(LaunchPlan::Subprocess(self.plan_mcode(request)?)),
             EngineKind::Zcode => Ok(LaunchPlan::Subprocess(self.plan_zcode(request)?)),
+            EngineKind::Mimo => Ok(LaunchPlan::Subprocess(self.plan_mimo(request)?)),
             EngineKind::Http => Ok(LaunchPlan::Http(self.plan_http(request)?)),
         }
     }
@@ -1933,6 +2027,10 @@ mod tests {
         assert_eq!(
             capabilities(EngineKind::Muse).prompt_delivery,
             PromptDelivery::PromptFile
+        );
+        assert_eq!(
+            capabilities(EngineKind::Mimo).prompt_delivery,
+            PromptDelivery::Stdin
         );
     }
 
@@ -2385,5 +2483,74 @@ mod tests {
                 mode: "fork",
             }
         );
+    }
+
+    #[test]
+    fn mimo_argv_new_and_resume() {
+        let mut r = base_request();
+        r.engine = EngineKind::Mimo;
+        r.model = "mimo-v2.6-pro".into();
+        r.effort = Some("high".into());
+        r.prompt =
+            "Read the brief.\r\nConsultation id: 0b1c2d3e-aaaa-4bbb-8ccc-1234567890ab".into();
+        let a = subprocess_argv(EngineKind::Mimo, &r);
+        assert_eq!(a.command, "mimo");
+        assert_eq!(
+            a.to_command_string(),
+            "mimo --print-logs --log-level WARN run --format json --title c3-0b1c2d3e-aaaa-4bbb-8ccc-1234567890ab -m c3-mimo/mimo-v2.6-pro --variant high"
+        );
+        // the prompt never rides in argv
+        assert!(!a.args.iter().any(|x| x.contains("Read the brief")));
+
+        r.effort = None;
+        r.prompt = "no id here".into();
+        r.mode = Mode::Resume {
+            thread: "ses_0123456789abcdefABCDEFghij".into(),
+            lineage: r.lineage(),
+        };
+        let resume = subprocess_argv(EngineKind::Mimo, &r).to_command_string();
+        assert!(resume.contains("--title c3-review "), "{resume}");
+        assert!(!resume.contains("--variant"), "{resume}");
+        assert!(
+            resume.ends_with("-m c3-mimo/mimo-v2.6-pro -s ses_0123456789abcdefABCDEFghij"),
+            "{resume}"
+        );
+
+        r.mode = Mode::Fork {
+            thread: "ses_x".into(),
+            lineage: r.lineage(),
+        };
+        assert_eq!(
+            SubprocessEngine::new(EngineKind::Mimo)
+                .plan(&r)
+                .unwrap_err(),
+            EngineError::UnsupportedMode {
+                engine: EngineKind::Mimo,
+                mode: "fork",
+            }
+        );
+        r.mode = Mode::New;
+        r.model = String::new();
+        assert_eq!(
+            SubprocessEngine::new(EngineKind::Mimo)
+                .plan(&r)
+                .unwrap_err(),
+            EngineError::MissingField("model")
+        );
+        assert_eq!(capabilities(EngineKind::Mimo).file_prefix, "mimo");
+        assert!(!capabilities(EngineKind::Mimo).fork);
+    }
+
+    #[test]
+    fn mimo_title_keeps_the_consultation_id_only() {
+        assert_eq!(mimo_title("x\nConsultation id: abc-1."), "c3-abc-1");
+        assert_eq!(
+            mimo_title("Consultation id: a\nConsultation id: b; rm -rf"),
+            "c3-b"
+        );
+        assert_eq!(mimo_title("Consultation id: "), "c3-review");
+        assert_eq!(mimo_title(""), "c3-review");
+        let long = format!("Consultation id: {}", "z".repeat(100));
+        assert_eq!(mimo_title(&long).len(), 3 + 64);
     }
 }

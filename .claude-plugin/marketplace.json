@@ -1,6 +1,6 @@
 {
   "name": "c3",
-  "description": "Marketplace for the c3 plugin: the Rust `c3` binary as a read-only reviewer bridge for ten coordinator hosts (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe and MiniMax Code) with ten reviewer engines (Codex, Claude, Gemini through agy, Meta Muse, Kimi, Grok, Mistral Vibe, MiniMax Code, Z Code, and an OpenAI-compatible API through a native http engine), recording every consultation as files; needs the `c3` binary on PATH.",
+  "description": "Marketplace for the c3 plugin: the Rust `c3` binary as a read-only reviewer bridge for ten coordinator hosts (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe and MiniMax Code) with eleven reviewer engines (Codex, Claude, Gemini through agy, Meta Muse, Kimi, Grok, Mistral Vibe, MiniMax Code, Z Code, Xiaomi MiMo, and an OpenAI-compatible API through a native http engine), recording every consultation as files; needs the `c3` binary on PATH.",
   "owner": {
     "name": "xelth-com",
     "url": "https://xelth.com"
@@ -11,7 +11,7 @@
       "source": "./plugin",
       "displayName": "C3",
       "description": "Runs the `c3` binary as a read-only reviewer bridge from ten coordinator hosts (Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe and MiniMax Code) and records each consultation as files (brief, verbatim reply, JSON ledger, findings tracked by id): a reviewer roster, a routed review panel, detached runs, member control, ratings and a scoreboard, sanitised packs, a local code index.",
-      "version": "0.2.16",
+      "version": "0.2.17",
       "author": {
         "name": "xelth-com",
         "url": "https://xelth.com"

@@ -15,7 +15,7 @@ default and **you keep the final word**. Every consultation leaves two files you
 groups one conversation: reuse the id and the thread continues.
 
 The full flag surface, the panel, and detach/status/
-wait/kick mechanics are in **`reference.md` next to this file**; the per-engine contracts (codex / agy / muse / grok / kimi / vibe / mcode / zcode / http)
+wait/kick mechanics are in **`reference.md` next to this file**; the per-engine contracts (codex / agy / muse / grok / kimi / vibe / mcode / zcode / mimo / http)
 are in **`engines.md`** beside it — read them
 before running a panel, a background run, or a non-codex engine. `c3 consult --help` is always
 the authoritative current list. Coordinator-wide rules (workers, waves, the live-member rule)

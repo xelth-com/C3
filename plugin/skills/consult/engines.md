@@ -5,7 +5,7 @@ The engine section of the `consult` skill's `reference.md`, moved here unchanged
 ## Engines (`--engine`)
 
 Omitted, the engine comes from the roster entry, else `codex`. `--engine-exe <path>` names
-a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `CODEX_CONSULT_VIBE_EXE` / `CODEX_CONSULT_MCODE_EXE` / `CODEX_CONSULT_ZCODE_EXE`).
+a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `CODEX_CONSULT_VIBE_EXE` / `CODEX_CONSULT_MCODE_EXE` / `CODEX_CONSULT_ZCODE_EXE` / `CODEX_CONSULT_MIMO_EXE`).
 
 - **`codex`** (default) — `codex exec` against the ChatGPT plan or any `[model_providers.<name>]`
   table (z.ai GLM, Xiaomi MiMo, any Responses-API provider).
@@ -112,6 +112,39 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   `handoffs/<NN>-zcode-<slug>.*`. **Write isolation:** runs in a throwaway git worktree with write/shell
   tools disallowed (`tree_check` fails any worktree or `.collab` modification). Enforces the zero-tool
   review guard plus `read-insist`. Reviewer use only (no `c3 work`).
+- **`mimo`** — Xiaomi MiMo Code CLI (`mimo --print-logs --log-level WARN run --format json
+  --title c3-<consultation id> -m <provider>/<model> [--variant e] [-s <session>]`), the prompt on
+  stdin, on the Xiaomi MiMo Token Plan. Two auth modes: `login` (the DEFAULT) is the CLI's own
+  sign-in (`mimo providers login` - the USER signs in, c3 never handles a credential and the child
+  gets NO key variable); a signed-in run uses a built-in Token Plan provider (`-m
+  xiaomi-token-plan-<region>/mimo-v2.6-pro`; any model id of the shape
+  `mimo-v<major>.<minor>[-<suffix>]` passes, an unknown one fails `Model not found`). The provider
+  is the roster entry's `ext.c3.login_provider` (`xiaomi-token-plan-<region>`; another id only with
+  `"api_billing": "accepted"`), else the ONE Token Plan provider `mimo models` lists (no model
+  request, no account data; once per process; a dry run shows `xiaomi-token-plan-<region>`):
+  several refuse before launch naming that key, none is an `auth` failure with the sign-in step.
+  `endpoint`
+  (explicit only: `"auth": "endpoint"` + `endpoint {base_url, env_key}`, or `--base-url` +
+  `--key-env`) puts one provider `c3-mimo` in the inline `MIMOCODE_CONFIG_CONTENT` with
+  `apiKey: "{env:<NAME>}"` - the key is named, never written. Models take no effort levels
+  (`--variant` is accepted and silently ignored). The stream is `step_start`/`text`/`tool_use`/
+  `step_finish`/`error` JSONL (exit 0 for in-run failures: the `error` event and the stderr log
+  lines carry them); usage comes from `step_finish`'s `tokens`; the session id (`ses_*`) is bound
+  to the throwaway worktree and resumed with `-s`; a resumed turn's stdout is often EMPTY - the
+  outcome then comes from `mimo export <session>`. Files `handoffs/<NN>-mimo-<slug>.*`.
+  **Write isolation:** every turn runs in a throwaway git worktree under a deny-by-default
+  `MIMOCODE_PERMISSION` (read, glob, grep only - the write/edit/bash/web/task/skill/MCP tools are
+  not even offered) and 16 `MIMOCODE_*` isolation switches (no project config, plugins, skills,
+  Claude Code imports, checkpoints, provider env keys, git or cron). The login route shares exactly
+  one file of the user's home - the sign-in `auth.json`, reached through a file link in c3's private
+  mimo home (`<codex home>/c3/mimo-home`) that exists only while a mimo process runs under the home
+  lock (removed on every exit; a crashed run's leftover goes at the next start or sign-in check;
+  `export`/`session list` run without it); its content is never read, and nothing else of the
+  user's home loads. When the link cannot be made (a hard link is same-volume only) the turn runs in
+  the user's own mimo home with the same permission and switches, and says so in one `WARNING:` line
+  and the reply header (that home's global config is read; the session lands in its list). Two mimo processes on one home collide on its SQLite database, so mimo members are one
+  scheduling group and a turn holds the home's lock. Enforces the zero-tool review guard plus
+  `read-insist`. Reviewer use only (no `c3 work`).
 - **`http`** — an OpenAI-compatible `chat/completions` request built from a reviewer pack; no
   CLI, no subscription, no tools (OpenRouter by default). Wired via `setup-providers` section
   4b (`ext.c3.reviewers`). The key is read from an environment variable the user sets, bound to

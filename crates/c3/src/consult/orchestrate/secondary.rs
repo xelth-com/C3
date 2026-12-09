@@ -452,6 +452,28 @@ fn run_codex_secondary(
                 Err(e) => (plan_err(e), String::new()),
             }
         }
+        "mimo" => {
+            let eng = crate::engines::mimo::MimoEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: secondary_kick.clone(),
+                on_running,
+                on_kill,
+                resume_note: ctx.resume_note(),
+                endpoint: ctx.engine_endpoint.clone(),
+                api_billing_accepted: ctx.engine_api_billing_accepted,
+                endpoint_from_roster: ctx.engine_endpoint_from_roster,
+                login_provider: ctx.engine_login_provider.clone(),
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, r.turn.outcome),
+                Err(e) => (plan_err(e), String::new()),
+            }
+        }
         _ => {
             use c3_core::engine::Engine;
             let eng = CodexEngine {
@@ -1351,6 +1373,34 @@ fn run_engine_secondary(
                 ),
             }
         }
+        "mimo" => {
+            let eng = crate::engines::mimo::MimoEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary: TurnFiles::default(),
+                secondary: files,
+                stall_sec: 0,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: None,
+                on_running: None,
+                on_kill: None,
+                resume_note: ctx.resume_note(),
+                endpoint: ctx.engine_endpoint.clone(),
+                api_billing_accepted: ctx.engine_api_billing_accepted,
+                endpoint_from_roster: ctx.engine_endpoint_from_roster,
+                login_provider: ctx.engine_login_provider.clone(),
+            };
+            match eng.run_detailed(&turn) {
+                Ok(r) => (r.outcome, engine::mimo_detail(&r.turn)),
+                Err(e) => (
+                    AttemptOutcome::LaunchFailed {
+                        child_exists: false,
+                        message: format!("{e:?}"),
+                    },
+                    EngineDetail::default(),
+                ),
+            }
+        }
         _ => {
             let eng = crate::engines::muse::MuseEngine {
                 launcher: ctx.engine_launcher.clone(),
@@ -1703,6 +1753,9 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                 } else if ctx.engine == "zcode" {
                     let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
                     crate::engines::zcode::zcode_salvage(&text).unwrap_or_default()
+                } else if ctx.engine == "mimo" {
+                    let text = std::fs::read_to_string(ctx.hpath(&suffix)).unwrap_or_default();
+                    crate::engines::mimo::mimo_salvage(&text).unwrap_or_default()
                 } else {
                     String::new()
                 };

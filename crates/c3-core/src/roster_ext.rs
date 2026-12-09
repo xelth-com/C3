@@ -189,6 +189,15 @@ fn is_loopback_literal(u: &url::Url) -> bool {
     }
 }
 
+/// (0.2.17, F08-2) Whether `raw` is a plain-http base whose host is a loopback IP literal
+/// ([`is_loopback_literal`]: `127.0.0.0/8` or `[::1]`, never the name `localhost`) - the only base a
+/// test hook may put in place of a vendor host (`http://127.0.0.1:<port>`, a test's loopback stub).
+pub fn is_http_loopback_base(raw: &str) -> bool {
+    url::Url::parse(raw.trim())
+        .map(|u| u.scheme() == "http" && is_loopback_literal(&u))
+        .unwrap_or(false)
+}
+
 /// (S1) Refuse sending an environment variable to a host it is not bound to. A known key must go
 /// to its provider's host (exact or a subdomain). A custom key is bound by its NAME to exactly one
 /// host: `C3_KEY_` + the host upper-cased, `.` written `_` and `-` written `__` (no subdomain
@@ -400,6 +409,9 @@ impl HttpReviewer {
             on_request: false,
             reserve_percent: 0,
             endpoint: None,
+            // the http reviewer's own api_billing stays on the HttpReviewer (its billing guard)
+            api_billing_accepted: false,
+            login_provider: String::new(),
             // Recomputed by the loader's `Roster::apply_inactive` after this entry is appended.
             inactive: false,
             unknown_engine: false,
@@ -1085,6 +1097,28 @@ mod tests {
             "control char"
         );
         assert!(parse_base_url(&format!("https://{}", "a".repeat(3000))).is_err());
+    }
+
+    #[test]
+    fn an_http_loopback_base_is_an_ip_literal_on_plain_http() {
+        for ok in [
+            "http://127.0.0.1:4711",
+            "http://127.9.9.9/",
+            "http://[::1]:80/x",
+        ] {
+            assert!(is_http_loopback_base(ok), "{ok}");
+        }
+        for bad in [
+            "http://localhost:4711",
+            "https://127.0.0.1:4711",
+            "http://10.0.0.5:4711",
+            "http://api.z.ai",
+            "http://127.0.0.1.example.com",
+            "127.0.0.1:4711",
+            "",
+        ] {
+            assert!(!is_http_loopback_base(bad), "{bad}");
+        }
     }
 
     #[test]

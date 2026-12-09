@@ -38,7 +38,7 @@ pub struct Caps {
 
 /// The engines a pass walks, in order.
 pub const ENGINES: &[&str] = &[
-    "codex", "grok", "kimi", "agy", "muse", "claude", "vibe", "mcode", "zcode",
+    "codex", "grok", "kimi", "agy", "muse", "claude", "vibe", "mcode", "zcode", "mimo",
 ];
 
 /// Resolve `npm` to a runnable launcher. On Windows the node install ships `npm.ps1`, `npm.cmd`
@@ -70,7 +70,8 @@ pub fn caps(name: &str) -> Caps {
             has_check: false,
             has_rollback: false,
         },
-        // muse and claude update themselves; C3 records the version and never updates.
+        // muse and claude update themselves; C3 records the version and never updates. (C3) mimo
+        // too: its `mimo upgrade` was not measured, so a pass only records the version.
         _ => Caps {
             updatable: false,
             has_check: false,
@@ -96,6 +97,23 @@ pub fn installed_version(env: &dyn Env, launcher: &str) -> Option<CliVersion> {
     let refs: Vec<&str> = argv.iter().map(|s| s.as_str()).collect();
     let r = env.run_clean(&prog, &refs, &[], None);
     parse_cli_version(&r.combined())
+}
+
+/// (C3) [`installed_version`] of the engine `name`: mimo's `--version` names C3's own mimo home
+/// (`MIMOCODE_HOME`), so the probe never creates a data directory for the operator's own mimo.
+pub fn installed_version_of(env: &dyn Env, name: &str, launcher: &str) -> Option<CliVersion> {
+    if name == "mimo" {
+        let home = crate::engines::mimo::mimo_home().ok()?;
+        let home = home.to_string_lossy().into_owned();
+        let r = env.run_clean(
+            launcher,
+            &["--version"],
+            &[("MIMOCODE_HOME", home.as_str())],
+            None,
+        );
+        return parse_cli_version(&r.combined());
+    }
+    installed_version(env, launcher)
 }
 
 /// What a check learned about the latest available version.

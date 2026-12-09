@@ -1,0 +1,6 @@
+WARN  2026-12-08T12:09:33 +9453ms service=provider providerID=mimo-tp modelID=mimo-v2.6-pro defaulting_to=1000000 fix=Set limit.context explicitly in mimocode.json under provider.mimo-tp.models.mimo-v2.6-pro limit.context not configured and not found in models.dev
+WARN  2026-12-08T12:09:33 +0ms service=provider providerID=mimo-tp modelID=mimo-v2.6-flash defaulting_to=1000000 fix=Set limit.context explicitly in mimocode.json under provider.mimo-tp.models.mimo-v2.6-flash limit.context not configured and not found in models.dev
+ERROR 2026-12-08T12:09:34 +725ms service=llm providerID=mimo-tp modelID=mimo-v2.6-pro session.id=ses_ffe5daa740525ffetC9mK4IsEq small=false agent=build mode=primary causes=[{"depth":0,"name":"AI_APICallError","message":"Invalid API Key","statusCode":401,"source":"root"}] stream error
+ERROR 2026-12-08T12:09:34 +24ms service=session.processor session.id=ses_ffe5daa740525ffetC9mK4IsEq messageID=msg_g001a2558f223a001Un5WBv397 error=Invalid API Key stack=AI_APICallError: Invalid API Key
+    at <anonymous> (B:/~BUN/root/chunk-msxv2yxs.js:6:14582)
+    at processTicksAndRejections (native:7:39) process

@@ -85,7 +85,7 @@ OpenRouter panel with an advisory judge, and the T-hub telemetry client.
 - `c3-core` - contracts and formats, dependency-light: the domain types (brief, consultation, attempt, finding, ledger entry,
   roster, purpose, effort vocabulary, lineage, verdict), the file formats and their readers/writers, the reply schema, the
   redaction rules, path normalisation, ids.
-- `c3` - the runtime library as modules: `engines` (codex, agy, muse, claude, grok, kimi, vibe, mcode, zcode, http), `panel` (sizing, scheduler, detach/status per
+- `c3` - the runtime library as modules: `engines` (codex, agy, muse, claude, grok, kimi, vibe, mcode, zcode, mimo, http), `panel` (sizing, scheduler, detach/status per
   plugin R12), `router` (policy versions), `index` (SurrealDB, feature `index-surreal`), `pack` (snapshot, reviewer pack,
   explainer pack), `telemetry` (T-hub client, spool, priors download).
 - `c3-cli` - the `c3` binary: CLI commands and the stdio MCP server.

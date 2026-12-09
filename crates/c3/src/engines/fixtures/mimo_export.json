@@ -1,0 +1,459 @@
+{
+ "info": {
+  "id": "ses_ffe5daa61be59ffePW4hvQEsKF",
+  "slug": "quick-cabin",
+  "projectID": "global",
+  "directory": "C:\\work\\probe\\w1",
+  "title": "a1",
+  "titleSource": "user",
+  "titleRevision": 0,
+  "version": "0.1.18",
+  "summary": {
+   "additions": 0,
+   "deletions": 0,
+   "files": 0
+  },
+  "time": {
+   "created": 1796732764582,
+   "updated": 1796732822406
+  },
+  "permission": [
+   {
+    "permission": "question",
+    "pattern": "*",
+    "action": "deny"
+   },
+   {
+    "permission": "plan_exit",
+    "pattern": "*",
+    "action": "deny"
+   }
+  ],
+  "prompt": {
+   "systemMode": "append",
+   "harness": "auto"
+  }
+ },
+ "messages": [
+  {
+   "info": {
+    "role": "user",
+    "time": {
+     "created": 1796732765985
+    },
+    "agent": "build",
+    "model": {
+     "providerID": "mimo-tp",
+     "modelID": "mimo-v2.6-pro"
+    },
+    "systemMode": "append",
+    "harness": "auto",
+    "summary": {
+     "diffs": []
+    },
+    "id": "msg_g001a2559e4721001WTBgbcmHN",
+    "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+    "agentID": "main"
+   },
+   "parts": [
+    {
+     "type": "text",
+     "text": "\"Remember the word OSPREY-77. Reply OK.\"\n",
+     "id": "prt_g001a2559e4727001k8YMUUGJl",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559e4721001WTBgbcmHN"
+    },
+    {
+     "type": "text",
+     "synthetic": true,
+     "text": "<system-reminder>\nSession environment:\n- Session directory: C:\\work\\probe\\w1\n- Not inside a git repository\n- Platform: win32\nRelative paths in tool calls resolve against the session directory.\n</system-reminder>",
+     "metadata": {
+      "reminder": {
+       "key": "session-env",
+       "rev": "C:\\work\\probe\\w1"
+      }
+     },
+     "id": "prt_g001a2559e47ea001zl4aBA50K",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559e4721001WTBgbcmHN"
+    },
+    {
+     "type": "text",
+     "synthetic": true,
+     "text": "<system-reminder>\nMemory paths for this conversation — the real values of `<project_id>` and `<session_id>` in the Memory system instructions:\n- Project memory: C:\\work\\probe\\home3\\data\\memory\\projects\\global\\MEMORY.md\n- Current session memory directory: C:\\work\\probe\\home3\\data\\memory\\sessions\\ses_ffe5daa61be59ffePW4hvQEsKF/\n</system-reminder>",
+     "metadata": {
+      "reminder": {
+       "key": "memory-paths",
+       "rev": "C:\\work\\probe\\home3\\data\\memory\\sessions\\ses_ffe5daa61be59ffePW4hvQEsKF"
+      }
+     },
+     "id": "prt_g001a2559e47f10015OoE2zr8c",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559e4721001WTBgbcmHN"
+    }
+   ]
+  },
+  {
+   "info": {
+    "parentID": "msg_g001a2559e4721001WTBgbcmHN",
+    "role": "assistant",
+    "mode": "build",
+    "agent": "build",
+    "path": {
+     "cwd": "C:\\work\\probe\\w1",
+     "root": "C:\\work\\probe\\w1"
+    },
+    "cost": 0,
+    "tokens": {
+     "input": 0,
+     "output": 0,
+     "reasoning": 0,
+     "cache": {
+      "read": 0,
+      "write": 0
+     }
+    },
+    "modelID": "mimo-v2.6-pro",
+    "providerID": "mimo-tp",
+    "time": {
+     "created": 1796732766244,
+     "completed": 1796732812246
+    },
+    "error": {
+     "name": "APIError",
+     "data": {
+      "message": "Invalid API Key",
+      "statusCode": 401,
+      "isRetryable": false,
+      "responseHeaders": {
+       "cache-control": "no-cache, no-store, must-revalidate",
+       "connection": "keep-alive",
+       "content-length": "165",
+       "content-type": "application/json",
+       "date": "Tue, 08 Dec 2026 12:26:05 GMT",
+       "expires": "0",
+       "pragma": "no-cache",
+       "server": "MiFE/3.4.29",
+       "vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+       "x-mife-upstream-status": "401",
+       "x-model-request-id": "868164d0-5b99-4897-b1aa-3eda66cf0ec1"
+      },
+      "responseBody": "{\n    \"error\": {\n        \"message\": \"Invalid API Key\",\n        \"param\": \"Please provide valid API Key\",\n        \"code\": \"401\",\n        \"type\": \"invalid_key\"\n    }\n}\n",
+      "metadata": {
+       "providerID": "mimo-tp",
+       "allow404Retry": "true",
+       "url": "https://token-plan-ams.xiaomimimo.com/v1/chat/completions"
+      }
+     }
+    },
+    "id": "msg_g001a2559e4824001vYRozUwhz",
+    "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+    "agentID": "main"
+   },
+   "parts": []
+  },
+  {
+   "info": {
+    "role": "user",
+    "time": {
+     "created": 1796732812553
+    },
+    "agent": "build",
+    "model": {
+     "providerID": "mimo-tp",
+     "modelID": "mimo-v2.6-pro"
+    },
+    "systemMode": "append",
+    "harness": "auto",
+    "summary": {
+     "diffs": []
+    },
+    "id": "msg_g001a2559efd090011gkP7RHx1",
+    "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+    "agentID": "main"
+   },
+   "parts": [
+    {
+     "type": "text",
+     "text": "\nFirst, without any tool: which word did my previous message ask you to remember? Then use the grep tool to search for ZEBRA-TOKEN-55 in the current directory, and read tracked.txt with the read tool. Reply in one line: the word; the files grep matched; the first word of tracked.txt.\n",
+     "id": "prt_g001a2559efd13001SP9bvbw5n",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559efd090011gkP7RHx1"
+    }
+   ]
+  },
+  {
+   "info": {
+    "parentID": "msg_g001a2559efd090011gkP7RHx1",
+    "role": "assistant",
+    "mode": "build",
+    "agent": "build",
+    "path": {
+     "cwd": "C:\\work\\probe\\w1",
+     "root": "C:\\work\\probe\\w1"
+    },
+    "cost": 0,
+    "tokens": {
+     "total": 4812,
+     "input": 1589,
+     "output": 56,
+     "reasoning": 95,
+     "cache": {
+      "write": 0,
+      "read": 3072
+     }
+    },
+    "modelID": "mimo-v2.6-pro",
+    "providerID": "mimo-tp",
+    "time": {
+     "created": 1796732814425,
+     "completed": 1796732820327
+    },
+    "finish": "tool-calls",
+    "rawFinish": "tool_calls",
+    "id": "msg_g001a2559f0459001k0uqgzN8Y",
+    "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+    "agentID": "main"
+   },
+   "parts": [
+    {
+     "type": "step-start",
+     "id": "prt_g001a2559f0dcf001d1zDGtHCi",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f0459001k0uqgzN8Y"
+    },
+    {
+     "type": "reasoning",
+     "text": "The user asks: \"First, without any tool: which word did my previous message ask you to remember?\" The previous message asked to remember \"OSPREY-77\". So answer that without tools.\n\nThen use grep to search for ZEBRA-TOKEN-55 in the current directory, and read tracked.txt. Reply in one line: the word; the files grep matched; the first word of tracked.txt.\n\nLet me do the grep and read.",
+     "time": {
+      "start": 1796732817064,
+      "end": 1796732818983
+     },
+     "id": "prt_g001a2559f0ea8001oSGXLzHxc",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f0459001k0uqgzN8Y"
+    },
+    {
+     "type": "text",
+     "text": "OSPREY-77. Now searching and reading the file.",
+     "time": {
+      "start": 1796732818989,
+      "end": 1796732820095
+     },
+     "id": "prt_g001a2559f162d001FsyO6s0Pw",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f0459001k0uqgzN8Y"
+    },
+    {
+     "type": "tool",
+     "execution": "started",
+     "callID": "call_5ad3bfcd077346dea80b8701",
+     "tool": "grep",
+     "state": {
+      "status": "completed",
+      "input": {
+       "pattern": "ZEBRA-TOKEN-55"
+      },
+      "output": "Found 1 matches\nC:\\work\\probe\\w1\\tracked.txt:\n  Line 1: Tracked file. ZEBRA-TOKEN-55 lives here.\n",
+      "title": "ZEBRA-TOKEN-55",
+      "metadata": {
+       "matches": 1,
+       "truncated": false
+      },
+      "time": {
+       "start": 1796732820103,
+       "end": 1796732820274
+      }
+     },
+     "id": "prt_g001a2559f1716001y7plwlIdL",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f0459001k0uqgzN8Y"
+    },
+    {
+     "type": "tool",
+     "execution": "started",
+     "callID": "call_844deeb62d1e4b3d8841e3b9",
+     "tool": "read",
+     "state": {
+      "status": "completed",
+      "input": {
+       "file_path": "tracked.txt"
+      },
+      "output": "<path>C:\\work\\probe\\w1\\tracked.txt</path>\n<type>file</type>\n<content>\n1: Tracked file. ZEBRA-TOKEN-55 lives here.\n\n(End of file - total 1 lines)\n</content>",
+      "title": "tracked.txt",
+      "metadata": {
+       "preview": "Tracked file. ZEBRA-TOKEN-55 lives here.",
+       "truncated": false,
+       "loaded": []
+      },
+      "time": {
+       "start": 1796732820113,
+       "end": 1796732820223
+      }
+     },
+     "id": "prt_g001a2559f1797001JDeeU0QDz",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f0459001k0uqgzN8Y"
+    },
+    {
+     "reason": "tool-calls",
+     "type": "step-finish",
+     "tokens": {
+      "total": 4812,
+      "input": 1589,
+      "output": 56,
+      "reasoning": 95,
+      "cache": {
+       "write": 0,
+       "read": 3072
+      }
+     },
+     "cost": 0,
+     "id": "prt_g001a2559f1b45001CgzsGIVtt",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f0459001k0uqgzN8Y"
+    }
+   ]
+  },
+  {
+   "info": {
+    "parentID": "msg_g001a2559efd090011gkP7RHx1",
+    "role": "assistant",
+    "mode": "build",
+    "agent": "build",
+    "path": {
+     "cwd": "C:\\work\\probe\\w1",
+     "root": "C:\\work\\probe\\w1"
+    },
+    "cost": 0,
+    "tokens": {
+     "total": 5017,
+     "input": 369,
+     "output": 14,
+     "reasoning": 26,
+     "cache": {
+      "write": 0,
+      "read": 4608
+     }
+    },
+    "modelID": "mimo-v2.6-pro",
+    "providerID": "mimo-tp",
+    "time": {
+     "created": 1796732820355,
+     "completed": 1796732822381
+    },
+    "finish": "stop",
+    "rawFinish": "stop",
+    "id": "msg_g001a2559f1b83001xtxK8u23P",
+    "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+    "agentID": "main"
+   },
+   "parts": [
+    {
+     "type": "step-start",
+     "id": "prt_g001a2559f1f75001xkFAJrMbJ",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f1b83001xtxK8u23P"
+    },
+    {
+     "type": "reasoning",
+     "text": "The word: OSPREY-77; grep matched tracked.txt; first word of tracked.txt is \"Tracked\".",
+     "time": {
+      "start": 1796732821478,
+      "end": 1796732821843
+     },
+     "id": "prt_g001a2559f1fe6001xK3hXaJzA",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f1b83001xtxK8u23P"
+    },
+    {
+     "type": "text",
+     "text": "OSPREY-77; tracked.txt; Tracked",
+     "time": {
+      "start": 1796732821850,
+      "end": 1796732822366
+     },
+     "id": "prt_g001a2559f2159001NrwhHdAff",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f1b83001xtxK8u23P"
+    },
+    {
+     "reason": "stop",
+     "type": "step-finish",
+     "tokens": {
+      "total": 5017,
+      "input": 369,
+      "output": 14,
+      "reasoning": 26,
+      "cache": {
+       "write": 0,
+       "read": 4608
+      }
+     },
+     "cost": 0,
+     "id": "prt_g001a2559f23610010qznjlOF8",
+     "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+     "messageID": "msg_g001a2559f1b83001xtxK8u23P"
+    }
+   ]
+  }
+ ],
+ "queue": {
+  "version": 1,
+  "sessionID": "ses_ffe5daa61be59ffePW4hvQEsKF",
+  "receipts": [
+   {
+    "id": "01M9ASWHTTD52111Y23ZGESXTB",
+    "receiver_session_id": "ses_ffe5daa61be59ffePW4hvQEsKF",
+    "receiver_actor_id": "main",
+    "sender_session_id": null,
+    "sender_actor_id": null,
+    "type": "prompt",
+    "content": null,
+    "input_message_id": "msg_g001a2559e4721001WTBgbcmHN",
+    "state": "settled",
+    "epoch": 0,
+    "run_id": 1796732766132,
+    "claim_frontier": "msg_g001a2559e4721001WTBgbcmHN",
+    "consumed": true,
+    "outcome": "assistant_error",
+    "delivery_message_id": "msg_g001a2559e4824001vYRozUwhz",
+    "error": "[object Object]",
+    "idempotency_key": "msg_g001a2559e4721001WTBgbcmHN",
+    "created_at": 1796732766034,
+    "time_updated": 1796732766979
+   },
+   {
+    "id": "01M9ASXZAYXGZH0VP7GPE8A66G",
+    "receiver_session_id": "ses_ffe5daa61be59ffePW4hvQEsKF",
+    "receiver_actor_id": "main",
+    "sender_session_id": null,
+    "sender_actor_id": null,
+    "type": "prompt",
+    "content": null,
+    "input_message_id": "msg_g001a2559efd090011gkP7RHx1",
+    "state": "settled",
+    "epoch": 0,
+    "run_id": 1796732812828,
+    "claim_frontier": "msg_g001a2559efd090011gkP7RHx1",
+    "consumed": true,
+    "outcome": "success",
+    "delivery_message_id": "msg_g001a2559f0459001k0uqgzN8Y",
+    "error": null,
+    "idempotency_key": "msg_g001a2559efd090011gkP7RHx1",
+    "created_at": 1796732812621,
+    "time_updated": 1796732822429
+   }
+  ],
+  "lanes": [
+   {
+    "session_id": "ses_ffe5daa61be59ffePW4hvQEsKF",
+    "agent_id": "main",
+    "consumed_frontier": "msg_g001a2559efd090011gkP7RHx1",
+    "input_revision": 2,
+    "time_updated": 1796732822429
+   }
+  ],
+  "epoch": null
+ }
+}

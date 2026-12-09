@@ -16,14 +16,14 @@ use crate::sha256_hex;
 /// validation and launcher discovery iterate this list), but it does have a lineage row -
 /// see [`ALL_ENGINE_NAMES`] and [`engine_spec`], which know `http` too (F03-8, F08-7).
 pub const ENGINE_NAMES: &[&str] = &[
-    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode",
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "mimo",
 ];
 
 /// Every engine kind that has an identity/lineage row, including the non-subprocess `http`
 /// engine. The single source that keeps `engine.rs`'s `EngineKind` (four) and the lineage
 /// table (previously three) in agreement (F08-7).
 pub const ALL_ENGINE_NAMES: &[&str] = &[
-    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "http",
+    "codex", "agy", "muse", "claude", "grok", "kimi", "vibe", "mcode", "zcode", "mimo", "http",
 ];
 
 /// A row of the engine table (the fields providers/preflight need).
@@ -169,6 +169,13 @@ pub fn launcher_names(engine: &str) -> Vec<&'static str> {
                 vec!["zcode"]
             }
         }
+        "mimo" => {
+            if win {
+                vec!["mimo.exe", "mimo.cmd", "mimo"]
+            } else {
+                vec!["mimo"]
+            }
+        }
         _ => vec![],
     }
 }
@@ -205,6 +212,10 @@ pub fn install_launchers(engine: &str) -> Vec<(&'static str, &'static str)> {
             ("LOCALAPPDATA", "Programs\\ZCode\\resources\\glm\\zcode.cjs"),
         ],
         "zcode" => vec![("HOME", ".local/bin/zcode")],
+        // mimo (Xiaomi MiMo Code, a Bun-compiled single binary) installs to
+        // `%USERPROFILE%\.mimocode\bin\mimo.exe` (`$HOME/.mimocode/bin/mimo` elsewhere).
+        "mimo" if cfg!(windows) => vec![("USERPROFILE", ".mimocode\\bin\\mimo.exe")],
+        "mimo" => vec![("HOME", ".mimocode/bin/mimo")],
         _ => vec![],
     }
 }
@@ -554,6 +565,50 @@ pub fn engine_spec(name: &str) -> Option<EngineSpec> {
             mints_thread: false,
             max_prompt_bytes: 0,
             parallel_scope_engine: false,
+            add_dirs: false,
+            crt_quote: true,
+            inline_brief: false,
+            worktree_isolated: true,
+        }),
+        // (C3) Xiaomi MiMo Code CLI headless (`mimo --print-logs --log-level WARN run --format json
+        // -m <provider>/<model>`). Two auth modes (the roster's `auth`, as claude's): `login` (the
+        // default) - the CLI's own sign-in, no key variable in the child; `endpoint` - the endpoint
+        // the roster entry names (`endpoint {base_url, env_key}`; `--base-url`/`--key-env` on a
+        // direct run), provider `c3-mimo`. The prompt travels on stdin; the provider (`{env:<NAME>}`, never the key),
+        // the variants and the instructions travel in `MIMOCODE_CONFIG_CONTENT`; tools are a
+        // deny-by-default `MIMOCODE_PERMISSION` (read with the .env denials, glob, grep); every turn
+        // runs in a throwaway worktree with `MIMOCODE_DISABLE_GIT=1`. One engine-wide scheduling
+        // group: measured on mimo 0.1.18, two runs on one `MIMOCODE_HOME` collide on its SQLite
+        // database (`SQLITE_BUSY`, an empty event stream, a hung process).
+        "mimo" => Some(EngineSpec {
+            name: "mimo",
+            command: "mimo",
+            exe_env: "CODEX_CONSULT_MIMO_EXE",
+            host_name: "engine:mimo",
+            compat_string: "cc-engine-v1|mimo",
+            default_provider: "mimo",
+            model_example: "mimo-v2.6-pro",
+            local_sign_in: true,
+            label: "Xiaomi MiMo (mimo)",
+            prefix: "mimo",
+            schema_flag: "",
+            reply_source: "the text parts after the last tool call of the --format json stream (a resumed turn: mimo export)",
+            thread_flag: "-s",
+            thread_noun: "session",
+            read_only_note: "mimo runs in a throwaway worktree of HEAD with a deny-by-default permission (read, glob and grep only; .env files denied) and MIMOCODE_DISABLE_GIT=1; any write fails the run",
+            sandbox_record: "read-only (mimo runs in a throwaway worktree of HEAD with MIMOCODE_PERMISSION deny-by-default: read (.env denied), glob, grep; project config, plugins, skills, MCP and git off; any write fails the run)",
+            tools_line: "Tools: you may read, grep, and glob files of the repository; you have NO shell, write or web tools in this consultation; make NO file changes; a check that needs a command belongs under `## Requested checks`.",
+            steps_flag: "",
+            denial_retry: false,
+            has_usage: true,
+            prompt_by_file: false,
+            transports: &["prompt-only"],
+            default_mode: "new",
+            fork: false,
+            auth_modes: &crate::mimo::AUTH_MODES,
+            mints_thread: false,
+            max_prompt_bytes: 0,
+            parallel_scope_engine: true,
             add_dirs: false,
             crt_quote: true,
             inline_brief: false,
@@ -1093,6 +1148,37 @@ fn resolve_engine_identity(
         }
         id.provider_config = serde_json::Value::Object(pc);
     }
+    // (C3) mimo: `credential_mechanism` = the auth mode (`login` | `endpoint`); auth endpoint adds the
+    // base URL (as written), the key variable's NAME (never its value) and the plan (null without one).
+    if engine == "mimo" {
+        let mut pc = serde_json::Map::new();
+        pc.insert(
+            "engine".into(),
+            serde_json::Value::String(engine.to_string()),
+        );
+        pc.insert(
+            "launcher".into(),
+            serde_json::Value::String(launcher.to_string()),
+        );
+        pc.insert(
+            "credential_mechanism".into(),
+            serde_json::Value::String(id.auth.clone()),
+        );
+        if id.auth == "endpoint" {
+            let ep = id.endpoint.as_ref();
+            let s = |v: Option<String>| {
+                v.map(serde_json::Value::String)
+                    .unwrap_or(serde_json::Value::Null)
+            };
+            pc.insert("base_url".into(), s(ep.map(|e| e.base_url.clone())));
+            pc.insert("env_key".into(), s(ep.map(|e| e.env_key.clone())));
+            pc.insert(
+                "plan".into(),
+                s(ep.map(|e| e.plan.clone()).filter(|p| !p.is_empty())),
+            );
+        }
+        id.provider_config = serde_json::Value::Object(pc);
+    }
     if id.error.is_empty() {
         id.resolved = true;
         // The http engine's endpoint is a provider, so its fingerprint must distinguish one
@@ -1109,6 +1195,9 @@ fn resolve_engine_identity(
                 ep.map(|e| e.canonical.as_str()).unwrap_or(""),
                 ep.map(|e| e.env_key.as_str()).unwrap_or("")
             )
+        } else if engine == "mimo" {
+            // (C3) the sign-in route: one account, whatever the model
+            format!("{}|{}", spec.compat_string, id.auth)
         } else if !spec.auth_modes.is_empty() {
             // (D7) the engine + the auth mode + the model family (an Opus limit never marks
             // Sonnet or the API key out)
@@ -1171,6 +1260,8 @@ pub fn cli_credential_mechanism(engine: &str) -> &'static str {
         "mcode" if env_set("MINIMAX_API_KEY") => "apikey",
         "zcode" if env_set("ZAI_API_KEY") => "apikey",
         "mcode" | "zcode" => "login",
+        // mimo: the default auth mode (the CLI's own sign-in); the identity records the entry's
+        "mimo" => "login",
         _ => "unknown",
     }
 }
@@ -1237,7 +1328,7 @@ mod tests {
         }
     }
 
-    // (A1; 0.2.5 R8) the kimi, agy, vibe, mcode and zcode engines review a throwaway worktree of HEAD, no other.
+    // (A1; 0.2.5 R8) the kimi, agy, vibe, mcode, zcode and mimo engines review a throwaway worktree of HEAD, no other.
     #[test]
     fn worktree_isolated_engines() {
         for name in ALL_ENGINE_NAMES {
@@ -1248,9 +1339,102 @@ mod tests {
                     || *name == "agy"
                     || *name == "vibe"
                     || *name == "mcode"
-                    || *name == "zcode",
+                    || *name == "zcode"
+                    || *name == "mimo",
                 "engine {name}"
             );
         }
+    }
+
+    // (C3) mimo: login (the CLI's own sign-in) by default - resolved, no endpoint; auth endpoint
+    // without one is an error (nothing is invented), with one the fingerprint is the route (base URL
+    // + key variable NAME), distinct from the login route's.
+    #[test]
+    fn mimo_identity_login_by_default_and_the_endpoint_route() {
+        let login = resolve_engine_identity(
+            ReviewerIdentity::blank(""),
+            "mimo",
+            "",
+            "mimo-v2.6-pro",
+            "C:\\mimo.exe",
+            "",
+            None,
+        );
+        assert!(login.resolved, "{}", login.error);
+        assert_eq!(login.auth, "login");
+        assert!(login.endpoint.is_none());
+        assert_eq!(login.compat_string, "cc-engine-v1|mimo|login");
+        assert_eq!(login.provider_config["credential_mechanism"], "login");
+        assert!(login.provider_config.get("env_key").is_none());
+        let none = resolve_engine_identity(
+            ReviewerIdentity::blank(""),
+            "mimo",
+            "",
+            "mimo-v2.6-pro",
+            "C:\\mimo.exe",
+            "endpoint",
+            None,
+        );
+        assert!(!none.resolved);
+        assert!(
+            none.error.contains("auth endpoint is not usable"),
+            "{}",
+            none.error
+        );
+        let bad = resolve_engine_identity(
+            ReviewerIdentity::blank(""),
+            "mimo",
+            "",
+            "mimo-v2.6-pro",
+            "",
+            "api-key",
+            None,
+        );
+        assert!(
+            bad.error.contains("takes auth login or endpoint"),
+            "{}",
+            bad.error
+        );
+        let ep = |url: &str, key: &str| {
+            crate::claude::endpoint_from_value(
+                &serde_json::json!({"base_url": url, "env_key": key}),
+                "mimo",
+            )
+            .unwrap()
+        };
+        let a = ep("https://token-plan-ams.xiaomimimo.com/v1", "MIMO_API_KEY");
+        let id = resolve_engine_identity(
+            ReviewerIdentity::blank(""),
+            "mimo",
+            "",
+            "mimo-v2.6-pro",
+            "C:\\mimo.exe",
+            "endpoint",
+            Some(&a),
+        );
+        assert!(id.resolved, "{}", id.error);
+        assert_eq!(id.auth, "endpoint");
+        assert_eq!(id.provider, "mimo");
+        assert!(id
+            .compat_string
+            .starts_with("cc-engine-v1|mimo|endpoint|https://token-plan-ams.xiaomimimo.com"));
+        assert!(id.compat_string.ends_with("|MIMO_API_KEY"));
+        let pc = &id.provider_config;
+        assert_eq!(pc["engine"], "mimo");
+        assert_eq!(pc["credential_mechanism"], "endpoint");
+        assert_eq!(pc["env_key"], "MIMO_API_KEY");
+        assert_eq!(pc["plan"], "mimo");
+        let b = ep("https://token-plan-cn.xiaomimimo.com/v1", "MIMO_API_KEY");
+        let other = resolve_engine_identity(
+            ReviewerIdentity::blank(""),
+            "mimo",
+            "",
+            "mimo-v2.6-pro",
+            "",
+            "endpoint",
+            Some(&b),
+        );
+        assert_ne!(id.fingerprint, other.fingerprint);
+        assert_ne!(id.fingerprint, login.fingerprint);
     }
 }

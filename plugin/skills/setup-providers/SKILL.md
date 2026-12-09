@@ -13,8 +13,8 @@ procedure, verified with the `c3` binary instead of `codex-providers.ps1` /
 `codex-consult.ps1`. `c3` runs these engines — `codex` (`codex exec`, the default), `agy`
 (Gemini through Google's Antigravity CLI), `muse` (Meta's Muse Code CLI), `claude` (Claude Code
 headless, section 4c), `grok` (xAI's Grok Build CLI as a read-only reviewer, section 4d), `kimi` (Moonshot's Kimi CLI as a
-read-only reviewer, section 4e), `vibe` (Mistral's Vibe CLI), `mcode` (MiniMax Code CLI), `zcode` (Z Code, GLM) and `http` (an OpenAI-compatible API request, section 4b).
-The `vibe`, `mcode` and `zcode` engines need no provider table: the user signs into the CLI, and the engine details are in the `consult` skill's `engines.md`.
+read-only reviewer, section 4e), `vibe` (Mistral's Vibe CLI), `mcode` (MiniMax Code CLI), `zcode` (Z Code, GLM), `mimo` (Xiaomi MiMo Code CLI, section 4f) and `http` (an OpenAI-compatible API request, section 4b).
+The `vibe`, `mcode`, `zcode` and `mimo` engines need no provider table: the user signs into the CLI, and the engine details are in the `consult` skill's `engines.md`.
 The subscription engines never make an HTTP call
 themselves; the `http` engine sends one request and reads its key from the environment.
 Sections 4b-4e are in `engines.md` next to this file.

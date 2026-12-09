@@ -673,7 +673,7 @@ impl Ctx {
                 ));
                 continue;
             }
-            let block = self.engine_launch_block(entry_engine);
+            let block = self.entry_launch_block(entry_engine, e);
             if !block.is_empty() {
                 let reason = format!("refused: {block}");
                 skipped.push((
@@ -972,7 +972,7 @@ impl Ctx {
             } else {
                 None
             };
-            let block = self.engine_launch_block(entry_engine);
+            let block = self.entry_launch_block(entry_engine, e);
             if !block.is_empty() {
                 state = "skipped".into();
                 reason = format!("refused: {block}");
@@ -1158,14 +1158,14 @@ pub(crate) fn stand_in_light_members(members: &mut [PanelMemberRow]) {
 
 impl Ctx {
     /// `Resolve-ReviewerIdentity` of a roster entry: (0.6.0, wave 29) with its `auth` and - auth
-    /// endpoint - its `endpoint` (the claude engine; every other engine ignores both).
+    /// endpoint - its `endpoint` (the claude and (C3) mimo engines; every other engine ignores both).
     pub(crate) fn entry_identity(
         &self,
         e: &RosterEntry,
         engine: &str,
         launcher: &str,
     ) -> ReviewerIdentity {
-        let auth = if engine == "claude" {
+        let auth = if engine == "claude" || engine == "mimo" {
             e.auth.as_str()
         } else {
             ""
@@ -1182,7 +1182,17 @@ impl Ctx {
         })
     }
 
+    /// [`Ctx::engine_launch_block`] for one roster entry: (C3) a mimo entry's billing guard, model
+    /// id and endpoint ([`mimo_entry_block`]) besides the engine-wide blocks.
+    fn entry_launch_block(&self, engine: &str, e: &RosterEntry) -> String {
+        if engine == "mimo" {
+            return mimo_entry_block(e);
+        }
+        self.engine_launch_block(engine)
+    }
+
     fn engine_launch_block(&self, engine: &str) -> String {
+        // (C3) mimo's guard is per roster entry (`mimo_entry_block`), never per engine
         if engine == "muse" {
             get_muse_launch_block()
         } else {
@@ -1532,6 +1542,23 @@ impl Ctx {
                 health,
                 self.no_network,
             )
+        } else if engine == "mimo" {
+            // (C3) mimo: auth login - the sign-in check (`mimo models`); auth endpoint - the
+            // launcher, the key variable by NAME and `mimo --version`; never a live request. (0.2.17)
+            // With the network off - `--no-network` or a reading child - nothing is started and no
+            // sign-in link is made: the login row is "not checked".
+            crate::engines::mimo::mimo_credential(
+                launcher,
+                id.endpoint.as_ref(),
+                health
+                    .and_then(|h| h.recent_usable.as_ref())
+                    .map(|r| r.age_minutes),
+                if self.no_network {
+                    crate::engines::mimo::MimoCheck::NotChecked
+                } else {
+                    crate::engines::mimo::MimoCheck::Probe
+                },
+            )
         } else if engine != "codex" {
             self.engine_credential(engine, launcher, health)
         } else {
@@ -1598,7 +1625,7 @@ impl Ctx {
             };
             let entry_launcher = self.engine_launcher(entry_engine);
             let id = self.entry_identity(e, entry_engine, &entry_launcher);
-            let block = self.engine_launch_block(entry_engine);
+            let block = self.entry_launch_block(entry_engine, e);
             if !block.is_empty() {
                 skipped.push((
                     e.provider.clone(),
@@ -1699,7 +1726,7 @@ impl Ctx {
             } else {
                 None
             };
-            let block = self.engine_launch_block(entry_engine);
+            let block = self.entry_launch_block(entry_engine, e);
             let verdict = if block.is_empty() {
                 // (wave 29b, E5) with the plan quota of the entry (Select-PanelMembers -All)
                 let v = self.preflight(
@@ -2021,7 +2048,7 @@ impl Ctx {
                     openai_base_url: "",
                     engine,
                     launcher: &engine_launcher,
-                    auth: if engine == "claude" {
+                    auth: if engine == "claude" || engine == "mimo" {
                         e.auth.as_str()
                     } else {
                         ""
@@ -2056,7 +2083,12 @@ impl Ctx {
             .map(|c| c.detail.clone())
             .unwrap_or_else(|| "not checked (identity unresolved)".into());
         let mut verdict = format_row_verdict(&v, engine);
-        let launch_block = self.engine_launch_block(engine);
+        // (C3) mimo: the billing guard and the model id of the label's first entry, as the run
+        // refuses them before launch
+        let launch_block = match &first_entry {
+            Some(e) => self.entry_launch_block(engine, e),
+            None => self.engine_launch_block(engine),
+        };
         if !launch_block.is_empty() {
             verdict = format!("unavailable (refused: {launch_block})");
         }
@@ -2108,7 +2140,7 @@ impl Ctx {
         } else {
             // (wave 29b, E3) a claude endpoint row names its base URL
             let route = match &first_entry {
-                Some(e) if engine == "claude" && e.auth == "endpoint" => e
+                Some(e) if (engine == "claude" && e.auth == "endpoint") || engine == "mimo" => e
                     .endpoint
                     .as_ref()
                     .map(|ep| format!(" endpoint {}", ep.base_url))
@@ -3625,7 +3657,7 @@ pub(crate) fn run_with_timeout(
 
 /// (0.2.16, F06-1) The sign-in of a reviewer or worker child ([`crate::budget::in_reading_child`]):
 /// not checked - a child starts no sign-in probe of a vendor CLI and asks no vendor.
-fn child_sign_in_not_checked() -> CredentialResult {
+pub(crate) fn child_sign_in_not_checked() -> CredentialResult {
     CredentialResult::with_detail(
         State::Unknown,
         "sign-in not checked",
@@ -3853,6 +3885,29 @@ fn get_muse_sign_in() -> CredentialResult {
     CredentialResult::new(c.state, c.reason)
 }
 
+/// (C3) Why a mimo roster entry would be refused before launch (`""` = it would not): the billing
+/// guard without `ext.c3.api_billing: "accepted"` (auth endpoint: an endpoint that is not the Xiaomi
+/// MiMo Token Plan; auth login: an `ext.c3.login_provider` that is not a Token Plan one), or a model
+/// id that is not a MiMo one. (A login entry without that key gets its provider from `mimo models`
+/// at run time - a missing or ambiguous sign-in is the turn's refusal, not a row block.)
+pub(crate) fn mimo_entry_block(e: &RosterEntry) -> String {
+    let why = match e.endpoint.as_ref().filter(|_| e.auth == "endpoint") {
+        Some(ep) => c3_core::mimo::billing_problem(&ep.host_name, e.api_billing_accepted, true),
+        None if e.login_provider.is_empty() => String::new(),
+        None => {
+            c3_core::mimo::login_billing_problem(&e.login_provider, e.api_billing_accepted, true)
+        }
+    };
+    if !why.is_empty() {
+        return why.trim_end_matches('.').to_string();
+    }
+    let mp = c3_core::mimo::model_problem(&e.model);
+    if !mp.is_empty() {
+        return format!("the mimo model {mp}");
+    }
+    String::new()
+}
+
 pub(crate) fn get_muse_launch_block() -> String {
     const SHOWN: &str = "~/.config/muse/auth.json";
     for name in ["META_API_KEY", "MODEL_API_KEY"] {
@@ -3880,7 +3935,8 @@ pub(crate) fn get_muse_launch_block() -> String {
 // ---- grok local sign-in
 
 /// A local engine's sign-in check, dispatched by engine (both deterministic file reads): grok
-/// reads `~/.grok/auth.json`, every other local-sign-in engine (muse) its own file.
+/// reads `~/.grok/auth.json`, kimi/vibe/mcode/zcode/muse their own files; any other engine has
+/// none (unknown).
 fn local_engine_sign_in(engine: &str) -> CredentialResult {
     if engine == "grok" {
         get_grok_sign_in()
@@ -3892,8 +3948,12 @@ fn local_engine_sign_in(engine: &str) -> CredentialResult {
         get_mcode_sign_in()
     } else if engine == "zcode" {
         get_zcode_sign_in()
-    } else {
+    } else if engine == "muse" {
         get_muse_sign_in()
+    } else {
+        // (C3) mimo has no local sign-in file: its endpoint's key variable is checked by
+        // `crate::engines::mimo::mimo_credential` before this dispatch is reached
+        CredentialResult::unknown(format!("no local sign-in check for engine '{engine}'"))
     }
 }
 
@@ -4170,6 +4230,15 @@ pub(crate) fn get_mcode_harness(launcher: &str) -> String {
     }
 }
 
+/// (C3) `mimo <version>` from `mimo --version` (run with C3's mimo home and the reviewer
+/// environment, never the operator's own data directory), else `mimo (version unknown)`.
+pub(crate) fn get_mimo_harness(launcher: &str) -> String {
+    match crate::engines::mimo::mimo_version(launcher) {
+        Ok(v) => format!("mimo {v}"),
+        Err(_) => "mimo (version unknown)".to_string(),
+    }
+}
+
 /// `Get-ZcodeHarness`: `zcode <version>` from `zcode --version` (wrapping `.cjs` with `node`),
 /// else `zcode (version unknown)`.
 pub(crate) fn get_zcode_harness(launcher: &str) -> String {
@@ -4342,6 +4411,22 @@ pub(crate) fn engine_consult_credential(
             crate::budget::in_reading_child(),
         );
     }
+    // (C3) mimo: the sign-in file, or the endpoint's key variable by NAME (the run's harness
+    // already ran `--version`); (0.2.17) a reading child's preflight checks no sign-in at all
+    if engine == "mimo" {
+        return crate::engines::mimo::mimo_credential(
+            launcher,
+            id.endpoint.as_ref(),
+            health
+                .and_then(|h| h.recent_usable.as_ref())
+                .map(|r| r.age_minutes),
+            if crate::budget::in_reading_child() {
+                crate::engines::mimo::MimoCheck::NotChecked
+            } else {
+                crate::engines::mimo::MimoCheck::Local
+            },
+        );
+    }
     let spec = match engine_spec(engine) {
         Some(s) => s,
         None => {
@@ -4402,6 +4487,9 @@ pub(crate) fn engine_harness(
     }
     if engine == "zcode" {
         return get_zcode_harness(launcher);
+    }
+    if engine == "mimo" {
+        return get_mimo_harness(launcher);
     }
     // (0.6.0, wave 29) claude: `<launcher> --version` in the child environment (`Get-ClaudeHarness`);
     // (wave 4g, F32-1) in the entry's probe environment - the endpoint preflight's probe
@@ -4490,6 +4578,50 @@ pub(crate) fn get_muse_harness(launcher: &str) -> String {
         "muse-cli (version unknown)".to_string()
     } else {
         format!("muse-cli {}", ver.trim_start_matches('v'))
+    }
+}
+
+#[cfg(test)]
+mod mimo_entry_tests {
+    use super::*;
+
+    fn entry(json: &str) -> RosterEntry {
+        let r = c3_core::roster::validate_roster("R.json", json, None);
+        assert!(r.error.is_empty(), "{}", r.error);
+        r.entries[0].clone()
+    }
+
+    // (C3) a mimo entry's launch block: the endpoint route's billing guard on its host, the login
+    // route's on its named provider (the pay-as-you-go `xiaomi` needs the acceptance - the roster
+    // already refuses it without; an entry without the key is decided at run time).
+    #[test]
+    fn a_mimo_entry_is_blocked_by_its_own_route() {
+        let plan = entry(
+            r#"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{"base_url":"https://token-plan-ams.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"}}]}"#,
+        );
+        assert_eq!(mimo_entry_block(&plan), "");
+        let api = entry(
+            r#"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{"base_url":"https://api.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"}}]}"#,
+        );
+        assert!(mimo_entry_block(&api).contains("api_billing"));
+        let login = entry(
+            r#"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro"}]}"#,
+        );
+        assert_eq!(mimo_entry_block(&login), "");
+        let named = entry(
+            r#"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","ext":{"c3":{"login_provider":"xiaomi-token-plan-sgp"}}}]}"#,
+        );
+        assert_eq!(mimo_entry_block(&named), "");
+        let accepted = entry(
+            r#"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","ext":{"c3":{"login_provider":"xiaomi","api_billing":"accepted"}}}]}"#,
+        );
+        assert_eq!(mimo_entry_block(&accepted), "");
+        let mut forced = named.clone();
+        forced.login_provider = "xiaomi".to_string();
+        assert!(mimo_entry_block(&forced).contains("api_billing"));
+        let mut bad_model = login.clone();
+        bad_model.model = "gpt-6".to_string();
+        assert!(mimo_entry_block(&bad_model).starts_with("the mimo model"));
     }
 }
 

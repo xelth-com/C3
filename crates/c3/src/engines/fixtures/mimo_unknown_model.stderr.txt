@@ -1,0 +1,22 @@
+ProviderModelNotFoundError: ProviderModelNotFoundError
+   hostCode: undefined,
+ hostRetryClass: undefined,
+       data: {
+  providerID: "mimo-tp",
+  modelID: "no-such-model-x",
+  suggestions: [],
+},
+
+      at B:/~BUN/root/chunk-hp3aessf.js:864:31708
+      at ~effect/Effect/successCont (B:/~BUN/root/chunk-87b14a97.js:25:7738)
+      at runLoop (B:/~BUN/root/chunk-87b14a97.js:25:2045)
+      at evaluate (B:/~BUN/root/chunk-87b14a97.js:25:1435)
+      at B:/~BUN/root/chunk-87b14a97.js:25:5589
+      at a7 (B:/~BUN/root/chunk-87b14a97.js:25:37933)
+      at ~effect/Effect/evaluate (B:/~BUN/root/chunk-87b14a97.js:25:4492)
+      at runLoop (B:/~BUN/root/chunk-87b14a97.js:25:2045)
+      at evaluate (B:/~BUN/root/chunk-87b14a97.js:25:1435)
+      at B:/~BUN/root/chunk-87b14a97.js:25:5589
+      at B:/~BUN/root/chunk-0k7cgy4d.js:2:8427
+      at processTicksAndRejections (native:7:39)
+

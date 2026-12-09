@@ -31,6 +31,7 @@ pub mod health;
 pub mod host;
 pub mod ledger;
 pub mod lineage;
+pub mod mimo;
 pub mod paths;
 pub mod peak;
 pub mod plan;

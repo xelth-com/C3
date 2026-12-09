@@ -58,8 +58,8 @@ mod tree;
 use engine::{
     agy_detail, claude_detail, claude_engine, claude_engine_run_extra, engine_kind_of, engine_turn,
     entry_engine, fix_claude_lineage, grok_detail, kimi_detail, make_live_request_engine,
-    mcode_detail, muse_detail, muse_msp_version, resolve_engine_exe_binding, vibe_detail,
-    zcode_detail, ClaudeRunDetail, ClaudeTurnFields, EngineDetail,
+    mcode_detail, mimo_detail, muse_detail, muse_msp_version, resolve_engine_exe_binding,
+    vibe_detail, zcode_detail, ClaudeRunDetail, ClaudeTurnFields, EngineDetail,
 };
 use kill::{
     format_kill_text, kept_kill, kept_record, kept_what, kill_check_warning, kill_record_warning,
@@ -1037,6 +1037,16 @@ pub(crate) struct Context {
     /// `api-key` | `endpoint`; `""` for every other engine) and - auth endpoint - its endpoint.
     pub(crate) engine_auth: String,
     pub(crate) engine_endpoint: Option<c3_core::claude::ClaudeEndpoint>,
+    /// (C3) mimo: the endpoint came from the roster entry (a direct run's `--base-url` takes the
+    /// Xiaomi MiMo Token Plan only), and the entry accepted per-token billing
+    /// (`ext.c3.api_billing: "accepted"`). Both `false` for every other engine.
+    pub(crate) engine_endpoint_from_roster: bool,
+    pub(crate) engine_api_billing_accepted: bool,
+    /// (C3) mimo auth login: the CLI provider of the turns - the roster entry's
+    /// `ext.c3.login_provider`, else the one Token Plan provider `mimo models` lists (discovered once
+    /// per process); `""` = not known before the turn (a dry run, a busy home, a failed listing: the
+    /// engine discovers it under its home lock). `""` for every other route and engine.
+    pub(crate) engine_login_provider: String,
     /// (wave 29, D4) The model the engine's turns send: the identity's on a new thread, the id the
     /// parent thread resolved on resume/fork (claude), and - after the main turn - the id its init
     /// event resolved (every secondary turn).
@@ -2097,9 +2107,51 @@ fn build_context(
         };
         (a, ep)
     };
+    // (C3) mimo: auth login (the default: the mimo CLI's own sign-in, no endpoint, no key variable)
+    // or auth endpoint - explicit only: the roster entry's `"auth": "endpoint"` with its `endpoint`
+    // (and the entry's billing acceptance), or - a direct run - `--base-url` with `--key-env` (both;
+    // never mixed with an entry's own endpoint). The billing acceptance of a login entry is kept.
+    let (engine_auth, engine_endpoint, engine_endpoint_from_roster, engine_api_billing_accepted) =
+        if engine_name == "mimo" {
+            let entry = roster_entry
+                .as_ref()
+                .filter(|e| entry_engine(e) == engine_name);
+            let accepted = entry.map(|e| e.api_billing_accepted).unwrap_or(false);
+            let (bu, ke) = (o.base_url.trim(), o.key_env.trim());
+            if bu.is_empty() && ke.is_empty() {
+                (engine_auth, engine_endpoint, entry.is_some(), accepted)
+            } else if engine_endpoint.is_some() {
+                return Err((
+                    "--base-url / --key-env name the endpoint of a direct mimo run; this roster entry names its own \"endpoint\" (change it there).".to_string(),
+                    1,
+                ));
+            } else if bu.is_empty() || ke.is_empty() {
+                return Err((
+                    "a direct mimo run names its endpoint with both --base-url <https URL> and --key-env <VARIABLE NAME> (without them it uses the mimo CLI's own sign-in).".to_string(),
+                    1,
+                ));
+            } else {
+                let ep = c3_core::claude::endpoint_from_value(
+                    &serde_json::json!({"base_url": bu, "env_key": ke}),
+                    "",
+                )
+                .map_err(|why| (format!("--base-url / --key-env: {why}."), 1))?;
+                ("endpoint".to_string(), Some(ep), false, false)
+            }
+        } else {
+            (engine_auth, engine_endpoint, false, false)
+        };
+    // (0.2.17, F08-1) a reading child starts no `--version` probe - neither the engine's harness
+    // nor `codex --version` below: its harness is version-unknown
+    let reading_child = crate::budget::in_reading_child();
     // (wave 4g, F32-1) after the auth: a claude entry's `--version` probe runs in its probe
     // environment, the one its endpoint preflight shares
-    let harness = if is_codex {
+    let harness = if reading_child {
+        format!(
+            "{} (version unknown)",
+            if is_codex { "codex-cli" } else { &engine_name }
+        )
+    } else if is_codex {
         format!(
             "codex-cli {}",
             get_codex_version(&launcher).replace("codex-cli ", "")
@@ -2237,7 +2289,9 @@ fn build_context(
 
     // (M7b-b) --key-env / --base-url configure the http engine only; on an http run --base-url
     // must be https:// and the reviewer needs a provider label (from -Provider or the roster).
-    if (!o.key_env.trim().is_empty() || !o.base_url.trim().is_empty() || o.pack_budget != -1)
+    // (C3) a direct mimo run names its endpoint with --key-env / --base-url too (taken above).
+    if ((!o.key_env.trim().is_empty() || !o.base_url.trim().is_empty()) && engine_name != "mimo"
+        || o.pack_budget != -1)
         && engine_name != "http"
     {
         return Err((format!(
@@ -2328,6 +2382,74 @@ fn build_context(
                 "claude model {} is an alias: the alias floats; each thread is pinned to the id it resolves to (engine_run.model_resolved)",
                 identity.model
             ));
+        }
+    }
+
+    // (C3) mimo auth login: the provider - the roster entry's `ext.c3.login_provider`, else the one
+    // signed-in Token Plan provider `mimo models` lists (once per process; never on a dry run, which
+    // starts nothing, and never in a reading child, which starts no mimo process and makes no
+    // sign-in link). Several refuse before anything is started, naming the roster key; none, a
+    // busy home or a failed listing leave it to the engine (which refuses a missing sign-in as an
+    // `auth` failure with the sign-in step).
+    let engine_login_provider = if engine_name == "mimo" && engine_endpoint.is_none() {
+        let named = roster_entry
+            .as_ref()
+            .filter(|e| entry_engine(e) == engine_name)
+            .map(|e| e.login_provider.clone())
+            .unwrap_or_default();
+        if !named.is_empty()
+            || o.dry_run
+            || engine_launcher.is_empty()
+            || crate::budget::in_reading_child()
+        {
+            named
+        } else {
+            match crate::engines::mimo::mimo_resolve_login_provider(
+                "",
+                &engine_launcher,
+                std::time::Duration::from_secs(30),
+            ) {
+                Ok(p) => p,
+                Err((class, why)) if class == "capability" => {
+                    return Err((
+                        format!("{}; nothing was started.", why.trim_end_matches('.')),
+                        1,
+                    ))
+                }
+                Err(_) => String::new(),
+            }
+        }
+    } else {
+        String::new()
+    };
+
+    // (C3) mimo: the billing guard (auth endpoint: the Token Plan host; auth login: a Token Plan
+    // provider of the sign-in - else a roster entry that accepted per-token billing; a provider not
+    // known yet is checked by the engine once discovered) and the model id shape, refused before
+    // anything is started (a dry run too)
+    if engine_name == "mimo" {
+        let why = match engine_endpoint.as_ref() {
+            Some(ep) => c3_core::mimo::billing_problem(
+                &ep.host_name,
+                engine_api_billing_accepted,
+                engine_endpoint_from_roster,
+            ),
+            None if engine_login_provider.is_empty() => String::new(),
+            None => c3_core::mimo::login_billing_problem(
+                &engine_login_provider,
+                engine_api_billing_accepted,
+                engine_endpoint_from_roster,
+            ),
+        };
+        if !why.is_empty() {
+            return Err((
+                format!("{}; nothing was started.", why.trim_end_matches('.')),
+                1,
+            ));
+        }
+        let mp = c3_core::mimo::model_problem(&identity.model);
+        if identity.model_source != "unknown" && !mp.is_empty() {
+            return Err((format!("the mimo model {mp}; nothing was started."), 1));
         }
     }
 
@@ -3090,12 +3212,12 @@ fn build_context(
         context_line: context_line.clone(),
         prev_reply_line: prev_reply_line.clone(),
         reread_line: prompt::reread_line(context_tokens, &brief_ref, &o.prompt),
-        // (C3) grok/kimi/vibe/mcode/zcode count tool calls: on a reviewing purpose the tool-reading
+        // (C3) grok/kimi/vibe/mcode/zcode/mimo count tool calls: on a reviewing purpose the tool-reading
         // is mandatory (a zero-tool-call reply is rejected and re-asked). Never for codex (byte-parity).
         tool_reading_required: code_review
             && matches!(
                 engine_name.as_str(),
-                "grok" | "kimi" | "vibe" | "mcode" | "zcode"
+                "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo"
             ),
         // (C3) grok on a non-raw, NON-review purpose carries the reading-duty paragraph: it answers
         // without opening a file otherwise (the zero-tool guard then rejects the reply and the
@@ -3226,7 +3348,7 @@ fn build_context(
         request.add_dirs = add_dirs.clone();
         fix_claude_lineage(&mut request);
     }
-    let argv = match c3_core::engine::SubprocessEngine::new(engine_kind).plan(&request) {
+    let mut argv = match c3_core::engine::SubprocessEngine::new(engine_kind).plan(&request) {
         Ok(c3_core::engine::LaunchPlan::Subprocess(a)) => a,
         // The http engine has no subprocess argv: it sends one OpenAI-compatible request built
         // from a reviewer pack (M7b). Its command line and dry-run block are rendered by
@@ -3238,6 +3360,15 @@ fn build_context(
         },
         Err(_) => return Err((format!("could not plan the {engine_name} argv"), 1)),
     };
+    // (C3) a mimo login turn names the signed-in CLI's provider, not C3's endpoint provider
+    if engine_name == "mimo" {
+        crate::engines::mimo::mimo_route_args(
+            &mut argv.args,
+            engine_endpoint
+                .is_none()
+                .then_some(engine_login_provider.as_str()),
+        );
+    }
     // (wave 29) claude's argv is recorded as the plugin's `Format-Argv` (the one-line schema text
     // holds blanks)
     let argv_display = if engine_name == "claude" {
@@ -3265,7 +3396,11 @@ fn build_context(
         return Err((format!("{prompt_bound}; nothing was started."), 1));
     }
 
-    let codex_version = get_codex_version(&launcher);
+    let codex_version = if reading_child {
+        "codex (version unknown)".to_string()
+    } else {
+        get_codex_version(&launcher)
+    };
     let revision = revision::revision_info(&repo_root, Some(&collab_root));
 
     // Recovery records: a dry run only reports them (`pending :` lines); a real run reads and
@@ -3399,6 +3534,9 @@ fn build_context(
         prompt_file,
         engine_auth,
         engine_endpoint,
+        engine_endpoint_from_roster,
+        engine_api_billing_accepted,
+        engine_login_provider,
         engine_model,
         new_thread,
         add_dirs,
@@ -4880,6 +5018,30 @@ fn run_primary_turn(
                 .run_detailed(&turn)
                 .map_err(|e| format!("the zcode run could not be planned: {e:?}"))?;
             Ok((run.outcome, zcode_detail(&run.turn)))
+        }
+        "mimo" => {
+            let eng = crate::engines::mimo::MimoEngine {
+                launcher: ctx.engine_launcher.clone(),
+                cwd: ctx.engine_cwd(),
+                primary,
+                secondary: TurnFiles::default(),
+                stall_sec: ctx.stall_sec,
+                purpose: ctx.o.purpose.clone(),
+                kick_path: Some(ctx.kick_path.clone()),
+                on_running,
+                on_kill,
+                resume_note: ctx.resume_note(),
+                endpoint: ctx.engine_endpoint.clone(),
+                api_billing_accepted: ctx.engine_api_billing_accepted,
+                endpoint_from_roster: ctx.engine_endpoint_from_roster,
+                login_provider: ctx.engine_login_provider.clone(),
+            };
+            let mode = resolved_mode(&ctx.effective_mode, &ctx.parent_thread, &ctx.identity);
+            let turn = engine_turn(ctx, make_live_request_engine(ctx, mode), TurnKind::Primary);
+            let run = eng
+                .run_detailed(&turn)
+                .map_err(|e| format!("the mimo run could not be planned: {e:?}"))?;
+            Ok((run.outcome, mimo_detail(&run.turn)))
         }
         "claude" => {
             let eng = claude_engine(
@@ -7304,6 +7466,8 @@ fn turn_salvage(engine: &str, events_text: &str) -> super::secondary::Salvage {
         crate::engines::mcode::mcode_turn_salvage(events_text)
     } else if engine == "zcode" {
         crate::engines::zcode::zcode_turn_salvage(events_text)
+    } else if engine == "mimo" {
+        crate::engines::mimo::mimo_turn_salvage(events_text)
     } else {
         super::secondary::read_codex_salvage(events_text)
     }
@@ -7390,7 +7554,7 @@ pub(crate) fn identity_display(id: &ReviewerIdentity) -> String {
     // variable NAME. The http engine (C3's own) names its provider table's endpoint below.
     if matches!(
         id.engine.as_str(),
-        "agy" | "muse" | "claude" | "grok" | "kimi" | "vibe" | "mcode" | "zcode"
+        "agy" | "muse" | "claude" | "grok" | "kimi" | "vibe" | "mcode" | "zcode" | "mimo"
     ) {
         let launcher = id
             .provider_config
@@ -7826,7 +7990,7 @@ mod engine_tests {
     fn a_changed_bound_input_withholds_the_reply_of_every_live_tree_engine() {
         use super::tree::{bound_inputs_changed, bound_inputs_withhold};
         for engine in [
-            "agy", "muse", "grok", "claude", "kimi", "vibe", "mcode", "zcode", "codex",
+            "agy", "muse", "grok", "claude", "kimi", "vibe", "mcode", "zcode", "mimo", "codex",
         ] {
             assert!(bound_inputs_withhold(engine, false), "{engine}");
             assert!(!bound_inputs_withhold(engine, true), "{engine} isolated");

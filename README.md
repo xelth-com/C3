@@ -4,7 +4,7 @@
 the pinned v0.6.1 harnesses through the shim - see `docs/port/harness-shim.md` and
 `docs/port/rc5-verification-2026-10-09.md` when it exists; the changes in `CHANGELOG.md`).
 The full surface runs. The parity port (milestones 1–6) is in the binary —
-`c3 providers`, `c3 consult` (with the `codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode` and
+`c3 providers`, `c3 consult` (with the `codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo` and
 `http` engines),
 `c3 findings` (statuses and ratings), `c3 scoreboard`, `c3 hook`, `c3 telemetry`/`complain`/
 `forget-me`, the reviewer roster and the routed **panel** with detach/status/wait/prune/kick —
@@ -38,7 +38,8 @@ an API key, or a coding plan's Anthropic-compatible endpoint), Grok through the 
 CLI `grok` (a read-only reviewer on the SuperGrok subscription), Kimi through the Kimi Code
 CLI `kimi` (its turns run in a throwaway detached git worktree, since the CLI has no read-only
 flag), Mistral's Vibe CLI `vibe` (the Mistral Vibe Pro plan), MiniMax Code `mcode` (the MiniMax
-M Plan) and Z Code `zcode` (the Z.ai GLM Coding Plan). The bridge never creates, prints,
+M Plan), Z Code `zcode` (the Z.ai GLM Coding Plan) and Xiaomi MiMo Code `mimo` (the Xiaomi MiMo
+Token Plan, through the CLI's own sign-in). The bridge never creates, prints,
 stores or commits a key. C3 adds
 one API path for people who will not juggle subscriptions - OpenRouter (or any
 OpenAI-compatible endpoint) through a native `http` engine that reads its key from the
@@ -88,7 +89,7 @@ the repository root, the prompt on stdin. Replies are `handoffs/NN-claudecode-<s
 prefix `claude` stays the coordinator's default brief prefix: `--brief-prefix <slug>`, else
 `CODEX_CONSULT_BRIEF_PREFIX`, else `claude` - the coordinator's briefs are
 `handoffs/<NN>-<prefix>-<slug>.md`; a reply prefix (`codex`, `agy`, `muse`, `claudecode`, `grok`,
-`kimi`, `vibe`, `mcode`, `zcode`, `http`)
+`kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `http`)
 or a value that is not a lowercase slug is refused before anything starts, and the dry run prints
 `brief prefix:`). Launcher: `--engine-exe`,
 `CODEX_CONSULT_CLAUDE_EXE`, `claude.exe` / `claude.cmd` / `claude` on PATH, then
@@ -174,6 +175,47 @@ Replies are `handoffs/NN-grok-<slug>.*`. Models: `grok-4.7` (default), `grok-4.7
 - **Concurrency and conduct.** One subscription is one scheduling group (parallel 1). Grok Build
   advertises headless/CI use (x.ai/build), but its AUP bans "unauthorized" automated access, so run
   it only on the user's own signed-in subscription, at parallel 1, and never spoof identity.
+
+## The `mimo` engine (C3 reviewer, Xiaomi MiMo Code CLI)
+
+Xiaomi MiMo Code CLI (`mimo`) as a READ-ONLY reviewer on the Xiaomi MiMo Token Plan (reviewer use
+only; `c3 work` is out of scope). Spawned from the repository root, the prompt on stdin:
+`mimo --print-logs --log-level WARN run --format json --title c3-<consultation id>
+-m <provider>/<model> [--variant e] [-s <session>]`. Replies are `handoffs/NN-mimo-<slug>.*`.
+Models `mimo-v2.6-flash`, `mimo-v2.6-pro` (any id of the shape `mimo-v<major>.<minor>[-<suffix>]`
+passes; the built-in models take no effort levels, `--variant` is silently ignored).
+
+- **Auth `login` (the default).** The CLI's own sign-in: the USER runs `mimo providers login`,
+  c3 never handles a credential, and the child gets NO key variable at all. A signed-in run uses a
+  built-in Token Plan provider (`-m xiaomi-token-plan-<region>/<model>`): the roster entry's
+  `ext.c3.login_provider` (another id than `xiaomi-token-plan-<region>` only with `"api_billing":
+  "accepted"`), else the ONE Token Plan provider `mimo models` lists (no model request, no account
+  data; once per process) - several are refused before launch naming that key, none is an `auth`
+  failure with the sign-in step. The sign-in lives in the default data directory's `auth.json`
+  (`~/.local/share/mimocode`); a login turn runs in c3's own mimo home with EXACTLY that one file
+  shared - a file link made under c3's home lock only while the mimo process runs and removed
+  after it on every exit (a crashed run's leftover goes at the next start; `export` and
+  `session list` need no link), its content never read - and loads nothing else of the user's home
+  (private data/cache/config/state, the isolation switches below). If the file system refuses the
+  link (a hard link is same-volume only), the turn runs in the user's own mimo home with the same
+  permission and switches and says so in one `WARNING:` line and the reply header (that home's
+  global config is read; the session lands in its list). A missing sign-in fails in-stream 401
+  `Invalid API Key` (class `auth`) with the operator's sign-in step.
+- **Auth `endpoint` (explicit only).** `"auth": "endpoint"` + `endpoint {base_url, env_key}` in
+  the roster (or `--base-url` + `--key-env`): one provider `c3-mimo` in the inline config with
+  `apiKey: "{env:<NAME>}"` - the key is named, never written anywhere. There is no default
+  region.
+- **Billing guards.** The login route refuses the pay-as-you-go `xiaomi` provider (it bills the
+  account balance per token) unless the roster entry says `"ext": {"c3": {"api_billing":
+  "accepted"}}`; the endpoint route refuses any host that is not the Token Plan
+  (`token-plan-<region>.xiaomimimo.com`) without the same acceptance.
+- **Read-only.** Every turn runs in a throwaway git worktree under a deny-by-default
+  `MIMOCODE_PERMISSION` (read, glob, grep only - the write/edit/bash/web/task/skill/MCP tools are
+  not offered) and 16 `MIMOCODE_*` isolation switches (no project config, plugins, skills, Claude
+  Code imports, provider env keys, git or cron). Two mimo processes on one home collide on the
+  CLI's SQLite database, so mimo members are one scheduling group and a turn holds c3's home lock.
+  The event stream is `step_start`/`text`/`tool_use`/`step_finish`/`error` JSONL (in-run failures
+  exit 0 and are read from the stream; a resumed turn's empty stdout is covered by `mimo export`).
 
 ## Worker runs (`c3 work`, design `docs/work-mode.md`)
 

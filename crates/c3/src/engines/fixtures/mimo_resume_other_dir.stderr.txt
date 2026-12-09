@@ -1,0 +1,22 @@
+OwnershipError: Session execution is not owned by the current instance: ses_ffe5daa7f626affeDYlv8rBVtf
+ sessionID: "ses_ffe5daa7f626affeDYlv8rBVtf",
+  identity: {
+  directory: "C:\\work\\probe\\wt1",
+  workspaceID: undefined,
+},
+
+      at D_0 (B:/~BUN/root/chunk-hp3aessf.js:866:10803)
+      at run (node:async_hooks:62:22)
+      at PL (B:/~BUN/root/chunk-0k7cgy4d.js:239:1001)
+      at <anonymous> (B:/~BUN/root/chunk-5rpa4qw8.js:1260:14010)
+      at ~effect/Effect/evaluate (B:/~BUN/root/chunk-87b14a97.js:25:4492)
+      at runLoop (B:/~BUN/root/chunk-87b14a97.js:25:2045)
+      at evaluate (B:/~BUN/root/chunk-87b14a97.js:25:1435)
+      at <anonymous> (B:/~BUN/root/chunk-87b14a97.js:25:5589)
+      at a7 (B:/~BUN/root/chunk-87b14a97.js:25:37933)
+      at ~effect/Effect/evaluate (B:/~BUN/root/chunk-87b14a97.js:25:4492)
+      at runLoop (B:/~BUN/root/chunk-87b14a97.js:25:2045)
+      at evaluate (B:/~BUN/root/chunk-87b14a97.js:25:1435)
+      at runTasks (B:/~BUN/root/chunk-87b14a97.js:11:12674)
+      at afterScheduled (B:/~BUN/root/chunk-87b14a97.js:11:12561)
+

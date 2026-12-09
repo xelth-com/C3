@@ -1,0 +1,18 @@
+NotFoundError: NotFoundError
+   hostCode: undefined,
+ hostRetryClass: undefined,
+       data: {
+  message: "Session not found: ses_doesnotexist000000000000",
+},
+
+      at <anonymous> (B:/~BUN/root/chunk-hp3aessf.js:867:11599)
+      at ~effect/Effect/successCont (B:/~BUN/root/chunk-87b14a97.js:25:7738)
+      at runLoop (B:/~BUN/root/chunk-87b14a97.js:25:2045)
+      at evaluate (B:/~BUN/root/chunk-87b14a97.js:25:1435)
+      at <anonymous> (B:/~BUN/root/chunk-87b14a97.js:25:23492)
+      at <anonymous> (B:/~BUN/root/chunk-87b14a97.js:25:24113)
+      at <anonymous> (B:/~BUN/root/chunk-87b14a97.js:25:24220)
+      at <anonymous> (B:/~BUN/root/chunk-bxhmt28j.js:15:23320)
+      at <anonymous> (B:/~BUN/root/chunk-bxhmt28j.js:3:767)
+      at X0 (B:/~BUN/root/chunk-bxhmt28j.js:3:880)
+

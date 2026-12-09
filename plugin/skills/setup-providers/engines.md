@@ -1,6 +1,6 @@
 # Per-engine wiring for setup-providers
 
-Sections 4b-4e of the `setup-providers` skill, moved here unchanged so `SKILL.md` stays small.
+Sections 4b-4e of the `setup-providers` skill, moved here unchanged so `SKILL.md` stays small, and 4f (the `mimo` engine).
 Read the one section you are wiring; `SKILL.md` keeps the invariants, sections 1-4 and the final verify.
 
 ## 4b. Add an OpenRouter reviewer (the `http` engine)
@@ -200,3 +200,61 @@ routing Kimi through the `claude` engine against an Anthropic-compatible endpoin
 7. **Check:** a dry run: `c3 consult --task setup-check --prompt ping --dry-run --engine kimi
    --model kimi-code/k3` - its `preflight :` and `command :` lines. `/usage` / quota reads from
    `https://api.kimi.ai/coding/v1/usages` (the budget-routing module consumes it).
+
+## 4f. MiMo through the `mimo` engine (Xiaomi MiMo Code CLI)
+
+The `mimo` engine drives Xiaomi's MiMo Code CLI (`mimo run`) as a READ-ONLY reviewer on the
+user's Xiaomi MiMo Token Plan. Reviewer use only - `c3 work` (write mode) is out of scope.
+
+1. **Install** (ask the user): MiMo Code - the installer puts `mimo.exe` into
+   `%USERPROFILE%\.mimocode\bin` (`~/.mimocode/bin/mimo` elsewhere; the install one-liner is
+   `irm https://mimo.xiaomi.com/install.ps1 | iex` on Windows, `install.sh` on macOS/Linux;
+   `mimo upgrade` keeps it current). c3 finds it by itself (PATH names `mimo.exe`, `mimo.cmd`,
+   `mimo`, then that location); otherwise `--engine-exe <path>` or `CODEX_CONSULT_MIMO_EXE`.
+   Check: `mimo --version` (0.1.18 measured).
+2. **Sign in - the USER does it:** `mimo providers login -p xiaomi-token-plan-ams` in their own
+   terminal (the browser OAuth of the Xiaomi MiMo Platform; a Token Plan cluster stores under its
+   own provider id - `xiaomi-token-plan-cn` / `-ams` / `-sgp` - so the pay-as-you-go `xiaomi`
+   credential and the Token Plan one can coexist). You never handle a login, a token or a
+   credential, and never read `~/.local/share/mimocode/auth.json`. c3 checks the sign-in as a
+   LOCAL file (it exists - never its contents); `c3 providers` names the signed-in Token Plan
+   provider from `mimo models` (it lists `xiaomi-token-plan-<region>/<model>` only while the
+   CLI sees that sign-in; no model request, no account data - never `mimo providers whoami`,
+   which prints the user id).
+3. **The model - the USER decides:** required, `mimo-v2.6-flash` or `mimo-v2.6-pro` on the
+   Token Plan (any id of the shape `mimo-v<major>.<minor>[-<suffix>]` passes the guard; an
+   unknown one fails `Model not found`, class `capability`). The built-in models take no effort
+   levels - `--variant` is accepted and silently ignored.
+4. **Roster entry:** `{ "provider": "mimo", "engine": "mimo", "model": "mimo-v2.6-flash" }` -
+   `auth` is `login` by default (the CLI's own sign-in) or `endpoint` with an `endpoint` block
+   (below). The mimo members of one panel run one at a time (two mimo processes on one home
+   collide on the CLI's SQLite database - one scheduling group plus c3's home lock).
+5. **Billing guards (automatic).** `login` runs on the entry's
+   `"ext": {"c3": {"login_provider": "xiaomi-token-plan-<region>"}}`, else on the ONE Token Plan
+   provider `mimo models` lists (once per process; several are refused naming that key - set it;
+   none is an `auth` failure with the sign-in step). The pay-as-you-go `xiaomi` provider bills
+   the account balance per token: a `login_provider` off the Token Plan is REFUSED unless the
+   entry also says `"api_billing": "accepted"` in `ext.c3`. A
+   login child gets NO key variable at all (`XIAOMI_API_KEY`/`MIMO_API_KEY` would switch the CLI
+   to per-token billing). `endpoint` (explicit only) takes the Token Plan host
+   (`token-plan-<region>.xiaomimimo.com`) or the same acceptance:
+   `{ "provider": "mimo-tp", "engine": "mimo", "model": "mimo-v2.6-pro", "auth": "endpoint",
+   "endpoint": { "base_url": "https://token-plan-ams.xiaomimimo.com/v1", "env_key": "MIMO_API_KEY" } }`
+   - `env_key` is the NAME of the variable the USER sets; the key is named, never written.
+6. **Isolation (automatic).** Every turn runs in a throwaway git worktree with a deny-by-default
+   permission (read, glob, grep only) and the isolation switches (no project config, plugins,
+   skills, Claude Code imports, provider env keys, git or cron). A login turn runs in c3's own
+   mimo home with EXACTLY the sign-in shared (the `auth.json` file link, made under c3's home lock
+   only while a mimo process runs and removed after it; content never read) - nothing else of the
+   user's home loads, and the user's session database is never touched. Only when the link
+   cannot be made (the codex home on another volume than the sign-in) does a turn run in the
+   user's own mimo home - same permission and switches, one `WARNING:` line and a note in the
+   reply header (that home's global config is read; the session lands in its list).
+7. **Check:** `c3 providers` shows the mimo row `engine mimo` with `ok: signed in (Token Plan
+   provider ...)`. Then a dry run: `c3 consult --task setup-check --prompt ping --dry-run --engine
+   mimo --model mimo-v2.6-flash` - its `preflight :`, `child env :` and `command :` lines (`-m
+   xiaomi-token-plan-<region>/mimo-v2.6-flash`: a dry run starts nothing, so the provider shows
+   as its shape unless the entry names `login_provider`).
+8. **Quota:** the CLI shows none - no command, status line or local file reports the plan's
+   remaining allowance, so c3's QUOTA column stays `-`. A spent plan answers 402/429 from the
+   endpoint (class `quota`).

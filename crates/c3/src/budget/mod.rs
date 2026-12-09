@@ -1841,11 +1841,14 @@ fn fetch_allowed_from(machine_reads: bool, in_child: bool) -> bool {
 
 /// (0.2.16, F06-1) A vendor quota URL as this run sends it: in test mode only,
 /// `CODEX_CONSULT_TEST_BUDGET_BASE` (`http://127.0.0.1:<port>`, a test's loopback stub) replaces its
-/// scheme and host and keeps the path. Never honoured outside test mode.
+/// scheme and host and keeps the path. Never honoured outside test mode, and (0.2.17, F08-2) only
+/// for a plain-http base on a loopback IP literal - the roster's rule for test base URLs
+/// ([`c3_core::roster_ext::is_http_loopback_base`]); any other base keeps the vendor URL, so the
+/// bearer token never leaves for another host.
 fn vendor_url(url: &str) -> String {
     let Some(base) = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_BUDGET_BASE")
         .map(|b| b.trim().trim_end_matches('/').to_string())
-        .filter(|b| !b.is_empty())
+        .filter(|b| c3_core::roster_ext::is_http_loopback_base(b))
     else {
         return url.to_string();
     };

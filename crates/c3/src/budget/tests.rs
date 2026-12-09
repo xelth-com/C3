@@ -1715,4 +1715,21 @@ fn a_test_base_replaces_the_vendor_host_and_keeps_the_path() {
         vendor_url(url),
         "http://127.0.0.1:4711/api/monitor/usage/quota/limit"
     );
+    // (0.2.17, F08-2) a base that is not plain http on a loopback IP literal is refused: the vendor
+    // URL is kept (the name `localhost`, https, another address, another host)
+    for refused in [
+        "http://localhost:4711",
+        "https://127.0.0.1:4711",
+        "http://10.0.0.5:4711",
+        "http://listener.example:80",
+    ] {
+        let _r = c3_core::test_hooks::set_thread_hook("CODEX_CONSULT_TEST_BUDGET_BASE", refused);
+        assert_eq!(vendor_url(url), url, "{refused}");
+    }
+    let _v6 =
+        c3_core::test_hooks::set_thread_hook("CODEX_CONSULT_TEST_BUDGET_BASE", "http://[::1]:9");
+    assert_eq!(
+        vendor_url(url),
+        "http://[::1]:9/api/monitor/usage/quota/limit"
+    );
 }

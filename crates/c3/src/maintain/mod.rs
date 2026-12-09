@@ -697,7 +697,7 @@ fn pass_inner(env: &dyn Env, dir: &Path, opts: &PassOpts, now: DateTime<Utc>) ->
             // not installed → skipped silently
             continue;
         };
-        let installed = engine::installed_version(env, &launcher);
+        let installed = engine::installed_version_of(env, name, &launcher);
         let installed_text = installed
             .as_ref()
             .map(|v| v.text().to_string())

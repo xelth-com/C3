@@ -123,8 +123,18 @@ pub struct RosterEntry {
     /// plugin (ext is an object).
     pub reserve_percent: i64,
     /// (0.6.0, wave 29b E1) The claude entry's endpoint (auth `endpoint` only; its `plan` is the
-    /// entry's).
+    /// entry's). (C3) A mimo entry's endpoint too (auth `endpoint` only, required there).
     pub endpoint: Option<crate::claude::ClaudeEndpoint>,
+    /// (C3) `ext.c3.api_billing: "accepted"` - a mimo entry whose route is not the Xiaomi MiMo
+    /// Token Plan may bill per token: an endpoint off the plan host, or the CLI's sign-in to the
+    /// pay-as-you-go provider (the http engine's field of the same name, here on a roster entry;
+    /// [`crate::mimo::billing_problem`], [`crate::mimo::login_billing_problem`]). `false` when the
+    /// entry names none. Only a mimo entry takes it.
+    pub api_billing_accepted: bool,
+    /// (C3) `ext.c3.login_provider` - the mimo CLI provider id a login-mode entry's turns use
+    /// (`xiaomi-token-plan-<region>`; another id only with `api_billing: "accepted"`,
+    /// [`crate::mimo::login_provider_problem`]). `""` = discovered from the CLI at run time.
+    pub login_provider: String,
     /// (C3-only, `ext.c3.inactive`) The operator marked this entry's plan or provider label
     /// inactive: it stays fully preconfigured but is invisible to selection, scheduling, probing
     /// and listing. Computed after the entries are built (an item names `plan` OR `provider`), so
@@ -644,6 +654,8 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
             let mut unrestricted = false;
             let mut on_request = false;
             let mut reserve_percent: i64 = 0;
+            let mut api_billing_accepted = false;
+            let mut login_provider = String::new();
             if let Some(xv) = iobj.get("ext") {
                 if !xv.is_object() {
                     why = format!("{at}: ext must be an object (the extension point of other implementations; got {})", compact(xv));
@@ -734,6 +746,30 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                             }
                             _ => {
                                 why = format!("{at}: ext.c3.reset_hint must be \"monthly:<DD>T<HH:MM><offset>\", \"weekly:<Mon..Sun>T<HH:MM><offset>\" or \"daily:<HH:MM><offset>\" (got {})", compact(rh));
+                                break;
+                            }
+                        }
+                    }
+                    // (C3) ext.c3.api_billing: a mimo entry off the Token Plan accepts per-token
+                    // billing (only "accepted"; checked against the engine below)
+                    if let Some(av) = c3x.get("api_billing") {
+                        match av.as_str() {
+                            Some("accepted") => api_billing_accepted = true,
+                            _ => {
+                                why = format!("{at}: ext.c3.api_billing may only be \"accepted\" (it accepts per-token billing on an endpoint that is not the lab's subscription plan; omit it otherwise; got {})", compact(av));
+                                break;
+                            }
+                        }
+                    }
+                    // (C3) ext.c3.login_provider: the mimo CLI provider of a login entry (shape and
+                    // engine checked below, once the engine and the billing acceptance are known)
+                    if let Some(lv) = c3x.get("login_provider") {
+                        match lv.as_str() {
+                            Some(v) if !v.trim().is_empty() => {
+                                login_provider = v.trim().to_string()
+                            }
+                            _ => {
+                                why = format!("{at}: ext.c3.login_provider must be a mimo provider id such as \"xiaomi-token-plan-<region>\" (got {})", compact(lv));
                                 break;
                             }
                         }
@@ -864,6 +900,19 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                             break;
                         }
                     }
+                } else if iobj.get("engine").and_then(|v| v.as_str()) == Some("mimo") {
+                    // (C3) mimo: "login" (the mimo CLI's own sign-in, the default) or "endpoint"
+                    // (the entry's endpoint and key variable) - the claude engine's convention
+                    match av.as_str() {
+                        Some(a) if crate::mimo::AUTH_MODES.contains(&a) => auth = a.to_string(),
+                        _ => {
+                            why = format!(
+                                "{at}: auth of engine mimo must be \"login\" (the mimo CLI's own sign-in, the default) or \"endpoint\" (an endpoint named by the entry's \"endpoint\") (got {})",
+                                compact(av)
+                            );
+                            break;
+                        }
+                    }
                 } else {
                     if av.as_str() != Some("none") {
                         why = format!("{at}: auth may only be \"none\" (an endpoint that needs no credential; omit it otherwise)");
@@ -934,7 +983,7 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                         why = format!("{at}: codex_config does not apply to engine {engine} (it configures codex exec)");
                         break;
                     }
-                    if iobj.contains_key("auth") && engine != "claude" {
+                    if iobj.contains_key("auth") && engine != "claude" && engine != "mimo" {
                         why = format!("{at}: auth does not apply to engine {engine} (the {engine} CLI keeps its own sign-in)");
                         break;
                     }
@@ -952,10 +1001,16 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                         break;
                     }
                 }
-                if iobj.contains_key("endpoint") && !(engine == "claude" && auth == "endpoint") {
+                // (C3) a mimo entry: auth defaults to login (the CLI's own sign-in)
+                if engine == "mimo" && auth.is_empty() {
+                    auth = "login".into();
+                }
+                if iobj.contains_key("endpoint")
+                    && !((engine == "claude" || engine == "mimo") && auth == "endpoint")
+                {
                     why = format!(
-                        "{at}: endpoint applies only to engine claude with auth \"endpoint\" (this entry: engine {engine}{})",
-                        if engine == "claude" {
+                        "{at}: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine {engine}{})",
+                        if engine == "claude" || engine == "mimo" {
                             format!(", auth {auth}")
                         } else {
                             String::new()
@@ -974,6 +1029,49 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                             why = format!("{at}: {e}");
                             break;
                         }
+                    }
+                }
+                // (C3) a mimo entry: a MiMo model id; auth endpoint: the endpoint REQUIRED - the base
+                // URL and the NAME of the variable that holds the key (the same rules as claude's;
+                // never a default region). `timeout_ms` is claude's API_TIMEOUT_MS: refused here.
+                if engine == "mimo" {
+                    let mp = crate::mimo::model_problem(&model);
+                    if !mp.is_empty() {
+                        why = format!("{at}: the mimo model {mp}");
+                        break;
+                    }
+                }
+                if engine == "mimo" && auth == "endpoint" {
+                    let Some(ev) = iobj.get("endpoint") else {
+                        why = format!("{at}: auth \"endpoint\" of engine mimo needs an \"endpoint\" object {{\"base_url\": \"https://token-plan-<region>.xiaomimimo.com/v1\", \"env_key\": \"<VARIABLE NAME>\"}} - the Xiaomi MiMo endpoint and the variable that holds its key (there is no default; without auth the entry uses the mimo CLI's own sign-in)");
+                        break;
+                    };
+                    if ev.get("timeout_ms").is_some() {
+                        why = format!("{at}: endpoint.timeout_ms applies only to engine claude (API_TIMEOUT_MS); a mimo endpoint takes base_url and env_key");
+                        break;
+                    }
+                    match crate::claude::endpoint_from_value(ev, &plan) {
+                        Ok(ep) => entry_endpoint = Some(ep),
+                        Err(e) => {
+                            why = format!("{at}: {e}");
+                            break;
+                        }
+                    }
+                }
+                if api_billing_accepted && engine != "mimo" {
+                    why = format!("{at}: ext.c3.api_billing applies only to engine mimo (this entry: engine {engine}; an http reviewer takes it in ext.c3.reviewers)");
+                    break;
+                }
+                if !login_provider.is_empty() {
+                    if !(engine == "mimo" && auth == "login") {
+                        why = format!("{at}: ext.c3.login_provider applies only to engine mimo with auth \"login\" (this entry: engine {engine}{})", if engine == "mimo" { format!(", auth {auth}") } else { String::new() });
+                        break;
+                    }
+                    let lp =
+                        crate::mimo::login_provider_problem(&login_provider, api_billing_accepted);
+                    if !lp.is_empty() {
+                        why = format!("{at}: ext.c3.login_provider {lp}");
+                        break;
                     }
                 }
             }
@@ -1024,6 +1122,8 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                 on_request,
                 reserve_percent,
                 endpoint: entry_endpoint,
+                api_billing_accepted,
+                login_provider,
                 inactive: unknown_engine,
                 unknown_engine,
             });
@@ -1604,11 +1704,11 @@ mod tests {
         // endpoint is the claude engine's (auth "endpoint", wave 4): refused on every engine C3 runs
         assert_eq!(
             why(r##"{"roster_version":1,"reviewers":[{"provider":"ZAI","endpoint":{"base_url":"https://api.z.ai/api/anthropic","env_key":"K"},"plan":"zai"}]}"##),
-            "entry 1: endpoint applies only to engine claude with auth \"endpoint\" (this entry: engine codex)"
+            "entry 1: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine codex)"
         );
         assert_eq!(
             why(r##"{"roster_version":1,"reviewers":[{"provider":"gemini","engine":"agy","model":"gemini-3-pro","endpoint":{}}]}"##),
-            "entry 1: endpoint applies only to engine claude with auth \"endpoint\" (this entry: engine agy)"
+            "entry 1: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine agy)"
         );
     }
 
@@ -1745,7 +1845,7 @@ mod tests {
             (r##"{"roster_version":1,"reviewers":[{"provider":"g","engine":"agy","model":"gemini-3.8-flash-high","auth":"api-key"}]}"##, "entry 1: auth may only be \"none\" (an endpoint that needs no credential; omit it otherwise)"),
             (r##"{"roster_version":1,"reviewers":[{"provider":"openai","model":"gpt-5.1[1m]"}]}"##, "roster entry #1: model must not contain '['"),
             (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"glm-5.3","auth":"endpoint"}]}"##, "entry 1: auth \"endpoint\" needs an \"endpoint\" object {\"base_url\": \"https://...\", \"env_key\": \"<VARIABLE NAME>\"} - the Anthropic-compatible endpoint and the variable that holds its token"),
-            (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"sonnet","auth":"api-key","endpoint":{"base_url":"https://a.example/v","env_key":"ABC"}}]}"##, "entry 1: endpoint applies only to engine claude with auth \"endpoint\" (this entry: engine claude, auth api-key)"),
+            (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"sonnet","auth":"api-key","endpoint":{"base_url":"https://a.example/v","env_key":"ABC"}}]}"##, "entry 1: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine claude, auth api-key)"),
             (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"FABLE","auth":"endpoint","endpoint":{"base_url":"https://a.example/v","env_key":"ABC"}}]}"##, "entry 1: the claude model 'FABLE' is an Anthropic model id, which the endpoint route cannot carry"),
             (r##"{"roster_version":1,"reviewers":[{"provider":"x","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://user:SECRETPW@api.z.ai/x","env_key":"ABC"}}]}"##, "entry 1: endpoint.base_url must be an absolute https URL without credentials, query or fragment"),
             (r##"{"roster_version":1,"reviewers":[{"provider":"ZAI","model":"glm-5.3","plan":"zai"},{"provider":"ZAI","engine":"claude","model":"glm-5.3","auth":"endpoint","endpoint":{"base_url":"https://api.z.ai/api/anthropic","env_key":"ABC"},"plan":"zai"}]}"##, "entries 1 and 2 use the provider label 'ZAI' with two engines (codex, claude); a label names one engine"),
@@ -1777,6 +1877,120 @@ mod tests {
         );
     }
 
+    // (C3) a mimo entry: the endpoint is required (no default region), validated like claude's
+    // (https, the variable NAME), never with timeout_ms; a MiMo model id; ext.c3.api_billing only
+    // "accepted" and only on a mimo entry. No refusal echoes the base URL or the key name's value.
+    #[test]
+    fn a_mimo_entry_is_login_by_default_or_names_its_endpoint() {
+        let r = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","plan":"mimo","auth":"endpoint","endpoint":{"base_url":"https://token-plan-ams.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"}}]}"##,
+        );
+        let e = &r.entries[0];
+        assert_eq!(e.engine, "mimo");
+        let ep = e.endpoint.as_ref().unwrap();
+        assert_eq!(ep.host_name, "token-plan-ams.xiaomimimo.com");
+        assert_eq!(ep.env_key, "MIMO_API_KEY");
+        assert_eq!(ep.plan, "mimo");
+        assert!(!e.api_billing_accepted);
+        let api = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"mimo-api","engine":"mimo","model":"mimo-v3.0-max","auth":"endpoint","endpoint":{"base_url":"https://api.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"},"ext":{"c3":{"api_billing":"accepted"}}}]}"##,
+        );
+        assert!(api.entries[0].api_billing_accepted);
+        assert_eq!(r.entries[0].auth, "endpoint");
+        // no auth: the mimo CLI's own sign-in, no endpoint (a login entry may accept the
+        // pay-as-you-go sign-in route too)
+        let login = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","ext":{"c3":{"api_billing":"accepted"}}}]}"##,
+        );
+        assert_eq!(login.entries[0].auth, "login");
+        assert!(login.entries[0].endpoint.is_none());
+        assert!(login.entries[0].api_billing_accepted);
+        let named = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-flash","auth":"login"}]}"##,
+        );
+        assert_eq!(named.entries[0].auth, "login");
+        assert_eq!(named.entries[0].login_provider, "");
+        // (C3) the login provider of an entry: a Token Plan id, or another only with api_billing
+        let lp = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","ext":{"c3":{"login_provider":"xiaomi-token-plan-sgp"}}}]}"##,
+        );
+        assert_eq!(lp.entries[0].login_provider, "xiaomi-token-plan-sgp");
+        let payg = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","ext":{"c3":{"login_provider":"xiaomi","api_billing":"accepted"}}}]}"##,
+        );
+        assert_eq!(payg.entries[0].login_provider, "xiaomi");
+        let cases = [
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","ext":{"c3":{"login_provider":"xiaomi"}}}]}"##,
+                "entry 1: ext.c3.login_provider `xiaomi` is not a Xiaomi MiMo Token Plan provider",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","ext":{"c3":{"login_provider":"Xiaomi Token Plan"}}}]}"##,
+                "entry 1: ext.c3.login_provider must be a mimo provider id",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","ext":{"c3":{"login_provider":5}}}]}"##,
+                "entry 1: ext.c3.login_provider must be a mimo provider id",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{"base_url":"https://token-plan-ams.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"},"ext":{"c3":{"login_provider":"xiaomi-token-plan-ams"}}}]}"##,
+                "entry 1: ext.c3.login_provider applies only to engine mimo with auth \"login\" (this entry: engine mimo, auth endpoint)",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"ZAI","model":"glm-5.3","ext":{"c3":{"login_provider":"xiaomi-token-plan-ams"}}}]}"##,
+                "entry 1: ext.c3.login_provider applies only to engine mimo with auth \"login\" (this entry: engine codex)",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint"}]}"##,
+                "entry 1: auth \"endpoint\" of engine mimo needs an \"endpoint\" object",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","endpoint":{"base_url":"https://token-plan-ams.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"}}]}"##,
+                "entry 1: endpoint applies only to engine claude or mimo with auth \"endpoint\" (this entry: engine mimo, auth login)",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"subscription"}]}"##,
+                "entry 1: auth of engine mimo must be \"login\"",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"gpt-5.1"}]}"##,
+                "entry 1: the mimo model 'gpt-5.1' is not a MiMo model id",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{"base_url":"http://token-plan-ams.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"}}]}"##,
+                "entry 1: endpoint.base_url must be an absolute https URL",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{"base_url":"https://token-plan-ams.xiaomimimo.com/v1","env_key":"tp-SECRETKEY123"}}]}"##,
+                "entry 1: endpoint.env_key must be the NAME of the environment variable",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{"base_url":"https://token-plan-ams.xiaomimimo.com/v1","env_key":"MIMO_API_KEY","timeout_ms":600000}}]}"##,
+                "entry 1: endpoint.timeout_ms applies only to engine claude",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"gpt-5.1","auth":"endpoint","endpoint":{"base_url":"https://token-plan-ams.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"}}]}"##,
+                "entry 1: the mimo model 'gpt-5.1' is not a MiMo model id",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{"base_url":"https://api.xiaomimimo.com/v1","env_key":"MIMO_API_KEY"},"ext":{"c3":{"api_billing":"yes"}}}]}"##,
+                "entry 1: ext.c3.api_billing may only be \"accepted\"",
+            ),
+            (
+                r##"{"roster_version":1,"reviewers":[{"provider":"ZAI","model":"glm-5.3","ext":{"c3":{"api_billing":"accepted"}}}]}"##,
+                "entry 1: ext.c3.api_billing applies only to engine mimo (this entry: engine codex",
+            ),
+        ];
+        for (json, want) in cases {
+            let w = why(json);
+            assert!(w.contains(want), "{json}\n{w}");
+            assert!(
+                !w.contains("SECRETKEY") && !w.contains("token-plan-ams") && !w.contains("http://"),
+                "{w}"
+            );
+        }
+    }
+
     #[test]
     fn a_non_string_engine_still_refuses() {
         let w = why(
@@ -1784,7 +1998,7 @@ mod tests {
         );
         assert!(
             w.contains(
-                "entry 1: engine must be one of: codex, agy, muse, claude, grok, kimi, vibe, mcode, zcode (got 5)"
+                "entry 1: engine must be one of: codex, agy, muse, claude, grok, kimi, vibe, mcode, zcode, mimo (got 5)"
             ),
             "{w}"
         );

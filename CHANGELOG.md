@@ -7,6 +7,21 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [0.2.17] - 2026-12-09
+
+### Added
+
+- **The `mimo` reviewer engine (Xiaomi MiMo Code CLI).** `--engine mimo` / `"engine": "mimo"` runs one `mimo run --format json` turn per consultation in a throwaway worktree, read-only by a deny-by-default `MIMOCODE_PERMISSION` (read, glob, grep) and 16 `MIMOCODE_*` isolation switches, on the Xiaomi MiMo Token Plan. Auth `login` (the default) uses the CLI's own sign-in: the child gets no key variable, and the turn runs in C3's private mimo home (`<codex home>/c3/mimo-home`) with exactly the sign-in file shared through a file link that exists only while the mimo process runs under the home lock (removed on every exit; a crashed run's leftover is removed at the next start or sign-in check; `mimo export` and `session list` run without it). The provider is the entry's new `ext.c3.login_provider` (`xiaomi-token-plan-<region>`; another id only with `"api_billing": "accepted"`), else the one Token Plan provider `mimo models` lists (no model request, no account data; once per process, and listed again after a login turn failed `auth`, so a long-lived MCP server sees a new sign-in); several are refused before launch naming that key, none fails `auth` with the sign-in step. When the link cannot be made (a hard link is same-volume only), the turn runs in the operator's own mimo home with the same permission and switches and says so in one `WARNING:` line and the reply header. A reading child (a reviewer or worker child, or a throwaway reviewer worktree) and `--no-network` start no mimo process and make no sign-in link: no `mimo models`, no `mimo --version`, no sign-in check - the providers row and the preflight say "not checked". Auth `endpoint` (explicit: `"auth": "endpoint"` with `endpoint {base_url, env_key}`, or `--base-url` + `--key-env`) names the key variable in the inline config, never its value; both routes keep the per-token billing guard.
+
+### Fixed
+
+- **A reading child's dry run starts no `--version` probe; the test quota base is loopback-only (F08-1, F08-2).** Inside a reviewer or worker child (or a throwaway reviewer worktree) `c3 consult --dry-run` no longer starts `codex --version` or a CLI engine's harness `--version` (the mimo one included); the harness is recorded as `<engine> (version unknown)`. `CODEX_CONSULT_TEST_BUDGET_BASE` (test mode only) replaces a vendor quota host only with a plain-http base whose host is a loopback IP literal (`127.x.x.x` or `[::1]`, never the name `localhost`) - the rule roster test base URLs already follow - so a quota read's bearer token cannot go to another host; any other base keeps the vendor URL.
+
+### Known limits
+
+- A token the mimo CLI refreshes during a turn by replacing `auth.json` would land in C3's private home and be removed with the link (unmeasured; the operator's file keeps the previous token).
+- The fallback turn (the sign-in could not be linked) reads the operator's global mimo configuration and lists its session in the operator's session list. The fallback is the operator's own home, not a second private home on the sign-in's volume - a decision: the visible fallback stays.
+
 ## [0.2.16] - 2026-12-09
 
 ### Fixed

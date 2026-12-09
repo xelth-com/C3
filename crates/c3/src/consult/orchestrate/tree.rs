@@ -38,6 +38,10 @@ pub(super) fn engine_tree_note(engine: &str) -> String {
             "zcode ran in a throwaway worktree with --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill"
                 .to_string()
         }
+        "mimo" => {
+            "mimo ran in a throwaway worktree with a deny-by-default MIMOCODE_PERMISSION (read, glob and grep only; .env files denied) and MIMOCODE_DISABLE_GIT=1"
+                .to_string()
+        }
         other => format!("{other}'s sandbox does not block writes"),
     }
 }

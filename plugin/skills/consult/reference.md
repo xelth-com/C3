@@ -75,7 +75,7 @@ entry; a refusal exits non-zero with a `c3: <message>` line and writes nothing.
 
 ## Engines (`--engine`)
 
-The per-engine contracts (`codex`, `agy`, `muse`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `http`) are in
+The per-engine contracts (`codex`, `agy`, `muse`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `http`) are in
 `engines.md` next to this file: read it before using or wiring a non-codex engine.
 
 ## The panel
