@@ -758,6 +758,34 @@ its one-line report.
   `C3_MAINTAIN_SMOKE_<ENGINE>=provider::model` names the smoke reviewer of an engine. State lives
   in `<codex home>/c3/maintain/`.
 
+### The ranking table (acceptor draws)
+
+When the roster marks entries `"acceptor": true`, the bare default and a panel on a standing purpose
+(`acceptance`, `core-contract`) draw among the acceptors with `weight = rank factor x budget
+multiplier`. The rank factor comes from the Arena coding (webdev) board, and that weight is the only
+thing the table is used for: it never seats, holds or refuses a reviewer.
+
+- **The download.** For a roster that marks an active acceptor (nothing is requested otherwise),
+  inside the weekly pass or with `c3 maintain --models`, C3 reads the board's
+  `overall` rows from the Hugging Face datasets server
+  (`https://datasets-server.huggingface.co/rows?dataset=lmarena-ai/leaderboard-dataset&config=webdev&split=latest`,
+  100 rows per page) with the same keyless GET as the public catalogs: no cookie, no token, no
+  Authorization, the generic `c3/<version>` User-Agent. The answer is untrusted: at most 40 pages
+  of at most 2 MB each, a row only with a clean name (at most 120 characters, no control
+  characters) and a rating between 300 and 4000, only the latest publish date, and at least 20 such
+  rows; anything else leaves the previous table as it was. A dry run fetches nothing.
+- **The file.** `<codex home>/c3/maintain/arena.json`, written atomically. A table older than 35
+  days, or no table, means equal ranks for every acceptor (the draw line says why). `c3 maintain`
+  prints which table is in use (`ranking table: Arena coding board of <date>, fetched <date>, <n>
+  rows`), and `c3 router explain --purpose acceptance` prints each acceptor's rank, matched row,
+  budget multiplier and weight.
+- **The switch (default ON).** `C3_MODEL_RANKING=off` turns the download off and the table is not
+  read either: every acceptor ranks equal (`switched off`). `C3_MAINTAIN_MODELS=off` and
+  `C3_MODEL_WEB=off` / `"model_web": false` stop the download as they stop the catalogs.
+
+Ranking data: Arena leaderboard dataset (lmarena-ai/leaderboard-dataset on Hugging Face) by Arena,
+licensed CC BY 4.0.
+
 ## The project folder `.c3/`
 
 Each repository C3 works in has one folder of C3's own: a lowercase `.c3/` at the repository root,

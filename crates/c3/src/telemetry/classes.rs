@@ -188,6 +188,23 @@ pub(crate) static VENDORS: [Vendor; 12] = [
             "gemini-3.8-flash-low",
             "gemini-3.1-pro-high",
             "gemini-3.1-pro-low",
+            // (0.2.19) the Gemini 4 family at each reasoning level agy offers
+            "gemini-4-neon-low",
+            "gemini-4-neon-medium",
+            "gemini-4-neon-high",
+            "gemini-4-neon-xhigh",
+            "gemini-4-carbon-low",
+            "gemini-4-carbon-medium",
+            "gemini-4-carbon-high",
+            "gemini-4-carbon-xhigh",
+            "gemini-4-hydrogen-low",
+            "gemini-4-hydrogen-medium",
+            "gemini-4-hydrogen-high",
+            "gemini-4-hydrogen-xhigh",
+            "gemini-4-argon-low",
+            "gemini-4-argon-medium",
+            "gemini-4-argon-high",
+            "gemini-4-argon-xhigh",
         ],
     },
     Vendor {
@@ -387,6 +404,16 @@ pub(crate) fn model_token_with(
     {
         return m.to_string();
     }
+    // (0.2.19) the google class: agy spells a model with its reasoning level (`gemini-5-foo-high`)
+    // while a catalog publishes the base (`gemini-5-foo`) - ONE trailing level is stripped, and an
+    // id whose base is published for this class is sent as the roster spells it, level included
+    if v.class == "google" && crate::maintain::version::valid_model_id(m) {
+        if let Some(base) = strip_reasoning_level(m) {
+            if published.contains(&(v.class.to_string(), base.to_string())) {
+                return m.to_string();
+            }
+        }
+    }
     // (0.2.5 D5) a Claude id spelled with dots (OpenRouter's `claude-opus-4.7`) is the claude
     // engine's dash id: sent as the table spells it, or as published - never in a third spelling
     if v.class == "anthropic" {
@@ -400,6 +427,15 @@ pub(crate) fn model_token_with(
         }
     }
     "other".to_string()
+}
+
+/// The base of a model id that ends with ONE reasoning level (`-low`, `-medium`, `-high`,
+/// `-xhigh`); `None` without one (or with nothing before it).
+fn strip_reasoning_level(m: &str) -> Option<&str> {
+    ["-xhigh", "-medium", "-high", "-low"]
+        .iter()
+        .find_map(|level| m.strip_suffix(level))
+        .filter(|base| !base.is_empty())
 }
 
 /// `Get-TelemetryVendor` on a reviewer-shaped record: the class of `provider_config.base_url`'s
@@ -1350,6 +1386,90 @@ mod tests {
         .unwrap();
         let p = published_from(&read_private, &trusted_sources(Some(&cfg)));
         assert_eq!(model_token_with(zai, "glm-9-cfg", &p), "other");
+    }
+
+    /// (0.2.19) The Gemini 4 family is in the google closed list at each reasoning level, and a
+    /// google id outside the list is sent as itself when its base (ONE trailing level stripped) is
+    /// published for the google class. Anything else stays `other`; no other class strips a level.
+    #[test]
+    fn gemini_ids_with_a_reasoning_level_are_named() {
+        use crate::maintain::models::{published_from, ModelsState};
+        use crate::maintain::web::trusted_sources;
+        let google = vendor_of_class("google");
+        let none = published_from(&ModelsState::default(), &trusted_sources(None));
+        for name in ["neon", "carbon", "hydrogen", "argon"] {
+            for level in ["low", "medium", "high", "xhigh"] {
+                let id = format!("gemini-4-{name}-{level}");
+                assert_eq!(model_token_with(google, &id, &none), id);
+                assert_eq!(
+                    model_token_with(google, &id.to_uppercase(), &none),
+                    id,
+                    "the table's spelling"
+                );
+            }
+        }
+        // the built-in catalog publishes gemini-5-foo for google, glm-9 for zai, a private-looking
+        // base for nobody
+        let state: ModelsState = serde_json::from_str(
+            r#"{"sources":[
+                {"source":"web:https://openrouter.ai:443/api/v1/models","url":"https://openrouter.ai:443/api/v1/models","public":true,"ids":["google/gemini-5-foo","z-ai/glm-9"]}
+            ]}"#,
+        )
+        .unwrap();
+        let published = published_from(&state, &trusted_sources(None));
+        for level in ["low", "medium", "high", "xhigh"] {
+            let id = format!("gemini-5-foo-{level}");
+            assert_eq!(model_token_with(google, &id, &published), id);
+        }
+        assert_eq!(
+            model_token_with(google, "gemini-5-foo", &published),
+            "gemini-5-foo"
+        );
+        // without the published base, or with an unlisted base, or another suffix -> other
+        assert_eq!(
+            model_token_with(google, "gemini-5-foo-high", &none),
+            "other"
+        );
+        assert_eq!(
+            model_token_with(google, "my-private-model-high", &published),
+            "other"
+        );
+        assert_eq!(
+            model_token_with(google, "gemini-4-neon-ultra", &published),
+            "other"
+        );
+        assert_eq!(
+            model_token_with(google, "gemini-4-neon", &published),
+            "other"
+        );
+        // ONE level only: a doubled level's base is gemini-5-foo-high, which nobody publishes
+        assert_eq!(
+            model_token_with(google, "gemini-5-foo-high-high", &published),
+            "other"
+        );
+        // the other classes are untouched: no level is stripped for them
+        let zai = vendor_of_class("zai");
+        assert_eq!(model_token_with(zai, "glm-9", &published), "glm-9");
+        assert_eq!(model_token_with(zai, "glm-9-high", &published), "other");
+        assert_eq!(
+            model_token_with(vendor_of_class("meta"), "gemini-5-foo-high", &published),
+            "other"
+        );
+        // OpenRouter judges a model part by its slug's class, as for the closed list: the google
+        // slug follows the google rule, the others strip nothing
+        let openrouter = vendor_of_class("openrouter");
+        assert_eq!(
+            model_token_with(openrouter, "google/gemini-5-foo-high", &published),
+            "google/gemini-5-foo-high"
+        );
+        assert_eq!(
+            model_token_with(openrouter, "google/gemini-4-neon-xhigh", &none),
+            "google/gemini-4-neon-xhigh"
+        );
+        assert_eq!(
+            model_token_with(openrouter, "z-ai/glm-9-high", &published),
+            "other"
+        );
     }
 
     /// (0.2.5 D3) A new Claude id is known to telemetry without a release: the built-in catalog

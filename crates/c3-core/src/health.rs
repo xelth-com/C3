@@ -824,6 +824,41 @@ fn iso_reset(
     from_wall_clock(wall, reference, zone)
 }
 
+/// (0.2.19) How far ahead a yearless reset date ([`month_day_utc_reset`]) may lie and still be
+/// read: a monthly plan's reset, with a margin.
+pub const MONTH_DAY_RESET_MAX_DAYS: i64 = 62;
+
+/// Form 2b (0.2.19), a month-day date without a year and a UTC time, the Alibaba Token Plan's
+/// wording ("The quota will reset at 12-26 16:00:00 UTC."): the first such instant at or after the
+/// reference (this year's, else next year's), read only when it lies at most
+/// [`MONTH_DAY_RESET_MAX_DAYS`] ahead - an impossible date, a moment in the past or further ahead,
+/// and a time without `UTC` / `GMT` fall through to the next form, as before.
+fn month_day_utc_reset(
+    text: &str,
+    reference: DateTime<FixedOffset>,
+    zone: Option<&dyn ResetZone>,
+) -> Option<DateTime<FixedOffset>> {
+    let re = Regex::new(r"(?i)\bresets?\s+at\s+(?P<mon>[0-9]{2})-(?P<day>[0-9]{2})\s+(?P<hour>[0-9]{2}):(?P<min>[0-9]{2})(?::(?P<sec>[0-9]{2}))?\s*(?:UTC|GMT)\b").unwrap();
+    let c = re.captures(text)?;
+    let num = |name: &str| c[name].parse::<u32>().ok();
+    let (month, day, hour, minute) = (num("mon")?, num("day")?, num("hour")?, num("min")?);
+    let second = match c.name("sec") {
+        Some(s) => s.as_str().parse().ok()?,
+        None => 0,
+    };
+    let latest = reference + Duration::days(MONTH_DAY_RESET_MAX_DAYS);
+    [reference.year(), reference.year() + 1]
+        .into_iter()
+        .filter_map(|year| {
+            let wall =
+                NaiveDate::from_ymd_opt(year, month, day)?.and_hms_opt(hour, minute, second)?;
+            Some(Utc.from_utc_datetime(&wall).fixed_offset())
+        })
+        .find(|at| *at >= reference)
+        .filter(|at| *at <= latest)
+        .map(|at| to_zone_time(at, reference, zone))
+}
+
 /// `Get-RetryAfter` on the read path (`-ReferenceOffset`): the reset time a message names, with
 /// the offset of `reference` (the failure's own `when` - the reader's zone may not be the
 /// recorder's), or `None`.
@@ -847,7 +882,8 @@ pub fn retry_after_in(
 }
 
 /// `Get-RetryAfter`: the reset time a message names, in this order - 1. the Codex month-name
-/// wording, 2. an ISO timestamp, 1b. a time without a date (0.6.1), 3. `Retry-After: N`, 4. "try
+/// wording, 2. an ISO timestamp, 2b. a yearless month-day UTC date (0.2.19), 1b. a time without a
+/// date (0.6.1), 3. `Retry-After: N`, 4. "try
 /// again in <parts>", 5. a compact duration, 6. Google's "retry in", 7. gRPC `retryDelay`, 8. a
 /// rolling window (an upper bound). `zone` `None` is `-ReferenceOffset`.
 fn retry_after_with(
@@ -865,6 +901,9 @@ fn retry_after_with(
         return Some(at);
     }
     if let Some(at) = iso_reset(&text, reference, zone) {
+        return Some(at);
+    }
+    if let Some(at) = month_day_utc_reset(&text, reference, zone) {
         return Some(at);
     }
     if let Some(at) = time_only_reset(&text, reference, zone) {
@@ -4841,6 +4880,86 @@ mod retry_after_tests {
         let until = dto("2026-10-08T21:43:00+02:00");
         assert!(dto("2026-10-08T21:40:00+02:00") < until);
         assert!(dto("2026-10-08T21:44:00+02:00") > until);
+    }
+
+    /// (0.2.19) The Alibaba Token Plan's monthly quota text (the wording the claude engine recorded
+    /// on 2026-10-22 and 2026-11-24): the yearless reset date is read when it lies ahead within
+    /// 62 days; anything else behaves as before.
+    #[test]
+    fn a_token_plan_reset_date_without_a_year_is_read() {
+        let msg = |at: &str| {
+            format!("usage limit: API Error: Request rejected (429) \u{b7} Your token-plan 1-month quota has been exhausted. The quota will reset at {at} UTC.")
+        };
+        let cases = [
+            // (reference, the reset as written, expected or "" for none)
+            (
+                "2026-12-09T21:48:00+01:00",
+                "12-26 16:00:00",
+                "2026-12-26T17:00:00+01:00",
+            ),
+            (
+                "2026-10-22T09:44:25+02:00",
+                "10-26 16:00:00",
+                "2026-10-26T18:00:00+02:00",
+            ),
+            (
+                "2026-11-24T09:03:57+01:00",
+                "11-26 16:00:00",
+                "2026-11-26T17:00:00+01:00",
+            ),
+            // the year turns: January is next year's
+            (
+                "2026-12-28T10:00:00+01:00",
+                "01-26 16:00:00",
+                "2027-01-26T17:00:00+01:00",
+            ),
+            // exactly 62 days ahead is read, a minute more is not
+            (
+                "2026-10-25T16:00:00+00:00",
+                "12-26 16:00:00",
+                "2026-12-26T16:00:00+00:00",
+            ),
+            ("2026-10-25T15:59:00+00:00", "12-26 16:00:00", ""),
+            // in the past (and next year's is too far), too far ahead, an impossible date
+            ("2026-12-27T10:00:00+01:00", "12-26 16:00:00", ""),
+            ("2026-10-01T10:00:00+02:00", "12-26 16:00:00", ""),
+            ("2026-12-09T21:48:00+01:00", "02-30 16:00:00", ""),
+            ("2026-12-09T21:48:00+01:00", "13-26 16:00:00", ""),
+            ("2026-12-09T21:48:00+01:00", "12-26 25:00:00", ""),
+        ];
+        for (reference, at, want) in cases {
+            let got = retry_after_ref(&msg(at), dto(reference)).map(format_offset_iso);
+            assert_eq!(
+                got.as_deref().unwrap_or(""),
+                want,
+                "{at} parsed at {reference}"
+            );
+        }
+        // at write time the instant is shown in the machine's zone
+        let got = retry_after_in(
+            &msg("12-26 16:00:00"),
+            dto("2026-12-09T21:48:00+01:00"),
+            &berlin(),
+        )
+        .map(format_offset_iso);
+        assert_eq!(got.as_deref(), Some("2026-12-26T17:00:00+01:00"));
+        // the outage lasts until that moment
+        let r = dto("2026-12-09T21:48:00+01:00");
+        assert_eq!(
+            retry_after_ref(&msg("12-26 16:00:00"), r).map(|at| at.with_timezone(&Utc)),
+            Some(Utc.with_ymd_and_hms(2026, 12, 26, 16, 0, 0).unwrap())
+        );
+        // without UTC the wording is not this form (as before: no reset)
+        let no_zone = "Your token-plan 1-month quota has been exhausted. The quota will reset at 12-26 16:00:00.";
+        assert_eq!(retry_after_ref(no_zone, r), None);
+        // the plan's other texts are unchanged: the 5-hour wording is the rolling window
+        let window = "API Error: Request rejected (429) \u{b7} You've reached your 5-hour usage limit. Your quota will reset when the current 5-hour window ends.";
+        assert_eq!(
+            retry_after_ref(window, r).map(format_offset_iso).as_deref(),
+            Some("2026-12-10T02:48:00+01:00")
+        );
+        // the class stays quota
+        assert_eq!(provider_failure_class(&msg("12-26 16:00:00")), "quota");
     }
 
     #[test]

@@ -246,8 +246,24 @@ pub(crate) fn member_inputs(
             state: m.state.clone(),
             reason: m.reason.clone(),
             skip_kind: m.skip_kind.clone(),
+            arena_rating: None,
         })
         .collect()
+}
+
+/// (0.2.19) Each acceptor member's Arena board rating ([`MemberInput::arena_rating`]) from `ranking`
+/// (its resolved model, labs and `ext.c3.arena`); the others stay `None`.
+pub(crate) fn fill_arena_ratings(
+    members: &mut [MemberInput],
+    ranking: &crate::router::arena::Ranking,
+) {
+    let Some(table) = ranking.table() else {
+        return;
+    };
+    for m in members.iter_mut().filter(|m| m.entry.acceptor) {
+        m.arena_rating =
+            crate::router::arena::entry_row(table, &m.entry, &m.model).map(|r| r.rating);
+    }
 }
 
 fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
@@ -380,11 +396,13 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
             // a required entry only the weighty / light gate (or `request`: an on-request entry a
             // -Require names) held back is no outage - it rejoins and takes a seat. A held protected
             // entry (`reserve`) IS an outage, naming the hold and --spend-reserve.
+            // (0.2.19) nor is `standin`: a stand-in a -Require names runs whatever its primary's state
             Some(m)
                 if m.state == "skipped"
                     && m.skip_kind != "weighty"
                     && m.skip_kind != "light"
-                    && m.skip_kind != "request" =>
+                    && m.skip_kind != "request"
+                    && m.skip_kind != "standin" =>
             {
                 required_problems.push(providers::format_required_outage(m, utc_now));
             }
@@ -412,6 +430,11 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
 
     // The seats (`Select-PanelRouting`) — routed by the real ratings, else roster order.
     let mut members: Vec<MemberInput> = member_inputs(&selection, utc_now, !ctx.no_network);
+    // (0.2.19) the acceptor tier of a standing purpose weighs the Arena board's ranks: read the
+    // table only when it can matter
+    if c3_core::purpose::is_standing(&o.purpose) && members.iter().any(|m| m.entry.acceptor) {
+        fill_arena_ratings(&mut members, &crate::router::arena::load(utc_now));
+    }
     // (0.2.16) the draw does not seat a reviewer of the coordinator's lab on its own: only one a
     // -Require (or the roster's requirement) names, or every one of them a --model names. -PanelAll
     // does not lift it. Never in the plugin-compat run.
@@ -2734,6 +2757,32 @@ fn brief_sha256(o: &Options, cwd: &Path) -> String {
         .unwrap_or_else(|_| "missing".into())
 }
 
+/// The bare default's draw nonce and its source. The bare default spreads across repeated
+/// consultations: the nonce is per-consultation unless --panel-seed (or the test hook) pins it, so
+/// two identical bare consults need not pick the same reviewer, while --panel-seed reproduces the
+/// draw exactly. (0.2.19) The acceptor draw takes the same nonce.
+fn bare_default_nonce(
+    o: &Options,
+    utc_now: chrono::DateTime<chrono::Utc>,
+) -> (String, &'static str) {
+    if !o.panel_seed.trim().is_empty() {
+        (o.panel_seed.trim().to_string(), "-PanelSeed")
+    } else if let Some(env) =
+        c3_core::test_hooks::hook("CODEX_CONSULT_TEST_PANEL_SEED").filter(|s| !s.trim().is_empty())
+    {
+        (env.trim().to_string(), "CODEX_CONSULT_TEST_PANEL_SEED")
+    } else {
+        (
+            format!(
+                "{}-{}",
+                utc_now.timestamp_nanos_opt().unwrap_or(0),
+                std::process::id()
+            ),
+            "per-consultation",
+        )
+    }
+}
+
 /// (0.2.4, reviewer-protection, D) The bare default's single routed pick on a non-standing purpose:
 /// ONE reviewer drawn by the SAME seeded weighted draw a panel uses, among the entries a panel of
 /// this purpose would seat (weighty only on weighty purposes, light only on the others, on-request
@@ -2790,6 +2839,7 @@ pub(crate) fn route_single_default(
                 state: m.state.clone(),
                 reason: m.reason.clone(),
                 skip_kind: m.skip_kind.clone(),
+                arena_rating: None,
             })
             .collect();
         let line =
@@ -2870,28 +2920,11 @@ pub(crate) fn route_single_default(
             state: m.state.clone(),
             reason: m.reason.clone(),
             skip_kind: m.skip_kind.clone(),
+            arena_rating: None,
         })
         .collect();
 
-    // The bare default spreads across repeated consultations: the nonce is per-consultation unless
-    // --panel-seed (or the test hook) pins it, so two identical bare consults need not pick the same
-    // reviewer, while --panel-seed reproduces the draw exactly.
-    let (nonce, nonce_source) = if !o.panel_seed.trim().is_empty() {
-        (o.panel_seed.trim().to_string(), "-PanelSeed")
-    } else if let Some(env) =
-        c3_core::test_hooks::hook("CODEX_CONSULT_TEST_PANEL_SEED").filter(|s| !s.trim().is_empty())
-    {
-        (env.trim().to_string(), "CODEX_CONSULT_TEST_PANEL_SEED")
-    } else {
-        (
-            format!(
-                "{}-{}",
-                utc_now.timestamp_nanos_opt().unwrap_or(0),
-                std::process::id()
-            ),
-            "per-consultation",
-        )
-    };
+    let (nonce, nonce_source) = bare_default_nonce(o, utc_now);
     let brief_sha = brief_sha256(o, cwd);
     let (topics, _terr) = c3_core::roster::convert_to_slug_list(&o.topic, "-Topic");
     let order = if o.panel_order.trim().is_empty() {
@@ -2979,6 +3012,194 @@ pub(crate) fn route_single_default(
         .into_iter()
         .find(|e| e.position as i64 == picked.position)?;
     Some((entry, skipped, with_lab_line(line), false))
+}
+
+/// (0.2.19) What the bare default does on a standing purpose ([`route_acceptor_default`]).
+#[allow(clippy::large_enum_variant)]
+pub(crate) enum AcceptorRoute {
+    /// The roster marks no active acceptor: today's walk, unchanged.
+    NoAcceptors,
+    /// An acceptor drawn, or the task's previous reviewer continued (`continued`): the entry, the
+    /// skip records of the acceptors passed over (walk tuple form) and the line(s) to print.
+    Picked {
+        entry: c3_core::roster::RosterEntry,
+        skipped: Vec<(String, String, String, String)>,
+        line: String,
+        continued: bool,
+    },
+    /// No acceptor is available: the walk picks. `out` acceptors were out or held.
+    NoneAvailable { out: usize },
+}
+
+/// (0.2.19) The line said when no acceptor is available and the walk seats `lineage` instead.
+pub(crate) fn no_acceptor_line(out: usize, lineage: &str, is_acceptor: bool) -> String {
+    if is_acceptor {
+        // only the coordinator-lab fallback of the walk seats an acceptor here
+        format!("roster: no acceptor is available ({out} out or held); the walk seats {lineage}")
+    } else {
+        format!(
+            "roster: no acceptor is available ({out} out or held); {lineage} stands in - not an acceptor"
+        )
+    }
+}
+
+/// (0.2.19) The bare default on a standing purpose (acceptance / core-contract) when at least one
+/// ACTIVE roster entry is an acceptor (`ext.c3.acceptor`). Without one it is
+/// [`AcceptorRoute::NoAcceptors`] and the caller walks as before.
+///
+/// - `prefer_position` (the task's latest verified consult, effective mode resume/fork): that
+///   reviewer is kept when it still passes the standing walk's gates - acceptor or not - and its
+///   thread continues (the routed path's rule, `route_single_default`).
+/// - Otherwise the candidates are the acceptors the standing walk would seat
+///   ([`providers::Ctx::acceptor_candidates`]: on request, brief too large, refused, the
+///   coordinator's lab, preflight with the plan quota, the stand-in rule; the reserve is never held
+///   on a standing purpose) and ONE seeded weighted draw picks among them (the bare default's nonce,
+///   `--panel-seed` reproduces it; the panel's slot arithmetic without exploration): `weight = rank
+///   factor x budget multiplier` ([`crate::router::arena::acceptor_weights`]; the plan multiplier of
+///   `budget::multipliers_for` used directly, no usefulness score).
+/// - No candidate: [`AcceptorRoute::NoneAvailable`] - the caller walks and says so
+///   ([`no_acceptor_line`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn route_acceptor_default(
+    ctx: &providers::Ctx,
+    o: &Options,
+    utc_now: chrono::DateTime<chrono::Utc>,
+    cwd: &Path,
+    estimate: i64,
+    prefer_position: Option<i64>,
+    ranking: &crate::router::arena::Ranking,
+) -> AcceptorRoute {
+    if !ctx.roster.active_entries().any(|e| e.acceptor) {
+        return AcceptorRoute::NoAcceptors;
+    }
+    let lab = if o.model.is_empty() && plan::coordinator_lab_rule_on() {
+        ctx.coordinator_lab.as_str()
+    } else {
+        ""
+    };
+    let gates = providers::WalkGates {
+        skip_preflight: o.skip_preflight,
+        context_estimate: estimate,
+        purpose: &o.purpose,
+        spend_reserve: o.spend_reserve,
+        lab,
+    };
+    let shown = |e: &c3_core::roster::RosterEntry, id: &c3_core::lineage::ReviewerIdentity| {
+        format_reviewer_lineage(
+            &id.provider,
+            &id.model,
+            if e.engine.is_empty() {
+                "codex"
+            } else {
+                &e.engine
+            },
+        )
+    };
+    // continue the task's previous reviewer when the walk would still seat it - no reviewer hop
+    let mut not_continued: Option<(i64, String)> = None;
+    if let Some(pos) = prefer_position {
+        match ctx.walk_gate_at(pos, &o.engine, &gates) {
+            Some((e, id, providers::WalkGate::Pass)) => {
+                let mut line = format!(
+                    "roster: continuing the task's previous reviewer {} (#{pos})",
+                    shown(&e, &id)
+                );
+                if !e.acceptor {
+                    line.push_str(" - not an acceptor");
+                }
+                return AcceptorRoute::Picked {
+                    entry: e,
+                    skipped: Vec::new(),
+                    line,
+                    continued: true,
+                };
+            }
+            Some((_, _, providers::WalkGate::Skip(why)))
+            | Some((_, _, providers::WalkGate::Lab(why)))
+            | Some((_, _, providers::WalkGate::IdError(why))) => not_continued = Some((pos, why)),
+            None => not_continued = Some((pos, "not in this roster".to_string())),
+        }
+    }
+    let found = ctx.acceptor_candidates(&o.model, &o.engine, &gates);
+    if found.passed.is_empty() {
+        return AcceptorRoute::NoneAvailable {
+            out: found.skipped.len(),
+        };
+    }
+    let active: Vec<c3_core::roster::RosterEntry> = ctx.roster.active_entries().cloned().collect();
+    // (F07-3) the network mode of the walk's own judgement
+    let mults = crate::budget::multipliers_for(&active, utc_now, !ctx.no_network);
+    let ratings: Vec<Option<f64>> = found
+        .passed
+        .iter()
+        .map(|(e, id)| {
+            ranking
+                .table()
+                .and_then(|t| crate::router::arena::entry_row(t, e, &id.model))
+                .map(|r| r.rating)
+        })
+        .collect();
+    let budgets: Vec<f64> = found
+        .passed
+        .iter()
+        .map(|(e, _)| {
+            mults
+                .get(&crate::budget::budget_key(e))
+                .copied()
+                .unwrap_or(1.0)
+        })
+        .collect();
+    let weights = crate::router::arena::acceptor_weights(&ratings, &budgets);
+    let candidates: Vec<super::routing::Candidate> = found
+        .passed
+        .iter()
+        .zip(&weights)
+        .map(|((e, _), w)| super::routing::Candidate {
+            position: e.position as i64,
+            lab: String::new(),
+            weight: w.weight,
+            pinned: false,
+        })
+        .collect();
+    let lineages: Vec<String> = found.passed.iter().map(|(e, id)| shown(e, id)).collect();
+    let (nonce, _) = bare_default_nonce(o, utc_now);
+    let brief_sha = brief_sha256(o, cwd);
+    let (seed, _, _) =
+        super::routing::panel_seed(&o.task, &o.purpose, &brief_sha, &lineages, &nonce);
+    let Some(i) = super::routing::weighted_pick(&candidates, &seed, 1, 0.0) else {
+        return AcceptorRoute::NoneAvailable {
+            out: found.skipped.len(),
+        };
+    };
+    let (entry, _) = found.passed[i].clone();
+    let n = found.passed.len();
+    let mut line = format!(
+        "roster: acceptor draw ({} purpose) picked {} (weight {:.3} = rank {:.3} x budget {:.2}, {n} acceptor{}; {})",
+        if o.purpose.is_empty() { "none" } else { &o.purpose },
+        lineages[i],
+        weights[i].weight,
+        weights[i].rank,
+        weights[i].budget,
+        if n == 1 { "" } else { "s" },
+        ranking.note()
+    );
+    if let Some((pos, why)) = not_continued {
+        line.push_str(&format!(
+            "; the task's previous reviewer #{pos} was not continued ({why}) - a new thread starts"
+        ));
+    }
+    if found.held_by_lab > 0 {
+        line = format!(
+            "{}\n{line}",
+            plan::coordinator_lab_note(found.held_by_lab, lab, "--provider")
+        );
+    }
+    AcceptorRoute::Picked {
+        entry,
+        skipped: found.skipped,
+        line,
+        continued: false,
+    }
 }
 
 /// The `Range:` dry-run line + a size warning (a diff-review/acceptance panel).
@@ -3349,5 +3570,345 @@ mod tests {
             " ".repeat(8)
         );
         assert_eq!(out[9], expected9);
+    }
+}
+
+/// (0.2.19) The acceptor draw of the bare default on a standing purpose.
+#[cfg(test)]
+mod acceptor_tests {
+    use super::*;
+    use c3_core::config::scan_config_text;
+    use c3_core::roster::{Roster, RosterEntry};
+    use chrono::{DateTime, FixedOffset, Utc};
+
+    const TOML: &str = "model = \"gpt-5.1\"\n\n[model_providers.ZAI]\nbase_url = \"https://api.z.ai/api/v1\"\nwire_api = \"responses\"\n\n[model_providers.MIMO]\nbase_url = \"https://mimo.example.test/v1\"\nwire_api = \"responses\"\n\n[model_providers.local]\nbase_url = \"http://localhost:8080/v1\"\nwire_api = \"responses\"\n";
+
+    /// An anonymous codex entry without a plan (no budget group, no sign-in to read).
+    fn entry(pos: usize, provider: &str, model: &str, acceptor: bool) -> RosterEntry {
+        RosterEntry {
+            position: pos,
+            provider: provider.into(),
+            model: model.into(),
+            auth: "none".into(),
+            panel: "always".into(),
+            engine: "codex".into(),
+            acceptor,
+            ..Default::default()
+        }
+    }
+
+    /// #1 local (not an acceptor), #2 ZAI glm-5.3 and #3 MIMO mimo-v2.6-pro (acceptors) unless
+    /// `entries` is given; a usage limit recorded on `out` (a provider name) when not empty.
+    fn ctx_of(entries: Vec<RosterEntry>, out: &str) -> providers::Ctx {
+        let config = scan_config_text("", TOML);
+        let now = Utc::now();
+        let iso = |d: DateTime<Utc>| {
+            c3_core::health::format_offset_iso(d.with_timezone(&FixedOffset::east_opt(0).unwrap()))
+        };
+        let consults = if out.is_empty() {
+            vec![]
+        } else {
+            let model = entries
+                .iter()
+                .find(|e| e.provider == out)
+                .map(|e| e.model.clone())
+                .unwrap_or_default();
+            let fp =
+                c3_core::lineage::resolve_reviewer_identity(&config, out, &model, "", "codex", "")
+                    .fingerprint;
+            vec![json!({
+                "n": 1,
+                "when": iso(now - chrono::Duration::minutes(10)),
+                "finished_at": iso(now - chrono::Duration::minutes(9)),
+                "bridge_outcome": "failed: provider error",
+                "reviewer": { "provider_fingerprint": fp },
+                "provider_failure": {
+                    "class": "quota", "code": "429",
+                    "message": "usage limit reached for the 5 hour window",
+                    "when": iso(now - chrono::Duration::minutes(10)),
+                    "retry_after": iso(now + chrono::Duration::hours(2))
+                }
+            })]
+        };
+        providers::Ctx::for_consult(
+            config,
+            consults,
+            Roster {
+                exists: true,
+                path: "R.json".into(),
+                entries,
+                ..Default::default()
+            },
+            String::new(),
+            String::new(),
+            now,
+        )
+    }
+
+    fn three() -> Vec<RosterEntry> {
+        vec![
+            entry(1, "local", "m", false),
+            entry(2, "ZAI", "glm-5.3", true),
+            entry(3, "MIMO", "mimo-v2.6-pro", true),
+        ]
+    }
+
+    fn opts(seed: &str) -> Options {
+        Options {
+            task: "acceptor-draw".into(),
+            purpose: "acceptance".into(),
+            panel_seed: seed.into(),
+            ..Default::default()
+        }
+    }
+
+    fn equal() -> crate::router::arena::Ranking {
+        crate::router::arena::Ranking::None("no file in this test".into())
+    }
+
+    fn lineage(provider: &str, model: &str) -> String {
+        format_reviewer_lineage(provider, model, "codex")
+    }
+
+    #[test]
+    fn without_the_mark_the_bare_default_walks_as_before() {
+        let entries = vec![
+            entry(1, "local", "m", false),
+            entry(2, "ZAI", "glm-5.3", false),
+        ];
+        let ctx = ctx_of(entries, "");
+        let cwd = std::env::temp_dir();
+        let r = route_acceptor_default(&ctx, &opts("1"), Utc::now(), &cwd, 0, None, &equal());
+        assert!(matches!(r, AcceptorRoute::NoAcceptors));
+        // the caller's walk: the first available entry
+        assert_eq!(
+            ctx.walk_full("", "", false).entry.map(|e| e.position),
+            Some(1)
+        );
+        // an inactive acceptor is no acceptor either
+        let mut entries = three();
+        entries[1].inactive = true;
+        entries[2].acceptor = false;
+        let ctx = ctx_of(entries, "");
+        let r = route_acceptor_default(&ctx, &opts("1"), Utc::now(), &cwd, 0, None, &equal());
+        assert!(matches!(r, AcceptorRoute::NoAcceptors));
+    }
+
+    #[test]
+    fn the_acceptor_draw_seats_only_acceptors() {
+        let ctx = ctx_of(three(), "");
+        let cwd = std::env::temp_dir();
+        let mut seen = [0usize; 4];
+        for n in 1..=60 {
+            let r = route_acceptor_default(
+                &ctx,
+                &opts(&n.to_string()),
+                Utc::now(),
+                &cwd,
+                0,
+                None,
+                &equal(),
+            );
+            let AcceptorRoute::Picked {
+                entry,
+                line,
+                continued,
+                skipped,
+            } = r
+            else {
+                panic!("seed {n}: no pick");
+            };
+            assert!(entry.acceptor, "seed {n}: #{}", entry.position);
+            assert!(!continued && skipped.is_empty());
+            let shown = if entry.position == 2 {
+                lineage("ZAI", "glm-5.3")
+            } else {
+                lineage("MIMO", "mimo-v2.6-pro")
+            };
+            assert_eq!(
+                line,
+                format!("roster: acceptor draw (acceptance purpose) picked {shown} (weight 1.000 = rank 1.000 x budget 1.00, 2 acceptors; no ranking table - equal ranks (no file in this test))")
+            );
+            seen[entry.position] += 1;
+        }
+        assert_eq!(seen[1], 0);
+        assert!(seen[2] > 0 && seen[3] > 0, "{seen:?}");
+        // the same seed draws the same acceptor
+        let pick = |seed: &str| match route_acceptor_default(
+            &ctx,
+            &opts(seed),
+            Utc::now(),
+            &cwd,
+            0,
+            None,
+            &equal(),
+        ) {
+            AcceptorRoute::Picked { entry, .. } => entry.position,
+            _ => 0,
+        };
+        assert_eq!(pick("seven"), pick("seven"));
+    }
+
+    #[test]
+    fn the_board_ranks_weigh_the_draw() {
+        // the fixture board: GLM-5.3 (Max) 1621.9, MiMo-V2.6-Pro 1625.4 - top 1625.4
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/arena_webdev_2026-12-08.json");
+        let at = DateTime::parse_from_rfc3339("2026-12-10T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let ranking = crate::router::arena::load_from(&fixture, at);
+        assert!(ranking.table().is_some(), "{}", ranking.note());
+        let ctx = ctx_of(three(), "");
+        let cwd = std::env::temp_dir();
+        let AcceptorRoute::Picked { entry, line, .. } =
+            route_acceptor_default(&ctx, &opts("1"), Utc::now(), &cwd, 0, None, &ranking)
+        else {
+            panic!("no pick");
+        };
+        assert!(entry.acceptor);
+        assert!(
+            line.ends_with("2 acceptors; Arena coding board of 2026-12-08)"),
+            "{line}"
+        );
+        if entry.position == 3 {
+            assert!(
+                line.contains("(weight 1.000 = rank 1.000 x budget 1.00"),
+                "{line}"
+            );
+        } else {
+            // 10^((1621.9 - 1625.4) / 400) = 0.980
+            assert!(
+                line.contains("(weight 0.980 = rank 0.980 x budget 1.00"),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn acceptor_draw_frequencies_follow_the_weights() {
+        use crate::panel::routing::{panel_seed, weighted_pick, Candidate};
+        let tally = |weights: &[crate::router::arena::AcceptorWeight]| -> f64 {
+            let cands: Vec<Candidate> = weights
+                .iter()
+                .enumerate()
+                .map(|(i, w)| Candidate {
+                    position: i as i64 + 1,
+                    lab: String::new(),
+                    weight: w.weight,
+                    pinned: false,
+                })
+                .collect();
+            let lineages = vec!["a :: x".to_string(), "b :: y".to_string()];
+            let mut first = 0usize;
+            for n in 0..2000 {
+                let (seed, _, _) = panel_seed("task", "acceptance", "", &lineages, &n.to_string());
+                if weighted_pick(&cands, &seed, 1, 0.0) == Some(0) {
+                    first += 1;
+                }
+            }
+            first as f64 / 2000.0
+        };
+        // ranks 1.0 and 0.25 (240.8 points below the top), equal budgets: 80 / 20
+        let w = crate::router::arena::acceptor_weights(&[Some(1500.0), Some(1259.18)], &[1.0, 1.0]);
+        assert!((w[1].rank - 0.25).abs() < 0.001, "{w:?}");
+        let share = tally(&w);
+        assert!((0.74..=0.86).contains(&share), "{share}");
+        // equal ranks, budgets 0.5 and 2.0 (the raw multiplier, no usefulness score): 20 / 80
+        let w = crate::router::arena::acceptor_weights(&[None, None], &[0.5, 2.0]);
+        assert_eq!((w[0].weight, w[1].weight), (0.5, 2.0));
+        let share = tally(&w);
+        assert!((0.14..=0.26).contains(&share), "{share}");
+    }
+
+    #[test]
+    fn with_no_acceptor_available_the_walk_stands_in_and_says_so() {
+        let entries = vec![
+            entry(1, "local", "m", false),
+            entry(2, "ZAI", "glm-5.3", true),
+        ];
+        let ctx = ctx_of(entries, "ZAI");
+        let cwd = std::env::temp_dir();
+        let r = route_acceptor_default(&ctx, &opts("1"), Utc::now(), &cwd, 0, None, &equal());
+        let AcceptorRoute::NoneAvailable { out } = r else {
+            panic!("an acceptor was drawn");
+        };
+        assert_eq!(out, 1);
+        let w = ctx.walk_full("", "", false);
+        let e = w.entry.expect("the walk picks");
+        assert_eq!(e.position, 1);
+        assert_eq!(
+            no_acceptor_line(out, &lineage("local", "m"), e.acceptor),
+            format!(
+                "roster: no acceptor is available (1 out or held); {} stands in - not an acceptor",
+                lineage("local", "m")
+            )
+        );
+    }
+
+    #[test]
+    fn the_coordinators_lab_is_kept_out_of_the_draw() {
+        let ctx = ctx_of(three(), "").with_coordinator_lab("zhipu");
+        let gates = providers::WalkGates {
+            skip_preflight: false,
+            context_estimate: 0,
+            purpose: "acceptance",
+            spend_reserve: false,
+            lab: "zhipu",
+        };
+        let found = ctx.acceptor_candidates("", "", &gates);
+        let passed: Vec<usize> = found.passed.iter().map(|(e, _)| e.position).collect();
+        assert_eq!(passed, vec![3]);
+        assert_eq!(found.held_by_lab, 1);
+        assert_eq!(
+            found.skipped[0].3,
+            "coordinator's lab (zhipu) - name it with --provider"
+        );
+    }
+
+    #[test]
+    fn resume_keeps_the_threads_reviewer() {
+        let ctx = ctx_of(three(), "ZAI");
+        let cwd = std::env::temp_dir();
+        // the previous reviewer is not an acceptor: it continues all the same, and says so
+        let r = route_acceptor_default(&ctx, &opts("1"), Utc::now(), &cwd, 0, Some(1), &equal());
+        let AcceptorRoute::Picked {
+            entry,
+            line,
+            continued,
+            ..
+        } = r
+        else {
+            panic!("no pick");
+        };
+        assert!(continued);
+        assert_eq!(entry.position, 1);
+        assert_eq!(
+            line,
+            format!(
+                "roster: continuing the task's previous reviewer {} (#1) - not an acceptor",
+                lineage("local", "m")
+            )
+        );
+        // the previous reviewer is out: the draw picks, a new thread starts and the line says why
+        let r = route_acceptor_default(&ctx, &opts("1"), Utc::now(), &cwd, 0, Some(2), &equal());
+        let AcceptorRoute::Picked {
+            entry,
+            line,
+            continued,
+            ..
+        } = r
+        else {
+            panic!("no pick");
+        };
+        assert!(!continued);
+        assert_eq!(entry.position, 3);
+        assert!(
+            line.contains(
+                "; the task's previous reviewer #2 was not continued (usage limit until "
+            ),
+            "{line}"
+        );
+        assert!(line.ends_with(") - a new thread starts"), "{line}");
     }
 }

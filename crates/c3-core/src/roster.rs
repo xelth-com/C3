@@ -147,6 +147,22 @@ pub struct RosterEntry {
     /// but kept `inactive` and skips every engine-specific check (model requirement,
     /// `codex_config`/`auth` rules) that would otherwise refuse it.
     pub unknown_engine: bool,
+    /// (0.2.19, `ext.c3.acceptor`) The operator marks the entry strong enough to accept a result:
+    /// on the standing purposes (acceptance / core-contract) the bare default draws among the
+    /// acceptors and a panel seats them first. `false` when the entry names none. A stand-in never
+    /// inherits it from its primary. Invisible to the plugin (`ext` is an object there).
+    pub acceptor: bool,
+    /// (0.2.19, `ext.c3.stands_in_for`) The reviewer matcher the entry names as its primary (the
+    /// syntax of `require`), as written (trimmed); `""` when the entry names none. Resolved by
+    /// [`resolve_stand_ins`] into [`RosterEntry::stands_in_for`].
+    pub stands_in_for_matcher: String,
+    /// (0.2.19) The roster position of the entry this one stands in for: an automatic selection
+    /// (the bare default, a panel draw, the standing walk) seats it only while that primary is out
+    /// (unavailable or refused); named, it runs like any entry. `None` when it names none.
+    pub stands_in_for: Option<usize>,
+    /// (0.2.19, `ext.c3.arena`) The Arena board row this entry's model corresponds to, for when the
+    /// automatic name matching cannot find it (trimmed, at most 80 characters); `None` when none.
+    pub arena: Option<String>,
 }
 
 /// The roster (`Read-ReviewerRoster`'s result).
@@ -656,6 +672,9 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
             let mut reserve_percent: i64 = 0;
             let mut api_billing_accepted = false;
             let mut login_provider = String::new();
+            let mut acceptor = false;
+            let mut stands_in_for_matcher = String::new();
+            let mut arena: Option<String> = None;
             if let Some(xv) = iobj.get("ext") {
                 if !xv.is_object() {
                     why = format!("{at}: ext must be an object (the extension point of other implementations; got {})", compact(xv));
@@ -770,6 +789,38 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                             }
                             _ => {
                                 why = format!("{at}: ext.c3.login_provider must be a mimo provider id such as \"xiaomi-token-plan-<region>\" (got {})", compact(lv));
+                                break;
+                            }
+                        }
+                    }
+                    // (0.2.19) the routing marks: acceptor, stands_in_for, arena. A refusal names the
+                    // key and the JSON type found, never the value.
+                    if let Some(av) = c3x.get("acceptor") {
+                        match av.as_bool() {
+                            Some(b) => acceptor = b,
+                            None => {
+                                why = acceptor_problem(&format!("{at}: ext.c3.acceptor"), av);
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(sv) = c3x.get("stands_in_for") {
+                        match stands_in_for_value(sv) {
+                            Some(m) => stands_in_for_matcher = m,
+                            None => {
+                                why = stands_in_for_problem(
+                                    &format!("{at}: ext.c3.stands_in_for"),
+                                    sv,
+                                );
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(nv) = c3x.get("arena") {
+                        match arena_value(nv) {
+                            Some(n) => arena = Some(n),
+                            None => {
+                                why = arena_problem(&format!("{at}: ext.c3.arena"), nv);
                                 break;
                             }
                         }
@@ -1126,6 +1177,10 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
                 login_provider,
                 inactive: unknown_engine,
                 unknown_engine,
+                acceptor,
+                stands_in_for_matcher,
+                stands_in_for: None,
+                arena,
             });
         }
     }
@@ -1254,6 +1309,28 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
             }
         }
     }
+    // (0.2.19, C3-only) every ext.c3.stands_in_for names exactly one other entry, never a stand-in
+    // itself. It resolves against the whole roster - the plugin's entries and the http reviewers of
+    // ext.c3.reviewers, parsed here only to be named (the c3 loader validates them, refuses on their
+    // own errors and resolves again once they are appended). When they do not parse, the loader's
+    // refusal of them comes first and the resolution waits for it.
+    if why.is_empty()
+        && (entries.iter().any(|e| !e.stands_in_for_matcher.is_empty())
+            || has_http_stand_ins(&data))
+    {
+        if let Ok(http) = crate::roster_ext::parse_ext_reviewers(&data, entries.len()) {
+            let mut all = entries.clone();
+            all.extend(http.iter().map(|h| h.to_entry()));
+            match resolve_stand_ins(&mut all) {
+                Ok(()) => {
+                    for (e, resolved) in entries.iter_mut().zip(all.iter()) {
+                        e.stands_in_for = resolved.stands_in_for;
+                    }
+                }
+                Err(w) => why = w,
+            }
+        }
+    }
     if !why.is_empty() {
         r.error = roster_refusal(path, &why);
         return r;
@@ -1261,6 +1338,115 @@ pub fn validate_roster(path: &str, text: &str, home_dir: Option<&str>) -> Roster
     r.entries = entries;
     r.apply_inactive();
     r
+}
+
+/// (0.2.19) Whether an http reviewer of `ext.c3.reviewers` names a `stands_in_for`.
+fn has_http_stand_ins(data: &Value) -> bool {
+    data.pointer("/ext/c3/reviewers")
+        .and_then(|v| v.as_array())
+        .is_some_and(|a| a.iter().any(|r| r.get("stands_in_for").is_some()))
+}
+
+/// (0.2.19) The longest `arena` row name a roster entry may name.
+pub const ARENA_NAME_MAX: usize = 80;
+
+/// (0.2.19) An `acceptor` value of the wrong JSON type: `<at> must be a boolean (...; got <type>)`.
+/// `at` names the entry and the key (`entry 2: ext.c3.acceptor`).
+pub fn acceptor_problem(at: &str, v: &Value) -> String {
+    format!(
+        "{at} must be a boolean (true marks an entry strong enough to accept a result; got {})",
+        crate::roster_ext::json_type(v)
+    )
+}
+
+/// (0.2.19) A `stands_in_for` value: a non-empty string (trimmed) - the matcher is resolved later
+/// ([`resolve_stand_ins`]). `None` when it is not one.
+pub fn stands_in_for_value(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+        .map(str::to_string)
+}
+
+/// (0.2.19) The refusal of a `stands_in_for` value that is not a non-empty string.
+pub fn stands_in_for_problem(at: &str, v: &Value) -> String {
+    format!(
+        "{at} must be a non-empty reviewer matcher (\"<provider>\" or \"<provider> :: <model>\", the syntax of require: the entry this one stands in for; got {})",
+        crate::roster_ext::json_type(v)
+    )
+}
+
+/// (0.2.19) An `arena` value: a non-empty string (trimmed) of at most [`ARENA_NAME_MAX`] characters
+/// without control characters. `None` when it is not one.
+pub fn arena_value(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| {
+            !s.is_empty() && s.chars().count() <= ARENA_NAME_MAX && !s.chars().any(char::is_control)
+        })
+        .map(str::to_string)
+}
+
+/// (0.2.19) The refusal of an `arena` value that is not a short row name.
+pub fn arena_problem(at: &str, v: &Value) -> String {
+    format!(
+        "{at} must be a non-empty string of at most {ARENA_NAME_MAX} characters (the Arena board row of this entry's model; got {})",
+        crate::roster_ext::json_type(v)
+    )
+}
+
+/// (0.2.19) Resolve every entry's `stands_in_for` matcher ([`RosterEntry::stands_in_for_matcher`])
+/// against `entries` with the matcher code of `require` ([`resolve_reviewer_matcher`]): it must name
+/// exactly ONE entry, not the entry itself, and that entry must not stand in for another one (no
+/// chains). Sets [`RosterEntry::stands_in_for`] on success; `Err(why)` names the entry by its roster
+/// position and shows the matcher (a label, as `require`'s refusals do). Idempotent: the `c3` loader
+/// calls it again once the http reviewers are appended.
+pub fn resolve_stand_ins(entries: &mut [RosterEntry]) -> Result<(), String> {
+    let mut resolved: Vec<(usize, usize)> = Vec::new();
+    for e in entries.iter() {
+        let m = e.stands_in_for_matcher.trim();
+        if m.is_empty() {
+            continue;
+        }
+        let at = format!("roster entry #{}: ext.c3.stands_in_for", e.position);
+        let (hits, err) = resolve_reviewer_matcher(entries, m);
+        if !err.is_empty() {
+            return Err(format!("{at}: {err}"));
+        }
+        if hits.len() != 1 {
+            let list = hits
+                .iter()
+                .map(|p| format!("#{p}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(format!(
+                "{at}: '{m}' names {} entries ({list}); it must name exactly one other entry (\"<provider> :: <model>\" or \"#<n>\")",
+                hits.len()
+            ));
+        }
+        let target = hits[0] as usize;
+        if target == e.position {
+            return Err(format!(
+                "{at}: '{m}' names the entry itself; it must name another entry (the one it stands in for)"
+            ));
+        }
+        if entries
+            .iter()
+            .any(|t| t.position == target && !t.stands_in_for_matcher.trim().is_empty())
+        {
+            return Err(format!(
+                "{at}: '{m}' names #{target}, which stands in for another entry itself; a stand-in's primary is never a stand-in (no chains)"
+            ));
+        }
+        resolved.push((e.position, target));
+    }
+    for e in entries.iter_mut() {
+        e.stands_in_for = resolved
+            .iter()
+            .find(|(p, _)| *p == e.position)
+            .map(|(_, t)| *t);
+    }
+    Ok(())
 }
 
 /// The full refusal message wrapper for a `why` (used by the runtime for the
@@ -2005,6 +2191,142 @@ mod tests {
             ),
             "{w}"
         );
+    }
+
+    // (0.2.19) the routing marks under an entry's ext.c3: acceptor, stands_in_for, arena. A stand-in
+    // never inherits its primary's marks; a roster without them keeps every default.
+    #[test]
+    fn routing_marks_parse_under_ext_c3() {
+        let r = ok(r##"{"roster_version":1,"reviewers":[
+            {"provider":"openai","model":"gpt-6.2-astra","panel":"weighty","ext":{"reserve_percent":15,"c3":{"acceptor":true,"arena":" GPT-6.2 Astra (Max) "}}},
+            {"provider":"openai-api","model":"gpt-6.2-astra","ext":{"c3":{"stands_in_for":" openai :: gpt-6.2-astra "}}},
+            {"provider":"ZAI","model":"glm-5.4","ext":{"c3":{"acceptor":false}}},
+            {"provider":"kimi","model":"k3.1-pro","ext":{"c3":{"stands_in_for":"#3"}}}
+        ]}"##);
+        assert!(r.entries[0].acceptor);
+        assert_eq!(r.entries[0].arena.as_deref(), Some("GPT-6.2 Astra (Max)"));
+        assert_eq!(r.entries[0].stands_in_for, None);
+        assert_eq!(r.entries[1].stands_in_for, Some(1));
+        assert_eq!(
+            r.entries[1].stands_in_for_matcher,
+            "openai :: gpt-6.2-astra"
+        );
+        // a stand-in is a separate entry: no acceptor, panel or reserve from its primary
+        assert!(!r.entries[1].acceptor);
+        assert_eq!(r.entries[1].panel, "always");
+        assert_eq!(r.entries[1].reserve_percent, 0);
+        assert!(!r.entries[2].acceptor && r.entries[2].arena.is_none());
+        assert_eq!(r.entries[3].stands_in_for, Some(3));
+        let plain = ok(
+            r#"{"roster_version":1,"reviewers":[{"provider":"openai","model":"m","ext":{"c3":{"other":1}}}]}"#,
+        );
+        let e = &plain.entries[0];
+        assert!(!e.acceptor && e.stands_in_for.is_none() && e.arena.is_none());
+        assert!(e.stands_in_for_matcher.is_empty());
+    }
+
+    #[test]
+    fn routing_marks_of_a_wrong_type_are_refused_by_key_and_type() {
+        let case = |c3: &str| {
+            why(&format!(
+                r#"{{"roster_version":1,"reviewers":[{{"provider":"openai","model":"m"}},{{"provider":"b","model":"m","ext":{{"c3":{c3}}}}}]}}"#
+            ))
+        };
+        let w = case(r#"{"acceptor":"yes-SECRET"}"#);
+        assert_eq!(w, "entry 2: ext.c3.acceptor must be a boolean (true marks an entry strong enough to accept a result; got a string of 10 characters)");
+        assert!(case(r#"{"acceptor":1}"#).ends_with("got a number)"));
+        let w = case(r#"{"stands_in_for":5}"#);
+        assert!(
+            w.starts_with("entry 2: ext.c3.stands_in_for must be a non-empty reviewer matcher")
+                && w.ends_with("got a number)"),
+            "{w}"
+        );
+        assert!(case(r#"{"stands_in_for":"  "}"#).ends_with("got a string of 2 characters)"));
+        assert!(case(r#"{"stands_in_for":["openai"]}"#).ends_with("got an array)"));
+        let w = case(r#"{"arena":true}"#);
+        assert!(
+            w.starts_with(
+                "entry 2: ext.c3.arena must be a non-empty string of at most 80 characters"
+            ) && w.ends_with("got a boolean)"),
+            "{w}"
+        );
+        let long = "x".repeat(81);
+        let w = case(&format!(r#"{{"arena":"{long}"}}"#));
+        assert!(w.ends_with("got a string of 81 characters)"), "{w}");
+        assert!(!w.contains(&long));
+        assert!(case(r#"{"arena":""}"#).ends_with("got a string of 0 characters)"));
+        // 80 characters are accepted
+        let ok80 = ok(&format!(
+            r#"{{"roster_version":1,"reviewers":[{{"provider":"b","model":"m","ext":{{"c3":{{"arena":"{}"}}}}}}]}}"#,
+            "y".repeat(80)
+        ));
+        assert_eq!(ok80.entries[0].arena.as_ref().map(|a| a.len()), Some(80));
+    }
+
+    #[test]
+    fn stands_in_for_names_exactly_one_other_entry_that_stands_in_for_none() {
+        let itself = why(
+            r##"{"roster_version":1,"reviewers":[{"provider":"a","model":"m","ext":{"c3":{"stands_in_for":"a :: m"}}}]}"##,
+        );
+        assert_eq!(itself, "roster entry #1: ext.c3.stands_in_for: 'a :: m' names the entry itself; it must name another entry (the one it stands in for)");
+        let nothing = why(
+            r##"{"roster_version":1,"reviewers":[{"provider":"a","model":"m","ext":{"c3":{"stands_in_for":"zzz"}}}]}"##,
+        );
+        assert_eq!(
+            nothing,
+            "roster entry #1: ext.c3.stands_in_for: 'zzz' matches no roster entry"
+        );
+        let no_position = why(
+            r##"{"roster_version":1,"reviewers":[{"provider":"a","model":"m","ext":{"c3":{"stands_in_for":"#7"}}}]}"##,
+        );
+        assert!(
+            no_position.contains("'#7' names no roster position"),
+            "{no_position}"
+        );
+        let two = why(
+            r##"{"roster_version":1,"reviewers":[{"provider":"a","model":"m1"},{"provider":"a","model":"m2"},{"provider":"b","model":"m","ext":{"c3":{"stands_in_for":"a"}}}]}"##,
+        );
+        assert_eq!(two, "roster entry #3: ext.c3.stands_in_for: 'a' names 2 entries (#1, #2); it must name exactly one other entry (\"<provider> :: <model>\" or \"#<n>\")");
+        let chain = why(
+            r##"{"roster_version":1,"reviewers":[{"provider":"a","model":"m"},{"provider":"b","model":"m","ext":{"c3":{"stands_in_for":"a"}}},{"provider":"c","model":"m","ext":{"c3":{"stands_in_for":"b :: m"}}}]}"##,
+        );
+        assert_eq!(chain, "roster entry #3: ext.c3.stands_in_for: 'b :: m' names #2, which stands in for another entry itself; a stand-in's primary is never a stand-in (no chains)");
+        // two stand-ins of one primary are fine
+        let r = ok(
+            r##"{"roster_version":1,"reviewers":[{"provider":"a","model":"m"},{"provider":"b","model":"m","ext":{"c3":{"stands_in_for":"a"}}},{"provider":"c","model":"m","ext":{"c3":{"stands_in_for":"#1"}}}]}"##,
+        );
+        let targets: Vec<Option<usize>> = r.entries.iter().map(|e| e.stands_in_for).collect();
+        assert_eq!(targets, vec![None, Some(1), Some(1)]);
+    }
+
+    // (0.2.19) an http reviewer of ext.c3.reviewers takes the marks as plain keys, may stand in for a
+    // plugin entry, and a plugin entry may name an http reviewer as its primary.
+    #[test]
+    fn stands_in_for_resolves_across_the_http_reviewers() {
+        let text = r##"{"roster_version":1,"reviewers":[{"provider":"openai","model":"gpt-6.2-astra"},{"provider":"ZAI","model":"glm-5.4","ext":{"c3":{"stands_in_for":"openrouter :: z-ai/glm-5.4"}}}],
+            "ext":{"c3":{"reviewers":[
+                {"provider":"openrouter","model":"openai/gpt-6.2-astra","acceptor":true,"arena":"GPT-6.2 Astra (Max)","stands_in_for":"#1"},
+                {"provider":"openrouter","model":"z-ai/glm-5.4"}
+            ]}}}"##;
+        let mut r = ok(text);
+        assert_eq!(r.entries.len(), 2);
+        assert_eq!(r.entries[1].stands_in_for, Some(4));
+        // the c3 loader appends the http reviewers and resolves again
+        let data: Value = serde_json::from_str(text).unwrap();
+        let http = crate::roster_ext::parse_ext_reviewers(&data, r.entries.len()).unwrap();
+        assert!(http[0].acceptor);
+        assert_eq!(http[0].arena.as_deref(), Some("GPT-6.2 Astra (Max)"));
+        r.entries.extend(http.iter().map(|h| h.to_entry()));
+        resolve_stand_ins(&mut r.entries).unwrap();
+        let targets: Vec<Option<usize>> = r.entries.iter().map(|e| e.stands_in_for).collect();
+        assert_eq!(targets, vec![None, Some(4), Some(1), None]);
+        assert!(r.entries[2].acceptor && !r.entries[3].acceptor);
+        // an http stand-in that names a stand-in is refused by validate_roster already
+        let bad = why(
+            r##"{"roster_version":1,"reviewers":[{"provider":"openai","model":"m"},{"provider":"b","model":"m","ext":{"c3":{"stands_in_for":"openai"}}}],
+                "ext":{"c3":{"reviewers":[{"provider":"openrouter","model":"x/y","stands_in_for":"b"}]}}}"##,
+        );
+        assert!(bad.starts_with("roster entry #3: ext.c3.stands_in_for: 'b' names #2, which stands in for another entry itself"), "{bad}");
     }
 
     #[test]

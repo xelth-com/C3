@@ -357,7 +357,10 @@ pub fn apply_coordinator_lab_rule(
         m.state == "run"
             || (is_req(m)
                 && m.state == "skipped"
-                && matches!(m.skip_kind.as_str(), "weighty" | "light" | "request"))
+                && matches!(
+                    m.skip_kind.as_str(),
+                    "weighty" | "light" | "request" | "standin"
+                ))
     });
     if !left {
         return Some(coordinator_lab_fallback_note(lab));
@@ -716,6 +719,10 @@ pub struct MemberInput {
     /// (wave 9) the budget multiplier of this member's plan (`1.0` = no budget signal); the caller
     /// computes it from [`crate::budget`] so the seating stays a pure, network-free function.
     pub budget_mult: f64,
+    /// (0.2.19) the Arena board rating of this member's model (`None`: no table, or no row) - the
+    /// acceptor tier of a standing purpose weighs `rank factor x budget_mult` with it
+    /// ([`crate::router::arena::acceptor_weights`]). The caller fills it, so the seating stays pure.
+    pub arena_rating: Option<f64>,
 }
 
 /// A member after seating.
@@ -866,6 +873,12 @@ struct Prepared {
     k_before_labs: i64,
     /// The upper-tier positions (empty: the guarantee is not in force).
     tier: Vec<i64>,
+    /// (0.2.19) How many seats the tier is owed (1: the weighty tier; more: the acceptor tier).
+    tier_seats: usize,
+    /// (0.2.19) The acceptor tier's draw weights by position (empty for the weighty tier).
+    tier_weights: Vec<(i64, f64)>,
+    /// (0.2.19) The tier is the acceptors of a standing purpose.
+    acceptor_tier: bool,
 }
 
 /// The enrichment, eligibility, size, mode, seed, candidates and upper tier of
@@ -897,9 +910,13 @@ fn prepare(ctx: &RouterContext, input: &PanelRoutingInput) -> Prepared {
         // A required member that only a soft gate held back rejoins: the weighty / light panel
         // gate, or (0.2.4) `request` - an on-request entry a -Require names runs. A held protected
         // entry (`reserve`) never reaches here: the required-outage check refuses the run first.
+        // (0.2.19) `standin` too: a stand-in a -Require names runs whatever its primary's state.
         if is_req
             && state == "skipped"
-            && (m.skip_kind == "weighty" || m.skip_kind == "light" || m.skip_kind == "request")
+            && (m.skip_kind == "weighty"
+                || m.skip_kind == "light"
+                || m.skip_kind == "request"
+                || m.skip_kind == "standin")
         {
             state = "run".into();
             reason = String::new();
@@ -1039,14 +1056,52 @@ fn prepare(ctx: &RouterContext, input: &PanelRoutingInput) -> Prepared {
     // (0.2.5, wave C1) the upper tier: on a weighty purpose a panel of two or more seats holds at
     // least one `panel: weighty` entry when one is eligible (available, not held, not on-request -
     // every such skip already left it out of the eligible).
-    let tier: Vec<i64> = if lab_rule && c3_core::purpose::is_weighty(purpose) && k >= 2 {
+    //
+    // (0.2.19) On a standing purpose whose members carry the acceptor mark, the eligible acceptors
+    // ARE the upper tier: they take every seat they can fill after the pins (one per lab), drawn
+    // with the acceptor weight (rank factor x plan multiplier, no exploration); only the seats left
+    // over go to the ordinary draw. With no eligible acceptor the weighty tier stays.
+    let acceptor_idx: Vec<usize> = if lab_rule && c3_core::purpose::is_standing(purpose) {
         eligible_idx
             .iter()
-            .filter(|&&i| members[i].entry.panel == "weighty")
-            .map(|&i| seated[i].position)
+            .copied()
+            .filter(|&i| members[i].entry.acceptor)
             .collect()
     } else {
         Vec::new()
+    };
+    let acceptor_tier = !acceptor_idx.is_empty();
+    let (tier, tier_seats, tier_weights): (Vec<i64>, usize, Vec<(i64, f64)>) = if acceptor_tier {
+        let ratings: Vec<Option<f64>> = acceptor_idx
+            .iter()
+            .map(|&i| members[i].arena_rating)
+            .collect();
+        let budgets: Vec<f64> = acceptor_idx
+            .iter()
+            .map(|&i| members[i].budget_mult)
+            .collect();
+        let weights = crate::router::arena::acceptor_weights(&ratings, &budgets);
+        (
+            acceptor_idx.iter().map(|&i| seated[i].position).collect(),
+            usize::MAX,
+            acceptor_idx
+                .iter()
+                .zip(weights)
+                .map(|(&i, w)| (seated[i].position, w.weight))
+                .collect(),
+        )
+    } else if lab_rule && c3_core::purpose::is_weighty(purpose) && k >= 2 {
+        (
+            eligible_idx
+                .iter()
+                .filter(|&&i| members[i].entry.panel == "weighty")
+                .map(|&i| seated[i].position)
+                .collect(),
+            1,
+            Vec::new(),
+        )
+    } else {
+        (Vec::new(), 1, Vec::new())
     };
 
     Prepared {
@@ -1069,6 +1124,9 @@ fn prepare(ctx: &RouterContext, input: &PanelRoutingInput) -> Prepared {
         cands,
         k_before_labs,
         tier,
+        tier_seats,
+        tier_weights,
+        acceptor_tier,
     }
 }
 
@@ -1112,7 +1170,16 @@ pub fn select_panel_routing_with(
         cands,
         k_before_labs,
         tier,
+        tier_seats,
+        tier_weights,
+        acceptor_tier,
     } = prepare(ctx, input);
+    let upper = routing::UpperTier {
+        positions: &tier,
+        seats: tier_seats,
+        weights: &tier_weights,
+        explore: acceptor_tier.then_some(0.0),
+    };
 
     // Seats: (member index into `seated`, rule).
     let mut seats: Vec<(usize, i32, String)> = Vec::new();
@@ -1125,13 +1192,13 @@ pub fn select_panel_routing_with(
         |position: i64| -> usize { seated.iter().position(|m| m.position == position).unwrap() };
     if mode == "routed" {
         let drawn = if lab_rule {
-            let d = routing::invoke_lab_draw(
+            let d = routing::invoke_lab_draw_tiered(
                 &cands,
                 k as usize,
                 &seed_bytes,
                 neutral,
                 ROUTING_EXPLORE,
-                &tier,
+                &upper,
             );
             for s in
                 routing::invoke_lab_draw_reserve(&cands, &d.seats, &seed_bytes, ROUTING_EXPLORE)
@@ -1156,7 +1223,7 @@ pub fn select_panel_routing_with(
         }
     } else if lab_rule {
         // roster order, one seat per lab (the first entry of each lab in roster order)
-        let (d, reserve) = routing::roster_lab_seats(&cands, k as usize, &tier);
+        let (d, reserve) = routing::roster_lab_seats_tiered(&cands, k as usize, &upper);
         reserve_positions = reserve;
         kept_out = d.lab_seated;
         for s in d.seats {
@@ -1201,6 +1268,21 @@ pub fn select_panel_routing_with(
     for (mi, slot, rule) in &seats {
         seated[*mi].rule = rule.clone();
         seated[*mi].slot = *slot;
+        // (0.2.19) with the acceptor tier in force every seat says what it is (a stand-in's own
+        // reason follows)
+        if acceptor_tier {
+            let what = if input.members[*mi].entry.acceptor {
+                "acceptor"
+            } else {
+                "not an acceptor"
+            };
+            let own = std::mem::take(&mut seated[*mi].reason);
+            seated[*mi].reason = if own.is_empty() {
+                what.to_string()
+            } else {
+                format!("{what}; {own}")
+            };
+        }
     }
     for &i in &eligible_idx {
         if seated[i].slot <= 0 {
@@ -1275,8 +1357,19 @@ pub fn select_panel_routing_with(
     // (0.2.5 R4, F16-8 / F17-3) the upper-tier guarantee missed because every eligible weighty
     // entry shares a lab with a seat already taken (a required one): said out loud - the one-lab
     // rule is not relaxed.
-    if let Some(w) = tier_missed_warning(purpose, &tier, &cands, &seats, &seated, k.max(0) as usize)
-    {
+    if let Some(w) = tier_missed_warning(
+        purpose,
+        &tier,
+        &cands,
+        &seats,
+        &seated,
+        k.max(0) as usize,
+        if acceptor_tier {
+            "an acceptor"
+        } else {
+            "a weighty entry"
+        },
+    ) {
         warnings.push(w);
     }
     if mode == "routed" || lab_rule {
@@ -1318,6 +1411,17 @@ pub fn select_panel_routing_with(
     if lab_rule && (labs_shared || tier_seated) {
         let v = ext.get_or_insert_with(|| serde_json::json!({ "c3": {} }));
         v["c3"]["seating"] = serde_json::json!({ "labs": "one-per-lab", "tier": tier });
+        // (0.2.19) the acceptor tier: its kind and its draw weights, so `c3 router replay` draws the
+        // same seats (every seat the acceptors fill, by these weights, no exploration)
+        if acceptor_tier {
+            v["c3"]["seating"]["tier_kind"] = serde_json::json!("acceptor");
+            v["c3"]["seating"]["tier_weights"] = serde_json::Value::Array(
+                tier_weights
+                    .iter()
+                    .map(|(p, w)| serde_json::json!({ "position": p, "weight": w }))
+                    .collect(),
+            );
+        }
     }
     // (0.2.5 R4, F16-6) The record keeps `score` and `budget_mult` rounded (for display, as the
     // plugin writes them); a routed draw weighed the UNROUNDED values, so when rounding lost
@@ -1425,6 +1529,7 @@ fn tier_missed_warning(
     seats: &[(usize, i32, String)],
     seated: &[SeatedMember],
     k: usize,
+    noun: &str,
 ) -> Option<String> {
     if tier.is_empty()
         || cands.iter().any(|c| c.pinned && tier.contains(&c.position))
@@ -1447,7 +1552,7 @@ fn tier_missed_warning(
             .map(|c| shown_at(c.position))
             .collect();
         return Some(format!(
-            "upper tier missed: the required entries fill all {} seats - purpose {purpose} owes a seat to a weighty entry, keeping out {}",
+            "upper tier missed: the required entries fill all {} seats - purpose {purpose} owes a seat to {noun}, keeping out {}",
             seats.len(),
             kept.join(", ")
         ));
@@ -1483,7 +1588,7 @@ fn tier_missed_warning(
         })
         .collect();
     Some(format!(
-        "upper tier missed: purpose {purpose} owes a seat to a weighty entry, but every eligible one shares a lab with a seat already taken ({}) - one seat per lab",
+        "upper tier missed: purpose {purpose} owes a seat to {noun}, but every eligible one shares a lab with a seat already taken ({}) - one seat per lab",
         text.join("; ")
     ))
 }
@@ -1518,7 +1623,14 @@ pub fn lab_seat_marks(ctx: &RouterContext, input: &PanelRoutingInput) -> SeatMar
     if !p.lab_rule {
         return out;
     }
-    let stands = routing::lab_stands(&p.cands, p.k.max(0) as usize, &p.tier, p.mode != "routed");
+    let upper = routing::UpperTier {
+        positions: &p.tier,
+        seats: p.tier_seats,
+        weights: &p.tier_weights,
+        explore: p.acceptor_tier.then_some(0.0),
+    };
+    let stands =
+        routing::lab_stands_tiered(&p.cands, p.k.max(0) as usize, &upper, p.mode != "routed");
     for c in p.cands.iter().filter(|c| !c.pinned) {
         let Some(st) = stands.iter().find(|s| s.lab == c.lab) else {
             continue;
@@ -1591,6 +1703,7 @@ mod tests {
             reason: String::new(),
             skip_kind: String::new(),
             budget_mult: 1.0,
+            arena_rating: None,
         }
     }
 
@@ -2682,6 +2795,152 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn acceptor(mut m: MemberInput) -> MemberInput {
+        m.entry.acceptor = true;
+        m
+    }
+
+    // (0.2.19) A standing purpose seats the acceptors first - every seat they can fill after the
+    // pins, one per lab - and the ordinary draw fills the rest; the seats say what they are.
+    #[test]
+    fn a_standing_purpose_seats_the_acceptors_first() {
+        let members = vec![
+            member(1, "ZAI", "glm-5.3", "run"),
+            acceptor(member(2, "mimo", "mimo-v2.6-pro", "run")),
+            acceptor(member(3, "gemini", "gemini-3", "run")),
+            weighty(member(4, "kimi", "kimi-for-coding", "run")),
+        ];
+        // roster order: the two acceptors, then the first ordinary entry (the weighty tier is
+        // replaced, so #4 holds no owed seat)
+        let res = select_panel_routing(&input(&members, 3, "purpose", "acceptance", "n", &[]));
+        let picked: Vec<(i64, &str, &str)> = res
+            .picked
+            .iter()
+            .map(|p| (p.position, p.rule.as_str(), p.reason.as_str()))
+            .collect();
+        assert_eq!(
+            picked,
+            vec![
+                (2, "tier", "acceptor"),
+                (3, "tier", "acceptor"),
+                (1, "roster", "not an acceptor")
+            ]
+        );
+        let seating = &res.routing.ext.as_ref().unwrap()["c3"]["seating"];
+        assert_eq!(seating["tier"], serde_json::json!([2, 3]));
+        assert_eq!(seating["tier_kind"], "acceptor");
+        // routed: the well-rated ordinary entries would win, yet every panel holds both acceptors
+        let mut ratings = ratings_for("ZAI", "glm-5.3", "acceptance");
+        ratings.extend(ratings_for("kimi", "kimi-for-coding", "acceptance"));
+        for n in 1..=100 {
+            let nonce = n.to_string();
+            let mut inp = input(&members, 3, "purpose", "acceptance", &nonce, &[]);
+            inp.ratings = &ratings;
+            let res = select_panel_routing(&inp);
+            assert_eq!(res.routing.mode, "routed");
+            let seated: Vec<i64> = res.picked.iter().map(|p| p.position).collect();
+            assert!(
+                seated.contains(&2) && seated.contains(&3),
+                "nonce {n}: {seated:?}"
+            );
+            // the record replays identically
+            let v = crate::panel::run::routing_value(&res.routing);
+            let rec: c3_core::ledger::PanelRouting = serde_json::from_value(v).unwrap();
+            assert!(
+                crate::router::replay::replay_record(&rec).is_none(),
+                "nonce {n}: {:?}",
+                crate::router::replay::replay_record(&rec)
+            );
+        }
+        // a one-seat panel: an acceptor holds it
+        let res = select_panel_routing(&input(&members, 1, "-PanelSize", "acceptance", "n", &[]));
+        assert_eq!(res.picked.len(), 1);
+        assert_eq!(res.picked[0].position, 2);
+        // a pin keeps its precedence: the required ordinary entry and one acceptor in two seats
+        let res = select_panel_routing(&input(&members, 2, "-PanelSize", "acceptance", "n", &[4]));
+        let seated: Vec<(i64, &str)> = res
+            .picked
+            .iter()
+            .map(|p| (p.position, p.reason.as_str()))
+            .collect();
+        assert_eq!(seated, vec![(4, "not an acceptor"), (2, "acceptor")]);
+        // not a standing purpose: the acceptor mark changes nothing
+        let res = select_panel_routing(&input(&members, 3, "purpose", "framing", "n", &[]));
+        assert!(res
+            .picked
+            .iter()
+            .any(|p| p.position == 4 && p.rule == "tier"));
+        assert!(res.picked.iter().all(|p| p.reason != "acceptor"));
+    }
+
+    // (0.2.19) Without the mark a standing purpose seats as before; acceptors of one lab hold one
+    // seat; one of the coordinator's lab is kept out like any other member.
+    #[test]
+    fn the_acceptor_tier_needs_an_eligible_acceptor_and_keeps_one_seat_per_lab() {
+        let plain = vec![
+            member(1, "ZAI", "glm-5.3", "run"),
+            member(2, "mimo", "mimo-v2.6-pro", "run"),
+            weighty(member(3, "kimi", "kimi-for-coding", "run")),
+        ];
+        let res = select_panel_routing(&input(&plain, 2, "-PanelSize", "acceptance", "n", &[]));
+        let picked: Vec<(i64, &str)> = res
+            .picked
+            .iter()
+            .map(|p| (p.position, p.rule.as_str()))
+            .collect();
+        // the weighty tier, as before
+        assert_eq!(picked, vec![(3, "tier"), (1, "roster")]);
+        assert!(res.routing.ext.as_ref().unwrap()["c3"]["seating"]
+            .get("tier_kind")
+            .is_none());
+        // two acceptors of one lab: one tier seat for the lab, the rest to the ordinary draw
+        let same_lab = vec![
+            acceptor(member(1, "ZAI", "glm-5.3", "run")),
+            acceptor(member(2, "ZAI", "glm-5.3-flash", "run")),
+            member(3, "mimo", "mimo-v2.6-pro", "run"),
+        ];
+        let res = select_panel_routing(&input(
+            &same_lab,
+            2,
+            "-PanelSize",
+            "core-contract",
+            "n",
+            &[],
+        ));
+        let picked: Vec<(i64, &str)> = res
+            .picked
+            .iter()
+            .map(|p| (p.position, p.rule.as_str()))
+            .collect();
+        assert_eq!(picked, vec![(1, "tier"), (3, "roster")]);
+        // the coordinator's lab (anthropic) is kept out before the seats are drawn: its acceptor
+        // never takes an owed seat, the other acceptor does
+        let mut members = vec![
+            acceptor(member(1, "anthropic", "claude-opus-5-5", "run")),
+            acceptor(member(2, "gemini", "gemini-3", "run")),
+            member(3, "mimo", "mimo-v2.6-pro", "run"),
+        ];
+        assert!(apply_coordinator_lab_rule(&mut members, "anthropic", &[], "--require").is_some());
+        let res = select_panel_routing(&input(&members, 2, "-PanelSize", "acceptance", "n", &[]));
+        let picked: Vec<(i64, &str)> = res
+            .picked
+            .iter()
+            .map(|p| (p.position, p.reason.as_str()))
+            .collect();
+        assert_eq!(picked, vec![(2, "acceptor"), (3, "not an acceptor")]);
+        // a stand-in a --require names rejoins like an on-request entry
+        let mut held = member(4, "kimi", "kimi-for-coding", "skipped");
+        held.skip_kind = "standin".into();
+        held.reason = "stand-in for #3; it runs when #3 is out (name it to run it now)".into();
+        let members = vec![member(3, "mimo", "mimo-v2.6-pro", "run"), held];
+        let res = select_panel_routing(&input(&members, 2, "-PanelSize", "checkpoint", "n", &[4]));
+        assert!(
+            res.picked.iter().any(|p| p.position == 4),
+            "{:?}",
+            res.picked
+        );
     }
 
     #[test]

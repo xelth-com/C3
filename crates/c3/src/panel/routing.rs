@@ -758,6 +758,74 @@ fn tier_owed(cands: &[Candidate], tier: &[i64]) -> bool {
     !tier.is_empty() && !cands.iter().any(|c| c.pinned && tier.contains(&c.position))
 }
 
+/// (0.2.19) The upper tier a one-seat-per-lab panel owes seats to. The weighty tier
+/// ([`UpperTier::weighty`]) is owed ONE seat, and none when a pin is of the tier; the acceptor tier
+/// of a standing purpose is owed every seat it can fill after the pins (`seats` > 1: each pick needs
+/// a lab no seat holds yet), drawn with its own weights (the acceptor weight) and exploration.
+#[derive(Debug, Clone, Copy)]
+pub struct UpperTier<'a> {
+    /// The eligible upper-tier positions (empty: the guarantee is not in force).
+    pub positions: &'a [i64],
+    /// How many seats the tier is owed: 1 for the weighty tier.
+    pub seats: usize,
+    /// The tier draw's weights by position (empty: the candidates' own weights).
+    pub weights: &'a [(i64, f64)],
+    /// The tier draw's exploration rate (`None`: the panel draw's own).
+    pub explore: Option<f64>,
+}
+
+impl<'a> UpperTier<'a> {
+    /// The weighty tier: one seat among `positions`, by the candidates' weights.
+    pub fn weighty(positions: &'a [i64]) -> UpperTier<'a> {
+        UpperTier {
+            positions,
+            seats: 1,
+            weights: &[],
+            explore: None,
+        }
+    }
+}
+
+/// Whether the tier is owed a seat at all: the weighty tier as [`tier_owed`]; the acceptor tier
+/// whenever it names a position (a pinned acceptor does not discharge the others).
+fn tier_owed_by(cands: &[Candidate], tier: &UpperTier) -> bool {
+    if tier.seats <= 1 {
+        tier_owed(cands, tier.positions)
+    } else {
+        !tier.positions.is_empty()
+    }
+}
+
+/// The candidates with the tier's own weights put in (same order, same indices).
+fn tier_weighted(cands: &[Candidate], tier: &UpperTier) -> Vec<Candidate> {
+    cands
+        .iter()
+        .map(|c| {
+            let mut c = c.clone();
+            if let Some((_, w)) = tier.weights.iter().find(|(p, _)| *p == c.position) {
+                c.weight = *w;
+            }
+            c
+        })
+        .collect()
+}
+
+/// (0.2.19) One seeded weighted pick among `candidates` - slot `slot` of `seed`, the uniform pick
+/// instead when the slot's second uniform is `< explore` (`0.0`: purely by weight) - the arithmetic
+/// of [`invoke_panel_draw`]'s slots. The index into `candidates`; `None` when there is none.
+pub fn weighted_pick(
+    candidates: &[Candidate],
+    seed: &[u8],
+    slot: i32,
+    explore: f64,
+) -> Option<usize> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let pool: Vec<usize> = (0..candidates.len()).collect();
+    Some(pick_slot(candidates, &pool, seed, slot, explore).0)
+}
+
 /// The labs `seats` hold, by the candidates' labs.
 fn seated_labs<'a>(cands: &'a [Candidate], seats: &[Seat]) -> Vec<&'a str> {
     seats
@@ -821,16 +889,41 @@ pub fn lab_stands(
     tier: &[i64],
     roster_order: bool,
 ) -> Vec<LabStand> {
+    lab_stands_tiered(candidates, k, &UpperTier::weighty(tier), roster_order)
+}
+
+/// (0.2.19) [`lab_stands`] for any [`UpperTier`]: with the acceptor tier, a lab's best acceptor holds
+/// its seat for certain when the tier's labs fit in the seats the pins leave.
+pub fn lab_stands_tiered(
+    candidates: &[Candidate],
+    k: usize,
+    upper: &UpperTier,
+    roster_order: bool,
+) -> Vec<LabStand> {
+    let tier = upper.positions;
     let pins = pinned_seats(candidates);
-    let tier_room = pins.len() < k && tier_owed(candidates, tier);
+    let room = k.saturating_sub(pins.len()).min(upper.seats);
+    let tier_room = room > 0 && tier_owed_by(candidates, upper);
+    let weighted = tier_weighted(candidates, upper);
     let tier_picks: Vec<usize> = if !tier_room {
         Vec::new()
     } else if roster_order {
-        roster_tier_pick(candidates, &pins, tier)
-            .into_iter()
-            .collect()
+        let mut taken = pins.clone();
+        let mut picks: Vec<usize> = Vec::new();
+        while picks.len() < room {
+            let Some(i) = roster_tier_pick(candidates, &taken, tier) else {
+                break;
+            };
+            picks.push(i);
+            taken.push(Seat {
+                slot: taken.len() as i32 + 1,
+                position: candidates[i].position,
+                rule: "tier".into(),
+            });
+        }
+        picks
     } else {
-        tier_pool(candidates, &pins, tier)
+        tier_pool(&weighted, &pins, tier)
     };
     let open = open_pool(candidates, &pins, tier, false);
     let reps = if roster_order {
@@ -856,7 +949,7 @@ pub fn lab_stands(
         let tier_pick = of_lab(&tier_picks);
         stands.push(LabStand {
             lab: c.lab.clone(),
-            tier_certain: tier_pick.is_some() && tier_picks.len() == 1,
+            tier_certain: tier_pick.is_some() && (roster_order || tier_picks.len() <= room),
             tier: tier_pick,
             open: of_lab(&reps),
             pins: lab_pins,
@@ -883,12 +976,41 @@ pub fn invoke_lab_draw(
     explore: f64,
     tier: &[i64],
 ) -> LabDraw {
+    invoke_lab_draw_tiered(
+        candidates,
+        k,
+        seed,
+        neutral,
+        explore,
+        &UpperTier::weighty(tier),
+    )
+}
+
+/// (0.2.19) [`invoke_lab_draw`] for any [`UpperTier`]: after the pins, the tier takes up to its
+/// `seats` (each drawn among the best tier candidate of every lab no seat holds, by the tier's
+/// weights and exploration; rule `tier-draw` / `tier-explore`) before the ordinary draw fills what is
+/// left. With [`UpperTier::weighty`] it is [`invoke_lab_draw`] exactly.
+pub fn invoke_lab_draw_tiered(
+    candidates: &[Candidate],
+    k: usize,
+    seed: &[u8],
+    neutral: f64,
+    explore: f64,
+    upper: &UpperTier,
+) -> LabDraw {
+    let tier = upper.positions;
     let mut seats = pinned_seats(candidates);
-    if seats.len() < k && tier_owed(candidates, tier) {
-        let pool = tier_pool(candidates, &seats, tier);
-        if !pool.is_empty() {
+    if tier_owed_by(candidates, upper) {
+        let weighted = tier_weighted(candidates, upper);
+        let tier_explore = upper.explore.unwrap_or(explore);
+        let mut taken = 0usize;
+        while seats.len() < k && taken < upper.seats {
+            let pool = tier_pool(&weighted, &seats, tier);
+            if pool.is_empty() {
+                break;
+            }
             let slot = seats.len() as i32 + 1;
-            let (w, explored) = pick_slot(candidates, &pool, seed, slot, explore);
+            let (w, explored) = pick_slot(&weighted, &pool, seed, slot, tier_explore);
             seats.push(Seat {
                 slot,
                 position: candidates[w].position,
@@ -899,6 +1021,7 @@ pub fn invoke_lab_draw(
                 }
                 .into(),
             });
+            taken += 1;
         }
     }
     let mut left = best_per_lab(candidates, &open_pool(candidates, &seats, tier, false));
@@ -985,14 +1108,30 @@ pub fn invoke_lab_draw_reserve(
 /// candidate whose lab holds a seat, up to `k`. The reserve is the first candidate of each lab that
 /// holds no seat, in candidate order.
 pub fn roster_lab_seats(candidates: &[Candidate], k: usize, tier: &[i64]) -> (LabDraw, Vec<i64>) {
+    roster_lab_seats_tiered(candidates, k, &UpperTier::weighty(tier))
+}
+
+/// (0.2.19) [`roster_lab_seats`] for any [`UpperTier`]: after the pins, the tier takes up to its
+/// `seats` in candidate order (the first tier candidate of each lab no seat holds; rule `tier`).
+pub fn roster_lab_seats_tiered(
+    candidates: &[Candidate],
+    k: usize,
+    upper: &UpperTier,
+) -> (LabDraw, Vec<i64>) {
+    let tier = upper.positions;
     let mut seats = pinned_seats(candidates);
-    if seats.len() < k && tier_owed(candidates, tier) {
-        if let Some(i) = roster_tier_pick(candidates, &seats, tier) {
+    if tier_owed_by(candidates, upper) {
+        let mut taken = 0usize;
+        while seats.len() < k && taken < upper.seats {
+            let Some(i) = roster_tier_pick(candidates, &seats, tier) else {
+                break;
+            };
             seats.push(Seat {
                 slot: seats.len() as i32 + 1,
                 position: candidates[i].position,
                 rule: "tier".into(),
             });
+            taken += 1;
         }
     }
     for c in candidates.iter().filter(|c| !c.pinned) {

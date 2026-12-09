@@ -61,6 +61,15 @@ pub struct HttpReviewer {
     /// rule); `""` when the entry names none. Shared with every roster entry of that plan: a
     /// usage limit propagates, the routes share one scheduling group and one machine-wide wait.
     pub plan: String,
+    /// (0.2.19) `acceptor`: the reviewer is strong enough to accept a result (see
+    /// [`RosterEntry::acceptor`]).
+    pub acceptor: bool,
+    /// (0.2.19) `stands_in_for`: the matcher of the entry this reviewer stands in for (`""` when
+    /// none), resolved by [`crate::roster::resolve_stand_ins`] once every entry is known.
+    pub stands_in_for: String,
+    /// (0.2.19) `arena`: the Arena board row of this reviewer's model, when the name matching
+    /// cannot find it.
+    pub arena: Option<String>,
 }
 
 /// The default OpenRouter API base (mirrors `crate`-side `http_engine::DEFAULT_BASE_URL`).
@@ -84,6 +93,9 @@ const ALLOWED_KEYS: &[&str] = &[
     "api_billing",
     "pack_tokens",
     "plan",
+    "acceptor",
+    "stands_in_for",
+    "arena",
 ];
 
 /// (S6) The default periphery-token budget for an http reviewer pack when neither the roster nor
@@ -415,6 +427,11 @@ impl HttpReviewer {
             // Recomputed by the loader's `Roster::apply_inactive` after this entry is appended.
             inactive: false,
             unknown_engine: false,
+            acceptor: self.acceptor,
+            stands_in_for_matcher: self.stands_in_for.clone(),
+            // resolved by `roster::resolve_stand_ins` once every entry is known
+            stands_in_for: None,
+            arena: self.arena.clone(),
         }
     }
 }
@@ -432,7 +449,7 @@ fn is_json_integer(v: &Value) -> bool {
 /// (S6) The JSON *type* of a value, for a refusal that must never echo the value's content
 /// (it may be a pasted credential). A string's length is safe to report (`a string of N
 /// characters`), never its bytes.
-fn json_type(v: &Value) -> String {
+pub(crate) fn json_type(v: &Value) -> String {
     match v {
         Value::Null => "null".to_string(),
         Value::Bool(_) => "a boolean".to_string(),
@@ -754,6 +771,26 @@ pub fn parse_ext_reviewers(data: &Value, plugin_count: usize) -> Result<Vec<Http
                 }
             }
         }
+        // (0.2.19) the routing marks, plain keys here (the entry's ext.c3.* on a plugin entry)
+        let mut acceptor = false;
+        if let Some(av) = iobj.get("acceptor") {
+            acceptor = av
+                .as_bool()
+                .ok_or_else(|| crate::roster::acceptor_problem(&format!("{at}: acceptor"), av))?;
+        }
+        let mut stands_in_for = String::new();
+        if let Some(sv) = iobj.get("stands_in_for") {
+            stands_in_for = crate::roster::stands_in_for_value(sv).ok_or_else(|| {
+                crate::roster::stands_in_for_problem(&format!("{at}: stands_in_for"), sv)
+            })?;
+        }
+        let mut arena: Option<String> = None;
+        if let Some(nv) = iobj.get("arena") {
+            arena = Some(
+                crate::roster::arena_value(nv)
+                    .ok_or_else(|| crate::roster::arena_problem(&format!("{at}: arena"), nv))?,
+            );
+        }
         // A duplicate reviewer (provider + model) within the extension, matching the plugin's
         // duplicate-entry refusal wording.
         if let Some(dup) = out
@@ -782,6 +819,9 @@ pub fn parse_ext_reviewers(data: &Value, plugin_count: usize) -> Result<Vec<Http
             api_billing_accepted,
             pack_tokens,
             plan,
+            acceptor,
+            stands_in_for,
+            arena,
         });
     }
     Ok(out)
@@ -849,6 +889,49 @@ mod tests {
         assert_eq!(e.position, 4);
         assert_eq!(e.provider, "openrouter");
         assert_eq!(e.roles, vec!["security", "tests"]);
+    }
+
+    // (0.2.19) the routing marks are plain keys of an http reviewer: kept on the reviewer and on its
+    // synthesized entry (the matcher resolved later); a wrong type names the key and the type only.
+    #[test]
+    fn routing_marks_are_plain_keys_of_an_http_reviewer() {
+        let rs = parse(
+            r##"{"ext":{"c3":{"reviewers":[
+                {"provider":"openrouter","model":"openai/gpt-6.2-astra","acceptor":true,"stands_in_for":" openai :: gpt-6.2-astra ","arena":"GPT-6.2 Astra (Max)"},
+                {"provider":"or2","model":"x/y"}
+            ]}}}"##,
+            1,
+        )
+        .unwrap();
+        assert!(rs[0].acceptor);
+        assert_eq!(rs[0].stands_in_for, "openai :: gpt-6.2-astra");
+        assert_eq!(rs[0].arena.as_deref(), Some("GPT-6.2 Astra (Max)"));
+        let e = rs[0].to_entry();
+        assert!(e.acceptor);
+        assert_eq!(e.stands_in_for_matcher, "openai :: gpt-6.2-astra");
+        assert_eq!(e.stands_in_for, None);
+        assert_eq!(e.arena.as_deref(), Some("GPT-6.2 Astra (Max)"));
+        assert!(!rs[1].acceptor && rs[1].stands_in_for.is_empty() && rs[1].arena.is_none());
+        let w = one(r#"{"provider":"p","model":"m","acceptor":"sk-or-v1-SECRET"}"#);
+        assert!(
+            w.starts_with("ext.c3.reviewers entry 1: acceptor must be a boolean")
+                && w.ends_with("got a string of 15 characters)"),
+            "{w}"
+        );
+        assert!(!w.contains("SECRET"));
+        let w = one(r#"{"provider":"p","model":"m","stands_in_for":{}}"#);
+        assert!(
+            w.starts_with(
+                "ext.c3.reviewers entry 1: stands_in_for must be a non-empty reviewer matcher"
+            ) && w.ends_with("got an object)"),
+            "{w}"
+        );
+        let w = one(r#"{"provider":"p","model":"m","arena":7}"#);
+        assert!(
+            w.starts_with("ext.c3.reviewers entry 1: arena must be a non-empty string")
+                && w.ends_with("got a number)"),
+            "{w}"
+        );
     }
 
     fn err(json: &str) -> String {

@@ -2357,3 +2357,128 @@ fn the_hook_returns_without_waiting_for_the_spawned_pass() {
     // The pass has finished (it only ever talked to the fakes); clean up the temp codex home.
     let _ = std::fs::remove_dir_all(&e.work);
 }
+
+/// (0.2.19) The first page of the ranking table's rows endpoint, as `c3 maintain` asks for it.
+const RANKING_PAGE_0: &str = "https://datasets-server.huggingface.co/rows?dataset=lmarena-ai/leaderboard-dataset&config=webdev&split=latest&offset=0&length=100";
+
+/// One page of `n` `overall` rows of 2026-12-08, plus an `overall` row of an older date and a row
+/// of another category of a later date - both ignored.
+fn ranking_page(n: usize) -> String {
+    let rows: Vec<String> = (0..n)
+        .map(|i| {
+            format!(
+                r#"{{"row":{{"model_name":"Model {i}","organization":"acme","rating":{},"vote_count":100,"rank":{},"category":"overall","leaderboard_publish_date":"2026-12-08"}}}}"#,
+                1600 - i,
+                i + 1
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"rows":[{},{{"row":{{"model_name":"Old","organization":"acme","rating":1700,"vote_count":1,"rank":1,"category":"overall","leaderboard_publish_date":"2026-11-01"}}}},{{"row":{{"model_name":"Coder","organization":"acme","rating":1700,"vote_count":1,"rank":1,"category":"coding","leaderboard_publish_date":"2026-12-09"}}}}],"num_rows_total":{}}}"#,
+        rows.join(","),
+        n + 2
+    )
+}
+
+/// (0.2.19) The ranking table rides the model step, for a roster that marks an acceptor:
+/// without one nothing is requested; `C3_MODEL_RANKING=off` requests nothing and reads nothing; on,
+/// `--models` writes `arena.json` (only the `overall` rows of the latest date) and `c3 maintain`
+/// names it; a broken answer later leaves that file byte for byte.
+#[test]
+fn the_ranking_table_is_downloaded_by_the_model_step_and_its_switch_stops_it() {
+    let e = setup("ranking");
+    let mut m = models_case(
+        &e,
+        &endpoint_roster(false),
+        "alibaba-claude::qwen4-max=pass",
+    );
+    let page = e.work.join("ranking0.json");
+    std::fs::write(&page, ranking_page(25)).unwrap();
+    for (k, v) in m.owned.iter_mut() {
+        if k == "C3_MAINTAIN_TEST_HTTP" {
+            v.push_str(&format!(";{RANKING_PAGE_0}|{}", page.display()));
+        }
+    }
+    let arena = e.home.join("c3").join("maintain").join("arena.json");
+    let fetched = || std::fs::read_to_string(&m.http_log).unwrap_or_default();
+
+    // a roster without an acceptor: the model step as before - no request, no line
+    let o = e.run(&["maintain", "--models"], &m.env());
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    assert!(!t.contains("ranking table"), "{t}");
+    assert!(!fetched().contains("datasets-server"), "{}", fetched());
+    assert!(!arena.exists());
+
+    // the same entry marked an acceptor
+    let plain = endpoint_roster(false);
+    let marked = format!(
+        "{}{}",
+        &plain[..plain.len() - 3],
+        r#","ext":{"c3":{"acceptor":true}}}]}"#
+    );
+    std::fs::write(&m.roster, &marked).unwrap();
+
+    // switched off: no request to the datasets server, no file, equal ranks
+    let mut off = m.env();
+    off.push(("C3_MODEL_RANKING", "off"));
+    let o = e.run(&["maintain", "--models"], &off);
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    assert!(
+        t.contains("c3 maintain: ranking table not fetched (switched off (C3_MODEL_RANKING=off))"),
+        "{t}"
+    );
+    assert!(!fetched().contains("datasets-server"), "{}", fetched());
+    assert!(!arena.exists());
+    let r = text(&e.run(&["maintain"], &off));
+    assert!(r.contains("  ranking table: none (switched off)"), "{r}");
+
+    // on: one page, the overall rows of 2026-12-08 written, named by the report
+    let o = e.run(&["maintain", "--models"], &m.env());
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    assert!(
+        t.contains(
+            "c3 maintain: ranking table: 25 rows of the Arena coding board of 2026-12-08 written"
+        ),
+        "{t}"
+    );
+    assert!(fetched().contains(RANKING_PAGE_0), "{}", fetched());
+    let written = std::fs::read_to_string(&arena).unwrap();
+    assert!(
+        written.contains("\"publish_date\": \"2026-12-08\""),
+        "{written}"
+    );
+    assert!(written.contains("\"license\": \"CC-BY-4.0\""), "{written}");
+    assert!(
+        !written.contains("\"Old\"") && !written.contains("\"Coder\""),
+        "{written}"
+    );
+    let r = text(&e.run(&["maintain"], &m.env()));
+    assert!(
+        r.contains("  ranking table: Arena coding board of 2026-12-08, fetched ")
+            && r.contains(", 25 rows"),
+        "{r}"
+    );
+
+    // a broken answer: the failure is said and recorded, the file stays byte for byte
+    let before = std::fs::read(&arena).unwrap();
+    std::fs::write(&page, &ranking_page(25)[..200]).unwrap();
+    let o = e.run(&["maintain", "--models"], &m.env());
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(0), "{t}");
+    assert!(
+        t.contains(
+            "c3 maintain: ranking table not updated (page 1: not JSON) - the old file stays"
+        ),
+        "{t}"
+    );
+    assert_eq!(std::fs::read(&arena).unwrap(), before);
+    let r = text(&e.run(&["maintain"], &m.env()));
+    assert!(
+        r.contains("- ranking table not updated (page 1: not JSON) - the old file stays"),
+        "{r}"
+    );
+    let _ = std::fs::remove_dir_all(&e.work);
+}

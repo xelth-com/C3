@@ -126,9 +126,9 @@ consult (0 done, 1 died, 2 running). A worker run counts as *running work* for t
 poll its `--status`, keep the wakeup armed until it reports. The live-member rule does NOT
 apply to it: a worker is expected to change the tree, so you may write under the collab
 directory (and hold your writing workers) while one runs. Pick the engine by the work:
-`muse` (`meta :: muse-spark-1.3-contributor`) is near-free — use it for simple, low-stakes
-work; the `claude` endpoint workers (GLM/DeepSeek on cheap API plans) for ordinary coding; and
-`codex` (`openai :: gpt-6.2-sol`) for complex programs.
+a near-free roster entry for simple, low-stakes work; a cheap API-plan entry for ordinary coding; and
+the strongest coding entry the roster offers for complex programs (which entry that is belongs to the
+project's own notes, `.c3/CONTEXT.md`).
 
 **Cross-model tests (`c3 work --role tests`).** The coordinator authors the code; a worker of
 another family writes the tests. `--role tests` inlines the change (the working tree against HEAD,

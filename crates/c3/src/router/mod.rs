@@ -9,6 +9,7 @@
 //! record is byte-identical to the plugin's. The design decisions are made in `docs/DESIGN.md`
 //! §5/§8/§11 and `docs/port/m9-spec.md`; this module executes them, fail-closed and offline.
 
+pub mod arena;
 pub mod download;
 pub mod params;
 pub mod priors;

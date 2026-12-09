@@ -18,8 +18,8 @@ use std::path::PathBuf;
 use c3_core::ledger::{PanelRouting, SessionsFile};
 
 use crate::panel::routing::{
-    invoke_lab_draw, invoke_panel_draw, roster_lab_seats, Candidate, Seat, ROUTING_EXPLORE,
-    ROUTING_NEUTRAL,
+    invoke_lab_draw_tiered, invoke_panel_draw, roster_lab_seats_tiered, Candidate, Seat, UpperTier,
+    ROUTING_EXPLORE, ROUTING_NEUTRAL,
 };
 
 /// The result of replaying one or more panels.
@@ -132,6 +132,15 @@ fn replay_one(n: i64, routing: &PanelRouting) -> Option<String> {
     // (0.2.5, wave C1) a record that carries `ext.c3.seating` was seated one entry per lab (with
     // the upper-tier seat when its `tier` list is not empty); one without it took the plugin's draw.
     let seating = recorded_seating(routing);
+    // (0.2.19) an acceptor tier: every seat it fills, by its recorded weights, no exploration
+    let (tier_seats, tier_weights, tier_explore) = recorded_tier_kind(routing);
+    let tier_positions: Vec<i64> = seating.clone().unwrap_or_default();
+    let upper = UpperTier {
+        positions: &tier_positions,
+        seats: tier_seats,
+        weights: &tier_weights,
+        explore: tier_explore,
+    };
     let seats: Vec<Seat> = if routing.mode == "routed" {
         let seed = match hex_decode(&routing.seed) {
             Some(b) => b,
@@ -143,14 +152,14 @@ fn replay_one(n: i64, routing: &PanelRouting) -> Option<String> {
             }
         };
         match &seating {
-            Some(tier) => {
-                invoke_lab_draw(
+            Some(_) => {
+                invoke_lab_draw_tiered(
                     &cands,
                     routing.size as usize,
                     &seed,
                     ROUTING_NEUTRAL,
                     explore,
-                    tier,
+                    &upper,
                 )
                 .seats
             }
@@ -164,8 +173,8 @@ fn replay_one(n: i64, routing: &PanelRouting) -> Option<String> {
         }
     } else {
         match &seating {
-            Some(tier) => {
-                roster_lab_seats(&cands, routing.size as usize, tier)
+            Some(_) => {
+                roster_lab_seats_tiered(&cands, routing.size as usize, &upper)
                     .0
                     .seats
             }
@@ -329,6 +338,34 @@ fn recorded_seating(routing: &PanelRouting) -> Option<Vec<i64>> {
             .map(|a| a.iter().filter_map(|p| p.as_i64()).collect())
             .unwrap_or_default(),
     )
+}
+
+/// (0.2.19) The upper tier's seat count, weights and exploration a record's `ext.c3.seating` names:
+/// `tier_kind: "acceptor"` with its `tier_weights` - every seat, those weights, no exploration;
+/// otherwise the weighty tier (one seat, the candidates' weights, the draw's exploration).
+fn recorded_tier_kind(routing: &PanelRouting) -> (usize, Vec<(i64, f64)>, Option<f64>) {
+    let seating = routing
+        .extra
+        .get("ext")
+        .and_then(|v| v.get("c3"))
+        .and_then(|v| v.get("seating"));
+    match seating {
+        Some(s) if s.get("tier_kind").and_then(|v| v.as_str()) == Some("acceptor") => {
+            let weights = s
+                .get("tier_weights")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|w| {
+                            Some((w.get("position")?.as_i64()?, w.get("weight")?.as_f64()?))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            (usize::MAX, weights, Some(0.0))
+        }
+        _ => (1, Vec::new(), None),
+    }
 }
 
 /// The `explore` rate the policy used: `ext.c3.router.params.explore` when the record carries

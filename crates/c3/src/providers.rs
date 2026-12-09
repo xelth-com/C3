@@ -115,7 +115,7 @@ fn quota_json(health: Option<&c3_core::health::EndpointHealth>) -> Option<Value>
 pub(crate) struct Ctx {
     config: CodexConfig,
     consults: Vec<Value>,
-    roster: Roster,
+    pub(crate) roster: Roster,
     launcher: String,
     openai_base_url: String,
     utc_now: DateTime<Utc>,
@@ -607,169 +607,54 @@ impl Ctx {
                 continue;
             }
             considered += 1;
-            // (0.2.4, reviewer-protection) an on-request entry is never seated by the walk (the bare
-            // default or a -Model walk); it runs only when named exactly (--provider --model / -Require).
-            if e.on_request {
-                let reason = "on request only".to_string();
-                skipped.push((
-                    e.provider.clone(),
-                    id.model.clone(),
-                    entry_engine.to_string(),
-                    reason.clone(),
-                ));
-                listing.push(format!(
-                    "#{} {} ({reason})",
-                    e.position,
-                    format_reviewer_lineage(&id.provider, &id.model, entry_engine)
-                ));
-                continue;
-            }
-            // (0.2.4, reviewer-protection) a protected entry held by its reserve on a non-standing
-            // purpose, without --spend-reserve, is skipped by the bare default too.
-            if !spend_reserve && !c3_core::purpose::is_standing(purpose) && e.reserve_percent > 0 {
-                // (F07-3) same network mode as the draw / display, so the hold cannot disagree.
-                if let Some(note) = crate::budget::entry_reserve_hold(
-                    &self.roster,
-                    e,
-                    self.utc_now,
-                    !self.no_network,
-                ) {
-                    let reason = format!(
-                        "{note}; kept for acceptance and core-contract (use --spend-reserve)"
-                    );
-                    skipped.push((
-                        e.provider.clone(),
-                        id.model.clone(),
-                        entry_engine.to_string(),
-                        reason.clone(),
-                    ));
-                    listing.push(format!(
-                        "#{} {} ({reason})",
-                        e.position,
-                        format_reviewer_lineage(&id.provider, &id.model, entry_engine)
-                    ));
-                    continue;
-                }
-            }
-            // (wave 26b, D16 b) skip a reviewer whose context window the brief alone would overflow.
-            if context_estimate > 0
-                && e.context_tokens > 0
-                && (context_estimate as f64) > 0.8 * e.context_tokens as f64
-            {
-                let reason = format!(
-                    "brief too large for this reviewer's context (est. {context_estimate} of {} tokens)",
-                    e.context_tokens
-                );
-                skipped.push((
-                    e.provider.clone(),
-                    id.model.clone(),
-                    entry_engine.to_string(),
-                    reason.clone(),
-                ));
-                listing.push(format!(
-                    "#{} {} ({reason})",
-                    e.position,
-                    format_reviewer_lineage(&id.provider, &id.model, entry_engine)
-                ));
-                continue;
-            }
-            let block = self.entry_launch_block(entry_engine, e);
-            if !block.is_empty() {
-                let reason = format!("refused: {block}");
-                skipped.push((
-                    e.provider.clone(),
-                    id.model.clone(),
-                    entry_engine.to_string(),
-                    reason.clone(),
-                ));
-                listing.push(format!(
-                    "#{} {} ({reason})",
-                    e.position,
-                    format_reviewer_lineage(&id.provider, &id.model, entry_engine)
-                ));
-                continue;
-            }
-            // (0.2.16) a reviewer of the coordinator's lab is not seated by the walk on its own
-            if !lab.is_empty() {
-                let lineage = format_reviewer_lineage(&id.provider, &id.model, entry_engine);
-                if crate::panel::plan::member_lab(e, &id.model, &lineage).0 == lab {
-                    held_by_lab += 1;
-                    let reason = crate::panel::plan::coordinator_lab_reason(lab, "--provider");
-                    skipped.push((
-                        e.provider.clone(),
-                        id.model.clone(),
-                        entry_engine.to_string(),
-                        reason.clone(),
-                    ));
-                    listing.push(format!("#{} {lineage} ({reason})", e.position));
-                    continue;
-                }
-            }
-            if skip_preflight {
-                if !id.error.is_empty() {
+            let gates = WalkGates {
+                skip_preflight,
+                context_estimate,
+                purpose,
+                spend_reserve,
+                lab,
+            };
+            let reason = match self.walk_gate(e, &id, entry_engine, &entry_launcher, &gates) {
+                WalkGate::Pass => {
                     return (
                         RosterWalk {
-                            entry: None,
-                            identity: None,
+                            entry: Some(e.clone()),
+                            identity: Some(id),
                             skipped,
-                            error: id.error,
+                            error: String::new(),
                             note: String::new(),
                         },
                         held_by_lab,
                     );
                 }
-                return (
-                    RosterWalk {
-                        entry: Some(e.clone()),
-                        identity: Some(id),
-                        skipped,
-                        error: String::new(),
-                        note: String::new(),
-                    },
-                    held_by_lab,
-                );
-            }
-            let health = if id.resolved {
-                Some(endpoint_health(
-                    &self.consults,
-                    &id.fingerprint,
-                    self.utc_now,
-                ))
-            } else {
-                None
+                WalkGate::IdError(error) => {
+                    return (
+                        RosterWalk {
+                            entry: None,
+                            identity: None,
+                            skipped,
+                            error,
+                            note: String::new(),
+                        },
+                        held_by_lab,
+                    );
+                }
+                WalkGate::Lab(reason) => {
+                    held_by_lab += 1;
+                    reason
+                }
+                WalkGate::Skip(reason) => reason,
             };
-            let verdict = self.preflight(
-                &id,
-                health.as_ref(),
-                &entry_launcher,
-                e.auth == "none",
-                true,
-            );
-            // (wave 29b, E5) a usage limit on another route of the entry's plan
-            let verdict = self.plan_verdict(verdict, e, &id, true);
-            if verdict.state == "available" {
-                return (
-                    RosterWalk {
-                        entry: Some(e.clone()),
-                        identity: Some(id),
-                        skipped,
-                        error: String::new(),
-                        note: String::new(),
-                    },
-                    held_by_lab,
-                );
-            }
-            listing.push(format!(
-                "#{} {} ({})",
-                e.position,
-                format_reviewer_lineage(&id.provider, &id.model, entry_engine),
-                verdict.reason
-            ));
             skipped.push((
                 e.provider.clone(),
                 id.model.clone(),
                 entry_engine.to_string(),
-                verdict.reason.clone(),
+                reason.clone(),
+            ));
+            listing.push(format!(
+                "#{} {} ({reason})",
+                e.position,
+                format_reviewer_lineage(&id.provider, &id.model, entry_engine)
             ));
         }
         if considered == 0 {
@@ -822,6 +707,257 @@ impl Ctx {
     }
 }
 
+/// (0.2.19) What one roster entry is to the standing walk ([`Ctx::walk_gate`]).
+pub(crate) enum WalkGate {
+    /// It would be seated.
+    Pass,
+    /// Passed over, with the skip reason.
+    Skip(String),
+    /// Passed over by the coordinator-lab rule, with the skip reason.
+    Lab(String),
+    /// `--skip-preflight` and its identity does not resolve: the walk ends with this error.
+    IdError(String),
+}
+
+/// (0.2.19) The standing walk's inputs that every entry is judged with ([`Ctx::walk_gate`]).
+pub(crate) struct WalkGates<'a> {
+    pub skip_preflight: bool,
+    pub context_estimate: i64,
+    pub purpose: &'a str,
+    pub spend_reserve: bool,
+    /// The coordinator's lab the walk passes over (`""`: the rule is off).
+    pub lab: &'a str,
+}
+
+/// (0.2.19) The skip reason of a stand-in whose primary is not out (it would run, or a policy - the
+/// reserve, on request, a gate, the coordinator's lab, inactive - keeps it out: none of those
+/// releases its stand-in). `panel_all` adds why `--panel-all` does not seat it either.
+pub(crate) fn stand_in_skip_reason(primary: usize, panel_all: bool) -> String {
+    let mut r =
+        format!("stand-in for #{primary}; it runs when #{primary} is out (name it to run it now)");
+    if panel_all {
+        r.push_str("; --panel-all does not seat it beside its primary");
+    }
+    r
+}
+
+/// The light gate's hold reason (`Select-PanelMembers`).
+fn light_hold_reason(purpose_label: &str) -> String {
+    format!("light reviewer; purpose {purpose_label} is weighty - it stands in only when no entry of its label runs")
+}
+
+impl Ctx {
+    /// (0.2.19) The standing walk's gates of one entry, in the walk's order: on request, the reserve
+    /// hold off the standing purposes (without `--spend-reserve`), the brief too large for its context,
+    /// a refused launch, the coordinator's lab, then the preflight with its plan quota - and last the
+    /// stand-in rule: an entry that passes everything but stands in for a primary that is not out
+    /// ([`Ctx::primary_outage`]) is passed over.
+    pub(crate) fn walk_gate(
+        &self,
+        e: &RosterEntry,
+        id: &ReviewerIdentity,
+        entry_engine: &str,
+        entry_launcher: &str,
+        g: &WalkGates,
+    ) -> WalkGate {
+        // (0.2.4, reviewer-protection) an on-request entry is never seated by the walk (the bare
+        // default or a -Model walk); it runs only when named exactly (--provider --model / -Require).
+        if e.on_request {
+            return WalkGate::Skip("on request only".to_string());
+        }
+        // (0.2.4, reviewer-protection) a protected entry held by its reserve on a non-standing
+        // purpose, without --spend-reserve, is skipped by the bare default too.
+        if !g.spend_reserve && !c3_core::purpose::is_standing(g.purpose) && e.reserve_percent > 0 {
+            // (F07-3) same network mode as the draw / display, so the hold cannot disagree.
+            if let Some(note) =
+                crate::budget::entry_reserve_hold(&self.roster, e, self.utc_now, !self.no_network)
+            {
+                return WalkGate::Skip(format!(
+                    "{note}; kept for acceptance and core-contract (use --spend-reserve)"
+                ));
+            }
+        }
+        // (wave 26b, D16 b) skip a reviewer whose context window the brief alone would overflow.
+        if g.context_estimate > 0
+            && e.context_tokens > 0
+            && (g.context_estimate as f64) > 0.8 * e.context_tokens as f64
+        {
+            return WalkGate::Skip(format!(
+                "brief too large for this reviewer's context (est. {} of {} tokens)",
+                g.context_estimate, e.context_tokens
+            ));
+        }
+        let block = self.entry_launch_block(entry_engine, e);
+        if !block.is_empty() {
+            return WalkGate::Skip(format!("refused: {block}"));
+        }
+        // (0.2.16) a reviewer of the coordinator's lab is not seated by the walk on its own
+        if !g.lab.is_empty() {
+            let lineage = format_reviewer_lineage(&id.provider, &id.model, entry_engine);
+            if crate::panel::plan::member_lab(e, &id.model, &lineage).0 == g.lab {
+                return WalkGate::Lab(crate::panel::plan::coordinator_lab_reason(
+                    g.lab,
+                    "--provider",
+                ));
+            }
+        }
+        if g.skip_preflight {
+            if !id.error.is_empty() {
+                return WalkGate::IdError(id.error.clone());
+            }
+        } else {
+            let health = if id.resolved {
+                Some(endpoint_health(
+                    &self.consults,
+                    &id.fingerprint,
+                    self.utc_now,
+                ))
+            } else {
+                None
+            };
+            let verdict =
+                self.preflight(id, health.as_ref(), entry_launcher, e.auth == "none", true);
+            // (wave 29b, E5) a usage limit on another route of the entry's plan
+            let verdict = self.plan_verdict(verdict, e, id, true);
+            if verdict.state != "available" {
+                return WalkGate::Skip(verdict.reason);
+            }
+        }
+        // (0.2.19) a stand-in runs only while its primary is out
+        if let Some(p) = e.stands_in_for {
+            if self.primary_outage(p, g.skip_preflight).is_none() {
+                return WalkGate::Skip(stand_in_skip_reason(p, false));
+            }
+        }
+        WalkGate::Pass
+    }
+
+    /// (0.2.19) Whether the primary at roster position `position` is OUT - the "refused or
+    /// unavailable" judgement of `Select-PanelMembers`: a refused launch, or (unless
+    /// `skip_preflight`) a preflight with its plan quota that is not available. `Some(reason)` when
+    /// out (its stand-in may run); `None` when it would run or a policy keeps it out (inactive, or a
+    /// gate the panel applies after this judgement), which never releases its stand-in.
+    pub(crate) fn primary_outage(&self, position: usize, skip_preflight: bool) -> Option<String> {
+        let e = self
+            .roster
+            .entries
+            .iter()
+            .find(|e| e.position == position)?;
+        if e.inactive {
+            return None;
+        }
+        let engine = if e.engine.is_empty() {
+            "codex"
+        } else {
+            &e.engine
+        };
+        let block = self.entry_launch_block(engine, e);
+        if !block.is_empty() {
+            return Some(format!("refused: {block}"));
+        }
+        if skip_preflight {
+            return None;
+        }
+        let launcher = self.engine_launcher(engine);
+        let id = self.entry_identity(e, engine, &launcher);
+        let health = if id.resolved {
+            Some(endpoint_health(
+                &self.consults,
+                &id.fingerprint,
+                self.utc_now,
+            ))
+        } else {
+            None
+        };
+        let verdict = self.preflight(&id, health.as_ref(), &launcher, e.auth == "none", true);
+        let verdict = self.plan_verdict(verdict, e, &id, true);
+        (verdict.state != "available").then_some(verdict.reason)
+    }
+
+    /// (0.2.19) One active entry, by roster position, judged by the standing walk's gates
+    /// ([`Ctx::walk_gate`]); `None` when no active entry is there or `engine` filters it out.
+    pub(crate) fn walk_gate_at(
+        &self,
+        position: i64,
+        engine: &str,
+        g: &WalkGates,
+    ) -> Option<(RosterEntry, ReviewerIdentity, WalkGate)> {
+        let e = self
+            .roster
+            .active_entries()
+            .find(|e| e.position as i64 == position)?;
+        let entry_engine = if e.engine.is_empty() {
+            "codex"
+        } else {
+            &e.engine
+        };
+        if !engine.is_empty() && entry_engine != engine {
+            return None;
+        }
+        let launcher = self.engine_launcher(entry_engine);
+        let id = self.entry_identity(e, entry_engine, &launcher);
+        let gate = self.walk_gate(e, &id, entry_engine, &launcher, g);
+        Some((e.clone(), id, gate))
+    }
+
+    /// (0.2.19) The acceptor draw's candidates on a standing purpose: every active `acceptor` entry
+    /// (of `engine` / resolving to `model` when given) that the standing walk would seat
+    /// ([`Ctx::walk_gate`], the stand-in rule included), in roster order, with the skip records (walk
+    /// tuple form) of the acceptors it passed over and how many of those the coordinator-lab rule held.
+    pub(crate) fn acceptor_candidates(
+        &self,
+        model: &str,
+        engine: &str,
+        g: &WalkGates,
+    ) -> AcceptorCandidates {
+        let mut out = AcceptorCandidates::default();
+        for e in self.roster.active_entries().filter(|e| e.acceptor) {
+            let entry_engine = if e.engine.is_empty() {
+                "codex"
+            } else {
+                &e.engine
+            };
+            if !engine.is_empty() && entry_engine != engine {
+                continue;
+            }
+            let launcher = self.engine_launcher(entry_engine);
+            let id = self.entry_identity(e, entry_engine, &launcher);
+            if !model.is_empty() && id.model != *model {
+                continue;
+            }
+            let reason = match self.walk_gate(e, &id, entry_engine, &launcher, g) {
+                WalkGate::Pass => {
+                    out.passed.push((e.clone(), id));
+                    continue;
+                }
+                WalkGate::Lab(r) => {
+                    out.held_by_lab += 1;
+                    r
+                }
+                WalkGate::Skip(r) | WalkGate::IdError(r) => r,
+            };
+            out.skipped.push((
+                e.provider.clone(),
+                id.model.clone(),
+                entry_engine.to_string(),
+                reason,
+            ));
+        }
+        out
+    }
+}
+
+/// (0.2.19) [`Ctx::acceptor_candidates`]' result.
+#[derive(Default)]
+pub(crate) struct AcceptorCandidates {
+    /// The acceptors the standing walk would seat, roster order, with their resolved identities.
+    pub passed: Vec<(RosterEntry, ReviewerIdentity)>,
+    /// `(provider, model, engine, reason)` of every acceptor passed over, roster order.
+    pub skipped: Vec<(String, String, String, String)>,
+    /// How many of the skipped the coordinator-lab rule held.
+    pub held_by_lab: usize,
+}
+
 /// The purposes on which a weighty roster entry still joins a panel without `-PanelAll` (and a
 /// light one only stands in) (`$script:WeightyPurposes`).
 const WEIGHTY_PURPOSES: &[&str] = &[
@@ -839,7 +975,8 @@ pub(crate) struct PanelMemberRow {
     /// `run` | `skipped`.
     pub state: String,
     pub reason: String,
-    /// `""` | `refused` | `unavailable` | `weighty` | `context` | `light` | `request` | `reserve`.
+    /// `""` | `refused` | `unavailable` | `weighty` | `context` | `light` | `request` | `reserve` |
+    /// (0.2.19) `standin` (a stand-in whose primary is not out; a `-Require` naming it re-admits it).
     pub skip_kind: String,
     /// The verdict's `until` (an unavailable entry's way back), `None` otherwise.
     pub until: Option<DateTime<FixedOffset>>,
@@ -1055,7 +1192,7 @@ impl Ctx {
             // stand-in below needs none again)
             if state == "run" && e.panel == "light" && !all && weighty_purpose {
                 state = "skipped".into();
-                reason = format!("light reviewer; purpose {purpose_label} is weighty - it stands in only when no entry of its label runs");
+                reason = light_hold_reason(purpose_label);
                 skip_kind = "light".into();
             }
             members.push(PanelMemberRow {
@@ -1065,6 +1202,14 @@ impl Ctx {
                 reason,
                 skip_kind,
                 until,
+            });
+        }
+        // (0.2.19) a stand-in runs only while its primary is out. Not for the entries a `-Require`
+        // names (`positions`): named, a stand-in runs like any entry. Before the light stand-in, so
+        // a stand-in held back here never counts as a running sibling of its label.
+        if positions.is_none() {
+            apply_stand_in_rule(&mut members, all, weighty_purpose, purpose_label, &|p| {
+                self.primary_outage(p, skip_preflight)
             });
         }
         stand_in_light_members(&mut members);
@@ -1122,6 +1267,61 @@ impl Ctx {
             );
         }
         PanelSelection { members, error }
+    }
+}
+
+/// (0.2.19) The stand-in rule over judged panel rows (`ext.c3.stands_in_for`): a row whose entry
+/// stands in for a primary and that would run (or that only the light gate holds, or that this rule
+/// held before) is held back - skip kind `standin`, [`stand_in_skip_reason`] - unless its primary is
+/// OUT: the primary's row was skipped as `refused` or `unavailable`, or, when the primary has no row
+/// (another engine / model, inactive), `outside(position)` says so. A released row keeps its own
+/// judgement: a running one says `stands in for #<p> (<the primary's reason>)`, a light-held one is
+/// left to the light stand-in. A row skipped for its own reason (unavailable, the reserve, on request,
+/// a gate, its context) stays as it is - on request wins. Idempotent: `c3 router explain` applies it
+/// again once the recorded availability has judged the rows.
+pub(crate) fn apply_stand_in_rule(
+    members: &mut [PanelMemberRow],
+    all: bool,
+    weighty_purpose: bool,
+    purpose_label: &str,
+    outside: &dyn Fn(usize) -> Option<String>,
+) {
+    for i in 0..members.len() {
+        let Some(p) = members[i].entry.stands_in_for else {
+            continue;
+        };
+        let kind = members[i].skip_kind.clone();
+        if !(members[i].state == "run" || kind == "light" || kind == "standin") {
+            continue;
+        }
+        let out = match members.iter().find(|m| m.entry.position == p) {
+            Some(pm) => matches!(pm.skip_kind.as_str(), "refused" | "unavailable")
+                .then(|| pm.reason.clone()),
+            None => outside(p),
+        };
+        let m = &mut members[i];
+        match out {
+            None => {
+                m.state = "skipped".into();
+                m.skip_kind = "standin".into();
+                m.reason = stand_in_skip_reason(p, all);
+            }
+            Some(why) if kind == "standin" => {
+                // released on a second judgement: the light gate holds it as the first one did
+                if m.entry.panel == "light" && !all && weighty_purpose {
+                    m.skip_kind = "light".into();
+                    m.reason = light_hold_reason(purpose_label);
+                } else {
+                    m.state = "run".into();
+                    m.skip_kind = String::new();
+                    m.reason = format!("stands in for #{p} ({why})");
+                }
+            }
+            Some(why) if m.state == "run" => {
+                m.reason = format!("stands in for #{p} ({why})");
+            }
+            Some(_) => {}
+        }
     }
 }
 
@@ -1666,6 +1866,20 @@ impl Ctx {
             );
             // (wave 29b, E5) a usage limit on another route of the entry's plan
             let verdict = self.plan_verdict(verdict, e, &id, true);
+            // (0.2.19) a stand-in is selected only while its primary is out, as the walk does
+            if verdict.state == "available" {
+                if let Some(p) = e.stands_in_for {
+                    if self.primary_outage(p, false).is_none() {
+                        skipped.push((
+                            e.provider.clone(),
+                            id.model.clone(),
+                            entry_engine.to_string(),
+                            stand_in_skip_reason(p, false),
+                        ));
+                        continue;
+                    }
+                }
+            }
             if verdict.state == "available" {
                 return (
                     Walk {
@@ -2484,7 +2698,7 @@ fn print_table(
             .entries
             .iter()
             .filter(|e| e.provider == r.name && e.engine == r.engine)
-            .map(|e| e.position.to_string())
+            .map(|e| format!("{}{}", e.position, routing_marks(e)))
             .collect();
         let mut failure_label = String::new();
         if let Some(f) = &r.last_failure {
@@ -2682,6 +2896,19 @@ fn print_table(
             println!("warning: {w}");
         }
     }
+}
+
+/// (0.2.19) The routing marks of a roster entry as `c3 providers` and `c3 router explain` show them:
+/// ` [acceptor]`, ` [stand-in for #<n>]`; `""` for an entry with neither.
+pub(crate) fn routing_marks(e: &RosterEntry) -> String {
+    let mut s = String::new();
+    if e.acceptor {
+        s.push_str(" [acceptor]");
+    }
+    if let Some(p) = e.stands_in_for {
+        s.push_str(&format!(" [stand-in for #{p}]"));
+    }
+    s
 }
 
 fn pad_right(s: String, w: usize) -> String {
@@ -3414,6 +3641,11 @@ pub(crate) fn read_reviewer_roster() -> Result<Roster, String> {
             }
             Err(why) => return Err(roster_refusal(&path, &why)),
         }
+    }
+    // (0.2.19) every stands_in_for again, now over the whole roster: an http reviewer may stand in
+    // for a plugin entry (or a plugin entry for an http reviewer).
+    if let Err(why) = c3_core::roster::resolve_stand_ins(&mut validated.entries) {
+        return Err(roster_refusal(&path, &why));
     }
     // (ext.c3.inactive) Re-mark every entry now that the http reviewers are appended, so an
     // inactive plan/label that names an http route carries the flag too.
@@ -5447,6 +5679,184 @@ wire_api = \"responses\"
         // no lab (every test context, a host without one): the old walk
         let w = mk().walk_full("", "", true);
         assert_eq!(w.entry.as_ref().map(|e| e.position), Some(1));
+    }
+
+    /// (0.2.19) A stand-in (#1, `local`) for a primary (#2, `ZAI`), both anonymous codex routes
+    /// without a plan; a usage limit recorded on ZAI's endpoint when `primary_out`. `tweak` adjusts
+    /// the two entries (stand-in, primary).
+    fn standin_ctx(primary_out: bool, tweak: impl Fn(&mut RosterEntry, &mut RosterEntry)) -> Ctx {
+        let toml = "model = \"gpt-5.1\"\n\n[model_providers.ZAI]\nbase_url = \"https://api.z.ai/api/v1\"\nwire_api = \"responses\"\n\n[model_providers.local]\nbase_url = \"http://localhost:8080/v1\"\nwire_api = \"responses\"\n";
+        let config = scan_config_text("", toml);
+        let fp = resolve_reviewer_identity(&config, "ZAI", "m", "", "codex", "").fingerprint;
+        let now = Utc::now();
+        let iso = |d: DateTime<Utc>| {
+            format_offset_iso(d.with_timezone(&FixedOffset::east_opt(0).unwrap()))
+        };
+        let consults = if primary_out {
+            vec![json!({
+                "n": 1,
+                "when": iso(now - chrono::Duration::minutes(10)),
+                "finished_at": iso(now - chrono::Duration::minutes(9)),
+                "bridge_outcome": "failed: provider error",
+                "reviewer": { "provider_fingerprint": fp },
+                "provider_failure": {
+                    "class": "quota", "code": "429",
+                    "message": "usage limit reached for the 5 hour window",
+                    "when": iso(now - chrono::Duration::minutes(10)),
+                    "retry_after": iso(now + chrono::Duration::hours(2))
+                }
+            })]
+        } else {
+            vec![]
+        };
+        let mut stand_in = RosterEntry {
+            auth: "none".into(),
+            stands_in_for: Some(2),
+            stands_in_for_matcher: "ZAI".into(),
+            ..entry(1, "local", "m")
+        };
+        let mut primary = RosterEntry {
+            auth: "none".into(),
+            ..entry(2, "ZAI", "m")
+        };
+        tweak(&mut stand_in, &mut primary);
+        Ctx::for_consult(
+            config,
+            consults,
+            roster(vec![stand_in, primary]),
+            String::new(),
+            String::new(),
+            now,
+        )
+    }
+
+    const STANDIN_REASON: &str = "stand-in for #2; it runs when #2 is out (name it to run it now)";
+
+    #[test]
+    fn a_stand_in_is_skipped_while_its_primary_would_run() {
+        let ctx = standin_ctx(false, |_, _| {});
+        // the standing walk passes over the stand-in and takes its primary
+        let w = ctx.walk_full("", "", false);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(2));
+        assert_eq!(w.skipped.len(), 1);
+        assert_eq!(w.skipped[0].3, STANDIN_REASON);
+        // the "would select" walk of c3 providers says the same
+        let s = ctx.select_roster_reviewer();
+        assert_eq!(s.entry.as_ref().map(|e| e.position), Some(2));
+        assert_eq!(s.skipped[0].3, STANDIN_REASON);
+        // the panel holds it back with the soft kind a --require re-admits
+        let sel = ctx.panel_members("", "", "checkpoint", false, false, 0, false);
+        let rows: Vec<(&str, &str)> = sel
+            .members
+            .iter()
+            .map(|m| (m.state.as_str(), m.skip_kind.as_str()))
+            .collect();
+        assert_eq!(rows, vec![("skipped", "standin"), ("run", "")]);
+        assert_eq!(sel.members[0].reason, STANDIN_REASON);
+        // --panel-all does not seat it beside its running primary, and says so
+        let sel = ctx.panel_members("", "", "checkpoint", true, false, 0, false);
+        assert_eq!(sel.members[0].skip_kind, "standin");
+        assert_eq!(
+            sel.members[0].reason,
+            format!("{STANDIN_REASON}; --panel-all does not seat it beside its primary")
+        );
+        // the marks c3 providers and c3 router explain show
+        assert_eq!(routing_marks(&ctx.roster.entries[0]), " [stand-in for #2]");
+        assert_eq!(routing_marks(&ctx.roster.entries[1]), "");
+    }
+
+    #[test]
+    fn a_stand_in_runs_when_its_primary_is_out_by_quota() {
+        let ctx = standin_ctx(true, |_, _| {});
+        let w = ctx.walk_full("", "", false);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(1));
+        assert!(w.skipped.is_empty());
+        let sel = ctx.panel_members("", "", "checkpoint", false, false, 0, false);
+        assert_eq!(sel.members[0].state, "run");
+        assert!(
+            sel.members[0]
+                .reason
+                .starts_with("stands in for #2 (usage limit until "),
+            "{}",
+            sel.members[0].reason
+        );
+        assert_eq!(
+            (
+                sel.members[1].state.as_str(),
+                sel.members[1].skip_kind.as_str()
+            ),
+            ("skipped", "unavailable")
+        );
+    }
+
+    #[test]
+    fn a_policy_hold_of_the_primary_does_not_release_its_stand_in() {
+        // on request: the panel holds the primary back, the walk passes over it - and the stand-in
+        // stays out, so the walk finds nobody
+        let ctx = standin_ctx(false, |_, p| p.on_request = true);
+        let sel = ctx.panel_members("", "", "checkpoint", false, false, 0, false);
+        assert_eq!(sel.members[1].skip_kind, "request");
+        assert_eq!(sel.members[0].skip_kind, "standin");
+        assert!(ctx.walk_full("", "", false).entry.is_none());
+        // the reserve and every other policy kind: the rule over judged rows keeps it out
+        let ctx = standin_ctx(false, |_, _| {});
+        let mut sel = ctx.panel_members("", "", "checkpoint", false, false, 0, false);
+        for kind in ["reserve", "weighty", "light", "request", "coordinator-lab"] {
+            sel.members[1].state = "skipped".into();
+            sel.members[1].skip_kind = kind.into();
+            sel.members[1].reason = format!("held: {kind}");
+            apply_stand_in_rule(&mut sel.members, false, false, "checkpoint", &|_| None);
+            assert_eq!(sel.members[0].skip_kind, "standin", "{kind}");
+            assert_eq!(sel.members[0].reason, STANDIN_REASON, "{kind}");
+        }
+        // refused / unavailable release it (the re-judgement c3 router explain runs)
+        sel.members[1].skip_kind = "unavailable".into();
+        sel.members[1].reason = "usage limit until later".into();
+        apply_stand_in_rule(&mut sel.members, false, false, "checkpoint", &|_| None);
+        assert_eq!(sel.members[0].state, "run");
+        assert_eq!(
+            sel.members[0].reason,
+            "stands in for #2 (usage limit until later)"
+        );
+    }
+
+    #[test]
+    fn an_on_request_stand_in_is_never_released() {
+        let ctx = standin_ctx(true, |s, _| s.on_request = true);
+        let sel = ctx.panel_members("", "", "checkpoint", false, false, 0, false);
+        assert_eq!(
+            (
+                sel.members[0].skip_kind.as_str(),
+                sel.members[0].reason.as_str()
+            ),
+            ("request", "on request only")
+        );
+        let w = ctx.walk_full("", "", false);
+        assert!(w.entry.is_none());
+        assert_eq!(w.skipped[0].3, "on request only");
+    }
+
+    #[test]
+    fn a_named_stand_in_runs() {
+        // a single run's --require names the stand-in: the rule is off for the named positions
+        let ctx = standin_ctx(false, |_, _| {});
+        let q = PanelQuery {
+            model: "",
+            engine: "",
+            purpose: "checkpoint",
+            all: true,
+            skip_preflight: false,
+            estimate_tokens: 0,
+            spend_reserve: false,
+        };
+        let sel = ctx.panel_members_of(Some(&[1]), &q);
+        assert_eq!(sel.members.len(), 1);
+        assert_eq!(sel.members[0].state, "run");
+        // --provider / --model names it exactly: the direct path finds it
+        assert_eq!(
+            find_roster_entry(&ctx.roster, "local", "m").map(|e| e.position),
+            Some(1)
+        );
     }
 
     /// (0.2.16, F03-4) A set MINIMAX_API_KEY is not signed in once the quota check rejected it.

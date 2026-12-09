@@ -18,6 +18,7 @@
 pub mod engine;
 pub mod env;
 pub mod models;
+pub mod ranking;
 pub mod smoke;
 pub mod version;
 pub mod web;
@@ -1583,7 +1584,7 @@ fn run_models(
     roster: &c3_core::roster::Roster,
     state: &mut State,
     self_exe: &str,
-    _dir: &Path,
+    dir: &Path,
     opts: &PassOpts,
 ) -> ModelOutcome {
     // (F02-18) `off` is authoritative for every pass, an explicit `--models` included (which returns
@@ -1613,10 +1614,28 @@ fn run_models(
     } else {
         println!("c3 maintain: public model sources off (C3_MODEL_WEB / model_web)");
     }
+    // (0.2.19) the ranking table of the acceptor draw: a second public source on the same cadence,
+    // under the same switches plus its own (C3_MODEL_RANKING), fetched only for a roster that marks
+    // an active acceptor (the only reader of the table); a dry run fetches nothing. A roster
+    // without the mark sees the model step exactly as before: no request, no line, no note.
+    let ranking_note: Option<String> = roster.active_entries().any(|e| e.acceptor).then(|| {
+        let r = if opts.dry_run {
+            ranking::Refresh::Skipped("dry run".to_string())
+        } else if !web::enabled() {
+            ranking::Refresh::Skipped("public model sources off".to_string())
+        } else if !ranking::enabled() {
+            ranking::Refresh::Skipped(format!("switched off ({}=off)", ranking::SWITCH))
+        } else {
+            ranking::refresh(env, dir, Utc::now(), true)
+        };
+        let line = r.line();
+        println!("c3 maintain: {line}");
+        line
+    });
     let new_ids = models::new_ids(&state.models, &current);
     let news = models::family_news(roster, &state.models, &current, Utc::now().timestamp());
     let mut clauses: Vec<String> = Vec::new();
-    let mut notes: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = ranking_note.into_iter().collect();
     let mut seated = 0usize;
     // The model step honours the same `--engine` filter and C3_MAINTAIN_SKIP as the engine step, so
     // a scoped pass never edits the roster or spends a smoke turn on a seat outside its scope.
@@ -1986,6 +2005,11 @@ pub fn run_report() -> i32 {
     if !s.model_findings.is_empty() {
         println!("  models:    {}", s.model_findings);
     }
+    // (0.2.19) the ranking table the acceptor draw reads now
+    println!(
+        "  {}",
+        crate::router::arena::status_line(&crate::router::arena::load(Utc::now()))
+    );
     for n in &s.model_notes {
         println!("    - {}", one_line_capped(n, 400));
     }

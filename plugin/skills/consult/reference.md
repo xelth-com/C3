@@ -96,7 +96,7 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
   lab with a warning); `--panel-all` seats every eligible entry and warns once; the bare default's
   single pick is unchanged. `c3 router explain` marks an entry its lab's pick keeps out.
 - **The coordinator's lab** (`CODEX_CONSULT_COORDINATOR`, else the host) is not seated by itself: the draw
-  (`--panel-all` too), the bare default and the standing partner skip it unless `--require`, `--provider` or
+  (`--panel-all` too), the bare default and the acceptor draw skip it unless `--require`, `--provider` or
   `--model` names one, and say so in one line; if only that lab is available it is seated anyway, and said.
 - **The upper tier on weighty questions.** On framing / decision / core-contract / acceptance /
   stuck, a panel of two or more seats gives one seat to a `"panel": "weighty"` entry when one is
