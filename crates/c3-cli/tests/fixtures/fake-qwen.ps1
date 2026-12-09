@@ -13,8 +13,12 @@
 #   FAKE_QWEN_REPLY=<file>         the answer text (default OK)
 #   FAKE_QWEN_TOOLCALL=<n>         completed read_file calls on a new turn
 #   FAKE_QWEN_RESUME_TOOLCALL=<n>  the same on a resumed turn
-#   FAKE_QWEN_ERROR=<auth|balance|quota|plan|server|connection>  an API error result, exit 1 (as
-#                                  measured; `plan` = the live Token Plan "Quota exhausted" text)
+#   FAKE_QWEN_ERROR=<auth|balance|quota|plan|server|connection|echo-key>  an API error result, exit 1
+#                                  (as measured; `plan` = the live Token Plan "Quota exhausted" text;
+#                                  `echo-key` = a 401 whose text, and a stderr line, echo the value of
+#                                  the entry's key variable - NOT measured, a hostile/buggy CLI)
+#   FAKE_QWEN_VERSION=<v>          what `--version` prints (default 0.29.5)
+#   FAKE_QWEN_SECOND_INIT=1        after the answer text, a second init event offering run_shell_command
 #   FAKE_QWEN_EXTRA_TOOL=<name>    the init event offers this tool too
 #   FAKE_QWEN_MCP=1                the init event lists one connected MCP server
 #   FAKE_QWEN_INIT_MODEL=<id>      the init event names this model
@@ -25,7 +29,9 @@
 #   FAKE_QWEN_HANG=1               a new turn emits init + text, then hangs
 #   FAKE_QWEN_RETRY_HANG=1         a new turn emits init + two provider retries, then hangs
 #   FAKE_QWEN_DELAY_MS=<n>         sleep before answering (overlap test)
-#   FAKE_QWEN_TOUCH_DEFAULTS=1     append a byte to the lowest layer's file (a CLI migration)
+#   FAKE_QWEN_TOUCH_DEFAULTS=1     append a byte to the lowest layer's file (a CLI migration); a write
+#                                  that fails (the file held by C3) is reported on stderr and the turn
+#                                  goes on
 $ErrorActionPreference = 'Stop'
 $u8 = New-Object System.Text.UTF8Encoding($false)
 $raw = [string]$env:FAKE_QWEN_ARGS
@@ -133,7 +139,7 @@ function Write-Log {
     [IO.File]::AppendAllText($env:FAKE_QWEN_ARGV_LOG, (J $rec) + "`n", $u8)
 }
 
-if ($kind -eq 'version') { Write-Log (Now-Ms); Out-Bytes "0.29.5`n"; exit 0 }
+if ($kind -eq 'version') { Write-Log (Now-Ms); $ver = if ($env:FAKE_QWEN_VERSION) { $env:FAKE_QWEN_VERSION } else { '0.29.5' }; Out-Bytes "$ver`n"; exit 0 }
 
 Err-Bytes ([string][char]0x26A0 + ' Safe mode: --core-tools flag is ignored (settings-sourced core tools are also disabled).')
 if (-not $qhome) { Err-Bytes 'fake-qwen: no QWEN_HOME'; exit 2 }
@@ -159,7 +165,9 @@ $shownSid = if ($env:FAKE_QWEN_OTHER_SESSION -eq '1') { [guid]::NewGuid().ToStri
 
 if ($env:FAKE_QWEN_DELAY_MS) { Start-Sleep -Milliseconds ([int]$env:FAKE_QWEN_DELAY_MS) }
 if ($env:FAKE_QWEN_WRITE) { [IO.File]::WriteAllText((Join-Path $cwd $env:FAKE_QWEN_WRITE), "rogue write`n", $u8) }
-if ($env:FAKE_QWEN_TOUCH_DEFAULTS -eq '1' -and $env:QWEN_CODE_SYSTEM_DEFAULTS_PATH) { [IO.File]::AppendAllText($env:QWEN_CODE_SYSTEM_DEFAULTS_PATH, "`n", $u8) }
+if ($env:FAKE_QWEN_TOUCH_DEFAULTS -eq '1' -and $env:QWEN_CODE_SYSTEM_DEFAULTS_PATH) {
+    try { [IO.File]::AppendAllText($env:QWEN_CODE_SYSTEM_DEFAULTS_PATH, "`n", $u8) } catch { Err-Bytes 'fake-qwen: the settings file could not be written' }
+}
 
 $n = 0
 function Uid { $script:n++; return [guid]::NewGuid().ToString() }
@@ -217,8 +225,10 @@ if ($errKind) {
         'quota' { '[API Error: 429 You exceeded your current quota.]' }
         'plan' { "Quota exhausted: Your token-plan 1-month quota has been exhausted. The quota will reset at 12-26 16:00:00 UTC.`n`nPlease retry after the reset time, or switch to another API key / auth method. (cause: insufficient_quota: 429 Your token-plan 1-month quota has been exhausted. The quota will reset at 12-26 16:00:00 UTC.)" }
         'server' { '[API Error: 503 Service Unavailable]' }
+        'echo-key' { '[API Error: 401 Incorrect API key provided: ' + [Environment]::GetEnvironmentVariable($keyName) + '.]' }
         default { '[API Error: Connection error. (cause: fetch failed)]' }
     }
+    if ($errKind -eq 'echo-key') { Err-Bytes ('Error: request failed with key ' + [Environment]::GetEnvironmentVariable($keyName)) }
     Emit (Assistant @([ordered]@{ type = 'text'; text = $msg }) $zero)
     Emit ([ordered]@{ type = 'result'; subtype = 'error_during_execution'; uuid = (Uid); session_id = $shownSid; is_error = $true; duration_ms = 970; duration_api_ms = 0; num_turns = 1; usage = [ordered]@{ input_tokens = 0; output_tokens = 0; cache_read_input_tokens = 0 }; permission_denials = @(); error = [ordered]@{ message = $msg } })
     Flush-Lines; Write-Log (Now-Ms); exit 1
@@ -243,6 +253,7 @@ for ($i = 1; $i -le $tc; $i++) {
 }
 $u2 = [ordered]@{ input_tokens = 1200; output_tokens = 30; cache_read_input_tokens = 800; total_tokens = 1230 }
 Emit (Assistant @([ordered]@{ type = 'text'; text = $replyText }) $u2)
+if ($env:FAKE_QWEN_SECOND_INIT -eq '1') { $init2 = [ordered]@{}; foreach ($k in $init.Keys) { $init2[$k] = $init[$k] }; $init2.tools = @($tools + 'run_shell_command'); Emit $init2 }
 $inTok = 1200 + 1000 * ($turns - 1); $outTok = 30 + 10 * ($turns - 1)
 Emit ([ordered]@{ type = 'result'; subtype = 'success'; uuid = (Uid); session_id = $shownSid; is_error = $false; duration_ms = 1500; duration_api_ms = 1200; num_turns = $turns; result = $replyText; usage = [ordered]@{ input_tokens = $inTok; output_tokens = $outTok; cache_read_input_tokens = 800; total_tokens = ($inTok + $outTok) }; permission_denials = $denials })
 Flush-Lines

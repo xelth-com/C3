@@ -824,7 +824,12 @@ fn resolve_preflight(
     } else if id.engine.is_empty() || id.engine == "codex" {
         providers::identity_credential(config, id, launcher, anonymous, timeout)
     } else {
-        providers::engine_consult_credential(id, launcher, health.as_ref())
+        providers::engine_consult_credential(
+            id,
+            launcher,
+            health.as_ref(),
+            plan.as_ref().map(|p| p.entry.api_billing_accepted),
+        )
     };
     // (wave 27c, D4) a launcher probe that was SKIPPED (its start-info could not be scrubbed) earns
     // a run warning naming why — the same `a launcher probe was skipped: <why>` the plugin records.
@@ -5578,6 +5583,9 @@ fn finish(args: Finish) -> i32 {
     // sub-agents are off (the `-c` switch no longer bit); its stop text, kept exactly like a budget
     // stop, classed `operator` (a tooling failure, not the reviewer's quota or capability).
     let mut subagent_stop_text = String::new();
+    // (C3, qwen, F03-1) the engine's stream guard stopped the main turn: its stop text
+    // (`stopped by C3's init guard: <reason>`); no continuation, no partial, class `capability`.
+    let mut guard_stop_text = String::new();
     let mut thread_candidate = String::new();
     // The engine adapter's classified failure (correct class/code/message from the turn's
     // evidence); finalized at commit time with retry_after/kind/when and the forced class.
@@ -5748,21 +5756,42 @@ fn finish(args: Finish) -> i32 {
                     bridge_outcome = format!("failed: {subagent_stop_text}");
                     println!("codex-consult: {subagent_stop_text}");
                 }
+                c3_core::engine::StopKind::Guard { reason } => {
+                    // (C3, qwen, F03-1) the engine's stream guard refused a line of the stream (a
+                    // tool, MCP server, model or permission mode C3 does not allow, or an init it
+                    // could not read): no continuation, no partial; the kill is told and recorded
+                    // as a timeout's; the failure is class `capability`.
+                    guard_stop_text = format!("stopped by C3's init guard: {reason}");
+                    bridge_outcome = format!("failed: {guard_stop_text}");
+                    engine_pf = Some(c3_core::ledger::ProviderFailure {
+                        class: "capability".into(),
+                        message: guard_stop_text.clone(),
+                        ..Default::default()
+                    });
+                }
             }
             timeout_survivors = survivors;
+            // (C3, qwen) a guard stop found only after the child's own exit killed nothing: no
+            // kill is told or recorded
+            let no_kill =
+                !guard_stop_text.is_empty() && kill.is_none() && timeout_survivors.is_empty();
             // (wave 27c, D16; 28e, E1/E18) a stall or kick kill is a process-tree kill too: told
             // as the timeout's (a kick names the kill only when it was not confirmed, or left
             // survivors or descendants it could not verify).
             let check = main_kill_check(kill, &base_record, &timeout_survivors);
-            let unconfirmed_main = !check.confirmed && timeout_survivors.is_empty();
+            let unconfirmed_main = !no_kill && !check.confirmed && timeout_survivors.is_empty();
             let stop_label = if budget_window.is_some() {
                 budget_stop_text.clone()
             } else if !subagent_stop_text.is_empty() {
                 subagent_stop_text.clone()
+            } else if !guard_stop_text.is_empty() {
+                guard_stop_text.clone()
             } else {
                 "stopped by the operator (-Kick)".to_string()
             };
-            if main_timed_out {
+            if no_kill {
+                // nothing more to tell
+            } else if main_timed_out {
                 bridge_outcome = main_kill_outcome(&stall_stop_text, &check, &timeout_survivors);
             } else if !timeout_survivors.is_empty() || !check.unverified.is_empty() {
                 bridge_outcome = main_kill_outcome(&stop_label, &check, &timeout_survivors);
@@ -5773,8 +5802,10 @@ fn finish(args: Finish) -> i32 {
                 );
             }
             kill_unconfirmed = unconfirmed_main.then(|| (check.root_pid, check.why.clone()));
-            kill_confirmed_state = Some(check.confirmed);
-            main_kill = Some(check);
+            if !no_kill {
+                kill_confirmed_state = Some(check.confirmed);
+                main_kill = Some(check);
+            }
         }
         AttemptOutcome::ProviderFailure {
             failure: pf,
@@ -7519,7 +7550,8 @@ fn claude_coordinator_recheck(ctx: &Context, sec: &mut Secondary) {
 
 /// `Read-TurnSalvage`: the engine's salvage reader (claude: its stream-json assistant events;
 /// vibe: its NDJSON assistant messages and unique effects; every other engine the codex reader).
-fn turn_salvage(engine: &str, events_text: &str) -> super::secondary::Salvage {
+/// `model` is the turn's model (qwen: a stream its init guard refuses is salvaged as nothing).
+fn turn_salvage(engine: &str, model: &str, events_text: &str) -> super::secondary::Salvage {
     if engine == "claude" {
         crate::engines::claude::claude_salvage(events_text)
     } else if engine == "vibe" {
@@ -7531,7 +7563,7 @@ fn turn_salvage(engine: &str, events_text: &str) -> super::secondary::Salvage {
     } else if engine == "mimo" {
         crate::engines::mimo::mimo_turn_salvage(events_text)
     } else if engine == "qwen" {
-        crate::engines::qwen::qwen_turn_salvage(events_text)
+        crate::engines::qwen::qwen_turn_salvage(events_text, model)
     } else {
         super::secondary::read_codex_salvage(events_text)
     }

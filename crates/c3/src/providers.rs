@@ -1568,10 +1568,18 @@ impl Ctx {
             // (C3) qwen: auth login - the user's settings through the visitor (no process); auth
             // endpoint - the key variable by NAME; both plus `qwen --version` in C3's home; never a
             // live request. With the network off nothing is started or read.
+            // (F03-7) the roster entry's own acceptance of per-token billing, for the line
             crate::engines::qwen::qwen_credential(
                 launcher,
                 id.endpoint.as_ref(),
                 &id.model,
+                self.roster
+                    .entries
+                    .iter()
+                    .find(|e| {
+                        e.engine == "qwen" && e.provider == id.provider && e.model == id.model
+                    })
+                    .map(|e| e.api_billing_accepted),
                 health
                     .and_then(|h| h.recent_usable.as_ref())
                     .map(|r| r.age_minutes),
@@ -4459,6 +4467,8 @@ pub(crate) fn engine_consult_credential(
     id: &ReviewerIdentity,
     launcher: &str,
     health: Option<&EndpointHealth>,
+    // (C3, F03-7) the run's roster entry's `ext.c3.api_billing` acceptance (`None`: no entry)
+    api_billing: Option<bool>,
 ) -> CredentialResult {
     let engine = id.engine.as_str();
     // (0.6.0, wave 29) the claude engine: its auth's checks (`claude auth status`, the API key, the
@@ -4497,6 +4507,7 @@ pub(crate) fn engine_consult_credential(
             launcher,
             id.endpoint.as_ref(),
             &id.model,
+            api_billing,
             health
                 .and_then(|h| h.recent_usable.as_ref())
                 .map(|r| r.age_minutes),

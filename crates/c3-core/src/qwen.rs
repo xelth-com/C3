@@ -77,6 +77,47 @@ pub const API_KEY_VARS: [&str; 5] = [
 /// exactly this version ([`login_problem`]).
 pub const SETTINGS_VERSION: i64 = 4;
 
+/// (F03-4, layer 1) The qwen CLI versions the login mode runs on: `<major>.<minor>` of the release
+/// line whose settings layers, migration and folder trust were MEASURED (0.29.5, 2026-12-09). The
+/// login mode makes the user's own settings file a layer of the run, and what a CLI version does
+/// with that file (migrate, rewrite) is only known for a measured one.
+pub const LOGIN_MEASURED_LINES: [(u64, u64); 1] = [(0, 29)];
+
+/// Why the login mode does not run on the qwen CLI `version` (as `qwen --version` printed it in
+/// C3's home; `""` = it runs): any version outside [`LOGIN_MEASURED_LINES`], or one that cannot be
+/// read, is refused, naming the version and the endpoint mode.
+pub fn login_version_problem(version: &str) -> String {
+    let v = version.trim().trim_start_matches('v');
+    let mut it = v.split('.');
+    let num = |s: Option<&str>| -> Option<u64> {
+        let s = s?;
+        let d: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if d.is_empty() || (d.len() != s.len() && !s[d.len()..].starts_with('-')) {
+            return None;
+        }
+        d.parse().ok()
+    };
+    let (major, minor) = (num(it.next()), num(it.next()));
+    if let (Some(a), Some(b)) = (major, minor) {
+        if LOGIN_MEASURED_LINES.contains(&(a, b)) {
+            return String::new();
+        }
+    }
+    let lines: Vec<String> = LOGIN_MEASURED_LINES
+        .iter()
+        .map(|(a, b)| format!("{a}.{b}.x"))
+        .collect();
+    format!(
+        "the qwen CLI here is version {}, and C3 runs the login mode only on a version whose handling of the user's settings file was measured ({}) - the login mode makes that file a layer of the run; use the endpoint mode, or a measured version",
+        if v.is_empty() {
+            "unknown".to_string()
+        } else {
+            crate::one_line(v).chars().take(40).collect::<String>()
+        },
+        lines.join(", ")
+    )
+}
+
 /// The plan of an endpoint host, `None` when the host bills per token.
 pub fn plan_of_host(host: &str) -> Option<&'static PlanPreset> {
     let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -536,13 +577,53 @@ pub fn read_user_settings(bytes: &[u8]) -> Result<UserSignIn, SettingsFileError>
         .map_err(|_| why.get().unwrap_or(SettingsFileError::NotAnObject))
 }
 
+/// (F02-3) The auth types (`security.auth.selectedType`) a login-mode run takes: the key types
+/// whose credential is the variable a `modelProviders.<type>[]` entry names (`envKey`) and whose
+/// endpoint is that entry's `baseUrl` - what the billing guard reads. Read from `@qwen-code/qwen-code`
+/// 0.29.5 (`AuthType`: `openai`, `openai-responses`, `qwen-oauth`, `qwen-subscription`, `gemini`,
+/// `vertex-ai`, `anthropic`). Refused: `qwen-oauth` and `qwen-subscription` (a sign-in, no entry
+/// and no key - the CLI waives its key check for them), `vertex-ai` (the CLI may use Google's
+/// Application Default Credentials, files C3 does not check), and any other or absent type (with
+/// nothing selected the CLI infers the route from environment variables - `QWEN_OAUTH`,
+/// `OPENAI_API_KEY` with `OPENAI_BASE_URL`, ... - which the user's settings `env` may set and C3
+/// never reads).
+pub const LOGIN_KEY_TYPES: [&str; 4] = ["openai", "openai-responses", "anthropic", "gemini"];
+
+/// The refusal of a selected auth type outside [`LOGIN_KEY_TYPES`] (`None` = a key type), each
+/// with the user's step in the CLI and the endpoint mode as the alternative.
+pub fn login_type_problem(selected_type: &str) -> Option<String> {
+    let t = selected_type.trim();
+    if LOGIN_KEY_TYPES.contains(&t) {
+        return None;
+    }
+    const STEP: &str = "run `qwen` and choose a key plan with /auth (an Alibaba Token or Coding Plan key, or another OpenAI-, Anthropic- or Gemini-compatible key), or use the endpoint mode";
+    Some(match t {
+        "" => format!(
+            "the qwen CLI has no auth type selected (security.auth.selectedType) - with none the CLI picks its route from environment variables C3 does not check; {STEP}"
+        ),
+        "qwen-oauth" => format!(
+            "the qwen CLI is signed in with Qwen OAuth (security.auth.selectedType `qwen-oauth`) - C3 takes only a key sign-in whose provider entry it can check; {STEP}"
+        ),
+        "qwen-subscription" => format!(
+            "the qwen CLI is signed in with a Qwen subscription (security.auth.selectedType `qwen-subscription`) - C3 takes only a key sign-in whose provider entry it can check; {STEP}"
+        ),
+        "vertex-ai" => format!(
+            "the qwen CLI's auth type is `vertex-ai`, which may use Google's Application Default Credentials (files C3 does not check); {STEP}"
+        ),
+        other => format!(
+            "the qwen CLI's auth type `{}` is not one C3 knows (it takes {}); {STEP}",
+            crate::one_line(other).chars().take(40).collect::<String>(),
+            LOGIN_KEY_TYPES.join(", ")
+        ),
+    })
+}
+
 /// The provider entry a signed-in qwen run of `model` uses: the one entry under the selected auth
-/// type's protocol whose `id` is `model`. `Err` says what is missing, with the user's step in the CLI.
+/// type's protocol whose `id` is `model`; the selected type must be a key type
+/// ([`login_type_problem`]). `Err` says what is missing, with the user's step in the CLI.
 pub fn login_entry<'a>(s: &'a UserSignIn, model: &str) -> Result<&'a ProviderEntry, String> {
-    if s.selected_type.trim().is_empty() {
-        return Err(
-            "the qwen CLI has no auth type selected (security.auth.selectedType) - run `qwen` and choose a plan with /auth".to_string(),
-        );
+    if let Some(why) = login_type_problem(&s.selected_type) {
+        return Err(why);
     }
     let mine: Vec<&ProviderEntry> = s
         .providers
@@ -631,20 +712,28 @@ pub fn login_billing_problem(
     )
 }
 
-/// The `c3 providers` line of a signed-in model that passed [`login_problem`].
-pub fn signed_in_summary(entry: &ProviderEntry) -> String {
+/// The `c3 providers` line of a signed-in model whose sign-in passed [`login_problem`] (its billing
+/// guard aside). (F03-7) `api_billing` is the roster entry's own `ext.c3.api_billing` acceptance
+/// (`None`: no roster entry - a direct run, which takes a plan only): a per-token host is called
+/// accepted only when the entry accepted it.
+pub fn signed_in_summary(entry: &ProviderEntry, api_billing: Option<bool>) -> String {
     match plan_of_host(&entry.host) {
         Some(p) => format!(
             "signed in: model {} on a plan provider ({}, {}; key variable {})",
             entry.id, p.name, entry.host, entry.env_key
         ),
         None => format!(
-            "signed in: model {} on {} (per-token billing accepted; key variable {})",
+            "signed in: model {} on {} ({}; key variable {})",
             entry.id,
             if entry.host.is_empty() {
                 "the protocol's default endpoint"
             } else {
                 entry.host.as_str()
+            },
+            match api_billing {
+                Some(true) => "per-token billing accepted",
+                Some(false) => "bills per token, not accepted by the roster entry",
+                None => "bills per token; a direct run takes a plan only",
             },
             entry.env_key
         ),
@@ -841,10 +930,18 @@ mod tests {
         let s = read_user_settings(user_file(r#""$version": 4,"#, "").as_bytes()).unwrap();
         assert_eq!(login_problem(&s, "qwen4-max", false, true), "");
         assert!(
-            signed_in_summary(login_entry(&s, "qwen4-max").unwrap()).starts_with(
+            signed_in_summary(login_entry(&s, "qwen4-max").unwrap(), Some(false)).starts_with(
                 "signed in: model qwen4-max on a plan provider (Alibaba ModelStudio Token Plan"
             )
         );
+        // (F03-7) a per-token entry is called accepted only when the roster entry accepted it
+        let per_token = login_entry(&s, "qwen-per-token").unwrap();
+        assert!(signed_in_summary(per_token, Some(true)).contains("per-token billing accepted"));
+        for billing in [Some(false), None] {
+            let line = signed_in_summary(per_token, billing);
+            assert!(!line.contains("accepted;"), "{line}");
+            assert!(line.contains("bills per token"), "{line}");
+        }
         let why = login_problem(&s, "qwen-per-token", false, true);
         assert!(why.contains("bills per token"), "{why}");
         assert_eq!(login_problem(&s, "qwen-per-token", true, true), "");
@@ -859,7 +956,46 @@ mod tests {
         // no auth type selected
         let raw = br#"{"$version":4,"modelProviders":{"openai":[{"id":"qwen4-max","baseUrl":"https://coding.dashscope.aliyuncs.com/v1","envKey":"BAILIAN_CODING_PLAN_API_KEY"}]}}"#;
         let s = read_user_settings(raw).unwrap();
-        assert!(login_problem(&s, "qwen4-max", false, true).contains("/auth"));
+        let why = login_problem(&s, "qwen4-max", false, true);
+        assert!(
+            why.contains("/auth") && why.contains("endpoint mode"),
+            "{why}"
+        );
+        assert!(why.contains("environment variables"), "{why}");
+        // (F02-3) only a key type is taken - even when an entry on a plan host sits under the
+        // selected sign-in's own name
+        for (t, words) in [
+            ("qwen-oauth", "Qwen OAuth"),
+            ("qwen-subscription", "Qwen subscription"),
+            ("vertex-ai", "Application Default Credentials"),
+            ("use-credentials", "not one C3 knows"),
+        ] {
+            let raw = format!(
+                r#"{{"$version":4,"security":{{"auth":{{"selectedType":"{t}"}}}},"modelProviders":{{"{t}":[{{"id":"qwen4-max","baseUrl":"https://coding.dashscope.aliyuncs.com/v1","envKey":"BAILIAN_CODING_PLAN_API_KEY"}}]}}}}"#
+            );
+            let s = read_user_settings(raw.as_bytes()).unwrap();
+            let why = login_problem(&s, "qwen4-max", true, true);
+            assert!(why.contains(words), "{t}: {why}");
+            assert!(
+                why.contains("/auth") && why.contains("endpoint mode"),
+                "{t}: {why}"
+            );
+            assert!(login_entry(&s, "qwen4-max").is_err(), "{t}");
+        }
+        for t in LOGIN_KEY_TYPES {
+            assert_eq!(login_type_problem(t), None, "{t}");
+        }
+        // an unknown type is shown capped, on one line
+        let long = format!("x\n{}", "y".repeat(200));
+        let why = login_type_problem(&long).unwrap();
+        assert!(
+            !why.contains('\n') && !why.contains(&"y".repeat(60)),
+            "{why}"
+        );
+        // the selected key type must be the protocol the model's entry lives under
+        let raw = br#"{"$version":4,"security":{"auth":{"selectedType":"anthropic"}},"modelProviders":{"openai":[{"id":"qwen4-max","baseUrl":"https://coding.dashscope.aliyuncs.com/v1","envKey":"BAILIAN_CODING_PLAN_API_KEY"}]}}"#;
+        let s = read_user_settings(raw).unwrap();
+        assert!(login_problem(&s, "qwen4-max", false, true).contains("defines no model"));
         // a plan key name on another host is named in the refusal
         let raw = br#"{"$version":4,"security":{"auth":{"selectedType":"openai"}},"modelProviders":{"openai":[{"id":"m","baseUrl":"https://proxy.example/v1","envKey":"BAILIAN_TOKEN_PLAN_API_KEY"}]}}"#;
         let s = read_user_settings(raw).unwrap();
@@ -873,6 +1009,28 @@ mod tests {
         let raw = br#"{"$version":4,"security":{"auth":{"selectedType":"openai"}},"modelProviders":{"openai":[{"id":"m","baseUrl":"https://coding.dashscope.aliyuncs.com/v1"},{"id":"m","baseUrl":"https://x.example"}]}}"#;
         let s = read_user_settings(raw).unwrap();
         assert!(login_problem(&s, "m", false, true).contains("more than once"));
+    }
+
+    #[test]
+    fn the_login_mode_runs_only_on_a_measured_cli_line() {
+        for v in [
+            "0.29.5",
+            "0.29.0",
+            "v0.29.12",
+            "0.29.6-nightly.1",
+            " 0.29.5\n",
+        ] {
+            assert_eq!(login_version_problem(v), "", "{v}");
+        }
+        for v in [
+            "0.30.0", "0.28.9", "1.29.0", "", "unknown", "0.2", "0.29x.1",
+        ] {
+            let why = login_version_problem(v);
+            assert!(why.contains("endpoint mode"), "{v}: {why}");
+            assert!(why.contains("0.29.x"), "{v}: {why}");
+        }
+        assert!(login_version_problem("0.30.1").contains("version 0.30.1"));
+        assert!(login_version_problem("").contains("version unknown"));
     }
 
     #[test]

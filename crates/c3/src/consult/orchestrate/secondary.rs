@@ -804,6 +804,27 @@ pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
             sec.continue_kicked = true;
             let _ = std::fs::remove_file(&ctx.kick_path);
         }
+        AttemptOutcome::Stopped {
+            kind: c3_core::engine::StopKind::Guard { reason },
+            survivors,
+            kill,
+            ..
+        } => {
+            // (C3, qwen, F03-1) the engine's stream guard stopped the continuation: its kill (if
+            // one ran) is told and recorded as a timeout's; nothing of this turn is kept (no
+            // `continue_killed`, so no salvage of it), and the run's failure is `capability`.
+            let stop = format!("stopped by C3's init guard: {reason}");
+            continue_problem = if kill.is_none() && survivors.is_empty() {
+                stop.clone()
+            } else {
+                secondary_kill(&stop, kill, &survivors, "timeout continuation", sec)
+            };
+            *provider_failure = Some(finalize_pf(c3_core::ledger::ProviderFailure {
+                class: "capability".into(),
+                message: stop,
+                ..Default::default()
+            }));
+        }
         AttemptOutcome::TimedOut {
             survivors, kill, ..
         }
@@ -1056,6 +1077,22 @@ pub(super) fn run_format_repair(args: FormatRepair) {
             );
             sec.repair_kicked = true;
             repair_problem = "the operator stopped the format repair (-Kick)".to_string();
+        }
+        AttemptOutcome::Stopped {
+            kind: c3_core::engine::StopKind::Guard { reason },
+            survivors,
+            kill,
+            ..
+        } => {
+            // (C3, qwen, F03-1) the stream guard stopped the format repair: its kill (if one ran)
+            // is told and recorded as a timeout's; nothing of the repair is kept (no
+            // `repair_killed`), and the first reply stands as after any failed repair.
+            let stop = format!("stopped by C3's init guard: {reason}");
+            repair_problem = if kill.is_none() && survivors.is_empty() {
+                stop
+            } else {
+                secondary_kill(&stop, kill, &survivors, "format repair", sec)
+            };
         }
         AttemptOutcome::TimedOut {
             survivors, kill, ..
@@ -1781,6 +1818,18 @@ pub(super) fn run_read_insist(args: ReadInsist) {
                     AttemptOutcome::ProviderFailure { failure, .. } => {
                         (Some(finalize_pf(failure.clone())), failure.class.clone())
                     }
+                    // (C3, qwen, F03-1) a re-ask the stream guard stopped is a capability failure
+                    AttemptOutcome::Stopped {
+                        kind: c3_core::engine::StopKind::Guard { reason },
+                        ..
+                    } => (
+                        Some(finalize_pf(c3_core::ledger::ProviderFailure {
+                            class: "capability".into(),
+                            message: format!("stopped by C3's init guard: {reason}"),
+                            ..Default::default()
+                        })),
+                        "capability".to_string(),
+                    ),
                     AttemptOutcome::TimedOut { .. } | AttemptOutcome::Stopped { .. } => {
                         (None, "transport".to_string())
                     }
@@ -1987,7 +2036,7 @@ pub(super) fn build_partial_reply(args: PartialReply) {
         } else {
             "it ended by itself".to_string()
         },
-        salvage: turn_salvage(&ctx.engine, main_events_text),
+        salvage: turn_salvage(&ctx.engine, &ctx.engine_model, main_events_text),
     });
     if subagent_stop.is_some() {
         killed_at.push(format!(
@@ -2030,7 +2079,7 @@ pub(super) fn build_partial_reply(args: PartialReply) {
         turns.push(crate::consult::secondary::PartialTurn {
             label: format!("Turn {} - the timeout continuation", turns.len() + 1),
             note,
-            salvage: turn_salvage(&ctx.engine, &cont_text),
+            salvage: turn_salvage(&ctx.engine, &ctx.engine_model, &cont_text),
         });
         if sec.continue_killed {
             killed_at.push(format!(

@@ -620,6 +620,12 @@ pub enum StopKind {
     Subagent {
         signal: crate::quota::SubagentSignal,
     },
+    /// (C3, qwen) An engine's stream guard refused a line of the turn's event stream (the qwen
+    /// init guard: a tool, MCP server, model or permission mode C3 does not allow, or a line it
+    /// could not read). The tree was killed - its survivors and kill check are the outcome's, as
+    /// a timeout's are - or the child had exited already (no kill). No partial is kept and no
+    /// continuation follows; the failure is class `capability`.
+    Guard { reason: String },
 }
 
 // --------------------------------------------------------------------------- v1 reply schema

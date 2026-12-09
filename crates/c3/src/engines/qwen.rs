@@ -28,19 +28,41 @@
 //!   statistics and update off, English messages - [`qwen_settings_json`]);
 //!   `QWEN_CODE_SYSTEM_DEFAULTS_PATH` at C3's own empty layer (endpoint) or the user's settings
 //!   (login); `QWEN_CODE_TRUSTED_FOLDERS_PATH` at C3's `{}` (no folder is trusted: the reviewed
-//!   repository's `.qwen/settings.json` and `.env` - and every `.env` of a parent folder - stay out;
-//!   measured: with folder trust off, a parent folder's `.env` filled a missing key variable);
-//!   `QWEN_CODE_SAFE_MODE=true` beside `--safe-mode` (no hooks, extensions, skills, MCP servers,
-//!   context files);
+//!   repository's `.qwen/settings.json`, `.env` and `.qwen/.env` - and the `.env` of a parent
+//!   folder - stay out); `QWEN_CODE_SAFE_MODE=true` beside `--safe-mode` (no hooks, extensions,
+//!   skills, MCP servers, context files);
+//!
+//!   MEASURED (F03-3; qwen 0.29.5, 2026-12-09, offline: scratch homes under `_qwen/scratch/m5`,
+//!   a linked worktree as the reviewed folder, fabricated keys, two local listeners - A at C3's
+//!   endpoint, B at the planted one -, exactly the shipped [`qwen_settings_json`],
+//!   [`qwen_forced_env`], [`qwen_child_env`] allow list and `plan_qwen` argv, safe mode ON):
+//!   with folder trust ON (as shipped) and all four planted at once - a repo `.qwen/settings.json`
+//!   (its own `env`, auth type, model and an entry at B with its own key variable), a repo `.env`,
+//!   a repo `.qwen/.env` and a parent-folder `.env` (each with C3's key variable, `OPENAI_API_KEY`,
+//!   `OPENAI_BASE_URL` at B and `OPENAI_MODEL`) - the only request went to A with C3's key; with C3's
+//!   key variable unset, each planted file alone filled nothing (the CLI's own "Missing API key"
+//!   result, no request). The same runs with folder trust OFF (a control, not shipped): each of the
+//!   four filled the unset key variable and its value reached A. B received no request in any
+//!   case. NOT measured: safe mode off; the login mode with planted project files (the user's
+//!   settings are the lowest layer there; the same trust gate applies by the code read).
+//!   The init guard cannot see the endpoint a request goes to: these measurements, not the guard,
+//!   are what keeps a project-level endpoint out;
 //! * the private home never adopted ([`crate::state_dir::private_or_created`]), and the names the CLI
 //!   reads in it as configuration layers must not exist there ([`QWEN_ABSENT_IN_HOME`]).
 //!
-//! Read-only is proven PER TURN by the init guard ([`InitGuard`], run on every line while the child
-//! lives - [`super::subprocess::run_turn_guarded`] - and again over the whole stream): the `system`
-//! `init` event must offer only [`QWEN_ALLOWED_TOOLS`], no MCP server, the requested model (the CLI
-//! falls back SILENTLY to another model for an id its provider entries do not define - measured) and
-//! the permission mode `plan`; anything else - or a model message before the init event - stops the
-//! process tree before the model's first answer.
+//! Read-only is checked PER TURN by the init guard ([`InitGuard`], run on every line while the child
+//! lives - [`super::subprocess::run_turn_guarded`] - after any end of the turn, and again over the
+//! whole stream): the `system` `init` event must offer only [`QWEN_ALLOWED_TOOLS`], no MCP server,
+//! the requested model (the CLI falls back SILENTLY to another model for an id its provider entries
+//! do not define - measured) and the permission mode `plan`; anything else - a model message before
+//! the init event, an init event it cannot read, a second init that fails the same checks - stops
+//! the process tree (a timeout or kick of the same moment included) and keeps no partial. The guard
+//! sees what the CLI SAYS it offers, not the endpoint its requests go to.
+//!
+//! In endpoint mode the key's value is taken out of the child's event and stderr files before C3
+//! reads them ([`KeyScrub`]); in login mode C3 never holds the key, so it cannot scrub it. In login
+//! mode the user's settings file is guarded ([`UserFileGuard`]): a measured CLI version only, held
+//! read-only on Windows, and a change during the turn fails it.
 //!
 //! Every turn runs in the run's throwaway worktree ([`super::kimi::is_throwaway_worktree`]); a
 //! session is bound to that directory (measured: a resume from another directory answers "No saved
@@ -215,8 +237,10 @@ pub fn qwen_child_env(key_env: &str) -> Vec<(String, String)> {
 }
 
 /// C3's settings layer of a turn (`QWEN_CODE_SYSTEM_SETTINGS_PATH`, the highest layer: it wins over
-/// the user, project and defaults layers). Always: `$version` 4 (MEASURED: a file without it is
-/// rewritten by the CLI), folder trust ON (nothing trusted - [`QWEN_TRUSTED_FOLDERS_FILE`]),
+/// the user, project and defaults layers - by the code read; the project layer's exclusion is the
+/// trust measurement of the module doc). Always: `$version` 4 (MEASURED: a file without it is
+/// rewritten by the CLI), folder trust ON (nothing trusted - [`QWEN_TRUSTED_FOLDERS_FILE`];
+/// MEASURED with this exact file, safe mode on: no project file and no parent `.env` was read),
 /// `list_directory` on, managed memory and dreaming off (measured: one model request per text turn),
 /// usage statistics, auto-update and the models catalog refresh off, English. Auth endpoint
 /// (`endpoint` = base URL and key variable NAME): ONE provider entry under `openai` for `model`
@@ -398,10 +422,240 @@ pub fn read_user_sign_in(path: &Path) -> Result<c3_core::qwen::UserSignIn, Strin
     parsed
 }
 
-/// The size and modification time of a file (its metadata only), to notice a write.
-fn file_stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
-    let m = std::fs::metadata(path).ok()?;
-    Some((m.len(), m.modified().ok()?))
+/// (F03-4, layer 3) What C3 compares of the user's settings file before and after a login turn:
+/// its size, modification time and SHA-256. The digest stays in memory - it is never recorded or
+/// printed - and the bytes read for it are wiped.
+#[derive(Clone, PartialEq, Eq)]
+struct FileMark {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    digest: [u8; 32],
+}
+
+/// The [`FileMark`] of a file, `None` when it cannot be read (gone, no file).
+fn file_mark(path: &Path) -> Option<FileMark> {
+    use sha2::Digest;
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).ok()?;
+    let m = f.metadata().ok()?;
+    if !m.is_file() {
+        return None;
+    }
+    let mut h = sha2::Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let ok = loop {
+        match f.read(&mut buf) {
+            Ok(0) => break true,
+            Ok(n) => h.update(&buf[..n]),
+            Err(_) => break false,
+        }
+    };
+    wipe(&mut buf);
+    ok.then(|| FileMark {
+        len: m.len(),
+        modified: m.modified().ok(),
+        digest: h.finalize().into(),
+    })
+}
+
+/// (F03-4) The guard over the user's settings file for one login turn - the CLI reads that file as
+/// its lowest settings layer, and C3 must never let it be written:
+///
+/// * layer 1 is [`c3_core::qwen::login_version_problem`] (a measured CLI version only) and the
+///   `$version` guard of [`c3_core::qwen::login_problem`], checked before this guard is made;
+/// * layer 2 (Windows only): the file is held open for the whole turn with a share mode that lets
+///   others read it but not write, rename or delete it. MEASURED (qwen 0.29.5, 2026-12-09, offline,
+///   a scratch copy as the lowest layer, trust on, safe mode on): a `$version` 3 copy held this way
+///   was left unchanged, and the CLI still started, read its entry and key and sent its request -
+///   nothing about the failed migration was printed; the same copy not held was rewritten. Other
+///   systems have no such hold;
+/// * layer 3: the [`FileMark`] before and after the turn; any change fails the turn.
+struct UserFileGuard {
+    path: PathBuf,
+    before: Option<FileMark>,
+    #[cfg(windows)]
+    _hold: std::fs::File,
+}
+
+impl UserFileGuard {
+    /// Hold the file (Windows) and take its mark. `Err` when it cannot be held - another process
+    /// has it open for writing - or read.
+    fn take(path: &Path) -> Result<UserFileGuard, String> {
+        #[cfg(windows)]
+        let hold = {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_SHARE_READ: u32 = 0x0000_0001;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(path)
+                .map_err(|e| {
+                    format!(
+                        "C3 could not hold the qwen settings file {} read-only for the login turn ({e}) - another process may have it open for writing (a running qwen?); close it, or use the endpoint mode; nothing was started",
+                        path.display()
+                    )
+                })?
+        };
+        let before = file_mark(path);
+        if before.is_none() {
+            return Err(format!(
+                "C3 could not read the qwen settings file {} to notice a change during the turn; nothing was started",
+                path.display()
+            ));
+        }
+        Ok(UserFileGuard {
+            path: path.to_path_buf(),
+            before,
+            #[cfg(windows)]
+            _hold: hold,
+        })
+    }
+
+    /// `Some(failure)` when the file is not as it was (size, time or content) - read while the
+    /// hold is still in place.
+    fn changed(&self) -> Option<String> {
+        if file_mark(&self.path) == self.before {
+            return None;
+        }
+        Some(format!(
+            "the qwen settings file {} changed during the turn (its size, time or content) - C3 did not write it (the qwen CLI or another process did); the turn is failed and its reply withheld; check the file",
+            self.path.display()
+        ))
+    }
+}
+
+/// (F02-2 / F03-8) The value of the endpoint mode's key variable, held for one turn only to take it
+/// out of every text of the child before C3 records or prints it: the events and stderr files are
+/// rewritten with each occurrence replaced by `<redacted:NAME>`, before anything reads them. A
+/// value shorter than [`KeyScrub::MIN_CHARS`] is not scrubbed (it would match ordinary text). Login
+/// mode has no scrub: C3 never holds the key there (the CLI reads it from the user's settings
+/// `env`), so a child that echoes it would be recorded as is - a named limit. Its `Debug` shows the
+/// variable's name only; the value is wiped when dropped.
+pub struct KeyScrub {
+    name: String,
+    forms: Vec<String>,
+}
+
+impl std::fmt::Debug for KeyScrub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "KeyScrub({} = <redacted>)", self.name)
+    }
+}
+
+impl Drop for KeyScrub {
+    fn drop(&mut self) {
+        for s in self.forms.iter_mut() {
+            // SAFETY: zero bytes keep the string valid UTF-8
+            wipe(unsafe { s.as_bytes_mut() });
+        }
+    }
+}
+
+impl KeyScrub {
+    /// The shortest value scrubbed.
+    pub const MIN_CHARS: usize = 8;
+
+    /// A scrub of `value` (as written, trimmed, and JSON-escaped when that differs) under the
+    /// variable `name`; `None` when it is shorter than [`KeyScrub::MIN_CHARS`].
+    pub fn new(name: &str, value: &str) -> Option<KeyScrub> {
+        let mut forms: Vec<String> = Vec::new();
+        for v in [value.to_string(), value.trim().to_string()] {
+            if v.chars().count() >= Self::MIN_CHARS && !forms.contains(&v) {
+                if let Ok(j) = serde_json::to_string(&v) {
+                    let inner = j[1..j.len() - 1].to_string();
+                    if inner != v && !forms.contains(&inner) {
+                        forms.push(inner);
+                    }
+                }
+                forms.push(v);
+            }
+        }
+        if forms.is_empty() {
+            return None;
+        }
+        // the longest first, so a shorter form never splits a longer one
+        forms.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        Some(KeyScrub {
+            name: name.to_string(),
+            forms,
+        })
+    }
+
+    /// The scrub of the variable `name` as this process has it (`None`: unset or too short).
+    pub fn from_env(name: &str) -> Option<KeyScrub> {
+        let mut v = std::env::var(name).ok()?;
+        let s = Self::new(name, &v);
+        // SAFETY: zero bytes keep the string valid UTF-8
+        wipe(unsafe { v.as_bytes_mut() });
+        s
+    }
+
+    fn marker(&self) -> String {
+        format!("<redacted:{}>", self.name)
+    }
+
+    /// `text` with every occurrence of the value replaced.
+    pub fn apply(&self, text: &str) -> String {
+        let mut out = text.to_string();
+        for f in &self.forms {
+            if out.contains(f.as_str()) {
+                out = out.replace(f.as_str(), &self.marker());
+            }
+        }
+        out
+    }
+
+    /// Rewrite `path` with every occurrence of the value replaced (byte-wise; the file is left as
+    /// it is when it holds none). `Err` names the file when it could not be rewritten.
+    pub fn scrub_file(&self, path: &Path) -> Result<(), String> {
+        let Ok(mut bytes) = std::fs::read(path) else {
+            return Ok(());
+        };
+        let marker = self.marker().into_bytes();
+        let mut changed = false;
+        for f in &self.forms {
+            let needle = f.as_bytes();
+            if let Some(next) = replace_bytes(&bytes, needle, &marker) {
+                wipe(&mut bytes);
+                bytes = next;
+                changed = true;
+            }
+        }
+        let r = if changed {
+            std::fs::write(path, &bytes).map_err(|e| {
+                format!(
+                    "C3 could not take the value of {} out of {} ({e})",
+                    self.name,
+                    path.display()
+                )
+            })
+        } else {
+            Ok(())
+        };
+        wipe(&mut bytes);
+        r
+    }
+}
+
+/// `hay` with every `needle` replaced by `with`; `None` when it holds none.
+fn replace_bytes(hay: &[u8], needle: &[u8], with: &[u8]) -> Option<Vec<u8>> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::with_capacity(hay.len());
+    let mut i = 0;
+    let mut found = false;
+    while i < hay.len() {
+        if hay[i..].starts_with(needle) {
+            out.extend_from_slice(with);
+            i += needle.len();
+            found = true;
+        } else {
+            out.push(hay[i]);
+            i += 1;
+        }
+    }
+    found.then_some(out)
 }
 
 /// The home's lock: held while a turn or the version probe runs, released when dropped.
@@ -487,6 +741,14 @@ pub fn qwen_version(launcher: &str) -> Result<String, String> {
     let Some(_lock) = try_lock_home_now(&home)? else {
         return Err(QWEN_HOME_BUSY.to_string());
     };
+    qwen_version_in(launcher, &home)
+}
+
+/// The version probe itself, in `home` - whose lock the caller holds (a login turn probes under its
+/// own lock: [`c3_core::qwen::login_version_problem`]). The probe never points at the user's
+/// settings file: its lowest layer is C3's own.
+fn qwen_version_in(launcher: &str, home: &Path) -> Result<String, String> {
+    let home = home.to_path_buf();
     qwen_home_ready(&home)?;
     write_home_files(&home, &qwen_settings_json(None, ""))?;
     let tag = uuid::Uuid::new_v4().simple().to_string();
@@ -563,11 +825,14 @@ pub enum QwenCheck {
 /// for `model` ("signed in: model <id> on a plan provider", or what is missing plus the user's step
 /// in the CLI) - the billing guard is the roster entry's own block (`providers::qwen_entry_block`),
 /// not the credential's. Auth endpoint: the key variable set (by NAME; the value is never read
-/// beyond "not empty"). [`QwenCheck::Probe`] adds `qwen --version`.
+/// beyond "not empty"). [`QwenCheck::Probe`] adds `qwen --version`. (F03-7) `api_billing` is the
+/// roster entry's own acceptance of per-token billing (`None`: no roster entry), so the line never
+/// calls a per-token route accepted that its entry did not accept.
 pub fn qwen_credential(
     launcher: &str,
     endpoint: Option<&ClaudeEndpoint>,
     model: &str,
+    api_billing: Option<bool>,
     recent_usable_minutes: Option<i64>,
     check: QwenCheck,
 ) -> c3_core::credential::CredentialResult {
@@ -617,7 +882,7 @@ pub fn qwen_credential(
             return CredentialResult::missing(why);
         }
         let line = c3_core::qwen::login_entry(&s, model)
-            .map(c3_core::qwen::signed_in_summary)
+            .map(|e| c3_core::qwen::signed_in_summary(e, api_billing))
             .unwrap_or_default();
         return probe(format!("{line}{recent}"));
     };
@@ -648,8 +913,17 @@ pub fn qwen_credential(
 ///   `mcp_servers` is not an empty list, whose `model` is not the requested one (the CLI's silent
 ///   fallback) or whose `permission_mode` is not [`QWEN_PERMISSION_MODE`].
 ///
+/// * (F03-2) a line that carries an init marker (`"subtype"` `:` `"init"`, any JSON spacing) but
+///   cannot be read as a JSON object - unparsable, or the first 1 MiB of an over-long line
+///   (`cut`) - at any point of the stream: an init C3 cannot check is refused, never passed over;
+/// * (F03-2) the cut head of an over-long `system` event (its type comes first in the CLI's
+///   output): a system event C3 cannot read whole is refused;
+/// * every LATER init event exactly like the first (a second init is checked, never trusted).
+///
 /// A `result` before any init (a missing key, a missing session) is no refusal: that turn failed
-/// before the model was asked, and its outcome says why.
+/// before the model was asked, and its outcome says why. After the init, an unreadable line
+/// without the marker is passed over (a cut tool result, the kill-cut last line): nothing is
+/// taken from it, and the whole-stream pass in [`read_qwen_events`] sees every line whole.
 #[derive(Debug, Clone)]
 pub struct InitGuard {
     pub model: String,
@@ -666,20 +940,47 @@ impl InitGuard {
         }
     }
 
-    /// Judge one line; `Some(reason)` stops the turn.
+    /// Judge one whole line; `Some(reason)` stops the turn.
     pub fn line(&mut self, line: &str) -> Option<String> {
+        self.judge(line, false)
+    }
+
+    /// Judge one line as the stream guard tells it: `cut` - the text is only the first 1 MiB of
+    /// an over-long line ([`super::subprocess::StreamGuard`]), never read as a whole object.
+    pub fn judge(&mut self, line: &str, cut: bool) -> Option<String> {
         let t = line.trim();
         if t.is_empty() {
             return None;
         }
-        let obj: Value =
-            match serde_json::from_str::<Value>(t) {
-                Ok(v) if v.is_object() => v,
-                _ => return (!self.seen_init).then(|| {
-                    "the qwen stream printed a line that is not a JSON object before its init event"
-                        .to_string()
-                }),
-            };
+        let parsed = if cut {
+            None
+        } else {
+            serde_json::from_str::<Value>(t)
+                .ok()
+                .filter(|v| v.is_object())
+        };
+        let Some(obj) = parsed else {
+            if has_init_marker(t) {
+                return Some(format!(
+                    "the qwen stream printed an init event C3 could not read ({}) - its tools, MCP servers, model and permission mode could not be checked",
+                    if cut {
+                        "a line over 1 MiB"
+                    } else {
+                        "not a JSON object"
+                    }
+                ));
+            }
+            if cut && starts_as_system_event(t) {
+                return Some(
+                    "the qwen stream printed a system event over 1 MiB, which C3 cannot check"
+                        .to_string(),
+                );
+            }
+            return (!self.seen_init).then(|| {
+                "the qwen stream printed a line that is not a JSON object before its init event"
+                    .to_string()
+            });
+        };
         let kind = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
         let subtype = obj.get("subtype").and_then(|v| v.as_str()).unwrap_or("");
         match (kind, subtype) {
@@ -744,6 +1045,55 @@ impl InitGuard {
         }
         None
     }
+}
+
+/// Skip JSON whitespace from `i`.
+fn skip_json_ws(b: &[u8], mut i: usize) -> usize {
+    while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n') {
+        i += 1;
+    }
+    i
+}
+
+/// (F03-2) Whether a line carries an init marker: `"subtype"`, a `:` and `"init"`, with any JSON
+/// whitespace between them. The quotes are raw ones - inside a JSON string they would be escaped
+/// (`\"subtype\"`), so a model's text quoting the marker does not match. The CLI writes its keys
+/// with `JSON.stringify`, which never escapes a letter (`"init"` is not looked for).
+pub fn has_init_marker(line: &str) -> bool {
+    let b = line.as_bytes();
+    let key = b"\"subtype\"";
+    let mut from = 0;
+    while let Some(pos) = line[from..].find("\"subtype\"") {
+        let at = from + pos;
+        let mut i = skip_json_ws(b, at + key.len());
+        if i < b.len() && b[i] == b':' {
+            i = skip_json_ws(b, i + 1);
+            if b[i..].starts_with(b"\"init\"") {
+                return true;
+            }
+        }
+        from = at + 1;
+    }
+    false
+}
+
+/// (F03-2) Whether a (cut) line starts as a `system` event: `{`, then `"type"`, `:`, `"system"`.
+fn starts_as_system_event(line: &str) -> bool {
+    let b = line.as_bytes();
+    let mut i = skip_json_ws(b, 0);
+    if i >= b.len() || b[i] != b'{' {
+        return false;
+    }
+    i = skip_json_ws(b, i + 1);
+    if !b[i..].starts_with(b"\"type\"") {
+        return false;
+    }
+    i = skip_json_ws(b, i + 6);
+    if i >= b.len() || b[i] != b':' {
+        return false;
+    }
+    i = skip_json_ws(b, i + 1);
+    b[i..].starts_with(b"\"system\"")
 }
 
 // --------------------------------------------------------------------------- stream parsing
@@ -837,7 +1187,10 @@ pub fn read_qwen_events(events_text: &str, model: &str, allow_partial_last: bool
             continue;
         }
         let is_last = Some(i) == last_idx;
-        if r.guard.is_none() && !(is_last && allow_partial_last && !t.starts_with('{')) {
+        // a killed turn's cut last line is no refusal - unless it carries an init marker (F03-2)
+        if r.guard.is_none()
+            && !(is_last && allow_partial_last && !t.starts_with('{') && !has_init_marker(t))
+        {
             r.guard = guard.line(t);
         }
         let obj: Value = match serde_json::from_str::<Value>(t) {
@@ -968,11 +1321,13 @@ pub fn read_qwen_events(events_text: &str, model: &str, allow_partial_last: bool
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
+                // (F02-2) capped like the other excerpts (stderr 400, a tool result 240); in
+                // endpoint mode the key's value was replaced in the file before this read
                 r.error = obj
                     .get("error")
                     .and_then(|e| e.get("message").or(Some(e)))
                     .and_then(|v| v.as_str())
-                    .map(one_line)
+                    .map(|m| one_line(m).chars().take(QWEN_ERROR_CAP).collect())
                     .unwrap_or_default();
                 if let Some(u) = obj.get("usage").and_then(usage_of) {
                     r.usage = Some(u);
@@ -1044,6 +1399,10 @@ pub fn qwen_failure_class(message: &str) -> &'static str {
 /// The words of qwen's refusal to resume a session it does not have (another directory included).
 pub const QWEN_SESSION_NOT_FOUND: &str = "No saved session found with ID";
 
+/// (F02-2) The longest excerpt of a child's error text C3 records: the `result` event's
+/// `error.message` and the stderr line ([`qwen_stderr_error`]).
+pub const QWEN_ERROR_CAP: usize = 400;
+
 /// The first stderr line that says why a run failed (the safe-mode notices skipped).
 pub fn qwen_stderr_error(stderr_text: &str) -> Option<String> {
     stderr_text
@@ -1056,7 +1415,7 @@ pub fn qwen_stderr_error(stderr_text: &str) -> Option<String> {
                 && !l.starts_with("Retrying")
                 && !l.starts_with("Warning:")
         })
-        .map(|l| one_line(l).chars().take(400).collect())
+        .map(|l| one_line(l).chars().take(QWEN_ERROR_CAP).collect())
 }
 
 // --------------------------------------------------------------------------- outcome rules
@@ -1411,6 +1770,23 @@ impl QwenEngine {
                 format!("{why}; nothing was started"),
             ));
         }
+        // (F03-4, layer 1) the login mode runs only on a measured CLI version, probed in C3's home
+        // under this turn's lock (the probe's lowest layer is C3's own, never the user's file)
+        if self.login() {
+            let why = match qwen_version_in(&self.launcher, &home) {
+                Ok(v) => c3_core::qwen::login_version_problem(&v),
+                Err(e) => format!(
+                    "{} (`qwen --version` did not run: {e})",
+                    c3_core::qwen::login_version_problem("")
+                ),
+            };
+            if !why.is_empty() {
+                return Ok(Self::refuse(
+                    "capability",
+                    format!("{why}; nothing was started"),
+                ));
+            }
+        }
         let (settings, key_env, defaults) = match &self.endpoint {
             Some(ep) => (
                 qwen_settings_json(Some((&ep.base_url, &ep.env_key)), &model),
@@ -1445,10 +1821,22 @@ impl QwenEngine {
         };
         let child_env = qwen_child_env(&key_env);
         let forced_env = qwen_forced_env(&home, &defaults);
-        let user_stamp = if self.login() {
-            file_stamp(&defaults)
+        // (F03-4, layers 2 and 3) login: the user's settings file held read-only (Windows) and
+        // marked for the whole turn
+        let user_guard = if self.login() {
+            match UserFileGuard::take(&defaults) {
+                Ok(g) => Some(g),
+                Err(why) => return Ok(Self::refuse("capability", why)),
+            }
         } else {
             None
+        };
+        // (F02-2 / F03-8) endpoint: the key's value, to be taken out of every text of the child;
+        // login: none - C3 never holds the key
+        let scrub = if self.login() {
+            None
+        } else {
+            KeyScrub::from_env(&key_env)
         };
 
         let files = self.files_for(turn.kind);
@@ -1479,63 +1867,85 @@ impl QwenEngine {
             budget: None,
         };
         let mut guard = InitGuard::new(&model);
-        let result = run_turn_guarded(&spawn, &mut |line| guard.line(line));
+        let mut result = run_turn_guarded(&spawn, &mut |line, cut| guard.judge(line, cut));
+        // (F02-2 / F03-8) before anything reads or records a text of the child: the key's value
+        // out of its event and stderr files and of every text the runner kept
+        if let Some(k) = &scrub {
+            for p in [&files.events, &files.stderr] {
+                if let Err(why) = k.scrub_file(p) {
+                    eprintln!("codex-consult: WARNING: {why}");
+                }
+            }
+            result.stderr = k.apply(&result.stderr);
+            result.guard = result.guard.as_deref().map(|g| k.apply(g));
+            result.error = result.error.as_deref().map(|e| k.apply(e));
+        }
+        // (F03-4, layer 3) the user's settings file as it was before the turn - read while the
+        // hold (layer 2) is still in place; the hold ends with the guard
+        let user_changed = user_guard.as_ref().and_then(|g| g.changed());
+        drop(user_guard);
+        if let Some(why) = &user_changed {
+            println!("WARNING: {why}");
+        }
+        let run = self.turn_result(&model, &expect_thread, files, is_primary, &result);
+        Ok(match user_changed {
+            Some(why) => fail_for_user_file(run, &why),
+            None => run,
+        })
+    }
 
+    /// The outcome of a turn that ran (`result`), its texts already scrubbed.
+    fn turn_result(
+        &self,
+        model: &str,
+        expect_thread: &str,
+        files: &TurnFiles,
+        is_primary: bool,
+        result: &super::subprocess::TurnResult,
+    ) -> QwenRun {
         if !result.started {
-            return Ok(QwenRun {
+            return QwenRun {
                 outcome: AttemptOutcome::LaunchFailed {
                     child_exists: false,
                     message: result
                         .error
+                        .clone()
                         .unwrap_or_else(|| "the qwen process did not start".into()),
                 },
                 turn: QwenTurn::default(),
-            });
+            };
         }
-        let mut notices: Vec<String> = Vec::new();
-        if self.login() && file_stamp(&defaults) != user_stamp {
-            let n = format!(
-                "the qwen CLI changed the user's settings file {} during the turn (size or time); C3 did not write it",
-                defaults.display()
-            );
-            println!("WARNING: {n}");
-            notices.push(n);
-        }
-
         let events_text = read_text(&files.events);
         use super::subprocess::TurnStop;
         if result.stop == TurnStop::Guard {
+            // (F03-1) a guard stop carries the survivors and the kill check exactly as a timeout
+            // does (none when the refusal came after the child's own exit); no partial and no
+            // conversation are kept
             let why = result
                 .guard
                 .clone()
                 .unwrap_or_else(|| "a line of the stream was refused".into());
+            let stop = format!("stopped by C3's init guard: {why}");
             let mut t = QwenTurn::default();
-            fail(
-                &mut t,
-                &format!("the qwen init guard stopped the turn: {why}"),
-                "capability",
-                &[],
-            );
+            fail(&mut t, &stop, "capability", &[]);
             t.init_guard_fired = true;
-            t.warnings = notices;
             t.wall_seconds = result.wall_seconds;
-            return Ok(QwenRun {
-                outcome: AttemptOutcome::ProviderFailure {
-                    failure: c3_core::ledger::ProviderFailure {
-                        class: "capability".into(),
-                        code: String::new(),
-                        message: t.outcome.trim_start_matches("failed: ").to_string(),
-                        ..Default::default()
-                    },
-                    exit_code: result.exit_code,
+            return QwenRun {
+                outcome: AttemptOutcome::Stopped {
+                    kind: c3_core::engine::StopKind::Guard { reason: why },
+                    partial: None,
+                    survivors: result.survivors.clone(),
+                    conversation: ConversationTrust::None,
+                    kill: result.kill.clone(),
+                    wall_seconds: result.wall_seconds,
                 },
                 turn: t,
-            });
+            };
         }
         let killed = !matches!(result.stop, TurnStop::Exited);
-        let events = read_qwen_events(&events_text, &model, killed);
+        let events = read_qwen_events(&events_text, model, killed);
         if killed {
-            let sid = [events.session.clone(), expect_thread.clone()]
+            let sid = [events.session.clone(), expect_thread.to_string()]
                 .into_iter()
                 .find(|s| is_qwen_session(s))
                 .unwrap_or_default();
@@ -1546,7 +1956,7 @@ impl QwenEngine {
             };
             // a killed turn's partial is kept only while the init guard passed
             let partial = if events.guard.is_none() {
-                qwen_salvage(&events_text, &model)
+                qwen_salvage(&events_text, model)
             } else {
                 None
             };
@@ -1583,24 +1993,24 @@ impl QwenEngine {
                     wall_seconds,
                 },
             };
-            let mut warnings = notices;
+            let mut warnings = Vec::new();
             if events.retries > 0 {
                 warnings.push(format!(
                     "the qwen CLI was retrying the provider when the turn was stopped ({} retry event(s); a 429 is retried up to 10 times, 60 s apart)",
                     events.retries
                 ));
             }
-            return Ok(QwenRun {
+            return QwenRun {
                 outcome,
                 turn: QwenTurn {
                     warnings,
                     ..QwenTurn::default()
                 },
-            });
+            };
         }
 
         let exit_code = result.exit_code.unwrap_or(-1);
-        let mut t = qwen_turn_outcome(&events, exit_code, &result.stderr, &expect_thread);
+        let mut t = qwen_turn_outcome(&events, exit_code, &result.stderr, expect_thread);
         add_resume_note(&mut t, &self.resume_note);
         if self.login() && !t.ok && t.class == "auth" {
             t.outcome = format!("{} {QWEN_LOGIN_HINT}", t.outcome);
@@ -1608,7 +2018,6 @@ impl QwenEngine {
                 *first = format!("{first} {QWEN_LOGIN_HINT}");
             }
         }
-        t.warnings.extend(notices);
         t.wall_seconds = result.wall_seconds;
         if is_primary && t.ok {
             if let Some((why, class)) = qwen_review_tool_guard(&self.purpose, events.tool_calls) {
@@ -1623,8 +2032,68 @@ impl QwenEngine {
             result.wall_seconds,
             exit_code,
         );
-        Ok(QwenRun { outcome, turn: t })
+        QwenRun { outcome, turn: t }
     }
+}
+
+/// (F03-4, layer 3) A login turn during which the user's settings file changed FAILS: a reply or
+/// a provider failure becomes a `capability` failure that names the file and says C3 did not write
+/// it; a killed turn keeps its kill (survivors, check) but loses its partial, and carries the same
+/// text as a warning.
+fn fail_for_user_file(run: QwenRun, why: &str) -> QwenRun {
+    let QwenRun { outcome, mut turn } = run;
+    fail(&mut turn, why, "capability", &[]);
+    turn.reply.clear();
+    turn.structured = false;
+    let outcome = match outcome {
+        AttemptOutcome::TimedOut {
+            survivors,
+            conversation,
+            kill,
+            wall_seconds,
+            ..
+        } => {
+            turn.warnings.push(why.to_string());
+            AttemptOutcome::TimedOut {
+                partial: None,
+                survivors,
+                conversation,
+                kill,
+                wall_seconds,
+            }
+        }
+        AttemptOutcome::Stopped {
+            kind,
+            survivors,
+            conversation,
+            kill,
+            wall_seconds,
+            ..
+        } => {
+            turn.warnings.push(why.to_string());
+            AttemptOutcome::Stopped {
+                kind,
+                partial: None,
+                survivors,
+                conversation,
+                kill,
+                wall_seconds,
+            }
+        }
+        AttemptOutcome::Completed(_) | AttemptOutcome::ProviderFailure { .. } => {
+            AttemptOutcome::ProviderFailure {
+                failure: c3_core::ledger::ProviderFailure {
+                    class: "capability".into(),
+                    code: String::new(),
+                    message: why.to_string(),
+                    ..Default::default()
+                },
+                exit_code: None,
+            }
+        }
+        other => other,
+    };
+    QwenRun { outcome, turn }
 }
 
 fn to_outcome(
@@ -1700,9 +2169,13 @@ impl Engine for QwenEngine {
 // --------------------------------------------------------------------------- salvage
 
 /// Salvage the answer a killed turn had written: the assistant text after the last tool call (all
-/// of it when it called none). `model` is the turn's (the init guard runs over the stream too).
+/// of it when it called none). `model` is the turn's: (F03-2) a stream the init guard refuses
+/// salvages nothing - no partial of a refused turn is kept as a candidate.
 pub fn qwen_salvage(events_text: &str, model: &str) -> Option<String> {
     let e = read_qwen_events(events_text, model, true);
+    if e.guard.is_some() {
+        return None;
+    }
     let chosen = if e.saw_tool { e.final_text } else { e.text };
     if chosen.trim().is_empty() {
         None
@@ -1712,10 +2185,15 @@ pub fn qwen_salvage(events_text: &str, model: &str) -> Option<String> {
 }
 
 /// Build the structured [`crate::consult::secondary::Salvage`] record for `turn_salvage`: every
-/// assistant text part as a message, every tool call once.
-pub fn qwen_turn_salvage(events_text: &str) -> crate::consult::secondary::Salvage {
+/// assistant text part as a message, every tool call once. `model` is the turn's: (F03-2) a stream
+/// the init guard refuses salvages nothing.
+pub fn qwen_turn_salvage(events_text: &str, model: &str) -> crate::consult::secondary::Salvage {
     use crate::consult::secondary::{Salvage, SalvageItem};
     let mut out = Salvage::default();
+    let events = read_qwen_events(events_text, model, true);
+    if events.guard.is_some() {
+        return out;
+    }
     for line in events_text.split(['\r', '\n']) {
         let t = line.trim();
         if !t.starts_with('{') {
@@ -1746,7 +2224,7 @@ pub fn qwen_turn_salvage(events_text: &str) -> crate::consult::secondary::Salvag
             }
         }
     }
-    out.tools = read_qwen_events(events_text, "", true).tools;
+    out.tools = events.tools;
     out
 }
 
@@ -1946,6 +2424,164 @@ mod tests {
         );
     }
 
+    /// (F03-2) Every line with an init marker is checked - unreadable ones refused, a second init
+    /// checked like the first -, the cut head of an over-long system event is refused, and a
+    /// refused stream salvages nothing.
+    #[test]
+    fn the_init_guard_checks_every_init_marker_and_a_second_init() {
+        let ok_init = format!(
+            r#"{{"type":"system","subtype":"init","session_id":"{S1}","tools":["read_file"],"mcp_servers":[],"model":"qwen4-max","permission_mode":"plan"}}"#
+        );
+        let bad_init = format!(
+            r#"{{"type":"system","subtype":"init","session_id":"{S1}","tools":["read_file","run_shell_command"],"mcp_servers":[],"model":"qwen4-max","permission_mode":"plan"}}"#
+        );
+        // the marker, any JSON spacing; quoted inside a string it is escaped and does not match
+        for m in [
+            r#""subtype":"init""#,
+            r#""subtype" : "init""#,
+            "\"subtype\"\t:\t\"init\"",
+        ] {
+            assert!(has_init_marker(m), "{m}");
+        }
+        for m in [
+            r#"\"subtype\":\"init\""#,
+            r#""subtype":"initial""#,
+            r#""subtype":"retry""#,
+            r#""sub":"init""#,
+        ] {
+            assert!(!has_init_marker(m), "{m}");
+        }
+        // after an accepted init: an unreadable line WITH the marker is refused, without is not
+        let mut g = InitGuard::new("qwen4-max");
+        assert!(g.line(&ok_init).is_none());
+        assert!(g.line(r#"{"type":"assistant","message": broken"#).is_none());
+        let why = g
+            .line(r#"{"type":"system","subtype":"init","tools":["run_shell_command"#)
+            .unwrap();
+        assert!(why.contains("could not read"), "{why}");
+        // a second init is checked like the first
+        let mut g = InitGuard::new("qwen4-max");
+        assert!(g.line(&ok_init).is_none());
+        assert!(g.line(&bad_init).unwrap().contains("`run_shell_command`"));
+        // the cut head of an over-long line: never parsed, refused with the marker or as a
+        // system event, passed after the init otherwise (the whole-stream pass sees it whole)
+        let mut g = InitGuard::new("qwen4-max");
+        assert!(g.line(&ok_init).is_none());
+        assert!(g.judge(&ok_init, true).unwrap().contains("over 1 MiB"));
+        assert!(g
+            .judge(r#"{"type":"system","subtype":"x","pad":"yyyy"#, true)
+            .unwrap()
+            .contains("system event over 1 MiB"));
+        assert!(g
+            .judge(
+                r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"aaa"#,
+                true
+            )
+            .is_none());
+        // before any init, a cut head is refused like any unreadable line
+        let mut g = InitGuard::new("qwen4-max");
+        assert!(g.judge(r#"{"type":"user","x":"yyy"#, true).is_some());
+        // the whole-stream pass: a later bad init refuses the turn and salvages nothing
+        let stream = format!(
+            "{ok_init}\n{{\"type\":\"assistant\",\"session_id\":\"{S1}\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"partial answer\"}}]}}}}\n{bad_init}\n"
+        );
+        let e = read_qwen_events(&stream, "qwen4-max", true);
+        assert!(e.guard.is_some(), "{e:?}");
+        assert!(qwen_salvage(&stream, "qwen4-max").is_none());
+        assert!(qwen_turn_salvage(&stream, "qwen4-max").items.is_empty());
+        // a killed turn's cut last line with the marker is judged too
+        let cut = format!("{ok_init}\n\"subtype\":\"init\",\"tools\":[\"edit\"");
+        assert!(read_qwen_events(&cut, "qwen4-max", true).guard.is_some());
+        let plain = format!(
+            "{ok_init}\n{{\"type\":\"assistant\",\"session_id\":\"{S1}\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"partial answer\"}}]}}}}\n"
+        );
+        assert_eq!(
+            qwen_salvage(&plain, "qwen4-max").as_deref(),
+            Some("partial answer")
+        );
+    }
+
+    /// (F02-2 / F03-8) The key's value is replaced in texts and files; a short value is not
+    /// scrubbed; the Debug form never shows it; the recorded error is capped.
+    #[test]
+    fn the_key_scrub_takes_the_value_out_and_the_error_is_capped() {
+        let key = "fab-scrub-key-0123456789";
+        let k = KeyScrub::new("MY_KEY", key).unwrap();
+        assert_eq!(
+            k.apply(&format!("401 bad key {key}, again {key}")),
+            "401 bad key <redacted:MY_KEY>, again <redacted:MY_KEY>"
+        );
+        assert!(!format!("{k:?}").contains(key), "{k:?}");
+        assert!(KeyScrub::new("SHORT", "1234567").is_none());
+        assert!(KeyScrub::new("SPACED", "  abc  ").is_none());
+        // a value with a quote is also matched in its JSON-escaped form
+        let q = KeyScrub::new("Q", "abc\"defghij").unwrap();
+        assert_eq!(
+            q.apply(r#"{"m":"abc\"defghij"}"#),
+            r#"{"m":"<redacted:Q>"}"#
+        );
+        let dir = scratch("scrub");
+        let p = dir.join("events.jsonl");
+        let line = format!(
+            r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"error":{{"message":"[API Error: 401 Incorrect API key provided: {key}]"}}}}"#
+        );
+        std::fs::write(&p, format!("{line}\n")).unwrap();
+        k.scrub_file(&p).unwrap();
+        let after = std::fs::read_to_string(&p).unwrap();
+        assert!(!after.contains(key), "{after}");
+        assert!(after.contains("<redacted:MY_KEY>"), "{after}");
+        let e = read_qwen_events(&after, "qwen4-max", false);
+        assert!(e.error.contains("<redacted:MY_KEY>"), "{}", e.error);
+        // a file without the value is left as it is
+        let q2 = dir.join("clean.txt");
+        std::fs::write(&q2, "nothing here").unwrap();
+        let before = std::fs::metadata(&q2).unwrap().modified().unwrap();
+        k.scrub_file(&q2).unwrap();
+        assert_eq!(std::fs::metadata(&q2).unwrap().modified().unwrap(), before);
+        // the recorded error.message is capped like the stderr excerpt
+        let long = format!(
+            r#"{{"type":"result","subtype":"error_during_execution","is_error":true,"error":{{"message":"{}"}}}}"#,
+            "x".repeat(5000)
+        );
+        let e = read_qwen_events(&long, "qwen4-max", false);
+        assert_eq!(e.error.chars().count(), QWEN_ERROR_CAP);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// (F03-4) The mark of the user's settings file notices a change of content at the same size;
+    /// on Windows the hold lets readers in and keeps writers out.
+    #[test]
+    fn the_user_file_guard_notices_a_change_and_holds_writers_out() {
+        let dir = scratch("ufg");
+        let p = dir.join("settings.json");
+        std::fs::write(&p, r#"{"$version":4,"a":"1"}"#).unwrap();
+        let g = UserFileGuard::take(&p).unwrap();
+        assert!(g.changed().is_none());
+        assert!(std::fs::read(&p).is_ok(), "a reader gets in");
+        #[cfg(windows)]
+        assert!(
+            std::fs::OpenOptions::new().append(true).open(&p).is_err(),
+            "a writer is held out"
+        );
+        let before = g.before.clone();
+        drop(g);
+        // the same size, another content
+        std::fs::write(&p, r#"{"$version":4,"a":"2"}"#).unwrap();
+        let g = UserFileGuard {
+            path: p.clone(),
+            before,
+            #[cfg(windows)]
+            _hold: std::fs::File::open(&p).unwrap(),
+        };
+        let why = g.changed().unwrap();
+        assert!(
+            why.contains("C3 did not write it") && why.contains("settings.json"),
+            "{why}"
+        );
+        drop(g);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn failures_map_to_classes() {
         let t = qwen_turn_outcome(&read_qwen_events(AUTH_401, "qwen4-max", false), 1, "", S1);
@@ -2064,7 +2700,7 @@ mod tests {
             qwen_salvage(&partial, "qwen4-max").as_deref(),
             Some("part one. ")
         );
-        let s = qwen_turn_salvage(TOOLS);
+        let s = qwen_turn_salvage(TOOLS, "qwen4-max");
         assert_eq!(s.tools, vec!["read_file"]);
         assert_eq!(s.items.len(), 1);
     }

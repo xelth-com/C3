@@ -3,8 +3,22 @@
 //!
 //! The cases: argv and child environment in both modes (no key variable in login mode), a new turn
 //! and a resume, each failure class, the init guard (a tool, an MCP server, a model fallback, no
-//! init event), a timeout with partial output, the billing guard, the private home that is never
-//! adopted and its planted layers, the zero-read guard, a write attempt and the version probe.
+//! init event, a second init, a guard stop that kills), a timeout with partial output, the billing
+//! guard, the login mode's version gate and the user's settings file held read-only, the private
+//! home that is never adopted and its planted layers, a planted profile, the key's value taken out
+//! of every record, the zero-read guard, a denied write, a rogue write and the version probe.
+//!
+//! These are FAKE-CONTRACT tests: they prove C3's reactions to a model of the CLI (its event shapes,
+//! error texts and ten tool names), not the CLI's own behaviour. The fake reads only C3's settings
+//! layer and the lowest layer, and does not model the CLI's other layers on purpose. What rests on
+//! MEASUREMENTS of qwen 0.29.5 instead (offline, 2026-12-09 - `_qwen/HANDOVER.md`, section 2, and
+//! the module doc of the engine), and is NOT shown here: that the reviewed folder's
+//! `.qwen/settings.json`, `.env`, `.qwen/.env` and a parent folder's `.env` are not read with
+//! folder trust on and `{}` trusted folders; that the real profile's `~/.env`, `~/.qwen/.env`,
+//! `~/.agents` are not read once HOME/USERPROFILE/QWEN_HOME point at C3's home; that `--core-tools`
+//! is ignored under `--safe-mode`; that a `$version` 3 user file is migrated unless held; that the
+//! entry's `baseUrl` wins over `OPENAI_BASE_URL` in the user's `env`. The real tool registry is
+//! checked per turn by the init guard, never by this suite.
 #![cfg(windows)]
 
 use std::path::{Path, PathBuf};
@@ -299,19 +313,38 @@ impl Env {
             .collect()
     }
 
-    /// Every file C3 wrote for task `t` (the ledger, the handoffs) as one text.
+    /// Every file C3 may have written, as one text (F03-6): the collab dir (the ledger, the
+    /// handoffs, the turn's event files), the WHOLE codex home (C3's qwen home and its settings
+    /// layers, sessions, lock and probe files included) and the user's profile - all but the
+    /// fabricated user settings file itself, which holds [`FILE_VALUE`] by design.
     fn records(&self) -> String {
         let mut all = String::new();
-        let mut stack = vec![self.repo.join(".collab")];
+        let own = self.user_settings();
+        let mut stack = vec![
+            self.repo.join(".collab"),
+            self.home.clone(),
+            self.work.join("userhome"),
+        ];
         while let Some(d) = stack.pop() {
             for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
                 let p = x.path();
                 if p.is_dir() {
                     stack.push(p);
-                } else if let Ok(t) = std::fs::read_to_string(&p) {
-                    all.push_str(&t);
+                } else if p != own {
+                    if let Ok(b) = std::fs::read(&p) {
+                        all.push_str(&String::from_utf8_lossy(&b));
+                    }
                 }
             }
+        }
+        all
+    }
+
+    /// [`Env::records`] plus the captured output of the runs given.
+    fn records_and(&self, outs: &[&Output]) -> String {
+        let mut all = self.records();
+        for o in outs {
+            all.push_str(&text(o));
         }
         all
     }
@@ -348,7 +381,9 @@ fn qwen_argv_and_child_environment_in_both_modes_with_no_key_in_login_mode() {
     let e = setup("argv");
     e.sign_in();
 
-    // the dry run shows the read-only flags
+    // the dry run shows the planned argv (`--core-tools` among it is IGNORED by the CLI under
+    // `--safe-mode` - measured; the read-only set rests on `--exclude-tools`, plan mode and the
+    // init guard, not on that flag)
     let o = e.consult("framing", &["--dry-run"], &[]);
     let t = text(&o);
     assert!(o.status.success(), "{t}");
@@ -740,9 +775,16 @@ fn qwen_the_private_home_is_never_adopted_and_planted_layers_stop_every_start() 
     ] {
         assert!(!entries.contains(&absent), "{absent}: {entries:?}");
     }
-    for name in ["settings.json", ".env", ".qwen"] {
+    for name in [
+        "settings.json",
+        ".env",
+        ".qwen",
+        ".agents",
+        "QWEN.md",
+        "AGENTS.md",
+    ] {
         let p = e.qwen_home().join(name);
-        if name == ".qwen" {
+        if name == ".qwen" || name == ".agents" {
             std::fs::create_dir(&p).unwrap();
         } else {
             std::fs::write(&p, "{}").unwrap();
@@ -764,10 +806,10 @@ fn qwen_the_private_home_is_never_adopted_and_planted_layers_stop_every_start() 
     assert!(o.status.success(), "{}", text(&o));
 }
 
-// ------------------------------ the zero-read guard, a write attempt
+// ------------------------------ the zero-read guard, a denied write, a rogue write
 
 #[test]
-fn qwen_the_zero_read_guard_and_a_write_attempt() {
+fn qwen_the_zero_read_guard_refuses_a_review_that_read_nothing() {
     let e = setup("zero");
     let o = e.consult("diff-review", &[], &[]);
     assert!(!o.status.success(), "{}", text(&o));
@@ -775,8 +817,14 @@ fn qwen_the_zero_read_guard_and_a_write_attempt() {
     let oc = c["bridge_outcome"].as_str().unwrap_or("");
     assert!(oc.contains("without reading any file"), "{c}");
     assert_eq!(c["provider_failure"]["class"], "capability", "{c}");
+}
 
-    let e = setup("write");
+/// (F03-5) A write the CLI's permission declined, as the CLI reports it (`tool_result` with
+/// `is_error`, "permission was declined" - the shape of the `qwen_denied_write` fixture): the turn
+/// goes on, the reply stays usable, the denial is warned and counts as no read; nothing is written.
+#[test]
+fn qwen_a_denied_write_as_the_cli_reports_it_is_warned_and_writes_nothing() {
+    let e = setup("denied");
     let o = e.consult(
         "diff-review",
         &[],
@@ -785,10 +833,232 @@ fn qwen_the_zero_read_guard_and_a_write_attempt() {
     assert!(o.status.success(), "{}", text(&o));
     let c = e.last_consult();
     assert!(usable(&c), "{c}");
-    assert!(c.to_string().contains("denied 1 tool call"), "{c}");
+    let all = c.to_string();
+    assert!(all.contains("denied 1 tool call"), "{c}");
+    assert!(all.contains("permission was declined"), "{c}");
+    assert!(!e.repo.join("rogue.txt").exists());
+}
 
-    let o = e.consult("framing", &[], &[("FAKE_QWEN_WRITE", "rogue.txt")]);
+/// (F03-5) What this case shows: when the reviewed tree CHANGED during the turn (here the fake
+/// writes a file by itself, outside any tool - it ignores `--exclude-tools` and plan mode), C3's
+/// tree check withholds the reply (class `permission`). It does NOT show that the CLI refuses a
+/// write: that is the measured `--exclude-tools`/plan behaviour and the case above.
+#[test]
+fn qwen_a_tree_changed_during_the_turn_withholds_the_reply() {
+    let e = setup("rogue");
+    let o = e.consult(
+        "framing",
+        &[],
+        &[
+            ("FAKE_QWEN_WRITE", "rogue.txt"),
+            ("FAKE_QWEN_TOOLCALL", "1"),
+        ],
+    );
     assert!(!o.status.success(), "{}", text(&o));
+    let c = e.last_consult();
+    assert!(!usable(&c), "{c}");
+    assert_eq!(c["provider_failure"]["class"], "permission", "{c}");
+    assert!(
+        c["bridge_outcome"]
+            .as_str()
+            .unwrap_or("")
+            .contains("rogue.txt"),
+        "the outcome names the changed file: {c}"
+    );
+}
+
+// ------------------------------ the key's value never reaches a record (F02-2 / F03-8)
+
+/// A CLI that echoes the endpoint key's value in its error text and on stderr: every record of
+/// C3 - the collab dir, the whole codex home, the user's profile - and the captured output hold
+/// `<redacted:NAME>` instead.
+#[test]
+fn qwen_an_echoed_key_value_is_redacted_in_every_record_and_the_output() {
+    let e = setup("echo");
+    let o = e.consult("diff-review", &[], &[("FAKE_QWEN_ERROR", "echo-key")]);
+    assert!(!o.status.success(), "{}", text(&o));
+    let c = e.last_consult();
+    assert_eq!(c["provider_failure"]["class"], "auth", "{c}");
+    let marker = format!("<redacted:{KEY_ENV}>");
+    assert!(c.to_string().contains(&marker), "{c}");
+    let all = e.records_and(&[&o]);
+    assert!(
+        !all.contains(KEY_VALUE),
+        "the key's value reached a record or the output"
+    );
+    assert!(all.contains(&marker));
+}
+
+// ------------------------------ a planted profile and planted home layers
+
+/// A planted `~/.env` and `~/.qwen/.env` in the USER's profile: the child's
+/// HOME, USERPROFILE and QWEN_HOME are C3's own home, so the CLI is pointed away from them (that it
+/// then does not read them is a MEASUREMENT, see the module doc); no value of them reaches a record.
+#[test]
+fn qwen_a_planted_profile_is_not_the_childs_home() {
+    let e = setup("profile");
+    let uh = e.work.join("userhome");
+    std::fs::create_dir_all(uh.join(".qwen")).unwrap();
+    let planted = "dummy-planted-profile-value";
+    std::fs::write(uh.join(".env"), format!("{KEY_ENV}={planted}\n")).unwrap();
+    std::fs::write(
+        uh.join(".qwen").join(".env"),
+        format!("{KEY_ENV}={planted}\n"),
+    )
+    .unwrap();
+    let o = e.consult("framing", &[], &[("FAKE_QWEN_TOOLCALL", "1")]);
+    assert!(o.status.success(), "{}", text(&o));
+    let turn = e.turns().pop().unwrap();
+    let qh = e.qwen_home();
+    for k in ["QWEN_HOME", "HOME", "USERPROFILE"] {
+        assert_eq!(
+            turn["settings"][k],
+            qh.to_string_lossy().as_ref(),
+            "{k}: {turn}"
+        );
+    }
+    assert!(!text(&o).contains(planted));
+    // the planted files are the user's own (they stay); C3 copied nothing of them
+    let mut c3_written = String::new();
+    for d in [e.repo.join(".collab"), e.home.clone()] {
+        let mut stack = vec![d];
+        while let Some(d) = stack.pop() {
+            for x in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = x.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(b) = std::fs::read(&p) {
+                    c3_written.push_str(&String::from_utf8_lossy(&b));
+                }
+            }
+        }
+    }
+    assert!(!c3_written.contains(planted));
+}
+
+// ------------------------------ the init guard: a second init, a stop that kills (F03-1, F03-2)
+
+#[test]
+fn qwen_a_second_init_is_checked_like_the_first() {
+    let e = setup("init2");
+    let o = e.consult(
+        "framing",
+        &[],
+        &[("FAKE_QWEN_SECOND_INIT", "1"), ("FAKE_QWEN_TOOLCALL", "1")],
+    );
+    assert!(!o.status.success(), "{}", text(&o));
+    let c = e.last_consult();
+    assert!(!usable(&c), "{c}");
+    let oc = c["bridge_outcome"].as_str().unwrap_or("");
+    assert!(oc.contains("stopped by C3's init guard"), "{c}");
+    assert!(oc.contains("`run_shell_command`"), "{c}");
+    assert_eq!(c["provider_failure"]["class"], "capability", "{c}");
+    assert!(
+        !e.repo
+            .join(".collab/t/handoffs/02-qwen-reply.partial.md")
+            .exists(),
+        "a refused turn keeps no partial"
+    );
+}
+
+/// A guard stop on a live turn kills the tree and is recorded exactly as a timeout's kill is
+/// (`kill_confirmed`), with no partial and no continuation.
+#[test]
+fn qwen_a_guard_stop_records_its_kill_like_a_timeout_and_keeps_no_partial() {
+    let e = setup("guardkill");
+    let o = e.consult(
+        "diff-review",
+        &["--timeout-sec", "60"],
+        &[
+            ("FAKE_QWEN_EXTRA_TOOL", "run_shell_command"),
+            ("FAKE_QWEN_HANG", "1"),
+        ],
+    );
+    assert!(!o.status.success(), "{}", text(&o));
+    let c = e.last_consult();
+    let oc = c["bridge_outcome"].as_str().unwrap_or("");
+    assert!(
+        oc.starts_with("failed: stopped by C3's init guard: "),
+        "{c}"
+    );
+    assert!(!oc.contains("timeout"), "{c}");
+    assert_eq!(c["provider_failure"]["class"], "capability", "{c}");
+    assert_eq!(c["kill_confirmed"], true, "the kill is recorded: {c}");
+    assert!(c.get("timeout_continue").is_none_or(|v| v.is_null()), "{c}");
+    assert!(
+        !e.repo
+            .join(".collab/t/handoffs/02-qwen-reply.partial.md")
+            .exists(),
+        "{c}"
+    );
+    assert!(
+        c["wall_seconds"].as_f64().unwrap_or(99.0) < 50.0,
+        "stopped at once, not at the timeout: {c}"
+    );
+}
+
+// ------------------------------ the login mode: version gate, the user's file held (F03-4)
+
+#[test]
+fn qwen_login_runs_only_on_a_measured_cli_version() {
+    let e = setup("loginver");
+    e.sign_in();
+    let o = e.consult_login(
+        "framing",
+        &[],
+        &[("FAKE_QWEN_VERSION", "0.30.1"), ("FAKE_QWEN_TOOLCALL", "1")],
+    );
+    let t = format!("{}\n{}", text(&o), e.last_consult());
+    assert!(!o.status.success(), "{t}");
+    assert!(t.contains("version 0.30.1"), "{t}");
+    assert!(t.contains("endpoint mode"), "{t}");
+    assert!(e.turns().is_empty(), "a turn started: {:?}", e.turns());
+    // the probe ran in C3's home with C3's own lowest layer, never the user's file
+    let v = e
+        .logs()
+        .into_iter()
+        .find(|l| l["kind"] == "version")
+        .expect("the probe ran");
+    assert_eq!(
+        v["settings"]["QWEN_CODE_SYSTEM_DEFAULTS_PATH"],
+        e.qwen_home()
+            .join("c3-system-defaults.json")
+            .to_string_lossy()
+            .as_ref(),
+        "{v}"
+    );
+    // the endpoint mode is not gated by the version
+    let o = e.consult(
+        "framing",
+        &[],
+        &[("FAKE_QWEN_VERSION", "0.30.1"), ("FAKE_QWEN_TOOLCALL", "1")],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+}
+
+/// On Windows the user's settings file is held read-only for the turn: a CLI that tries to rewrite
+/// it (here the fake, as a migration would) fails to, the file stays byte for byte, the turn goes on.
+#[test]
+fn qwen_login_holds_the_users_settings_file_read_only_for_the_turn() {
+    let e = setup("loginhold");
+    e.sign_in();
+    let before = std::fs::read(e.user_settings()).unwrap();
+    let o = e.consult_login(
+        "framing",
+        &[],
+        &[
+            ("FAKE_QWEN_TOUCH_DEFAULTS", "1"),
+            ("FAKE_QWEN_TOOLCALL", "1"),
+        ],
+    );
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(usable(&e.last_consult()), "{}", e.last_consult());
+    assert_eq!(
+        std::fs::read(e.user_settings()).unwrap(),
+        before,
+        "the user's settings file changed"
+    );
+    assert!(!e.records_and(&[&o]).contains(FILE_VALUE));
 }
 
 // ------------------------------ the version probe and the providers row
