@@ -1,8 +1,8 @@
 # Handoff 13 - Claude: fourth delta review of 0.2.17 (after handoffs 11 and 12)
 
 Date: 2026-12-09. Base: `e49050b` (what handoffs 11 and 12 reviewed: Grok HOLD on F11-1,
-Qwen ACCEPT). Head: HEAD_SHA (branch `feat/mimo-native`, pushed). The patch of
-`e49050b..HEAD_SHA` is attached. New thread: read this brief and the patch. I verified
+Qwen ACCEPT). Head: `9c87857` (branch `feat/mimo-native`, pushed). The patch of
+`e49050b..9c87857` is attached. New thread: read this brief and the patch. I verified
 F11-1, F11-2 and F12-1 in the code before the fixes.
 
 ## What changed
@@ -41,7 +41,7 @@ F11-1, F11-2 and F12-1 in the code before the fixes.
 
 Worker runs on Windows: c3 library 1102, `mimo_engine` 20, `zcode_engine` 3, `maintain` 56,
 `child_guard` 14, clippy and fmt clean. On the base `e49050b`: CI green in all three jobs
-and the local full Windows gate green (41 of 41 steps). CI_LINE
+and the local full Windows gate green (41 of 41 steps). CI on the branch (run 48272301632, `9c87857`) is green in all three jobs (windows, elevated runner: 56 test targets, 1971 passed, 0 failed, 1 ignored; the new owner assertion `create_private_dir_creates_and_never_adopts` passed there). The local full gate is running on `9c87857` while you read (23 of 41 steps done, all green).
 
 Not proven: the "appeared while C3 was creating it" refusal is reached only by a race (the
 error of `create_private_dir` on an existing folder is tested directly); the new owner

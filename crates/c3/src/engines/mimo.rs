@@ -628,16 +628,32 @@ fn private_or_created(dir: &Path) -> Result<(), String> {
         Ok(false) => Err(refuse(
             "exists and is not a folder private to this account (empty or not)",
         )),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            crate::state_dir::create_private_dir(dir).map_err(|e| {
-                if e.contains(crate::state_dir::PRIVATE_DIR_EXISTS) {
-                    refuse("appeared while C3 was creating it")
-                } else {
-                    e
-                }
-            })
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => created_or_private_by_now(dir)
+            .map_err(|e| match e {
+                Some(other) => other,
+                None => refuse("appeared while C3 was creating it"),
+            }),
         Err(e) => Err(format!("cannot read who may open {}: {e}", dir.display())),
+    }
+}
+
+/// (0.2.17, F14-2) The create step of [`private_or_created`], for a folder that was not there a
+/// moment ago. When something got there first ([`crate::state_dir::PRIVATE_DIR_EXISTS`]) the
+/// ordinary case is another C3 process of this account creating the same folder at the same
+/// moment: its folder is private already - and a private folder is one this account made so -, so
+/// it is used like any private one. Everything else that appeared (another account's folder, one
+/// others can open, a link, a file) is `Err(None)`, the caller's refusal; `Err(Some(..))` is any
+/// other failure of the creation, in its own words.
+fn created_or_private_by_now(dir: &Path) -> Result<(), Option<String>> {
+    match crate::state_dir::create_private_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(e) if e.contains(crate::state_dir::PRIVATE_DIR_EXISTS) => {
+            match crate::state_dir::is_private_dir(dir) {
+                Ok(true) => Ok(()),
+                _ => Err(None),
+            }
+        }
+        Err(e) => Err(Some(e)),
     }
 }
 
@@ -4145,6 +4161,39 @@ mod tests {
         assert_eq!(private_or_created(&home), Ok(()));
         assert!(planted_layer_refusal(&home).is_ok());
         assert_eq!(std::fs::read(layer.join("mimocode.json")).unwrap(), b"{}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // (0.2.17, F14-2) Losing the creation to something that got there first: a folder that is
+    // private by now (another C3 process of this account created it at the same moment) is used;
+    // a folder others can open and a file are the caller's refusal, left as they were.
+    #[test]
+    fn a_folder_another_c3_process_just_created_is_used() {
+        let root = scratch("raced");
+        // the winner's folder: private, as `create_private_dir` makes it
+        let won = root.join("won");
+        crate::state_dir::create_private_dir(&won).unwrap();
+        assert_eq!(created_or_private_by_now(&won), Ok(()));
+        assert!(crate::state_dir::is_private_dir(&won).unwrap());
+        // absent: created
+        let fresh = root.join("fresh");
+        assert_eq!(created_or_private_by_now(&fresh), Ok(()));
+        assert!(crate::state_dir::is_private_dir(&fresh).unwrap());
+        // something else appeared: a plain folder (not private) and a file
+        let open = root.join("open");
+        std::fs::create_dir(&open).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(!crate::state_dir::is_private_dir(&open).unwrap());
+        assert_eq!(created_or_private_by_now(&open), Err(None));
+        assert!(!crate::state_dir::is_private_dir(&open).unwrap());
+        let file = root.join("file");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(created_or_private_by_now(&file), Err(None));
+        assert_eq!(std::fs::read(&file).unwrap(), b"x");
         let _ = std::fs::remove_dir_all(&root);
     }
 

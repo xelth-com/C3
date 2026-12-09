@@ -1,0 +1,144 @@
+codex-consult: detached run c7ea5c99 (detach id c7ea5c99-02a7-410d-92f4-7c279aebf4ac) - pid 27856 on LAPTOP-9SGIHQ03, started 2026-12-09T11:04:22+01:00; status file C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\.consult.detached-c7ea5c99.status.json
+Panel f3b30256: 1 of 26 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id f3b30256-aaf2-4e09-a1b1-d398ed794e77)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 openai :: gpt-6.2-astra - skipped: weekly window 63% used at 12% of the week, reserve 15%; kept for acceptance and core-contract (use --spend-reserve)
+  #2 openai :: gpt-6.2-sol - not picked: panel size 1
+  #3 zai :: GLM-5.4 [zcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #4 zai :: GLM-5.3-Flash [zcode] - not picked: panel size 1
+  #5 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #6 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 1
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #12 grok :: grok-4.7 [grok] - skipped: usage limit hit 2026-12-09T10:44:31+01:00, reset unknown; retry after 2026-12-09T11:44:31+01:00
+  #15 minimax :: MiniMax-M4 [mcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: panel size 1
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - member, n=9, handoff 14, required
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 1
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: on request only
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: on request only
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: on request only
+  #31 alibaba-claude :: qwen3.8-flash [claude] - not picked: lab alibaba already seated by #18
+Routing: routed by the ratings - size 1 (-PanelSize); seed ca9f1db16e9d (nonce 2026-12-09 from date); exploration 0.2 per slot
+  eligible: #2 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #4 zai :: GLM-5.3-Flash [zcode] (lab zhipu by vendor; score 1.125 neutral), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.825 purpose of 8), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #18 alibaba-claude :: qwen4-max [claude] (lab alibaba by vendor; score 1.708 purpose of 7; required), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #31 alibaba-claude :: qwen3.8-flash [claude] (lab alibaba by vendor; score 1.125 neutral)
+  picked  : 1. #18 alibaba-claude :: qwen4-max [claude] (required)
+  required: alibaba-claude :: qwen4-max [claude]
+Concurrency: at once - endpoint groups: alibaba-claude x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 1 waits: 1 run(s) elsewhere on this machine use its endpoint (parallel limit 1): alibaba-claude in C:\Users\Dmytro\9eck.com task einvoice handoff 22 (pid 20888)
+  panel member 1 of 1 finished: alibaba-claude :: qwen4-max [claude] - usable reply (410.7 s)
+
+=== panel f3b30256 member 1 of 1: alibaba-claude :: qwen4-max [claude] (roster #18) ===
+codex-consult: usable reply - alibaba-claude :: qwen4-max [claude], mode new, thread dbfa7380-0431-41df-a0c7-99450430ad97 (source: events), wall 347.4 s
+verdict    : ACCEPT - F11-1 is closed by removing adoption entirely (create-only, private from the creating call, fail-closed readback), F11-2 and F12-1 are fixed, the state_dir refactor preserves ensure_private_dir's behavior for its other callers, and the only residuals are a pre-existing unchecked-ancestor gap under a permissive CODEX_HOME (minor) and a benign concurrent-creation refusal (note) — nothing blocks the release.
+findings   : 0 blocker, 0 major, 1 minor, 1 note -> F14-1..F14-2 in findings.json
+prior      : F02-1 fixed, F02-2 fixed, F03-1 fixed, F03-2 fixed, F03-3 fixed, F05-1 fixed, F05-2 fixed, F05-3 fixed, F05-4 fixed, F05-5 still-open, F06-1 fixed, F06-2 fixed, F06-3 fixed, F06-4 fixed, F08-1 fixed, F08-2 fixed, F09-1 fixed, F09-2 fixed, F09-4 fixed, F11-1 fixed, F11-2 fixed, F12-1 fixed
+reply file : C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\handoffs\14-claudecode-delta-review-4-alibaba-claude.md
+reply json : C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\handoffs\14-claudecode-delta-review-4-alibaba-claude.reply.json
+events file: C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\handoffs\14-claudecode-delta-review-4-alibaba-claude.events.jsonl
+
+## Q1 — F11-1 is closed
+
+`private_or_created` (crates/c3/src/engines/mimo.rs:619) has no adoption branch: `is_private_dir` true → use; `Ok(false)` (non-private folder, file, or link — it uses `symlink_metadata` and the reparse-bit check, state_dir.rs:2641, worktree.rs:885) → refused, nothing touched; `NotFound` → `create_private_dir` (state_dir.rs:2607): Windows `CreateDirectoryW` with the user named explicitly as owner and a protected one-entry DACL (state_dir.rs:2954), unix `DirBuilder.mode(0o700)` + `chmod` (state_dir.rs:2697); `AlreadyExists` → `PRIVATE_DIR_EXISTS` → "appeared while C3 was creating it"; the new folder is read back with `is_private_dir` and refused if not private. `nothing_planted_during_adoption` and `adopting_open` are gone. No production caller of `ensure_private_dir` on the home or `data` remains (only zcode.rs:255 for `zcode-prov`, and test helpers that create the home private when absent). The tests refuse an empty non-private folder twice with the security snapshot unchanged, and accept a private home holding `config/mimocode.json` — the documented same-account limit.
+
+One residual, **finding #1 (minor, pre-existing)**: the guarantee covers only the last path component. `create_private_dir` runs `create_dir_all(parent)` (state_dir.rs:2608) with default permissions and no link check, and `<codex home>/c3` is never made private. Under a CODEX_HOME another account can write (shared/CI directory), that account can plant `c3` as a junction — `create_dir_all` and `CreateDirectoryW` follow it, so the "never adopted" home is created inside attacker-controlled space and passes `is_private_dir` — or rename/swap `mimo-home` between a check and a path operation. The CHANGELOG's known limits name only same-account swaps and other administrators, not this cross-account ancestor. It needs a non-default permissive CODEX_HOME, so it does not block; it deserves a follow-up and a wording fix.
+
+**Finding #2 (note)**: `mimo_home()` creates the home before any lock (mimo.rs:1311–1315), so two concurrent first-ever starts can both see `NotFound`; the loser gets "appeared while C3 was creating it — remove it" for C3's own private folder. Transient and self-healing, but the message misattributes a benign race; re-checking `is_private_dir` on `AlreadyExists` would accept it.
+
+## Q2 — other callers of ensure_private_dir are unchanged
+
+`make_dir` now calls the shared `create_dir` first and adopts only on `AlreadyExists`. Windows adoption keeps the F05-2 behavior: owner+DACL in one `SetFileSecurityW` for a process-default-owned folder, refusal when that fails, owner readback either way (state_dir.rs:2992–3014); the descriptor is rebuilt but identical. Unix `restrict` is the same `chmod 0700` with the same error mapping (state_dir.rs:2720). `zcode-prov` (the only other production caller) sees no behavioral change; the existing adoption tests still exercise it.
+
+## Q3 — nothing else blocks
+
+Spot-verified at HEAD: the version probe runs under the non-waiting lock after `private_home_ready` + `clear_leftover_sign_in` (mimo.rs:449–458); `c3 maintain` uses the engine probe (maintain/engine.rs:107–110, env.rs:135); entry types are checked in-process before any link, listings included (mimo.rs:1021, 1334); duplicate names refused (c3-core/mimo.rs:289–303); export matching requires the prompt, stops at the next user, needs text, and never drops a stream answer for an export without one (mimo.rs:2393–2479); `shown_name` strips to the last `@` (mimo.rs:1120); the leftover wording is neutral (mimo.rs:915). F05-5 (lock-file open race) remains open but is now an explicit CHANGELOG known limit with handle-relative operations planned. All other listed findings are fixed; see `prior_findings`.
+
+Not run: the creation-race refusal end-to-end, the elevated owner assertion locally, and live mimo 0.1.18 measurements (taken from the engine's documented measurements). Not read: the full turn body (`run_detailed`), the orchestrate harness call site, and the parser's visitor internals beyond its entry point, error enum and tests.
+
+## Requested checks
+
+- **RC1** (finding #1): workspace-write, 10 min. In a scratch dir, create `codex-home/c3` as a junction to a sentinel (`mklink /J`), set `CODEX_HOME=<scratch>/codex-home`, run `c3 providers` with a mimo roster entry from the repo root. Observation: `<sentinel>/mimo-home` created and the row not refused confirms the ancestor is followed; a refusal naming `c3` would refute it.
+- **RC2** (finding #2): workspace-write, 5 min. With a fresh `CODEX_HOME` (no `c3/mimo-home`), start two `c3 providers` processes simultaneously from the repo root. Observation: one reports "appeared while C3 was creating it" while the home is private confirms the benign-race refusal.
+
+### Findings
+
+- **F14-1** [minor] `crates/c3/src/state_dir.rs:2608`, `crates/c3/src/state_dir.rs:2588`, `crates/c3/src/engines/mimo.rs:603` - The never-adopted guarantee covers only the last path component: create_private_dir (and ensure_private_dir) run create_dir_all on the parent with default permissions and no link or privacy check, and <codex home>/c3 is never made private. Under a CODEX_HOME writable by another account, that account can plant c3 as a junction — create_dir_all and CreateDirectoryW follow it, so C3's private mimo home is created inside attacker-controlled space and passes is_private_dir (which symlink_metadata's only the final component) — or rename/swap mimo-home between a check and a later path operation. The CHANGELOG's known limits name only same-account swaps and other administrators, so this cross-account ancestor vector is undocumented. Trigger: A non-default permissive CODEX_HOME (shared or CI directory) that another non-admin account can write; that account pre-creates <codex home>/c3 as a junction, or races a rename of mimo-home after a check. Evidence: read-code: create_private_dir calls std::fs::create_dir_all(parent) with no privacy or reparse check on the parent before the private create step.; read-code: is_private_dir symlink_metadata's only dir itself; a junction in an ancestor is invisible to it.; read-code: mimo_home joins <codex home>/c3/mimo-home and calls private_or_created on the final component only; grep shows no ensure_private_dir/create_private_dir call on the c3 directory anywhere in production code.; inferred: create_dir_all accepts an existing junction-to-directory as a present directory, and CreateDirectoryW resolves through it, so the new owner-only folder lands inside the junction target. Verify: RC1: with CODEX_HOME in a scratch tree whose c3 child is a junction to a sentinel, run c3 providers with a mimo entry and observe whether <sentinel>/mimo-home is created and accepted. Remedy: Make <codex home>/c3 itself private (create_private_dir/ensure_private_dir) or refuse any reparse-point ancestor between the codex home and the mimo home before creating; at minimum extend the CHANGELOG known-limits wording to cover a cross-account-writable CODEX_HOME ancestor.
+- **F14-2** [note] `crates/c3/src/engines/mimo.rs:604`, `crates/c3/src/engines/mimo.rs:631`, `crates/c3/src/state_dir.rs:2612` - mimo_home() creates the home before any lock is taken (mimo_login_sign_in calls mimo_home at line 1311, lock_home at 1315), so two concurrent C3 processes on a fresh home can both see NotFound; the loser of CreateDirectoryW receives the 'appeared while C3 was creating it - remove it, then C3 makes its own' refusal although the folder is C3's own private creation. Transient and self-healing on the next run, but the message misattributes a benign concurrency race to a plant and advises removing a good home. Trigger: Two concurrent c3 providers / consult starts with no existing <codex home>/c3/mimo-home (first-ever use, e.g. parallel CI jobs sharing a CODEX_HOME). Evidence: read-code: mimo_home() (which may create the home) runs before lock_home; home creation is not serialized by the home lock, whose file lives inside the home.; read-code: On NotFound, create_private_dir's PRIVATE_DIR_EXISTS error is mapped to the 'appeared while C3 was creating it' refusal with no re-check of whether the existing folder is private already. Verify: RC2: start two c3 providers processes simultaneously against a fresh CODEX_HOME and observe one reporting 'appeared while C3 was creating it' while the home is private. Remedy: On PRIVATE_DIR_EXISTS, re-run is_private_dir and accept when the folder is private already (only this account or an administrator could have made it so), keeping the refusal for a non-private one.
+
+### Prior findings
+
+- F02-1 - fixed - data is reparse- and privacy-checked via private_or_created on every removal and link (mimo.rs:876, 973); the residual check-then-use swap race is an explicit CHANGELOG known limit (same-account).
+- F02-2 - fixed - turn_from_export selects the LAST user in the window (rposition, 2393), requires the prompt (2404), breaks at the next user (2419) and needs text (2462); only the same-prompt resume inside the 2s slack remains, documented as a known limit.
+- F03-1 - fixed - link_sign_in and remove_sign_in_link go through private_data_dir → private_or_created; a junction at data is refused (Ok(false) via the reparse bit), nothing removed or linked through it; junction test in mimo_engine.rs:1057.
+- F03-2 - fixed - mimo_version takes try_lock_home_now (mimo.rs:454) and returns MIMO_HOME_BUSY while a turn holds the home; no version process beside a turn.
+- F03-3 - fixed - turn_from_export returns None without assistant text (2462); export_replaces_stream (2473) replaces only when completed or the stream lacks an answer, never dropping a stream answer for an export without one.
+- F05-1 - fixed - mimo_sign_in_refusal runs in-process before any link in prepare_login_home (1021) and the sign-in check (1334); no mimo process starts with a wellknown entry linked.
+- F05-2 - fixed - mimo home/data are never adopted; zcode-prov adoption sets owner+DACL in one call, refuses on failure and reads the owner back (state_dir.rs:2992-3014). The unchecked-ancestor part of the old claim is re-filed as finding #1.
+- F05-3 - fixed - Empty said is refused (2404); export_replaces_stream never drops a stream answer (2476); prompt_key whitespace/quote equivalence inside the slack is covered by the documented same-prompt limit.
+- F05-4 - fixed - planted_layer_refusal (778) refuses anything at .mimocode/managed/programdata and a link at config, checked in private_home_ready before every process; the targets are never created by C3.
+- F05-5 - still-open - open_home_lock (1463) still opens by path after symlink_metadata; the swap race is now an explicit CHANGELOG known limit with handle-relative operations planned. Not re-filed.
+- F06-1 - fixed - The listing links the sign-in only through prepare_login_home after mimo_sign_in_refusal (1233→1021, 1352→1021); a wellknown entry is refused before any process.
+- F06-2 - fixed - Home/data never adopted, so no planted children survive adoption there; layer folders are refused if present. zcode-prov still adopts this account's folder with its contents — documented known limit.
+- F06-3 - fixed - export_replaces_stream: stream_has && !export_has → false (2476), so a completed export with empty final_text never replaces a stream that holds the answer.
+- F06-4 - fixed - said.trim().is_empty() → None (2404); a synthetic-only user row can no longer carry the turn.
+- F08-1 - fixed - mimo_version: reading-child guard, non-waiting lock, private_home_ready, clear_leftover_sign_in (449-458); maintain's installed_version_of uses Env::mimo_version → the engine probe (engine.rs:107-110, env.rs:135-136), no run_clean launcher probe.
+- F08-2 - fixed - sign_in_entry_types refuses a name twice via SignInFileError::RepeatedName (c3-core/mimo.rs:172-189, 289-303); test at line 368 covers the wellknown-then-api example.
+- F09-1 - fixed - maintain no longer starts the launcher with only MIMOCODE_HOME; the engine probe carries the lock, the home checks, the leftover removal and the full isolation environment; busy/refused is 'version unknown'.
+- F09-2 - fixed - clear_leftover_sign_in runs in mimo_version (458) before the version process; a leftover that cannot be removed starts nothing.
+- F09-4 - fixed - Contract wording corrected: the CHANGELOG and mimo.rs:1040-1041 now state a refusal shows entry names and type values (truncated, URL userinfo dropped), never a credential field.
+- F11-1 - fixed - Adoption removed: private_or_created + create_private_dir (create-only, PRIVATE_DIR_EXISTS on any existing entry, is_private_dir readback); empty non-private folder refused twice with snapshot unchanged; private-with-content acceptance is the documented same-account limit. Residual ancestor gap re-filed as finding #1.
+- F11-2 - fixed - shown_name strips to the LAST @ anywhere in the rest (1120); tests assert https://user:SECRET/x@host shows https://host; over-stripping a path @ is documented and accepted.
+- F12-1 - fixed - clear_leftover_sign_in now says 'a sign-in entry at <path> cannot be removed (<why>)' (915); the inner cause names the MIMOCODE_HOME case.
+
+## Verdict: ACCEPT
+
+F11-1 is closed by removing adoption entirely (create-only, private from the creating call, fail-closed readback), F11-2 and F12-1 are fixed, the state_dir refactor preserves ensure_private_dir's behavior for its other callers, and the only residuals are a pre-existing unchecked-ancestor gap under a permissive CODEX_HOME (minor) and a benign concurrent-creation refusal (note) — nothing blocks the release.
+
+### Blockers
+
+- **F02-1** (prior, fixed) `crates/c3/src/engines/mimo.rs:610` - The private home is reparse-checked, but its `data` child is not: cleanup follows a planted junction/symlink and unlinks `auth.json` in its target; retargeting between the canonical-path check and removal can also redirect deletion to the operator’s sign-in.
+
+### Unproven scenarios
+
+- The 'appeared while C3 was creating it' refusal is reached only by a race; only create_private_dir's AlreadyExists error is tested directly (brief acknowledges).
+- The elevated-Windows owner assertion (Owner::User from the creating call) was verified by CI per the brief, not run in this consultation.
+- Finding #1's junction-following and rename-swap scenarios are inferred from create_dir_all/CreateDirectoryW semantics, not executed (RC1).
+- Finding #2's concurrent-creation race is inferred from the unlocked mimo_home() call order, not executed (RC2).
+- Live mimo 0.1.18 behavior (wellknown fetch in every process, the measured layer names, export row shapes) is taken from the engine's documented measurements, not re-measured.
+- Not read: the full turn body (run_detailed), the consult orchestrate harness call site, and the sign-in parser's visitor internals beyond its entry point, error enum and tests.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel f3b30256: 1 of 26 entries ran (asked 1, started 1, usable 1; wall clock 574.7 s; at once)
+  openai :: gpt-6.2-astra                        skipped  weekly window 63% used at 12% of the week, reserve 15%; kept for acceptance and core-contract (use --spend-reserve)
+  zai :: GLM-5.4 [zcode]                         skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  gemini :: gemini-4-neon-high [agy]             skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-spark-1.3-contributor [muse]      skipped  usage limit until 2026-12-14T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  usage limit until 2026-12-14T01:00:00+01:00
+  grok :: grok-4.7 [grok]                        skipped  usage limit hit 2026-12-09T10:44:31+01:00, reset unknown; retry after 2026-12-09T11:44:31+01:00
+  minimax :: MiniMax-M4 [mcode]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           ACCEPT   0 blocker, 0 major, 1 minor, 1 note  prior: 21 fixed, 1 still-open  347.4 s  handoffs/14-claudecode-delta-review-4-alibaba-claude.md
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  on request only
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  on request only
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  on request only
+  not picked (panel size 1): openai :: gpt-6.2-sol, zai :: GLM-5.3-Flash [zcode], gemini :: gemini-4-hydrogen-high [agy], minimax :: MiniMax-M3.1-Flash [mcode], alibaba-claude :: deepseek-v4.1-flash-1017 [claude]
+  not picked (one seat per lab): alibaba-claude :: qwen3.8-flash [claude] (lab alibaba already seated by #18)
