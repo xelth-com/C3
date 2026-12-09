@@ -14,7 +14,11 @@
 //! switch, default ON: `C3_MODEL_RANKING=off` - no download, and the table is not read either
 //! (every acceptor ranks equal; the draw line says `switched off`).
 //!
-//! The answer is UNTRUSTED: at most [`MAX_PAGES`] pages of at most [`PAGE_CAP`] bytes each; a row
+//! The pages are read until the split's `num_rows_total` or a page with no row at all - never until
+//! a page whose rows were all left out (a category's rows may come in any order).
+//!
+//! The answer is UNTRUSTED: at most [`MAX_PAGES`] pages of at most [`PAGE_CAP`] bytes and
+//! [`PAGE_ROWS`] rows each; a row
 //! is kept only with a clean name ([`clean_name`]), a finite rating within [`RATING_MIN`]..
 //! [`RATING_MAX`], category `overall` and the latest publish date among such rows; fewer than
 //! [`MIN_ROWS`] kept rows, or any failed page, is a failed download - the old file stays as it is.
@@ -118,20 +122,22 @@ pub fn refresh(env: &dyn Env, dir: &Path, now: DateTime<Utc>, on: bool) -> Refre
                 page + 1
             ));
         };
-        let (rows, n_total) = match parse_page(&body) {
+        let p = match parse_page(&body) {
             Ok(p) => p,
             Err(why) => return Refresh::Failed(format!("page {}: {why}", page + 1)),
         };
-        let t = *total.get_or_insert(n_total);
+        let t = *total.get_or_insert(p.total);
         if t > MAX_PAGES * PAGE_ROWS {
             return Refresh::Failed(format!(
                 "the split holds {t} rows, more than {MAX_PAGES} pages"
             ));
         }
-        let got = rows.len();
-        kept.extend(rows);
+        kept.extend(p.kept);
         offset += PAGE_ROWS;
-        if offset >= t || got == 0 {
+        // (F05-1) the end of the split is the total or a page that holds no row at all - never a
+        // page whose rows were all left out (another category, a dropped row): the rows of a
+        // category may come in any order
+        if offset >= t || p.raw == 0 {
             return finish(dir, now, kept);
         }
     }
@@ -148,9 +154,17 @@ struct Kept {
     date: NaiveDate,
 }
 
-/// One page body: its `overall` rows that pass the checks, and `num_rows_total`. `Err` for a body
-/// that is not JSON, has no `rows` array or no `num_rows_total`.
-fn parse_page(body: &str) -> Result<(Vec<Kept>, usize), String> {
+/// One page as read: the `overall` rows that pass the checks, the split's `num_rows_total` and how
+/// many rows the page held at all (kept or not - the pagination counts these).
+struct Page {
+    kept: Vec<Kept>,
+    total: usize,
+    raw: usize,
+}
+
+/// One page body ([`Page`]). `Err` for a body that is not JSON, has no `rows` array or no
+/// `num_rows_total`, or holds more than the [`PAGE_ROWS`] rows asked for.
+fn parse_page(body: &str) -> Result<Page, String> {
     let v: Value = serde_json::from_str(body).map_err(|_| "not JSON".to_string())?;
     let total = v
         .get("num_rows_total")
@@ -160,7 +174,17 @@ fn parse_page(body: &str) -> Result<(Vec<Kept>, usize), String> {
         .get("rows")
         .and_then(Value::as_array)
         .ok_or_else(|| "no rows array".to_string())?;
-    Ok((rows.iter().filter_map(kept_row).collect(), total))
+    if rows.len() > PAGE_ROWS {
+        return Err(format!(
+            "{} rows, more than the {PAGE_ROWS} asked for",
+            rows.len()
+        ));
+    }
+    Ok(Page {
+        kept: rows.iter().filter_map(kept_row).collect(),
+        total,
+        raw: rows.len(),
+    })
 }
 
 /// A row kept: `row.category == "overall"`, a clean `model_name` ([`clean_name`]), a finite JSON
@@ -353,7 +377,7 @@ mod tests {
             .with_timezone(&Utc)
     }
 
-    /// Two pages of 150 rows: 30 `overall` rows of 2026-12-08 spread over both pages, older
+    /// Two pages, 131 rows (100 + 31): 30 `overall` rows of 2026-12-08 spread over both pages, older
     /// `overall` rows of 2026-12-01 and rows of another category - only the 30 are kept.
     fn good_pages() -> Vec<(usize, u16, String)> {
         let mut first: Vec<Value> = Vec::new();
@@ -373,7 +397,13 @@ mod tests {
         }
         for i in 0..50 {
             first.push(row(&format!("Model {i}"), 1400.0, "overall", "2026-12-01"));
-            first.push(row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08"));
+            // at most PAGE_ROWS rows a page: the other category's rows spill onto the second
+            let coder = row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08");
+            if i < 30 {
+                first.push(coder);
+            } else {
+                second.push(coder);
+            }
         }
         // a later date in another category does not move the publish date
         second.push(row("Model X", 1500.0, "coding", "2026-12-20"));
@@ -447,6 +477,19 @@ mod tests {
             ("five rows", vec![(0, 200, page(few, 5))]),
             ("too many pages", vec![(0, 200, page(vec![], 4001))]),
             ("page too big", vec![(0, 200, " ".repeat(PAGE_CAP + 1))]),
+            (
+                "a page of more rows than asked for",
+                vec![(
+                    0,
+                    200,
+                    page(
+                        (0..101)
+                            .map(|i| row(&format!("M{i}"), 1500.0, "overall", "2026-12-08"))
+                            .collect(),
+                        101,
+                    ),
+                )],
+            ),
         ];
         for (what, pages) in cases {
             let dir = temp_dir("fail");
@@ -462,6 +505,84 @@ mod tests {
             assert!(!dir.join("arena.json.tmp").exists(), "{what}");
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// (F05-1) A page whose rows are all of another category does not end the download: the split
+    /// ends at its total (or at a page with no row at all), so `overall` rows after such a page
+    /// are read and written.
+    #[test]
+    fn a_page_without_an_overall_row_does_not_end_the_download() {
+        let mut first: Vec<Value> = (0..15)
+            .map(|i| {
+                row(
+                    &format!("Model {i}"),
+                    1500.0 + i as f64,
+                    "overall",
+                    "2026-12-08",
+                )
+            })
+            .collect();
+        first.extend((0..85).map(|i| row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08")));
+        let second: Vec<Value> = (85..185)
+            .map(|i| row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08"))
+            .collect();
+        let third: Vec<Value> = (0..10)
+            .map(|i| {
+                row(
+                    &format!("Late {i}"),
+                    1700.0 + i as f64,
+                    "overall",
+                    "2026-12-08",
+                )
+            })
+            .collect();
+        let dir = temp_dir("late");
+        let env = fake(vec![
+            (0, 200, page(first, 210)),
+            (100, 200, page(second, 210)),
+            (200, 200, page(third, 210)),
+        ]);
+        let r = refresh(&env, &dir, now(), true);
+        assert_eq!(
+            r,
+            Refresh::Written {
+                publish_date: "2026-12-08".into(),
+                rows: 25
+            }
+        );
+        let urls: Vec<String> = env
+            .seen
+            .borrow()
+            .iter()
+            .map(|(u, _, _)| u.clone())
+            .collect();
+        assert_eq!(urls, vec![page_url(0), page_url(100), page_url(200)]);
+        let t = crate::router::arena::load_from(&dir.join("arena.json"), now());
+        let t = t.table().expect("a table");
+        assert_eq!(t.rows[0].name, "Late 9");
+        assert_eq!(
+            t.rows
+                .iter()
+                .filter(|r| r.name.starts_with("Late "))
+                .count(),
+            10
+        );
+        // a page with no row at all ends the split before its total
+        let dir2 = temp_dir("short");
+        let rows: Vec<Value> = (0..25)
+            .map(|i| row(&format!("Model {i}"), 1500.0, "overall", "2026-12-08"))
+            .collect();
+        let env = fake(vec![
+            (0, 200, page(rows, 300)),
+            (100, 200, page(vec![], 300)),
+        ]);
+        assert!(matches!(
+            refresh(&env, &dir2, now(), true),
+            Refresh::Written { rows: 25, .. }
+        ));
+        assert_eq!(env.seen.borrow().len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 
     #[test]

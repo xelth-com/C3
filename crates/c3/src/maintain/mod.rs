@@ -2009,13 +2009,19 @@ pub fn run_report() -> i32 {
     // active acceptor (the table's only reader, as for the download): no roster, an unreadable one
     // or no acceptor -> no line, and the file is not read
     let roster = crate::providers::read_reviewer_roster().unwrap_or_default();
-    if roster.active_entries().any(|e| e.acceptor) {
+    let acceptors = roster.active_entries().any(|e| e.acceptor);
+    if acceptors {
         println!(
             "  {}",
             crate::router::arena::status_line(&crate::router::arena::load(Utc::now()))
         );
     }
-    for n in &s.model_notes {
+    // (F06-4) the last pass's ranking note too: said only while the roster marks an acceptor
+    for n in s
+        .model_notes
+        .iter()
+        .filter(|n| acceptors || !n.starts_with("ranking table"))
+    {
         println!("    - {}", one_line_capped(n, 400));
     }
     if !s.report.is_empty() {

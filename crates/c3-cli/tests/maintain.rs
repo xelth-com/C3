@@ -2464,18 +2464,16 @@ fn the_ranking_table_is_downloaded_by_the_model_step_and_its_switch_stops_it() {
             && r.contains(", 25 rows"),
         "{r}"
     );
-    // (F02-1/F03-4) the table on disk, the roster unmarked again: the report has no status line of
-    // the table (the last pass's note stays its record)
-    std::fs::write(&m.roster, &plain).unwrap();
-    let r = text(&e.run(&["maintain"], &m.env()));
-    assert!(
-        !r.lines().any(|l| l.starts_with("  ranking table: ")),
-        "{r}"
-    );
     assert!(
         r.contains("    - ranking table: 25 rows of the Arena coding board of 2026-12-08 written"),
         "{r}"
     );
+    // (F02-1/F03-4, F06-4) the table on disk, the roster unmarked again: the report says nothing of
+    // the table - neither its status line nor the last pass's ranking note
+    std::fs::write(&m.roster, &plain).unwrap();
+    let r = text(&e.run(&["maintain"], &m.env()));
+    assert!(!r.contains("ranking table"), "{r}");
+    assert!(r.contains("  report:    "), "{r}");
     std::fs::write(&m.roster, &marked).unwrap();
 
     // a broken answer: the failure is said and recorded, the file stays byte for byte

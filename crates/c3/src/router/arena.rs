@@ -15,9 +15,12 @@
 //! row exactly (case-insensitive, trimmed); otherwise both names are normalised (a board name loses
 //! its trailing `(...)` variant tag and a trailing 6- or 8-digit date; a roster model loses a
 //! `vendor/` prefix, a trailing `[1m]`, a trailing effort suffix and a trailing 4-, 6- or 8-digit
-//! date; both are lower-cased to letters and digits) and equal keys match. When nothing matches, the
-//! board row's `org` word and the entry's lab are stripped from the front of either key (`moonshot`
-//! and `kimi` count as one lab). When the keys meet several rows - the variants of ONE model - the
+//! date; both are lower-cased to letters and digits) and equal keys match. When nothing matches, a
+//! row may still be met with a lab word stripped from the front of either key - but only a row
+//! whose `org` agrees with one of the entry's labs (`moonshot` and `kimi`, `zai` and `zhipu` count
+//! as one lab), and only that one lab's words are stripped (`k3.1-pro` of lab `kimi` meets `Kimi
+//! K3.1 Pro`, while `openai-m3` of lab `openai` never meets minimax's `MiniMax-M3`). A row without
+//! an org, or an entry without a lab, is met by its exact key only. When the keys meet several rows - the variants of ONE model - the
 //! row whose variant tag names the roster's effort wins; the SAME model at an effort the board does
 //! not list (`gemini-4-neon-high` while the board lists only `Gemini 4 Neon (xHigh)`) takes that
 //! model's highest-rated variant row. Nothing fuzzier: different models never match (no similarity,
@@ -51,8 +54,9 @@ pub const FACTOR_MAX: f64 = 1.0;
 const EFFORT_SUFFIXES: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 /// Lab words that name one lab on the board and in the roster (the board's `org` and a roster lab
-/// or brand): both are stripped when either is. Kept to the pairs a roster really meets.
-const LAB_ALIASES: &[(&str, &str)] = &[("moonshot", "kimi")];
+/// or brand): they agree, and both are stripped when either is. Kept to the pairs a roster really
+/// meets (the vendor table names z.ai's models `zhipu`, the board `zai`).
+const LAB_ALIASES: &[(&str, &str)] = &[("moonshot", "kimi"), ("zai", "zhipu")];
 
 /// One row of the board.
 #[derive(Debug, Clone, PartialEq)]
@@ -353,32 +357,49 @@ fn prefix_forms(key: &str, words: &[String]) -> Vec<String> {
     forms
 }
 
-/// The lab words stripped on the retry: the board row's `org`, the entry's labs, and their aliases
-/// ([`LAB_ALIASES`]), each as a key (letters and digits, lower-case).
-fn lab_words(org: &str, labs: &[String]) -> Vec<String> {
-    let mut words: Vec<String> = Vec::new();
-    let mut add = |w: String| {
-        if !w.is_empty() && !words.contains(&w) {
-            words.push(w);
+/// One lab's words as keys (letters and digits, lower-case): the lab itself and its aliases
+/// ([`LAB_ALIASES`]); empty for an empty lab.
+fn lab_group(lab: &str) -> Vec<String> {
+    let w = alnum_lower(lab);
+    if w.is_empty() {
+        return Vec::new();
+    }
+    let mut words = vec![w.clone()];
+    for (a, b) in LAB_ALIASES {
+        let alias = if w == *a {
+            b
+        } else if w == *b {
+            a
+        } else {
+            continue;
+        };
+        if !words.iter().any(|x| x == alias) {
+            words.push(alias.to_string());
         }
-    };
-    for raw in std::iter::once(org.to_string()).chain(labs.iter().cloned()) {
-        let w = alnum_lower(&raw);
-        for (a, b) in LAB_ALIASES {
-            if w == *a {
-                add(b.to_string());
-            } else if w == *b {
-                add(a.to_string());
-            }
-        }
-        add(w);
     }
     words
+}
+
+/// (F05-2) The lab words the retry may strip for a board row: the words of the ONE entry lab that
+/// agrees with the row's `org` (aliases counted on both sides); `None` when the row names no org,
+/// the entry no lab, or none of its labs agrees - then the row is met by its exact key only.
+fn agreed_lab_words(org: &str, labs: &[String]) -> Option<Vec<String>> {
+    let org_words = lab_group(org);
+    if org_words.is_empty() {
+        return None;
+    }
+    labs.iter()
+        .map(|l| lab_group(l))
+        .find(|g| g.iter().any(|w| org_words.contains(w)))
 }
 
 /// The board row a roster entry's model meets, or `None` ([`board_key`], [`model_keys`]). `labs` are
 /// the entry's lab words (its declared lab, the lab the vendor table gives its model); `arena` is its
 /// `ext.c3.arena` (then only the row of exactly that name, case-insensitive and trimmed, matches).
+/// The exact keys first (the name as written, then without its effort suffix); then the lab retry
+/// (F05-2): a row whose `org` agrees with one of `labs` ([`agreed_lab_words`], aliases counted) is
+/// compared with that lab's words stripped from the front of either key - a row of another lab, a
+/// row without an org, or an entry without a lab gets no retry.
 /// Several matching rows - the variants of one model, whose keys are equal once the variant tag is
 /// dropped: the one whose variant tag's first word equals the model's effort suffix, else the
 /// highest rating (the first on a tie). So the SAME model at an effort level the board does not list
@@ -428,7 +449,9 @@ pub fn match_row<'a>(
         hits = keyed
             .iter()
             .filter(|(r, bk, _)| {
-                let words = lab_words(&r.org, labs);
+                let Some(words) = agreed_lab_words(&r.org, labs) else {
+                    return false;
+                };
                 let board = prefix_forms(bk, &words);
                 let mut mine = prefix_forms(&mk.full, &words);
                 for f in prefix_forms(&mk.stripped, &words) {
@@ -712,6 +735,26 @@ mod tests {
                 None,
                 Some(("Claude Sonnet 5.5 (xHigh)", 1772.0)),
             ),
+            (
+                "kimi-code/k3.1-pro",
+                &["moonshot"],
+                None,
+                Some(("Kimi K3.1 Pro (Max)", 1680.1)),
+            ),
+            (
+                "gpt-6.2-astra",
+                &[],
+                None,
+                Some(("GPT-6.2 Astra (Max)", 1769.3)),
+            ),
+            // (F05-2) the lab retry pairs a row only with an entry lab its org agrees with: a
+            // lab word stripped never lets one lab's model meet another lab's row
+            ("openai-m3", &["openai"], None, None),
+            ("google-large-4", &["google"], None, None),
+            ("meta-v4-pro", &["meta"], None, None),
+            ("zhipu-k3", &["zhipu"], None, None),
+            // ... and an entry without a lab gets no retry
+            ("k3.1-pro", &[], None, None),
             ("MiniMax-M4", &["minimax"], None, None),
             ("opus", &["anthropic"], None, None),
             ("muse-wonder-1.0", &["meta"], None, None),

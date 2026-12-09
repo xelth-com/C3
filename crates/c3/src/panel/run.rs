@@ -3126,6 +3126,44 @@ pub(crate) fn route_acceptor_default(
             out: found.skipped.len(),
         };
     }
+    let n = found.passed.len();
+    let held_by_lab = found.held_by_lab;
+    let lab_note = |line: String| {
+        if held_by_lab > 0 {
+            format!(
+                "{}\n{line}",
+                plan::coordinator_lab_note(held_by_lab, lab, "--provider")
+            )
+        } else {
+            line
+        }
+    };
+    let not_continued_note = |line: &mut String| {
+        if let Some((pos, why)) = &not_continued {
+            line.push_str(&format!(
+                "; the task's previous reviewer #{pos} was not continued ({why}) - a new thread starts"
+            ));
+        }
+    };
+    // (F06-1) `--panel-order roster`, as the routed bare default honours it: the first available
+    // acceptor in roster order - no draw, so no weight
+    if o.panel_order.trim().eq_ignore_ascii_case("roster") {
+        let (entry, id) = found.passed[0].clone();
+        let mut line = format!(
+            "roster: first available acceptor in roster order ({} purpose, --panel-order roster) picked {} ({n} acceptor{} available; no draw)",
+            if o.purpose.is_empty() { "none" } else { &o.purpose },
+            shown(&entry, &id),
+            if n == 1 { "" } else { "s" },
+        );
+        not_continued_note(&mut line);
+        let line = lab_note(line);
+        return AcceptorRoute::Picked {
+            entry,
+            skipped: found.skipped,
+            line,
+            continued: false,
+        };
+    }
     let active: Vec<c3_core::roster::RosterEntry> = ctx.roster.active_entries().cloned().collect();
     // (F07-3) the network mode of the walk's own judgement
     let mults = crate::budget::multipliers_for(&active, utc_now, !ctx.no_network);
@@ -3172,7 +3210,6 @@ pub(crate) fn route_acceptor_default(
         };
     };
     let (entry, _) = found.passed[i].clone();
-    let n = found.passed.len();
     let mut line = format!(
         "roster: acceptor draw ({} purpose) picked {} (weight {:.3} = rank {:.3} x budget {:.2}, {n} acceptor{}; {})",
         if o.purpose.is_empty() { "none" } else { &o.purpose },
@@ -3183,17 +3220,8 @@ pub(crate) fn route_acceptor_default(
         if n == 1 { "" } else { "s" },
         ranking.note()
     );
-    if let Some((pos, why)) = not_continued {
-        line.push_str(&format!(
-            "; the task's previous reviewer #{pos} was not continued ({why}) - a new thread starts"
-        ));
-    }
-    if found.held_by_lab > 0 {
-        line = format!(
-            "{}\n{line}",
-            plan::coordinator_lab_note(found.held_by_lab, lab, "--provider")
-        );
-    }
+    not_continued_note(&mut line);
+    let line = lab_note(line);
     AcceptorRoute::Picked {
         entry,
         skipped: found.skipped,
@@ -3747,6 +3775,72 @@ mod acceptor_tests {
             _ => 0,
         };
         assert_eq!(pick("seven"), pick("seven"));
+    }
+
+    // (F06-1) `--panel-order roster`: the first available acceptor in roster order, every seed, and
+    // the line says there was no draw; `routed` (or no order) draws as before
+    #[test]
+    fn panel_order_roster_takes_the_first_available_acceptor() {
+        let ctx = ctx_of(three(), "");
+        let cwd = std::env::temp_dir();
+        let with_order = |seed: &str, order: &str| Options {
+            panel_order: order.into(),
+            ..opts(seed)
+        };
+        for n in 1..=20 {
+            let r = route_acceptor_default(
+                &ctx,
+                &with_order(&n.to_string(), "roster"),
+                Utc::now(),
+                &cwd,
+                0,
+                None,
+                &equal(),
+            );
+            let AcceptorRoute::Picked { entry, line, .. } = r else {
+                panic!("seed {n}: no pick");
+            };
+            assert_eq!(entry.position, 2, "seed {n}");
+            assert_eq!(
+                line,
+                format!(
+                    "roster: first available acceptor in roster order (acceptance purpose, --panel-order roster) picked {} (2 acceptors available; no draw)",
+                    lineage("ZAI", "glm-5.3")
+                )
+            );
+        }
+        // the first acceptor out: the next one in roster order
+        let ctx_out = ctx_of(three(), "ZAI");
+        let AcceptorRoute::Picked { entry, line, .. } = route_acceptor_default(
+            &ctx_out,
+            &with_order("1", "roster"),
+            Utc::now(),
+            &cwd,
+            0,
+            None,
+            &equal(),
+        ) else {
+            panic!("no pick");
+        };
+        assert_eq!(entry.position, 3, "{line}");
+        assert!(line.contains("(1 acceptor available; no draw)"), "{line}");
+        // routed: the weighted draw reaches both acceptors
+        let mut seen = [0usize; 4];
+        for n in 1..=60 {
+            if let AcceptorRoute::Picked { entry, line, .. } = route_acceptor_default(
+                &ctx,
+                &with_order(&n.to_string(), "routed"),
+                Utc::now(),
+                &cwd,
+                0,
+                None,
+                &equal(),
+            ) {
+                assert!(line.starts_with("roster: acceptor draw "), "{line}");
+                seen[entry.position] += 1;
+            }
+        }
+        assert!(seen[2] > 0 && seen[3] > 0, "{seen:?}");
     }
 
     #[test]
