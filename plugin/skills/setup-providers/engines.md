@@ -246,10 +246,12 @@ user's Xiaomi MiMo Token Plan. Reviewer use only - `c3 work` (write mode) is out
    skills, Claude Code imports, provider env keys, git or cron). A login turn runs in c3's own
    mimo home with EXACTLY the sign-in shared (the `auth.json` file link, made under c3's home lock
    only while a mimo process runs and removed after it; content never read) - nothing else of the
-   user's home loads, and the user's session database is never touched. Only when the link
-   cannot be made (the codex home on another volume than the sign-in) does a turn run in the
-   user's own mimo home - same permission and switches, one `WARNING:` line and a note in the
-   reply header (that home's global config is read; the session lands in its list).
+   user's home loads, and the user's session database is never touched. When the link cannot be
+   made (the codex home on another volume than the sign-in) the login turn is REFUSED - move the
+   codex home (`CODEX_HOME`) to the sign-in's volume, or use auth `endpoint` (step 5); c3 never
+   runs a mimo turn in the user's own mimo home. A sign-in that names a remote configuration
+   (`mimo providers login <url>`, listed as `wellknown` by `mimo providers list`) is refused as
+   well - remove it with `mimo providers logout` or use auth `endpoint`.
 7. **Check:** `c3 providers` shows the mimo row `engine mimo` with `ok: signed in (Token Plan
    provider ...)`. Then a dry run: `c3 consult --task setup-check --prompt ping --dry-run --engine
    mimo --model mimo-v2.6-flash` - its `preflight :`, `child env :` and `command :` lines (`-m

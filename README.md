@@ -197,9 +197,13 @@ passes; the built-in models take no effort levels, `--variant` is silently ignor
   after it on every exit (a crashed run's leftover goes at the next start; `export` and
   `session list` need no link), its content never read - and loads nothing else of the user's home
   (private data/cache/config/state, the isolation switches below). If the file system refuses the
-  link (a hard link is same-volume only), the turn runs in the user's own mimo home with the same
-  permission and switches and says so in one `WARNING:` line and the reply header (that home's
-  global config is read; the session lands in its list). A missing sign-in fails in-stream 401
+  link (a hard link joins two names on ONE volume), the login turn is refused before any mimo
+  process starts - move the codex home to the sign-in's volume, or use `"auth": "endpoint"`; c3
+  never runs a mimo turn in the user's own mimo home (its global config could widen the child:
+  measured, a global `permission` naming `"*"` re-allowed write and bash). A sign-in that names a
+  remote configuration (`mimo providers login <url>`) is refused too. The private home's `data`
+  folder must be the plain private folder c3 made: a link or junction there stops the turn with an
+  error. A missing sign-in fails in-stream 401
   `Invalid API Key` (class `auth`) with the operator's sign-in step.
 - **Auth `endpoint` (explicit only).** `"auth": "endpoint"` + `endpoint {base_url, env_key}` in
   the roster (or `--base-url` + `--key-env`): one provider `c3-mimo` in the inline config with
@@ -211,8 +215,12 @@ passes; the built-in models take no effort levels, `--variant` is silently ignor
   (`token-plan-<region>.xiaomimimo.com`) without the same acceptance.
 - **Read-only.** Every turn runs in a throwaway git worktree under a deny-by-default
   `MIMOCODE_PERMISSION` (read, glob, grep only - the write/edit/bash/web/task/skill/MCP tools are
-  not offered) and 16 `MIMOCODE_*` isolation switches (no project config, plugins, skills, Claude
-  Code imports, provider env keys, git or cron). Two mimo processes on one home collide on the
+  not offered; the writing, executing and networked ones are also denied by name) and 16
+  `MIMOCODE_*` isolation switches (no project config, plugins, skills, Claude Code imports,
+  provider env keys, git or cron); `HOME` and mimo's managed-config folder point into c3's private
+  home, so the CLI's `~/.mimocode` and `%ProgramData%\opencode` layers - read whatever
+  `MIMOCODE_HOME` says, and able to widen the permission (measured) - never load. Two mimo
+  processes on one home collide on the
   CLI's SQLite database, so mimo members are one scheduling group and a turn holds c3's home lock.
   The event stream is `step_start`/`text`/`tool_use`/`step_finish`/`error` JSONL (in-run failures
   exit 0 and are read from the stream; a resumed turn's empty stdout is covered by `mimo export`).

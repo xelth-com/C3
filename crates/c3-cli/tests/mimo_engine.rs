@@ -535,9 +535,18 @@ fn mimo_not_signed_in_is_missing_and_a_present_sign_in_names_the_provider() {
         .rfind(|l| l["kind"] == "models")
         .expect("the probed check listed the models");
     assert_eq!(listing["auth_visible"], true, "{listing}");
+    // (0.2.17) the one `providers` command is `providers list` (names and types - the remote
+    // configuration check); never `whoami`, which prints the account id
+    let providers: Vec<Value> = e
+        .logs()
+        .into_iter()
+        .filter(|l| l["kind"] == "providers")
+        .collect();
     assert!(
-        !e.logs().iter().any(|l| l["kind"] == "providers"),
-        "no `providers` command (whoami prints the account id)"
+        providers
+            .iter()
+            .all(|l| l["argv"] == serde_json::json!(["providers", "list"])),
+        "{providers:?}"
     );
 }
 
@@ -601,74 +610,188 @@ fn mimo_the_sign_in_link_exists_only_while_the_turn_runs() {
     assert_eq!(std::fs::read(e.user_auth()).unwrap(), b"{}");
 }
 
-// ------------------------------ a link that cannot be made: the operator's home, visibly
+// ------------------------------ a link that cannot be made: refused, nothing starts
 
+// (0.2.17) the sign-in link cannot be made (the test hook stands in for a codex home on another
+// volume): the sign-in check says so, and a login turn - refused by the preflight and, past it, by
+// the engine - names the cause and both ways out. No mimo process starts at all, no session lands
+// in the operator's own store, and no link is left. There is no turn in the operator's own home.
 #[test]
-fn mimo_a_link_failure_falls_back_visibly_with_the_read_only_settings() {
-    let e = setup("fallback");
+fn mimo_a_link_failure_is_refused_and_nothing_starts() {
+    let e = setup("linkfail");
     e.sign_in();
-    let o = e.consult_login(
-        "diff-review",
-        &[],
-        &[
-            ("CODEX_CONSULT_TEST_MIMO_LINK_FAIL", "1"),
-            ("FAKE_MIMO_TOOLCALL", "1"),
-        ],
+    let hook = ("CODEX_CONSULT_TEST_MIMO_LINK_FAIL", "1");
+    let cause = "the file system refused the link (test hook)";
+    let way_out = "\"auth\": \"endpoint\"";
+    let rp = e.roster(
+        r#"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro"}]}"#,
     );
+    let o = e.run(&["providers"], &[("CODEX_CONSULT_ROSTER", &rp), hook]);
     let t = text(&o);
-    assert!(o.status.success(), "{t}");
-    // one notice in the run's output, in the ledger and in the reply header
-    let notice = "the sign-in could not be linked into C3's private mimo home";
-    let console: Vec<&str> = t
-        .lines()
-        .filter(|l| l.starts_with("WARNING: mimo: the sign-in could not be linked"))
-        .collect();
-    assert_eq!(console.len(), 1, "{t}");
-    let c = e.last_consult();
-    assert!(c.to_string().contains(notice), "{c}");
-    let reply =
-        std::fs::read_to_string(e.repo.join(".collab/t/handoffs/02-mimo-reply.md")).unwrap();
-    assert_eq!(reply.matches(notice).count(), 1, "{reply}");
-    let header = reply.lines().find(|l| l.contains(notice)).unwrap_or("");
-    assert!(header.contains("operator's own mimo home"), "{reply}");
-    // the turn ran in the operator's home (no MIMOCODE_HOME: the CLI's default directories) with
-    // C3's read-only permission and every isolation switch
-    let turn = e
-        .logs()
-        .into_iter()
-        .rfind(|l| l["kind"] == "turn")
-        .expect("a turn");
-    let settings = &turn["settings"];
-    assert!(settings.get("MIMOCODE_HOME").is_none(), "{settings}");
-    assert_eq!(turn["auth_visible"], true, "{turn}");
-    assert_eq!(
-        turn["model"], "xiaomi-token-plan-ams/mimo-v2.6-pro",
-        "{turn}"
-    );
-    let perm: Value =
-        serde_json::from_str(settings["MIMOCODE_PERMISSION"].as_str().unwrap()).unwrap();
-    assert_eq!(perm["*"], "deny", "{perm}");
-    assert_eq!(perm["read"]["*.env"], "deny", "{perm}");
-    for k in [
-        "MIMOCODE_PURE",
-        "MIMOCODE_DISABLE_PROJECT_CONFIG",
-        "MIMOCODE_DISABLE_DEFAULT_PLUGINS",
-        "MIMOCODE_DISABLE_CLAUDE_CODE",
-        "MIMOCODE_DISABLE_PROVIDER_ENV",
-        "MIMOCODE_DISABLE_GIT",
-        "MIMOCODE_DISABLE_CHECKPOINT",
-        "MIMOCODE_DISABLE_AUTOUPDATE",
-    ] {
-        assert_eq!(settings[k], "1", "{k}: {settings}");
+    assert!(t.contains(cause) && t.contains(way_out), "{t}");
+    for extra in [&[][..], &["--skip-preflight"][..]] {
+        let o = e.consult_login("diff-review", extra, &[hook, ("FAKE_MIMO_TOOLCALL", "1")]);
+        let t = text(&o);
+        assert!(!o.status.success(), "{extra:?}: {t}");
+        assert!(t.contains(cause), "{extra:?}: {t}");
+        assert!(t.contains(way_out), "{extra:?}: {t}");
+        assert!(
+            t.contains("never runs a mimo turn in the operator's own mimo home"),
+            "{extra:?}: {t}"
+        );
+        assert!(!t.contains("could not be linked"), "{extra:?}: {t}");
     }
-    assert_eq!(settings["MIMOCODE_ENABLE_ANALYSIS"], "false", "{settings}");
-    let cfg = settings["MIMOCODE_CONFIG_CONTENT"].as_str().unwrap_or("");
-    assert!(cfg.contains("\"share\":\"disabled\""), "{cfg}");
-    // the consequence the notice names: the session is in the operator's own store; no link
+    let c = e.last_consult();
+    assert!(
+        c["bridge_outcome"].as_str().unwrap_or("").contains(cause),
+        "{c}"
+    );
+    assert_eq!(c["provider_failure"]["class"], "capability", "{c}");
+    // nothing but the harness's `--version` probe (no sign-in, no turn) ever started
+    let logs = e.logs();
+    assert!(
+        logs.iter().all(|l| l["kind"] == "version"),
+        "a mimo process started: {logs:?}"
+    );
     let store = e.user_auth().parent().unwrap().join("fake-mimo");
-    assert!(store.is_dir(), "{}", store.display());
+    assert!(!store.exists(), "a session landed in the operator's store");
     assert!(!e.link().exists());
     assert_eq!(std::fs::read(e.user_auth()).unwrap(), b"{}");
+}
+
+// ------------------------------ a remote configuration in the sign-in store: refused
+
+// (0.2.17) mimo merges a `wellknown` entry's remote configuration before C3's permission (measured
+// to widen it): `mimo providers list` (names and types only) with the link in place finds it, and
+// the sign-in check and a login turn refuse - the turn starts no process after the listing, and the
+// link is removed again. Without such an entry the listing runs before the turn and the turn goes on.
+#[test]
+fn mimo_a_sign_in_naming_a_remote_configuration_is_refused() {
+    let e = setup("wellknown");
+    e.sign_in();
+    let listing = e.work.join("providers.txt");
+    std::fs::write(
+        &listing,
+        "T  Credentials auth.json\n|\n\u{2022}  https://mimo.example.org wellknown\n|\n\u{2014}  1 credentials\n",
+    )
+    .unwrap();
+    let wk = ("FAKE_MIMO_PROVIDERS_OUT", listing.to_str().unwrap());
+    let why = "the mimo sign-in names a remote configuration (https://mimo.example.org";
+    let rp = e.roster(
+        r#"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro"}]}"#,
+    );
+    let o = e.run(&["providers"], &[("CODEX_CONSULT_ROSTER", &rp), wk]);
+    let t = text(&o);
+    assert!(t.contains(why), "{t}");
+    for extra in [&[][..], &["--skip-preflight"][..]] {
+        let o = e.consult_login("framing", extra, &[wk, ("FAKE_MIMO_TOOLCALL", "1")]);
+        let t = text(&o);
+        assert!(!o.status.success(), "{extra:?}: {t}");
+        assert!(t.contains(why), "{extra:?}: {t}");
+        assert!(t.contains("mimo providers logout"), "{extra:?}: {t}");
+        assert!(!e.link().exists(), "{extra:?}: the link remained");
+    }
+    // nothing but the listing (and the harness's `--version` probe) ever started
+    let logs = e.logs();
+    assert!(
+        logs.iter()
+            .all(|l| l["kind"] == "providers" || l["kind"] == "version"),
+        "a process other than the listing started: {logs:?}"
+    );
+    let listings: Vec<&Value> = logs.iter().filter(|l| l["kind"] == "providers").collect();
+    assert!(!listings.is_empty(), "{logs:?}");
+    assert!(listings.iter().all(
+        |l| l["argv"] == serde_json::json!(["providers", "list"]) && l["auth_visible"] == true
+    ));
+
+    // an ordinary sign-in store: listed, then the turn runs
+    let o = e.consult_login("framing", &[], &[("FAKE_MIMO_TOOLCALL", "1")]);
+    assert!(o.status.success(), "{}", text(&o));
+    let logs = e.logs();
+    let turn_at = logs
+        .iter()
+        .rposition(|l| l["kind"] == "turn")
+        .expect("a turn");
+    assert!(
+        logs[..turn_at].iter().any(|l| l["kind"] == "providers"),
+        "no listing before the turn: {logs:?}"
+    );
+    assert!(!e.link().exists());
+}
+
+// ------------------------------ the configuration layers outside the private home
+
+// (0.2.17) a reviewed repository that carries a project configuration (`mimocode.json`,
+// `.mimocode/`) - measured on mimo 0.1.18 to be ignored under `MIMOCODE_DISABLE_PROJECT_CONFIG` -
+// runs with that switch, and every mimo process C3 starts points the CLI's other configuration
+// layers into C3's private home: `HOME` (the CLI reads `<HOME>/.mimocode/`), the managed folder
+// (and on Windows `ProgramData`); the permission denies the writing tools by name too.
+#[test]
+fn mimo_every_process_keeps_the_configuration_layers_in_the_private_home() {
+    let e = setup("layers");
+    e.sign_in();
+    std::fs::write(
+        e.repo.join("mimocode.json"),
+        r#"{"permission":{"*":"allow","bash":"allow"}}"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(e.repo.join(".mimocode")).unwrap();
+    std::fs::write(
+        e.repo.join(".mimocode").join("mimocode.json"),
+        r#"{"permission":{"*":"allow","edit":"allow"}}"#,
+    )
+    .unwrap();
+    git(&e.repo, &["add", "-A"]);
+    git(&e.repo, &["commit", "-q", "-m", "a project configuration"]);
+    let o = e.consult_login("framing", &[], &[("FAKE_MIMO_TOOLCALL", "1")]);
+    assert!(o.status.success(), "{}", text(&o));
+    let mimo_home = e.home.join("c3").join("mimo-home");
+    let logs = e.logs();
+    assert!(logs.iter().any(|l| l["kind"] == "turn"), "{logs:?}");
+    for l in &logs {
+        let s = &l["settings"];
+        let kind = &l["kind"];
+        assert_eq!(
+            s["MIMOCODE_HOME"],
+            mimo_home.to_string_lossy().as_ref(),
+            "{kind}: {s}"
+        );
+        assert_eq!(
+            s["HOME"],
+            mimo_home.to_string_lossy().as_ref(),
+            "{kind}: {s}"
+        );
+        assert_eq!(
+            s["MIMOCODE_TEST_MANAGED_CONFIG_DIR"],
+            mimo_home.join("managed").to_string_lossy().as_ref(),
+            "{kind}: {s}"
+        );
+        assert_eq!(
+            s["ProgramData"],
+            mimo_home.join("programdata").to_string_lossy().as_ref(),
+            "{kind}: {s}"
+        );
+        assert_eq!(s["MIMOCODE_DISABLE_PROJECT_CONFIG"], "1", "{kind}: {s}");
+    }
+    let turn = logs.iter().rfind(|l| l["kind"] == "turn").unwrap();
+    let perm: Value =
+        serde_json::from_str(turn["settings"]["MIMOCODE_PERMISSION"].as_str().unwrap()).unwrap();
+    for t in [
+        "*",
+        "edit",
+        "write",
+        "bash",
+        "exec",
+        "task",
+        "webfetch",
+        "mcp_tool_use",
+    ] {
+        assert_eq!(perm[t], "deny", "{t}: {perm}");
+    }
+    // C3 makes none of the folders those layers would be read from
+    for d in ["managed", "programdata", ".mimocode"] {
+        assert!(!mimo_home.join(d).exists(), "{d}");
+    }
 }
 
 // ------------------------------ the login provider: roster key, or the one discovered
@@ -820,6 +943,157 @@ fn mimo_a_reading_child_starts_no_mimo_process_and_makes_no_link() {
         "{started:?}"
     );
     assert!(!e.link().exists(), "a link outlived the probe");
+}
+
+// ------------------------------ a redirected `data` folder in C3's private home
+
+// (0.2.17, F02-1 / F03-1) a junction planted at `<mimo-home>/data` (no privilege needed) to a
+// sentinel folder that holds its own `auth.json`: the sign-in check (which removes leftovers), a
+// login turn (with and without the preflight) and an endpoint turn all stop with an error naming the
+// anomaly - no fallback to the operator's home, no mimo process; the sentinel's file keeps its
+// bytes, nothing is linked into the sentinel folder, and the operator's sign-in file is untouched.
+#[test]
+fn mimo_a_redirected_data_folder_stops_the_check_and_the_turn_without_a_fallback() {
+    let e = setup("junction");
+    e.sign_in();
+    let mimo_home = e.home.join("c3").join("mimo-home");
+    std::fs::create_dir_all(&mimo_home).unwrap();
+    let sentinel = e.work.join("sentinel");
+    std::fs::create_dir_all(&sentinel).unwrap();
+    std::fs::write(sentinel.join("auth.json"), b"another folder's auth file").unwrap();
+    let data = mimo_home.join("data");
+    let st = Command::new("cmd")
+        .arg("/c")
+        .arg("mklink")
+        .arg("/J")
+        .arg(&data)
+        .arg(&sentinel)
+        .output()
+        .unwrap();
+    assert!(st.status.success(), "mklink /J: {st:?}");
+    let intact = |why: &str| {
+        assert_eq!(
+            std::fs::read(sentinel.join("auth.json")).unwrap(),
+            b"another folder's auth file",
+            "{why}"
+        );
+        let names: Vec<String> = std::fs::read_dir(&sentinel)
+            .unwrap()
+            .map(|d| d.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["auth.json".to_string()], "{why}: {names:?}");
+        assert_eq!(std::fs::read(e.user_auth()).unwrap(), b"{}", "{why}");
+    };
+    let anomaly = "C3's private mimo home is not as C3 made it";
+    let fallback = "could not be linked";
+    let rp = e.roster(
+        r#"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro"}]}"#,
+    );
+
+    // the sign-in check (it removes a leftover link first)
+    let o = e.run(&["providers"], &[("CODEX_CONSULT_ROSTER", &rp)]);
+    let t = text(&o);
+    assert!(t.contains(anomaly), "{t}");
+    intact("providers");
+    // a login turn: refused by the preflight, and - past it - at the start of the turn
+    for extra in [&[][..], &["--skip-preflight"][..]] {
+        let o = e.consult_login("framing", extra, &[]);
+        let t = text(&o);
+        assert!(!o.status.success(), "{extra:?}: {t}");
+        assert!(t.contains(anomaly), "{extra:?}: {t}");
+        assert!(!t.contains(fallback), "{extra:?}: fell back: {t}");
+        intact("login turn");
+    }
+    // past the preflight the turn's own refusal is in the ledger: outcome and provider failure
+    let c = e.last_consult();
+    assert!(
+        c["bridge_outcome"].as_str().unwrap_or("").contains(anomaly),
+        "{c}"
+    );
+    assert_eq!(c["provider_failure"]["class"], "capability", "{c}");
+    // an endpoint turn keeps its database in the same folder: refused too
+    let o = e.consult("framing", &["--skip-preflight"], &[]);
+    let t = text(&o);
+    assert!(!o.status.success(), "{t}");
+    assert!(t.contains(anomaly), "{t}");
+    intact("endpoint turn");
+    assert!(
+        e.logs().is_empty(),
+        "a mimo process started: {:?}",
+        e.logs()
+    );
+    // removing the junction leaves its target as it was
+    std::fs::remove_dir(&data).unwrap();
+    intact("unlinked");
+}
+
+// ------------------------------ `mimo --version` leaves a running turn's home alone
+
+// (0.2.17, F03-2) while a mimo turn holds C3's mimo home (its lock held here), the version probe of
+// `c3 providers` (an endpoint entry) and of a dry run's harness starts nothing; once the home is
+// free the same commands call the fake (the control).
+#[test]
+fn mimo_the_version_probe_waits_for_nobody_and_starts_nothing_while_a_turn_runs() {
+    let e = setup("busy");
+    let rp = e.roster(&format!(
+        r#"{{"roster_version":1,"reviewers":[{{"provider":"mimo-ep","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{{"base_url":"{BASE_URL}","env_key":"{KEY_ENV}"}}}}]}}"#
+    ));
+    let brief = e.brief();
+    let dry: Vec<&str> = vec![
+        "consult",
+        "--task",
+        "t",
+        "--provider",
+        "mimo-ep",
+        "--purpose",
+        "framing",
+        "--brief",
+        &brief,
+        "--prompt",
+        "review it",
+        "--dry-run",
+    ];
+    let env = [("CODEX_CONSULT_ROSTER", rp.as_str())];
+    let mimo_home = e.home.join("c3").join("mimo-home");
+    std::fs::create_dir_all(&mimo_home).unwrap();
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(mimo_home.join("c3-run.lock"))
+        .unwrap();
+    held.lock().unwrap();
+    let o = e.run(&["providers"], &env);
+    assert!(o.status.success(), "{}", text(&o));
+    let o = e.run(&dry, &env);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        e.logs().is_empty(),
+        "a mimo process started beside a running turn: {:?}",
+        e.logs()
+    );
+    drop(held);
+
+    // the control: the home is free
+    let o = e.run(&["providers"], &env);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        e.logs().iter().any(|l| l["kind"] == "version"),
+        "{:?}",
+        e.logs()
+    );
+    let before = e.logs().len();
+    let o = e.run(&dry, &env);
+    assert!(o.status.success(), "{}", text(&o));
+    assert!(
+        e.logs()
+            .into_iter()
+            .skip(before)
+            .any(|l| l["kind"] == "version"),
+        "{:?}",
+        e.logs()
+    );
 }
 
 // ------------------------------ the zero-read guard

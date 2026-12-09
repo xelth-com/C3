@@ -49,6 +49,14 @@ pub fn is_context_overflow(msg: &str) -> bool {
     !msg.is_empty() && context_overflow_re().is_match(msg) && !quota_re().is_match(msg)
 }
 
+/// (0.2.17) A balance that ran out, in any wording that names both: "insufficient" and "balance" in
+/// the one message, case ignored (the mimo CLI's 402 says "Insufficient account balance", and an
+/// error read without its status code must still be `quota`).
+fn insufficient_balance(message: &str) -> bool {
+    let m = message.to_lowercase();
+    m.contains("insufficient") && m.contains("balance")
+}
+
 /// `Get-ProviderFailureClass`: permission | capability | auth | quota | transport | unknown.
 pub fn provider_failure_class(message: &str) -> String {
     // Ordered patterns; capability short-circuits on context overflow, auth on quota text.
@@ -78,7 +86,7 @@ pub fn provider_failure_class(message: &str) -> String {
         if *name == "capability" && is_context_overflow(message) {
             return "capability".into();
         }
-        if *name == "auth" && quota_re().is_match(message) {
+        if *name == "auth" && (quota_re().is_match(message) || insufficient_balance(message)) {
             return "quota".into();
         }
         if Regex::new(pat).unwrap().is_match(message) {
@@ -5617,6 +5625,31 @@ mod retry_after_tests {
 
 // (wave 8 = plugin wave 30, T15) the quota windows in the endpoint health and the verdict - the
 // UNIT cases of the plugin's harness-quota.
+#[cfg(test)]
+mod failure_class_tests {
+    use super::*;
+
+    // (0.2.17, Grok F03 "unproven scenarios") the mimo CLI's 402 wording without its status code
+    // is still `quota`: "insufficient" and "balance" in one message, case ignored, any words between
+    #[test]
+    fn an_insufficient_balance_is_quota_with_or_without_a_status() {
+        for m in [
+            "Insufficient account balance",
+            "Insufficient account balance (APIError)",
+            "insufficient balance",
+            "INSUFFICIENT_BALANCE",
+            "Your API key has an insufficient balance",
+            "balance is insufficient for this request",
+            "402 Insufficient account balance (APIError, HTTP 402)",
+        ] {
+            assert_eq!(provider_failure_class(m), "quota", "{m}");
+        }
+        // one word alone is not enough
+        assert_ne!(provider_failure_class("insufficient permissions"), "quota");
+        assert_ne!(provider_failure_class("balance sheet unavailable"), "quota");
+    }
+}
+
 #[cfg(test)]
 mod quota_window_tests {
     use super::*;

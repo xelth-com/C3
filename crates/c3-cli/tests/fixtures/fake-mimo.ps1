@@ -73,7 +73,8 @@ $model = Get-Flag '-m'
 $variant = Get-Flag '--variant'
 $session = Get-Flag '-s'
 $title = Get-Flag '--title'
-$stdinText = if ($kind -eq 'turn') { [Console]::In.ReadToEnd() } else { '' }
+function Read-Stdin { $s = [Console]::OpenStandardInput(); $ms = New-Object System.IO.MemoryStream; $s.CopyTo($ms); return $u8.GetString($ms.ToArray()) }
+$stdinText = if ($kind -eq 'turn') { Read-Stdin } else { '' }
 $cfgText = [string]$env:MIMOCODE_CONFIG_CONTENT
 $keyName = ''
 if ($cfgText -match '\{env:([A-Za-z0-9_]+)\}') { $keyName = $Matches[1] }
@@ -93,7 +94,7 @@ function Write-Log {
     if (-not $env:FAKE_MIMO_ARGV_LOG) { return }
     $names = @(Get-ChildItem Env: | ForEach-Object { $_.Name } | Sort-Object)
     $settings = [ordered]@{}
-    foreach ($n in $names) { if ($n -like 'MIMOCODE_*' -or $n -eq 'C3_CHILD' -or $n -eq 'C3_CHILD_ROLE') { $settings[$n] = [Environment]::GetEnvironmentVariable($n) } }
+    foreach ($n in $names) { if ($n -like 'MIMOCODE_*' -or $n -eq 'C3_CHILD' -or $n -eq 'C3_CHILD_ROLE' -or $n -eq 'HOME' -or $n -eq 'ProgramData') { $settings[$n] = [Environment]::GetEnvironmentVariable($n) } }
     $rec = [ordered]@{
         kind = $kind; argv = $argv; cwd = (Get-Location).Path
         model = $model; variant = $variant; session = $session; title = $title
@@ -179,7 +180,8 @@ if ($session) {
 }
 $msgFile = Join-Path $store "$sid.messages.jsonl"
 function Add-Msg { param($Obj) [IO.File]::AppendAllText($msgFile, (J $Obj) + "`n", $u8) }
-Add-Msg ([ordered]@{ info = [ordered]@{ role = 'user'; id = "msg_u$startMs"; time = @{ created = $startMs } }; parts = @([ordered]@{ type = 'text'; text = 'prompt' }, [ordered]@{ type = 'text'; synthetic = $true; text = '<system-reminder>env</system-reminder>' }) })
+# the user message carries the prompt as the CLI stores it (measured: stdin, a line break around it)
+Add-Msg ([ordered]@{ info = [ordered]@{ role = 'user'; id = "msg_u$startMs"; time = @{ created = $startMs } }; parts = @([ordered]@{ type = 'text'; text = "`n$stdinText`n" }, [ordered]@{ type = 'text'; synthetic = $true; text = '<system-reminder>env</system-reminder>' }) })
 
 if ($env:FAKE_MIMO_DELAY_MS) { Start-Sleep -Milliseconds ([int]$env:FAKE_MIMO_DELAY_MS) }
 if ($env:FAKE_MIMO_WRITE) { [IO.File]::WriteAllText((Join-Path $cwd $env:FAKE_MIMO_WRITE), "rogue write`n", $u8) }

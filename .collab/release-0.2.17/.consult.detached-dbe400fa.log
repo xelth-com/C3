@@ -1,0 +1,167 @@
+codex-consult: detached run dbe400fa (detach id dbe400fa-a4c0-4d8f-a3d7-8b9267af98ea) - pid 32208 on LAPTOP-9SGIHQ03, started 2026-12-09T02:33:22+01:00; status file C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\.consult.detached-dbe400fa.status.json
+Panel ae6b3318: 2 of 26 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id ae6b3318-a437-4cfb-943e-261d5a00e7b3)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 openai :: gpt-6.2-astra - skipped: weekly window 39% used at 7% of the week, reserve 15%; kept for acceptance and core-contract (use --spend-reserve)
+  #2 openai :: gpt-6.2-sol - not picked: panel size 2
+  #3 zai :: GLM-5.4 [zcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #4 zai :: GLM-5.3-Flash [zcode] - not picked: panel size 2
+  #5 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #6 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 2
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - member, n=1, handoff 02, required
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #10 meta :: muse-spark-1.3-contributor [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #12 grok :: grok-4.7 [grok] - member, n=2, handoff 03, required
+  #15 minimax :: MiniMax-M4 [mcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: panel size 2
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: on request only
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: on request only
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: on request only
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: on request only
+  #31 alibaba-claude :: qwen3.8-flash [claude] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed 7f08a1b02f5a (nonce 2026-12-09 from date); exploration 0.2 per slot
+  eligible: #2 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #4 zai :: GLM-5.3-Flash [zcode] (lab zhipu by vendor; score 1.125 neutral), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.825 purpose of 8), #8 kimi :: kimi-code/k3.1-pro [kimi] (lab moonshot by vendor; score 1.125 neutral; required), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.93 purpose of 23; required), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #31 alibaba-claude :: qwen3.8-flash [claude] (lab alibaba by vendor; score 1.125 neutral)
+  picked  : 1. #8 kimi :: kimi-code/k3.1-pro [kimi] (required), 2. #12 grok :: grok-4.7 [grok] (required)
+  required: kimi :: kimi-code/k3.1-pro [kimi], grok :: grok-4.7 [grok]
+Concurrency: at once - endpoint groups: kimi x1, grok x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 2 finished: kimi :: kimi-code/k3.1-pro [kimi] - usable reply (412 s)
+  panel member 2 of 2 finished: grok :: grok-4.7 [grok] - usable reply (661.9 s)
+
+=== panel ae6b3318 member 1 of 2: kimi :: kimi-code/k3.1-pro [kimi] (roster #8) ===
+codex-consult: usable reply - kimi :: kimi-code/k3.1-pro [kimi], mode new, thread session_2f3b27d6-5d87-4b32-a2b4-216c23599ebd (source: events), wall 379.8 s
+verdict    : HOLD - The sign-in cleanup follows an unchecked `data` reparse point, and export recovery can attribute a previous completed reply to a new empty turn.
+findings   : 1 blocker, 1 major, 0 minor, 0 note -> F02-1..F02-2 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\handoffs\02-kimi-diff-review-kimi.md
+reply json : C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\handoffs\02-kimi-diff-review-kimi.reply.json
+events file: C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\handoffs\02-kimi-diff-review-kimi.events.jsonl
+
+1. **Q1 — HOLD.** Normal hard-link removal deletes only C3’s directory entry, and the guard covers ordinary early returns. A crash or failed removal can leave the link until the next locked start/check. However, finding #1 is a credential-path vulnerability: `data` is not checked as a private, non-reparse directory. The supplied denied-read fixture supports outside-worktree reads being denied; C3’s parsed errors retain only name/message/status, not response bodies. Raw streams still record whatever a permitted tool returns.
+
+2. **Q2 — ACCEPT for cooperating C3 processes.** The OS file lock serializes turns and discovery; the link is dropped before lock release. `c3 providers` uses a zero-wait lock and neither removes nor replaces a running turn’s link. A dead holder releases its lock but can leave the link for the next cleanup. Non-C3 mimo processes are outside this protocol.
+
+3. **Q3 — ACCEPT statically, with RC3 outstanding.** Both private-home and fallback turns receive the same deny-by-default permission and all 16 isolation switches (`crates/c3/src/engines/mimo.rs:109`, `:118`). I found no enabled write, shell, hook, skill, plugin, or MCP execution path. Actual global-config merging in fallback is not proven by the fake.
+
+4. **Q4 — ACCEPT.** Roster provider ids are shape-checked and non-plan providers require acceptance; discovery retains only Token Plan ids. Model validation forbids provider-prefixed model input, login routing replaces the provider explicitly, and inherited MiMo settings/key variables are removed. Endpoint hosts receive the corresponding guard.
+
+5. **Q5 — ACCEPT.** Reading-child paths suppress harness/version probes, provider discovery, sign-in checks, and link creation. F08-2 now requires plain HTTP with a parsed loopback IP literal; hostnames including `localhost` do not pass.
+
+6. **Q6 — HOLD.** Stream errors, nonzero exits, empty replies, and killed turns ordinarily fail or remain partial; 401→auth, 402→quota, unknown model→capability, and session-not-found→unknown are implemented. Finding #2 nevertheless permits a stale completed export to become a usable reply for a rapid empty resume.
+
+## Requested checks
+- **RC1 (finding #1):** Repository root; workspace-write; add a Windows regression with `mimo-home/data` as a junction to a sentinel directory containing `auth.json`, then run `cargo test -p c3 engines::mimo`; cleanup must refuse and preserve the sentinel. Budget: 15 minutes.
+- **RC2 (finding #2):** Repository root; workspace-write; add an export regression where the preceding user/assistant pair lies inside two-second slack and the new resume adds no user message, then run `cargo test -p c3 engines::mimo`; it must not yield the old reply. Budget: 15 minutes.
+- **RC3 (Q3):** Isolated test repository and disposable mimo account; workspace-write; with a fallback global config declaring a write/MCP tool, run one real turn and confirm denial plus unchanged trees without printing credentials. Budget: 20 minutes.
+
+### Findings
+
+- **F02-1** [blocker] `crates/c3/src/engines/mimo.rs:610`, `crates/c3/src/engines/mimo.rs:678`, `crates/c3/src/state_dir.rs:2585` - The private home is reparse-checked, but its `data` child is not: cleanup follows a planted junction/symlink and unlinks `auth.json` in its target; retargeting between the canonical-path check and removal can also redirect deletion to the operator’s sign-in. Trigger: A same-account process, or an attacker controlling an unchecked ancestor, plants or swaps `mimo-home/data` as a reparse point before link creation or cleanup. Evidence: read-code: Removal uses path-based symlink_metadata/remove_file; creation uses create_dir_all(data), with no reparse/private-directory validation of data.; read-code: ensure_private_dir rejects a reparse point only for the directory passed to it; mimo_home passes only mimo-home. Verify: Create a disposable junction at `mimo-home/data` targeting a sentinel directory and invoke the locked sign-in cleanup; the current path removes the target’s auth.json. Remedy: Validate/create `data` with the same private non-reparse guarantee and perform link/unlink relative to a held no-follow directory handle, eliminating the check/remove race; add junction and retargeting regressions.
+- **F02-2** [major] `crates/c3/src/engines/mimo.rs:1899`, `crates/c3/src/engines/mimo.rs:1922`, `crates/c3/src/engines/mimo.rs:1934`, `crates/c3/src/engines/mimo.rs:1460` - Export recovery selects the first user message inside a two-second pre-start window and consumes every later assistant message without stopping at the next user; a rapid empty resume can therefore return the preceding turn’s completed reply as usable, or mix two turns. Trigger: A resume starts within two seconds of the preceding user message, emits no usable stream, and either never records its user message or performs an immediate secondary turn. Evidence: read-code: position() chooses the first timestamp inside slack; the loop crosses subsequent user messages and retains prior completion/error state.; read-code: An export result replaces the incomplete stream before ordinary usable-reply evaluation. Verify: Feed turn_from_export an export containing a completed prior turn inside the slack and no new user message, then evaluate it as the current resume; it currently selects the old completed answer. Remedy: Identify the exact current user message (including prompt content), stop parsing at the next user message, and return None when that current turn is absent; cover rapid resume and format-repair cases.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+The sign-in cleanup follows an unchecked `data` reparse point, and export recovery can attribute a previous completed reply to a new empty turn.
+
+### Blockers
+
+- **F02-1** `crates/c3/src/engines/mimo.rs:610`, `crates/c3/src/engines/mimo.rs:678`, `crates/c3/src/state_dir.rs:2585` - The private home is reparse-checked, but its `data` child is not: cleanup follows a planted junction/symlink and unlinks `auth.json` in its target; retargeting between the canonical-path check and removal can also redirect deletion to the operator’s sign-in. Verify: Create a disposable junction at `mimo-home/data` targeting a sentinel directory and invoke the locked sign-in cleanup; the current path removes the target’s auth.json. Remedy: Validate/create `data` with the same private non-reparse guarantee and perform link/unlink relative to a held no-follow directory handle, eliminating the check/remove race; add junction and retargeting regressions.
+
+### Unproven scenarios
+
+- Real mimo permission precedence and global-config/plugin/MCP behavior in fallback were not exercised; the fake cannot establish them.
+- Linux/macOS behavior, token refresh replacing auth.json, and non-fixture provider error variants remain unmeasured.
+
+### First-run checklist (observable)
+
+_(none)_
+
+=== panel ae6b3318 member 2 of 2: grok :: grok-4.7 [grok] (roster #12) ===
+codex-consult: usable reply - grok :: grok-4.7 [grok], mode new, thread 01a2586f-9224-7e12-93a8-4054efc12dd5 (source: events), wall 632.4 s
+verdict    : HOLD - The sign-in link follows a planted reparse point under mimo-home/data, and an incomplete event stream can be replaced by an export that drops or mis-attributes the reply.
+findings   : 0 blocker, 3 major, 0 minor, 0 note -> F03-1..F03-3 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\handoffs\03-grok-diff-review-grok.md
+reply json : C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\handoffs\03-grok-diff-review-grok.reply.json
+events file: C:\Users\Dmytro\C3-hosts\mimo-native\.collab\release-0.2.17\handoffs\03-grok-diff-review-grok.events.jsonl
+
+**Q1 — HOLD.** A normal turn drops the link on `SignInLink` drop, early return, unwind, and `LoginHome::end`. `remove_file` unlinks one name; `same_entry` refuses when that path is the operator file, and the unit test keeps those bytes. C3 never opens the file. A hard kill skips `Drop`, so `data/auth.json` stays until the next locked start or sign-in check.
+
+`ensure_private_dir` rejects a reparse point only on `mimo-home` itself. `link_sign_in` does `create_dir_all("data")`, then deletes and re-links `data/auth.json`, with no reparse check. A same-user junction on `data` to some other directory fails `same_entry` (it only matches the operator path), so removal deletes that directory's `auth.json` and `hard_link` plants the operator sign-in there. Another account cannot write the private DACL.
+
+The read tool is worktree-scoped in the measured fixture: `mimo_denied_read.events.jsonl` denies a path outside the worktree under `* deny`. The only external allow is `<home>/data/tool-output/*`, not `data/auth.json`. Parsed errors keep name, message, and status, not headers or body. No C3 log reads the file.
+
+**Q2 — HOLD.** Turns and the sign-in check share `c3-run.lock`. The link ends before the lock drops. `mimo_login_sign_in` removes a leftover only after it takes the lock (wait zero while a turn holds it). A dead process does not keep the fd lock; it leaves the link for the next holder. `mimo_version` runs `mimo --version` in that same home with no lock, so a harness or `c3 providers` probe can meet a live turn on one SQLite database.
+
+**Q3 — ACCEPT.** The child env is an allow-list, inherited `MIMOCODE_*` is dropped, and the 16 isolation switches plus `MIMOCODE_PERMISSION` are set for the private home and for fallback. Fallback omits `MIMOCODE_HOME` and does read the operator's global config. I found no C3 path that grants edit, bash, or a command. Whether that global config can still add MCP, hooks, or a later permission allow is unproven.
+
+**Q4 — ACCEPT.** `xiaomi` without `api_billing: "accepted"` fails roster validation and `login_billing_problem`. Discovery keeps only `plan_provider` ids. A slashed `--model` fails `model_problem`; login rewrites `-m` to the guarded provider. Login children receive neither `XIAOMI_API_KEY` nor `MIMO_API_KEY`. Endpoint mode passes only the named variable after the host guard. A direct `--base-url` cannot accept per-token billing.
+
+**Q5 — ACCEPT.** F08-1: a reading child returns before any process or link in the harness probe, `mimo_version`, `mimo_login_providers`, and `mimo_login_sign_in`. Dry-run does not discover and returns before `run_detailed`. F08-2: `vendor_url` honors `CODEX_CONSULT_TEST_BUDGET_BASE` only for `is_http_loopback_base` (`localhost` stays on the vendor host). `--no-network` uses `MimoCheck::NotChecked`.
+
+**Q6 — HOLD.** Exit 0 is not success: an error record, non-zero exit, incomplete stream, empty reply, or session mismatch is not usable. Killed turns are `Stopped`/`TimedOut` with stream salvage, not `Completed`. 401 is auth (headers not copied), 402 is quota, `Model not found` is capability, `Session not found` is unknown. Hole: a stream that has the answer but no `step_finish: stop` is replaced when `turn_from_export` returns `Some` for a user message with no assistant text yet, so the stream answer is dropped. The 2s slack can also select the previous user message on a fast resume.
+
+Did not read: `fake-mimo.ps1`, the docs diffs, or Linux/macOS runs.
+
+### Findings
+
+- **F03-1** [major] `crates/c3/src/engines/mimo.rs:679`, `crates/c3/src/engines/mimo.rs:627`, `crates/c3/src/engines/mimo.rs:687` - link_sign_in follows a reparse point at <mimo-home>/data. If that directory is a junction or symlink to some other folder, remove_sign_in_link deletes that folder's auth.json and the Windows hard link (or Unix symlink) then publishes the operator sign-in there. same_entry only refuses when the resolved path is the operator's own auth.json. Trigger: A same-user process replaces mimo-home/data with a junction to another directory that already contains auth.json, then a login turn or sign-in probe runs. Evidence: read-code: link_sign_in calls create_dir_all on data, then remove_sign_in_link, then hard_link or symlink. It never checks that data is a real directory.; read-code: remove_sign_in_link refuses only when symlink_metadata says the leaf is a directory, or when same_entry matches mimo_user_auth_path. A junction on the parent is followed by canonicalize inside same_entry and by remove_file.; read-code: ensure_private_dir rejects a reparse point only for mimo-home itself, not for children created later. Verify: Point mimo-home/data at a second directory that holds a distinct auth.json, then run the sign-in link unit path and check whether that other auth.json is deleted and replaced. Remedy: Refuse the link unless data is a real directory created under the private home. Use the existing no-follow link walk; do not remove or hard-link through a reparse point. On failure, do not fall back by operating on the redirected path.
+- **F03-2** [major] `crates/c3/src/engines/mimo.rs:350`, `crates/c3/src/providers.rs:4235` - mimo_version starts mimo --version inside the private mimo home without lock_home, so it can run beside a turn that holds c3-run.lock. The engine's own comment says two mimo processes on one home collide on its SQLite database. Trigger: A consult turn is inside run_detailed while another process builds a harness or probes the endpoint credential, both calling mimo_version. Evidence: read-code: After the reading-child return, mimo_version calls run_mimo_local with mimo_base_env(home) and never calls lock_home.; read-code: The turn lock exists specifically because two mimo processes on one home collide, and run_detailed holds it for the whole turn.; read-code: get_mimo_harness calls mimo_version and swallows the error into 'version unknown'. Verify: Hold the home lock in one process with a live mimo session open, and from a second process call the harness probe; observe a SQLite lock error on one of the two. Remedy: Take lock_home with a zero wait around mimo --version. If the lock is busy, report version unknown and start nothing.
+- **F03-3** [major] `crates/c3/src/engines/mimo.rs:1436`, `crates/c3/src/engines/mimo.rs:1976` - When an exit-0 stream has no step_finish stop and no parsed error, any Some from turn_from_export replaces it. turn_from_export returns Some as soon as a user message falls in the time window, even with no assistant text, so an answer already in the stream is discarded. The 2s slack can also select the previous user message on a fast resume and treat that older answer as this turn. Trigger: Stdout contains the answer but the final step_finish line is missing, and mimo export already has the user row and not the assistant row. Or a resume starts within 2s of the previous user message and stdout is empty. Evidence: read-code: If the stream is not completed and has no error, a successful turn_from_export unconditionally replaces events.; read-code: The function returns Some(r) after finding a user message at or after started_ms minus 2000ms. Assistant messages are optional; completed is whatever the last assistant finish was, or false if there were none.; read-code: A killed turn never consults export; only a flushed stream is salvaged, and it is not Completed. Verify: Feed mimo_turn_outcome a stream with answer text and no stop, and an export that contains only the new user message; confirm the answer is gone. Repeat with an export whose previous user message is 1s before started_ms and whose assistant finish is stop. Remedy: Keep the stream unless the export is completed or its final text is non-empty and newer. Do not treat a user message inside the slack window as this turn when a later user message exists. Match the resume's own user row, not the first row in the window.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+The sign-in link follows a planted reparse point under mimo-home/data, and an incomplete event stream can be replaced by an export that drops or mis-attributes the reply.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- Where a token the CLI refreshes during a turn is written, and whether that write goes through the hard link into the operator's auth.json.
+- Whether a symlink inside the worktree to auth.json is treated as external_directory after realpath resolution.
+- Whether, on the cross-volume fallback, the operator's global mimo config can add MCP, hooks, or a permission rule that wins over MIMOCODE_PERMISSION.
+- A 402 whose message is only 'Insufficient account balance' and whose statusCode is absent: provider_failure_class looks for 'insufficient balance' and would miss the extra word.
+- Linux and macOS link behavior, and any CLI newer or older than the measured 0.1.18.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel ae6b3318: 2 of 26 entries ran (asked 2, started 2, usable 2; wall clock 661.9 s; at once)
+  openai :: gpt-6.2-astra                        skipped  weekly window 39% used at 7% of the week, reserve 15%; kept for acceptance and core-contract (use --spend-reserve)
+  zai :: GLM-5.4 [zcode]                         skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  gemini :: gemini-4-neon-high [agy]             skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  kimi :: kimi-code/k3.1-pro [kimi]              HOLD     1 blocker, 1 major, 0 minor  prior: none  379.8 s  handoffs/02-kimi-diff-review-kimi.md
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  meta :: muse-spark-1.3-contributor [muse]      skipped  usage limit until 2026-12-14T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  usage limit until 2026-12-14T01:00:00+01:00
+  grok :: grok-4.7 [grok]                        HOLD     0 blocker, 3 major, 0 minor  prior: none  632.4 s  handoffs/03-grok-diff-review-grok.md
+  minimax :: MiniMax-M4 [mcode]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  on request only
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  on request only
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  on request only
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  on request only
+  not picked (panel size 2): openai :: gpt-6.2-sol, zai :: GLM-5.3-Flash [zcode], gemini :: gemini-4-hydrogen-high [agy], minimax :: MiniMax-M3.1-Flash [mcode], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], alibaba-claude :: qwen3.8-flash [claude]

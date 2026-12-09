@@ -1,0 +1,419 @@
+{
+    "task_id":  "release-0.2.17",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "implemented",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  610
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  678
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/state_dir.rs",
+                                               "line":  2585
+                                           }
+                                       ],
+                         "claim":  "The private home is reparse-checked, but its `data` child is not: cleanup follows a planted junction/symlink and unlinks `auth.json` in its target; retargeting between the canonical-path check and removal can also redirect deletion to the operator’s sign-in.",
+                         "trigger":  "A same-account process, or an attacker controlling an unchecked ancestor, plants or swaps `mimo-home/data` as a reparse point before link creation or cleanup.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:610-629,667-691",
+                                              "observation":  "Removal uses path-based symlink_metadata/remove_file; creation uses create_dir_all(data), with no reparse/private-directory validation of data."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:2585-2591,2834-2870",
+                                              "observation":  "ensure_private_dir rejects a reparse point only for the directory passed to it; mimo_home passes only mimo-home."
+                                          }
+                                      ],
+                         "verification":  "Create a disposable junction at `mimo-home/data` targeting a sentinel directory and invoke the locked sign-in cleanup; the current path removes the target’s auth.json.",
+                         "remedy":  "Validate/create `data` with the same private non-reparse guarantee and perform link/unlink relative to a held no-follow directory handle, eliminating the check/remove race; add junction and retargeting regressions.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-kimi-diff-review-kimi.md",
+                                        "thread":  "session_2f3b27d6-5d87-4b32-a2b4-216c23599ebd",
+                                        "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                        "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T02:40:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T04:24:00+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "Fixed on the branch after the review (worker report 2026-12-09): private_data_dir runs ensure_private_dir on mimo-home/data before every removal, link and process start; LinkRefusal::Home stops the turn with no fallback. Tests a_redirected_data_folder_is_refused_and_nothing_goes_through_it (junction on Windows) and mimo_a_redirected_data_folder_stops_the_check_and_the_turn_without_a_fallback; mimo_engine 18/18.",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "d85da642f0cd4be94c4d25785872741e8db354d5aefa93839f3003d74bcfabad"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  1899
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  1922
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  1934
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  1460
+                                           }
+                                       ],
+                         "claim":  "Export recovery selects the first user message inside a two-second pre-start window and consumes every later assistant message without stopping at the next user; a rapid empty resume can therefore return the preceding turn’s completed reply as usable, or mix two turns.",
+                         "trigger":  "A resume starts within two seconds of the preceding user message, emits no usable stream, and either never records its user message or performs an immediate secondary turn.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:1895-1976",
+                                              "observation":  "position() chooses the first timestamp inside slack; the loop crosses subsequent user messages and retains prior completion/error state."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:1433-1469",
+                                              "observation":  "An export result replaces the incomplete stream before ordinary usable-reply evaluation."
+                                          }
+                                      ],
+                         "verification":  "Feed turn_from_export an export containing a completed prior turn inside the slack and no new user message, then evaluate it as the current resume; it currently selects the old completed answer.",
+                         "remedy":  "Identify the exact current user message (including prompt content), stop parsing at the next user message, and return None when that current turn is absent; cover rapid resume and format-repair cases.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-kimi-diff-review-kimi.md",
+                                        "thread":  "session_2f3b27d6-5d87-4b32-a2b4-216c23599ebd",
+                                        "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                        "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T02:40:17+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T04:24:01+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "turn_from_export reads the last user message since the start that carries this prompt, stops at the next user message, returns none without reply text; export_replaces_stream keeps a stream answer. Test the_export_reads_only_this_turn_and_never_drops_the_streams_answer (rapid resume, stream kept, two turns in the slack, format-repair turn).",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "d85da642f0cd4be94c4d25785872741e8db354d5aefa93839f3003d74bcfabad"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  679
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  627
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  687
+                                           }
+                                       ],
+                         "claim":  "link_sign_in follows a reparse point at \u003cmimo-home\u003e/data. If that directory is a junction or symlink to some other folder, remove_sign_in_link deletes that folder\u0027s auth.json and the Windows hard link (or Unix symlink) then publishes the operator sign-in there. same_entry only refuses when the resolved path is the operator\u0027s own auth.json.",
+                         "trigger":  "A same-user process replaces mimo-home/data with a junction to another directory that already contains auth.json, then a login turn or sign-in probe runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:667-696",
+                                              "observation":  "link_sign_in calls create_dir_all on data, then remove_sign_in_link, then hard_link or symlink. It never checks that data is a real directory."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:610-629",
+                                              "observation":  "remove_sign_in_link refuses only when symlink_metadata says the leaf is a directory, or when same_entry matches mimo_user_auth_path. A junction on the parent is followed by canonicalize inside same_entry and by remove_file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/state_dir.rs:2585-2591 and 2847-2851",
+                                              "observation":  "ensure_private_dir rejects a reparse point only for mimo-home itself, not for children created later."
+                                          }
+                                      ],
+                         "verification":  "Point mimo-home/data at a second directory that holds a distinct auth.json, then run the sign-in link unit path and check whether that other auth.json is deleted and replaced.",
+                         "remedy":  "Refuse the link unless data is a real directory created under the private home. Use the existing no-follow link walk; do not remove or hard-link through a reparse point. On failure, do not fall back by operating on the redirected path.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a2586f-9224-7e12-93a8-4054efc12dd5",
+                                        "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                        "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T02:44:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T04:24:00+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "Fixed on the branch after the review (worker report 2026-12-09): private_data_dir runs ensure_private_dir on mimo-home/data before every removal, link and process start; LinkRefusal::Home stops the turn with no fallback. Tests a_redirected_data_folder_is_refused_and_nothing_goes_through_it (junction on Windows) and mimo_a_redirected_data_folder_stops_the_check_and_the_turn_without_a_fallback; mimo_engine 18/18.",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "d85da642f0cd4be94c4d25785872741e8db354d5aefa93839f3003d74bcfabad"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  350
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  4235
+                                           }
+                                       ],
+                         "claim":  "mimo_version starts mimo --version inside the private mimo home without lock_home, so it can run beside a turn that holds c3-run.lock. The engine\u0027s own comment says two mimo processes on one home collide on its SQLite database.",
+                         "trigger":  "A consult turn is inside run_detailed while another process builds a harness or probes the endpoint credential, both calling mimo_version.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:350-367",
+                                              "observation":  "After the reading-child return, mimo_version calls run_mimo_local with mimo_base_env(home) and never calls lock_home."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:1059-1093 and 1243-1250",
+                                              "observation":  "The turn lock exists specifically because two mimo processes on one home collide, and run_detailed holds it for the whole turn."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:4233-4238",
+                                              "observation":  "get_mimo_harness calls mimo_version and swallows the error into \u0027version unknown\u0027."
+                                          }
+                                      ],
+                         "verification":  "Hold the home lock in one process with a live mimo session open, and from a second process call the harness probe; observe a SQLite lock error on one of the two.",
+                         "remedy":  "Take lock_home with a zero wait around mimo --version. If the lock is busy, report version unknown and start nothing.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a2586f-9224-7e12-93a8-4054efc12dd5",
+                                        "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                        "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T02:44:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T04:24:01+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "mimo_version takes the home lock with a zero wait (try_lock_home_now); busy -\u003e nothing starts, version unknown. Test mimo_the_version_probe_waits_for_nobody_and_starts_nothing_while_a_turn_runs.",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "d85da642f0cd4be94c4d25785872741e8db354d5aefa93839f3003d74bcfabad"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "implemented",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  1436
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  1976
+                                           }
+                                       ],
+                         "claim":  "When an exit-0 stream has no step_finish stop and no parsed error, any Some from turn_from_export replaces it. turn_from_export returns Some as soon as a user message falls in the time window, even with no assistant text, so an answer already in the stream is discarded. The 2s slack can also select the previous user message on a fast resume and treat that older answer as this turn.",
+                         "trigger":  "Stdout contains the answer but the final step_finish line is missing, and mimo export already has the user row and not the assistant row. Or a resume starts within 2s of the previous user message and stdout is empty.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:1433-1465",
+                                              "observation":  "If the stream is not completed and has no error, a successful turn_from_export unconditionally replaces events."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:1922-1976",
+                                              "observation":  "The function returns Some(r) after finding a user message at or after started_ms minus 2000ms. Assistant messages are optional; completed is whatever the last assistant finish was, or false if there were none."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:1376-1430",
+                                              "observation":  "A killed turn never consults export; only a flushed stream is salvaged, and it is not Completed."
+                                          }
+                                      ],
+                         "verification":  "Feed mimo_turn_outcome a stream with answer text and no stop, and an export that contains only the new user message; confirm the answer is gone. Repeat with an export whose previous user message is 1s before started_ms and whose assistant finish is stop.",
+                         "remedy":  "Keep the stream unless the export is completed or its final text is non-empty and newer. Do not treat a user message inside the slack window as this turn when a later user message exists. Match the resume\u0027s own user row, not the first row in the window.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a2586f-9224-7e12-93a8-4054efc12dd5",
+                                        "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                        "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-09T02:44:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "5750de75fdfe12243d7c184325f17d2fdbcb126ffb47bd7a123dfbe1c2714337"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T04:24:01+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "turn_from_export reads the last user message since the start that carries this prompt, stops at the next user message, returns none without reply text; export_replaces_stream keeps a stream answer. Test the_export_reads_only_this_turn_and_never_drops_the_streams_answer (rapid resume, stream kept, two turns in the slack, format-repair turn).",
+                                             "evidence":  "",
+                                             "base_commit":  "3282e41a3fd23f63304c313905b8e69d5d8286b3",
+                                             "tree_sha256":  "d85da642f0cd4be94c4d25785872741e8db354d5aefa93839f3003d74bcfabad"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "e6083558-0190-4965-970e-50566fdf4c48",
+                        "lineage":  "kimi :: kimi-code/k3.1-pro [kimi]",
+                        "provider":  "kimi",
+                        "model":  "kimi-code/k3.1-pro",
+                        "engine":  "kimi",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T02:33:55+01:00",
+                        "useful":  "yes",
+                        "note":  "Kimi: found the reparse point under mimo-home/data (blocker) and the export recovery taking a previous turn\u0027s reply; both confirmed by the second reviewer.",
+                        "when":  "2026-12-09T02:56:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796781412
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "ba55640a-7413-45c8-a0e5-66f30ae5bb2e",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-09T02:33:54+01:00",
+                        "useful":  "yes",
+                        "note":  "Grok: same two holes with exact lines, plus mimo --version outside the home lock and a 402 wording the classifier would miss; checked the billing guard and the child rule (F08-1/F08-2 closed).",
+                        "when":  "2026-12-09T02:56:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796781412
+                    }
+                ]
+}

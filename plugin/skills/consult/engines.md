@@ -134,15 +134,21 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   outcome then comes from `mimo export <session>`. Files `handoffs/<NN>-mimo-<slug>.*`.
   **Write isolation:** every turn runs in a throwaway git worktree under a deny-by-default
   `MIMOCODE_PERMISSION` (read, glob, grep only - the write/edit/bash/web/task/skill/MCP tools are
-  not even offered) and 16 `MIMOCODE_*` isolation switches (no project config, plugins, skills,
-  Claude Code imports, checkpoints, provider env keys, git or cron). The login route shares exactly
+  not even offered, and are denied by name too) and 16 `MIMOCODE_*` isolation switches (no project
+  config, plugins, skills, Claude Code imports, checkpoints, provider env keys, git or cron);
+  `HOME` and mimo's managed-config folder point into c3's private home, so the CLI's
+  `~/.mimocode` and `%ProgramData%\opencode` layers (read regardless of `MIMOCODE_HOME`, measured
+  to widen the permission) never load. The login route shares exactly
   one file of the user's home - the sign-in `auth.json`, reached through a file link in c3's private
   mimo home (`<codex home>/c3/mimo-home`) that exists only while a mimo process runs under the home
   lock (removed on every exit; a crashed run's leftover goes at the next start or sign-in check;
   `export`/`session list` run without it); its content is never read, and nothing else of the
-  user's home loads. When the link cannot be made (a hard link is same-volume only) the turn runs in
-  the user's own mimo home with the same permission and switches, and says so in one `WARNING:` line
-  and the reply header (that home's global config is read; the session lands in its list). Two mimo processes on one home collide on its SQLite database, so mimo members are one
+  user's home loads. When the link cannot be made (a hard link joins two names on ONE volume) the
+  login turn is refused before anything starts - move the codex home to the sign-in's volume, or
+  use `"auth": "endpoint"`; c3 never runs a mimo turn in the user's own mimo home (its global
+  config could widen the child - measured). A sign-in naming a remote configuration (`mimo
+  providers login <url>`) and a link or junction at c3's `mimo-home/data` stop the turn too. Two
+  mimo processes on one home collide on its SQLite database, so mimo members are one
   scheduling group and a turn holds the home's lock. Enforces the zero-tool review guard plus
   `read-insist`. Reviewer use only (no `c3 work`).
 - **`http`** — an OpenAI-compatible `chat/completions` request built from a reviewer pack; no
