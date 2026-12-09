@@ -2211,7 +2211,6 @@ pub fn export_replaces_stream(stream: &MimoEvents, export: &MimoEvents) -> bool 
 /// the newest such one.
 pub fn session_by_title(raw: &str, title: &str, started_ms: i64, cwd: &Path) -> Option<String> {
     let v: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
-    let want_dir = normalize_dir(&cwd.to_string_lossy());
     v.as_array()?
         .iter()
         .filter(|s| s.get("title").and_then(|x| x.as_str()) == Some(title))
@@ -2222,13 +2221,23 @@ pub fn session_by_title(raw: &str, title: &str, started_ms: i64, cwd: &Path) -> 
         .filter(|s| {
             s.get("directory")
                 .and_then(|x| x.as_str())
-                .map(|d| normalize_dir(d) == want_dir)
+                .map(|d| same_dir(d, cwd))
                 .unwrap_or(true)
         })
         .max_by_key(|s| s.get("created").and_then(|x| x.as_i64()).unwrap_or(0))
         .and_then(|s| s.get("id").and_then(|x| x.as_str()))
         .filter(|id| is_mimo_session(id))
         .map(str::to_string)
+}
+
+/// Whether the directory a session row names is `cwd`: by their canonical forms when both resolve
+/// (a Windows short `8.3` name and its long form are one place - a CI runner's TEMP, a profile
+/// folder with a long name - and the CLI may report either), else lexically ([`normalize_dir`]).
+fn same_dir(row_dir: &str, cwd: &Path) -> bool {
+    if let (Ok(a), Ok(b)) = (std::fs::canonicalize(row_dir), std::fs::canonicalize(cwd)) {
+        return a == b;
+    }
+    normalize_dir(row_dir) == normalize_dir(&cwd.to_string_lossy())
 }
 
 fn normalize_dir(d: &str) -> String {
@@ -2998,6 +3007,28 @@ mod tests {
         }
         assert!(session_by_title(list, "c3-other", 0, &cwd).is_none());
         assert!(session_by_title(list, "c3-abc", 1796743999999, &cwd).is_none());
+        // (0.2.17, the branch's first Windows CI run) the CLI may name the working folder by
+        // another spelling of the same place (a runner's TEMP is an 8.3 short path): two existing
+        // spellings of one folder match, another existing folder does not
+        let root =
+            std::env::temp_dir().join(format!("c3-mimo-dir-{}-{}", std::process::id(), now_ms()));
+        let (wt, other) = (root.join("wt"), root.join("other"));
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let row = |dir: &Path| {
+            serde_json::json!([{
+                "id": "ses_ffe5da9c7195dffesulVe5cBeZ", "title": "c3-abc", "created": 5,
+                "directory": dir.to_string_lossy(),
+            }])
+            .to_string()
+        };
+        let respelled = other.join("..").join("wt");
+        assert_eq!(
+            session_by_title(&row(&respelled), "c3-abc", 0, &wt).as_deref(),
+            Some("ses_ffe5da9c7195dffesulVe5cBeZ")
+        );
+        assert!(session_by_title(&row(&other), "c3-abc", 0, &wt).is_none());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
