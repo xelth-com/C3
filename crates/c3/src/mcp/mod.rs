@@ -892,7 +892,17 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
         }
         "c3_work" => {
             const ACTIONS: &[&str] = &[
-                "run", "status", "wait", "apply", "revert", "discard", "resume", "kick",
+                "run",
+                "status",
+                "wait",
+                "apply",
+                "revert",
+                "discard",
+                "resume",
+                "kick",
+                "board_read",
+                "board_post",
+                "board_resolve",
             ];
             let action = opt_str(args, "action").unwrap_or_else(|| "run".into());
             validate_enum(&action, ACTIONS, "action")?;
@@ -990,6 +1000,69 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                     if let Some(id) = opt_str(args, "id") {
                         v.push("--id".into());
                         v.push(id);
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "board_read" => {
+                    v.push("--board-read".into());
+                    if args.get("json").and_then(Value::as_bool).unwrap_or(true) {
+                        v.push("--json".into());
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "board_post" => {
+                    v.push("--board-post".into());
+                    v.push("--board-summary".into());
+                    v.push(req_str(args, "board_summary")?);
+                    if let Some(kind) = opt_str(args, "board_kind") {
+                        validate_enum(&kind, crate::work::board::BOARD_KINDS, "board_kind")?;
+                        v.push("--board-kind".into());
+                        v.push(kind);
+                    }
+                    if let Some(to) = opt_str(args, "board_to") {
+                        v.push("--board-to".into());
+                        v.push(to);
+                    }
+                    if let Some(author) = opt_str(args, "board_author") {
+                        v.push("--board-author".into());
+                        v.push(author);
+                    }
+                    for ptr in opt_arr(args, "board_pointer") {
+                        reject_escape(&ptr)?;
+                        v.push("--board-pointer".into());
+                        v.push(ptr);
+                    }
+                    if let Some(rt) = opt_str(args, "board_reply_to") {
+                        v.push("--board-reply-to".into());
+                        v.push(rt);
+                    }
+                    if let Some(mr) = opt_i64(args, "board_max_rounds") {
+                        validate_range(
+                            mr,
+                            1,
+                            crate::work::board::HARD_MAX_ROUNDS as i64,
+                            "board_max_rounds",
+                        )?;
+                        v.push("--board-max-rounds".into());
+                        v.push(mr.to_string());
+                    }
+                    if args.get("json").and_then(Value::as_bool).unwrap_or(true) {
+                        v.push("--json".into());
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "board_resolve" => {
+                    v.push("--board-resolve".into());
+                    v.push(req_str(args, "id")?);
+                    if let Some(author) = opt_str(args, "board_author") {
+                        v.push("--board-author".into());
+                        v.push(author);
+                    }
+                    if args.get("json").and_then(Value::as_bool).unwrap_or(true) {
+                        v.push("--json".into());
                     }
                     push_collab(&mut v, args)?;
                     Ok((v, DEFAULT_TIMEOUT))
@@ -1582,9 +1655,9 @@ fn tool_defs() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | resume | kick (default run)." },
+                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | resume | kick | board_read | board_post | board_resolve (default run)." },
                     "task": { "type": "string", "description": "Task slug grouping the work runs." },
-                    "id": { "type": "string", "description": "Run id or prefix (for status/wait/apply/revert/discard/resume/kick)." },
+                    "id": { "type": "string", "description": "Run id or prefix (or board message id B001 for board_resolve)." },
                     "brief": { "type": "string", "description": "Repo-relative brief file for action=run." },
                     "provider": { "type": "string", "description": "Roster worker provider label for action=run." },
                     "model": { "type": "string", "description": "Optional model override." },
@@ -1601,6 +1674,13 @@ fn tool_defs() -> Value {
                     "check": { "type": "string", "description": "Verification command (`--check`) run before and after the worker." },
                     "max_self_fix": { "type": "integer", "description": "Bounded self-fix retries on check failure (0..=3)." },
                     "task_kind": { "type": "string", "description": "Optional passive Arena task kind tag." },
+                    "board_kind": { "type": "string", "description": "For board_post: interface | note | question | answer | blocker | handoff." },
+                    "board_to": { "type": "string", "description": "Target recipient for board_post (default all)." },
+                    "board_author": { "type": "string", "description": "Author label for board_post / board_resolve." },
+                    "board_summary": { "type": "string", "description": "Short redacted summary (<=280 chars) for board_post." },
+                    "board_pointer": { "type": "array", "items": { "type": "string" }, "description": "Repo-relative file/line pointers for board_post." },
+                    "board_reply_to": { "type": "string", "description": "Optional parent board id for board_post." },
+                    "board_max_rounds": { "type": "integer", "description": "Optional round cap (1..=12) for board_post." },
                     "detach": { "type": "boolean", "description": "Start action=run in the background (`--detach`)." },
                     "wait_timeout_sec": { "type": "integer", "description": "Wait timeout in seconds for action=wait." },
                     "discard_reason": { "type": "string", "description": "Required when action=discard: operator | superseded | bad_code | tampered | check_failed | out_of_scope." },

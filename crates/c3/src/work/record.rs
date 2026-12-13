@@ -513,6 +513,23 @@ pub fn other_live_run(work_root: &Path, exclude: &Path) -> Result<Option<String>
     Ok(None)
 }
 
+/// Every live run (`running` or `waiting_quota`) in `work_root`, optionally excluding `exclude`.
+/// Fails closed (`Err`) when any candidate record cannot be inspected.
+pub fn other_live_runs(work_root: &Path, exclude: Option<&Path>) -> Result<Vec<RunRecord>, String> {
+    let mut out = Vec::new();
+    for (_, dir) in run_dirs(work_root)? {
+        if exclude == Some(dir.as_path()) {
+            continue;
+        }
+        if let Some(r) = read_record(&dir)? {
+            if is_pending(&r.status) && is_live(&r) {
+                out.push(r);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// (0.2.4, F89-1/F89-2) This c3 process's own pid and start time: the owner written into a
 /// record when it is claimed `running` before the child is spawned.
 pub fn self_owner() -> (i64, String) {

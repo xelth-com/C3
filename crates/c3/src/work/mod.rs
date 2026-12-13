@@ -13,6 +13,7 @@
 //! exact same route), and the run itself through the shared
 //! [`crate::engines::subprocess::run_turn`].
 
+pub mod board;
 pub mod detach;
 pub mod engines;
 pub mod isolate;
@@ -142,6 +143,16 @@ pub struct Options {
     pub json: bool,
     /// Passive task category hint recorded in Arena metrics (`--task-kind`).
     pub task_kind: String,
+    pub board_read: bool,
+    pub board_post: bool,
+    pub board_resolve: String,
+    pub board_kind: String,
+    pub board_to: String,
+    pub board_author: String,
+    pub board_summary: String,
+    pub board_pointer: Vec<String>,
+    pub board_reply_to: String,
+    pub board_max_rounds: Option<usize>,
 }
 
 /// A work run with every guard passed: the resolved paths, the roster entry, the built
@@ -410,6 +421,12 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
     if !o.prompt.trim().is_empty() {
         prompt.push_str("\n\n");
         prompt.push_str(&o.prompt);
+    }
+    if let Ok(b) = board::read_board(&collab_root, o.task.trim()) {
+        if let Some(block) = board::render_untrusted_board_block(&b) {
+            prompt.push_str("\n\n");
+            prompt.push_str(&block);
+        }
     }
     if prompt.len() as u64 > MAX_PROMPT_BYTES {
         return Err(format!(
@@ -1215,9 +1232,17 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         let snap_after =
             crate::engines::tree_check::snapshot(&pre.repo_root, Some(&pre.collab_root));
         let cmp = crate::engines::tree_check::compare(snap_before, &snap_after);
-        if cmp.changed {
+        let kept = isolate::filter_sibling_applied_paths(
+            &pre.work_root,
+            &pre.repo_root,
+            &rec.id,
+            &rec.started,
+            &rec.scope,
+            cmp.paths,
+        );
+        if !kept.is_empty() {
             rec.tampered = true;
-            rec.tampered_paths = cmp.paths;
+            rec.tampered_paths = kept;
         }
     }
     rec.session_id = session_id.clone();
@@ -1259,6 +1284,17 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         );
     }
     if rec.status != "quota" {
+        if let Ok(report) = std::fs::read_to_string(rec_dir.join("report.md")) {
+            let _ = board::harvest_worker_directives(
+                &pre.repo_root,
+                &pre.collab_root,
+                &rec.task,
+                &rec.id,
+                &rec.provider,
+                &rec.engine,
+                &report,
+            );
+        }
         populate_arena_record(
             &mut rec,
             rec_dir,
@@ -1391,13 +1427,41 @@ fn eff_window_rec(o: &Options, rec: &RunRecord, entry_window: i64) -> i64 {
 /// admission lock: refuse if any other run is live or the inspection fails; the record must still
 /// be the `running` placeholder this process owns. Writes pid + start + attempt 0 durably before
 /// the caller spawns.
+fn check_parallel_admission(
+    work_root: &Path,
+    exclude: Option<&Path>,
+    isolated: bool,
+    scope: &[String],
+) -> Result<Option<String>, String> {
+    let live = record::other_live_runs(work_root, exclude)?;
+    if live.is_empty() {
+        return Ok(None);
+    }
+    if !isolated || scope.is_empty() {
+        return Ok(Some(live[0].id.clone()));
+    }
+    for other in live {
+        if !other.isolated
+            || other.scope.is_empty()
+            || !isolate::scopes_disjoint(scope, &other.scope)
+        {
+            return Ok(Some(other.id));
+        }
+    }
+    Ok(None)
+}
+
 fn claim_start(work_root: &Path, rec_dir: &Path) -> Result<RunRecord, String> {
     let _lock = record::admission_lock(work_root)?;
-    if let Some(other) = record::other_live_run(work_root, rec_dir)? {
-        return Err(format!("task already has a live work run ({other})"));
-    }
     let mut rec = read_record(rec_dir)?
         .ok_or_else(|| "the work record vanished before it could be claimed".to_string())?;
+    if let Some(other) =
+        check_parallel_admission(work_root, Some(rec_dir), rec.isolated, &rec.scope)?
+    {
+        return Err(format!(
+            "task already has a live work run ({other}); parallel runs require --isolate with provably disjoint --scope"
+        ));
+    }
     if rec.status != "running" {
         return Err(format!(
             "work run {} is in state {}, not the fresh placeholder; refusing to launch",
@@ -1435,11 +1499,15 @@ fn claim_resume(
     expected_resumes: i64,
 ) -> Result<(RunRecord, i64), String> {
     let _lock = record::admission_lock(work_root)?;
-    if let Some(other) = record::other_live_run(work_root, rec_dir)? {
-        return Err(format!("task already has a live work run ({other})"));
-    }
     let mut rec = read_record(rec_dir)?
         .ok_or_else(|| "the work record vanished before it could be claimed".to_string())?;
+    if let Some(other) =
+        check_parallel_admission(work_root, Some(rec_dir), rec.isolated, &rec.scope)?
+    {
+        return Err(format!(
+            "task already has a live work run ({other}); parallel runs require --isolate with provably disjoint --scope"
+        ));
+    }
     // Resumable states: `quota`/`timeout` for a foreground --resume, and `waiting_quota` for the
     // detached alarm (which parked the record before it resumes in-process). A terminal state
     // (done/died/exhausted) means a concurrent resume/completion won: refuse the stale claim.
@@ -1706,12 +1774,28 @@ pub fn run(mut o: Options) -> i32 {
     if o.task.trim().is_empty() {
         return refuse("--task is required (see c3 work --help).");
     }
-    let tx_modes = [o.apply, o.revert, o.discard, o.resume, o.kick]
-        .iter()
-        .filter(|&&b| b)
-        .count();
+    let board_resolve_set = !o.board_resolve.trim().is_empty();
+    let tx_modes = [
+        o.apply,
+        o.revert,
+        o.discard,
+        o.resume,
+        o.kick,
+        o.board_read,
+        o.board_post,
+        board_resolve_set,
+    ]
+    .iter()
+    .filter(|&&b| b)
+    .count();
     if tx_modes > 1 {
-        return refuse("--apply, --revert, --discard, --resume, and --kick cannot be combined.");
+        return refuse("--apply, --revert, --discard, --resume, --kick, and --board-* modes cannot be combined.");
+    }
+    if o.board_read || o.board_post || board_resolve_set {
+        if o.isolate || o.detach {
+            return refuse("--board-* cannot be combined with --isolate or --detach.");
+        }
+        return run_board_command(&o);
     }
     if o.apply || o.revert || o.discard {
         if o.isolate || o.detach {
@@ -1751,10 +1835,10 @@ pub fn run(mut o: Options) -> i32 {
         Ok(l) => l,
         Err(e) => return refuse(&e),
     };
-    match record::live_run(&pre.work_root) {
+    match check_parallel_admission(&pre.work_root, None, o.isolate, &pre.scope) {
         Ok(Some(id)) => {
             return refuse(&format!(
-                "task '{}' already has a live work run ({id}); c3 work --task {}{} --wait waits for it",
+                "task '{}' already has a live work run ({id}); parallel runs require --isolate with provably disjoint --scope; c3 work --task {}{} --wait waits for it",
                 o.task,
                 o.task,
                 if o.collab_dir != ".collab" {
@@ -2128,9 +2212,17 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
         let snap_after =
             crate::engines::tree_check::snapshot(&renv.repo_root, Some(&renv.collab_root));
         let cmp = crate::engines::tree_check::compare(snap_before, &snap_after);
-        if cmp.changed {
+        let kept = isolate::filter_sibling_applied_paths(
+            &work_root,
+            &renv.repo_root,
+            &nrec.id,
+            &nrec.started,
+            &nrec.scope,
+            cmp.paths,
+        );
+        if !kept.is_empty() {
             nrec.tampered = true;
-            for p in cmp.paths {
+            for p in kept {
                 if !nrec.tampered_paths.contains(&p) {
                     nrec.tampered_paths.push(p);
                 }
@@ -2159,6 +2251,19 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
         q.resumes = n;
     }
     write_record(rec_dir, &nrec)?;
+    if status != "quota" && status != "artifact_error" {
+        if let Ok(report) = std::fs::read_to_string(rec_dir.join("report.md")) {
+            let _ = board::harvest_worker_directives(
+                &renv.repo_root,
+                &renv.collab_root,
+                &nrec.task,
+                &nrec.id,
+                &nrec.provider,
+                &nrec.engine,
+                &report,
+            );
+        }
+    }
     print_run_line(&nrec);
     if !result.started {
         return Err(format!(
@@ -2481,6 +2586,108 @@ fn run_isolation_tx(o: &Options) -> i32 {
         }
         Err(why) => refuse(&why),
     }
+}
+
+fn run_board_command(o: &Options) -> i32 {
+    let (repo_root, collab_root, _task_dir) = match prepare_paths(o) {
+        Ok(p) => p,
+        Err(why) => return refuse(&why),
+    };
+    let task = o.task.trim();
+    if o.board_post {
+        let req = board::PostRequest {
+            author: if o.board_author.trim().is_empty() {
+                "coordinator".to_string()
+            } else {
+                o.board_author.trim().to_string()
+            },
+            provider: String::new(),
+            engine: String::new(),
+            to: o.board_to.clone(),
+            kind: o.board_kind.clone(),
+            summary: o.board_summary.clone(),
+            pointers: o.board_pointer.clone(),
+            reply_to: (!o.board_reply_to.trim().is_empty())
+                .then(|| o.board_reply_to.trim().to_string()),
+            max_rounds: o.board_max_rounds,
+        };
+        return match board::post_message(&repo_root, &collab_root, task, req) {
+            Ok(msg) => {
+                if o.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&msg).unwrap_or_else(|_| "{}".into())
+                    );
+                } else {
+                    println!(
+                        "{TOOL}: posted board {} ({} -> {}, by {}): {}",
+                        msg.id, msg.kind, msg.to, msg.author, msg.summary
+                    );
+                }
+                0
+            }
+            Err(why) => refuse(&why),
+        };
+    }
+    if !o.board_resolve.trim().is_empty() {
+        return match board::resolve_message(&collab_root, task, &o.board_resolve, &o.board_author) {
+            Ok(msg) => {
+                if o.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&msg).unwrap_or_else(|_| "{}".into())
+                    );
+                } else {
+                    println!("{TOOL}: resolved board {} ({})", msg.id, msg.summary);
+                }
+                0
+            }
+            Err(why) => refuse(&why),
+        };
+    }
+    let board = match board::read_board(&collab_root, task) {
+        Ok(b) => b,
+        Err(why) => return refuse(&why),
+    };
+    let d = board::digest(&board, 12);
+    if o.json {
+        let payload = serde_json::json!({
+            "task": board.task,
+            "version": board.version,
+            "max_rounds": board.max_rounds,
+            "digest": d,
+            "messages": board.messages,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".into())
+        );
+        return 0;
+    }
+    if board.messages.is_empty() {
+        println!(
+            "{TOOL}: board for task '{task}' is empty (0/{} rounds).",
+            board.max_rounds
+        );
+        return 0;
+    }
+    println!(
+        "{TOOL}: board for task '{}' ({}/{} rounds, open questions={}, blockers={}):",
+        board.task, d.rounds_used, d.max_rounds, d.open_questions, d.open_blockers
+    );
+    for m in &board.messages {
+        let state = if m.resolved { "resolved" } else { "open" };
+        let ptrs = if m.pointers.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", m.pointers.join(", "))
+        };
+        println!(
+            "  {} [{} -> {} | {} | {}]{}: {}",
+            m.id, m.kind, m.to, m.author, state, ptrs, m.summary
+        );
+    }
+    0
 }
 
 fn pick_run_matching(

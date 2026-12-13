@@ -363,6 +363,18 @@ mod child_gate_tests {
             ],
             Refused("c3 work"),
         ),
+        (&["work", "--task", "t", "--board-read"], Refused("c3 work")),
+        (
+            &[
+                "work",
+                "--task",
+                "t",
+                "--board-post",
+                "--board-summary",
+                "hi",
+            ],
+            Refused("c3 work"),
+        ),
         (
             &["finish", "--message", "m", "--status", "s"],
             Refused("c3 finish"),

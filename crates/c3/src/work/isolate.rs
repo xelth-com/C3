@@ -26,8 +26,8 @@ use crate::engines::worktree::{
 use crate::setup::branches::{clear_worker_keep, is_worker_worktree_name, set_worker_keep};
 
 use super::record::{
-    admission_lock, git_lines, hash_of, live_run, read_record, status_porcelain_z, store_blob,
-    write_record, RunRecord,
+    admission_lock, git_lines, hash_of, other_live_runs, read_record, status_porcelain_z,
+    store_blob, write_record, RunRecord,
 };
 
 /// Closed set of allowed reasons for `c3 work --discard --discard-reason <reason>`.
@@ -43,9 +43,145 @@ pub const DISCARD_REASONS: &[&str] = &[
 /// Directory inside a worker worktree where C3 stages prompt/brief files (`--prompt-file`).
 pub const PROMPT_STAGE_DIR: &str = ".c3-work-prompt";
 
+fn normalize_scope_pattern(raw: &str) -> String {
+    let mut s = raw.trim().replace('\\', "/");
+    while let Some(rest) = s.strip_prefix("./") {
+        s = rest.to_string();
+    }
+    s.trim_end_matches('/').to_string()
+}
+
+/// Extract the longest static directory/file prefix before any glob metacharacter on a path
+/// segment boundary. Empty means the pattern can match at the repository root (not provably
+/// disjoint from anything).
+fn static_scope_prefix(raw: &str) -> String {
+    let norm = normalize_scope_pattern(raw);
+    if norm.is_empty() {
+        return String::new();
+    }
+    let glob_idx = norm.find(['*', '?', '[', '{']);
+    match glob_idx {
+        None => norm,
+        Some(idx) => match norm[..idx].rfind('/') {
+            Some(slash) => norm[..slash].trim_end_matches('/').to_string(),
+            None => String::new(),
+        },
+    }
+}
+
+/// Return `true` iff every path matching any pattern in `a` is provably disjoint from every path
+/// matching any pattern in `b`. Conservative: returns `false` for empty scopes, root-level globs,
+/// partial-segment globs in the same directory, or nested/equal prefixes.
+pub fn scopes_disjoint(a: &[String], b: &[String]) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let prefixes_a: Vec<String> = a.iter().map(|s| static_scope_prefix(s)).collect();
+    let prefixes_b: Vec<String> = b.iter().map(|s| static_scope_prefix(s)).collect();
+    for sa in &prefixes_a {
+        if sa.is_empty() {
+            return false;
+        }
+        for sb in &prefixes_b {
+            if sb.is_empty() {
+                return false;
+            }
+            if sa == sb || sa.starts_with(&format!("{sb}/")) || sb.starts_with(&format!("{sa}/")) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn ensure_no_conflicting_live_runs_for_mutation(
+    work_root: &Path,
+    rec_dir: &Path,
+    rec_id: &str,
+    changed_paths: &[String],
+    op_name: &str,
+) -> Result<(), String> {
+    if !other_live_runs(work_root, Some(rec_dir))?
+        .into_iter()
+        .all(|other| {
+            other.isolated
+                && (changed_paths.is_empty() || scopes_disjoint(changed_paths, &other.scope))
+        })
+    {
+        return Err(format!(
+            "task has a live work run that overlaps or is non-isolated; cannot {op_name} {rec_id} yet"
+        ));
+    }
+    if other_live_runs(work_root, None)?
+        .iter()
+        .any(|r| r.id == rec_id)
+    {
+        return Err(format!(
+            "work run {rec_id} is still live; wait for it first"
+        ));
+    }
+    Ok(())
+}
+
 const BACKUP_DIR_NAME: &str = ".apply-backup";
 const PRE_BACKUP_SUBDIR: &str = "pre";
 const JOURNAL_FILE_NAME: &str = "journal.json";
+
+/// Filter out live-tree paths legitimately written by C3 `--apply` for a sibling isolated run of
+/// the same task while `self_id` was running, provided the path is disjoint from `self_scope` and
+/// its current live hash matches the sibling journal's `post_live_hash`.
+pub fn filter_sibling_applied_paths(
+    work_root: &Path,
+    repo_root: &Path,
+    self_id: &str,
+    self_started: &str,
+    self_scope: &[String],
+    paths: Vec<String>,
+) -> Vec<String> {
+    if paths.is_empty() || self_scope.is_empty() {
+        return paths;
+    }
+    let self_start_ts = chrono::DateTime::parse_from_rfc3339(self_started).ok();
+    let Ok(dirs) = super::record::run_dirs(work_root) else {
+        return paths;
+    };
+    let mut legitimate: BTreeSet<String> = BTreeSet::new();
+    for (_, dir) in dirs {
+        let Ok(Some(other)) = read_record(&dir) else {
+            continue;
+        };
+        if other.id == self_id || !other.isolated || other.apply_state != "applied" {
+            continue;
+        }
+        if let (Some(st), Ok(ap)) = (
+            self_start_ts,
+            chrono::DateTime::parse_from_rfc3339(&other.applied_at),
+        ) {
+            if ap < st {
+                continue;
+            }
+        }
+        let jpath = dir.join(BACKUP_DIR_NAME).join(JOURNAL_FILE_NAME);
+        let Ok(raw) = std::fs::read(&jpath) else {
+            continue;
+        };
+        let Ok(journal) = serde_json::from_slice::<ApplyJournal>(&raw) else {
+            continue;
+        };
+        for entry in journal.entries {
+            let p_slice = [entry.path.clone()];
+            if scopes_disjoint(&p_slice, self_scope)
+                && hash_of(repo_root, &entry.path) == entry.post_live_hash
+            {
+                legitimate.insert(entry.path);
+            }
+        }
+    }
+    paths
+        .into_iter()
+        .filter(|p| !legitimate.contains(p))
+        .collect()
+}
 
 /// Result of creating and overlaying a worker's isolated worktree.
 #[derive(Debug, Clone)]
@@ -448,13 +584,15 @@ pub fn apply_run(
     rec_dir: &Path,
 ) -> Result<RunRecord, String> {
     let _lock = admission_lock(work_root)?;
-    if let Some(live) = live_run(work_root)? {
-        return Err(format!(
-            "task has a live work run ({live}); wait for it first"
-        ));
-    }
     let mut rec =
         read_record(rec_dir)?.ok_or_else(|| format!("no work record in {}", rec_dir.display()))?;
+    ensure_no_conflicting_live_runs_for_mutation(
+        work_root,
+        rec_dir,
+        &rec.id,
+        &rec.files_changed,
+        "--apply",
+    )?;
     if !rec.isolated {
         return Err(format!(
             "work run {} was not started with --isolate",
@@ -647,11 +785,6 @@ pub fn revert_run(
     rec_dir: &Path,
 ) -> Result<RunRecord, String> {
     let _lock = admission_lock(work_root)?;
-    if let Some(live) = live_run(work_root)? {
-        return Err(format!(
-            "task has a live work run ({live}); wait for it first"
-        ));
-    }
     let mut rec =
         read_record(rec_dir)?.ok_or_else(|| format!("no work record in {}", rec_dir.display()))?;
     if !rec.isolated {
@@ -672,6 +805,10 @@ pub fn revert_run(
         .map_err(|e| format!("cannot read apply journal {} ({e})", journal_path.display()))?;
     let mut journal: ApplyJournal = serde_json::from_slice(&raw)
         .map_err(|e| format!("corrupt apply journal {}: {e}", journal_path.display()))?;
+    let changed: Vec<String> = journal.entries.iter().map(|e| e.path.clone()).collect();
+    ensure_no_conflicting_live_runs_for_mutation(
+        work_root, rec_dir, &rec.id, &changed, "--revert",
+    )?;
 
     let collab_rel = collab_rel_prefix(repo_root, collab_root);
     let live_root = Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
@@ -748,13 +885,17 @@ pub fn discard_run(
         ));
     }
     let _lock = admission_lock(work_root)?;
-    if let Some(live) = live_run(work_root)? {
-        return Err(format!(
-            "task has a live work run ({live}); wait for it first"
-        ));
-    }
     let mut rec =
         read_record(rec_dir)?.ok_or_else(|| format!("no work record in {}", rec_dir.display()))?;
+    if other_live_runs(work_root, None)?
+        .iter()
+        .any(|r| r.id == rec.id)
+    {
+        return Err(format!(
+            "work run {} is still live; wait for it first",
+            rec.id
+        ));
+    }
     if !rec.isolated {
         return Err(format!(
             "work run {} was not started with --isolate",
@@ -810,5 +951,20 @@ mod tests {
         let err = discard_run(&tmp, &tmp, &tmp, "bogus").unwrap_err();
         assert!(err.contains("invalid --discard-reason"), "{err}");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn scopes_disjoint_handles_siblings_prefix_traps_nested_and_globs() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(scopes_disjoint(&s(&["src/a/**"]), &s(&["src/b/**"])));
+        assert!(scopes_disjoint(&s(&["src/a/**"]), &s(&["src/ab/**"])));
+        assert!(scopes_disjoint(&s(&["src\\a\\**"]), &s(&["src/b/**"])));
+        assert!(scopes_disjoint(&s(&["src/a.rs"]), &s(&["src/b.rs"])));
+        assert!(!scopes_disjoint(&s(&["src/**"]), &s(&["src/a/**"])));
+        assert!(!scopes_disjoint(&s(&["src/a/x.rs"]), &s(&["src/a/**"])));
+        assert!(!scopes_disjoint(&s(&["*.rs"]), &s(&["src/a/**"])));
+        assert!(!scopes_disjoint(&s(&["src/a*.rs"]), &s(&["src/ab*.rs"])));
+        assert!(!scopes_disjoint(&[], &s(&["src/a/**"])));
+        assert!(!scopes_disjoint(&s(&["src/a/**"]), &[]));
     }
 }

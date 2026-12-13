@@ -923,3 +923,314 @@ fn seven_new_cli_engines_require_isolation_and_run_isolated() {
         );
     }
 }
+
+#[cfg(windows)]
+fn write_holding_codex_launcher(
+    dir: &Path,
+    name: &str,
+    rel_dir: &str,
+    rel_file: &str,
+    started_flag: &Path,
+    release_flag: &Path,
+) -> PathBuf {
+    let win_rel = format!("{rel_dir}\\{rel_file}");
+    let s = format!(
+        "@echo off\r\nmkdir {rel_dir} 2>nul\r\necho ok>{win_rel}\r\necho started>\"{}\"\r\n:waitloop\r\nif exist \"{}\" goto done\r\nping -n 2 127.0.0.1 >nul\r\ngoto waitloop\r\n:done\r\n@echo {{\"type\":\"thread.started\",\"thread_id\":\"th_hold\"}}\r\n@echo {{\"type\":\"item.completed\",\"item\":{{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"held ok\"}}}}\r\n@echo {{\"type\":\"turn.completed\",\"usage\":{{\"input_tokens\":5,\"output_tokens\":2}}}}\r\n@exit /b 0\r\n",
+        started_flag.display(),
+        release_flag.display(),
+    );
+    write_codex_script(dir, name, &s)
+}
+
+#[cfg(unix)]
+fn write_holding_codex_launcher(
+    dir: &Path,
+    name: &str,
+    rel_dir: &str,
+    rel_file: &str,
+    started_flag: &Path,
+    release_flag: &Path,
+) -> PathBuf {
+    let s = format!(
+        "#!/bin/sh\ncat >/dev/null\nmkdir -p \"{rel_dir}\"\necho ok > \"{rel_dir}/{rel_file}\"\ntouch \"{}\"\ni=0\nwhile [ ! -f \"{}\" ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i+1)); done\nprintf '%s\\n' '{{\"type\":\"thread.started\",\"thread_id\":\"th_hold\"}}'\nprintf '%s\\n' '{{\"type\":\"item.completed\",\"item\":{{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"held ok\"}}}}'\nprintf '%s\\n' '{{\"type\":\"turn.completed\",\"usage\":{{\"input_tokens\":5,\"output_tokens\":2}}}}'\nexit 0\n",
+        started_flag.display(),
+        release_flag.display(),
+    );
+    write_codex_script(dir, name, &s)
+}
+
+#[cfg(windows)]
+fn write_capture_board_codex_launcher(dir: &Path, name: &str, capture_file: &Path) -> PathBuf {
+    let p = capture_file.display().to_string().replace('\'', "''");
+    let s = format!(
+        "@echo off\r\npowershell -NoProfile -Command \"[System.IO.File]::WriteAllText('{p}', [Console]::In.ReadToEnd())\"\r\n@echo ok>board_out.txt\r\n@echo {{\"type\":\"thread.started\",\"thread_id\":\"th_brd\"}}\r\n@echo {{\"type\":\"item.completed\",\"item\":{{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"Done.\\nPOINTER: app.txt:1\\nBOARD_NOTE: Implemented Foo v2\\nINPUT_REQUIRED: Confirm Bar timeout?\"}}}}\r\n@echo {{\"type\":\"turn.completed\",\"usage\":{{\"input_tokens\":5,\"output_tokens\":2}}}}\r\n@exit /b 0\r\n"
+    );
+    write_codex_script(dir, name, &s)
+}
+
+#[cfg(unix)]
+fn write_capture_board_codex_launcher(dir: &Path, name: &str, capture_file: &Path) -> PathBuf {
+    let s = format!(
+        "#!/bin/sh\ncat > \"{}\"\necho ok > board_out.txt\nprintf '%s\\n' '{{\"type\":\"thread.started\",\"thread_id\":\"th_brd\"}}'\nprintf '%s\\n' '{{\"type\":\"item.completed\",\"item\":{{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"Done.\\nPOINTER: app.txt:1\\nBOARD_NOTE: Implemented Foo v2\\nINPUT_REQUIRED: Confirm Bar timeout?\"}}}}'\nprintf '%s\\n' '{{\"type\":\"turn.completed\",\"usage\":{{\"input_tokens\":5,\"output_tokens\":2}}}}'\nexit 0\n",
+        capture_file.display()
+    );
+    write_codex_script(dir, name, &s)
+}
+
+#[test]
+fn parallel_disjoint_scopes_admit_and_apply_while_overlapping_refuses() {
+    let e = IsoEnv::new("parallel-scope");
+    let bs = e.brief.to_string_lossy().to_string();
+    let started_flag = e.work.join("started.flag");
+    let release_flag = e.work.join("release.flag");
+
+    let hold_script = write_holding_codex_launcher(
+        &e.work,
+        "codex-hold",
+        "dir_a",
+        "a.txt",
+        &started_flag,
+        &release_flag,
+    );
+    let hs = hold_script.to_string_lossy().to_string();
+
+    let fast_script = write_codex_script(
+        &e.work,
+        "codex-b",
+        if cfg!(windows) {
+            "@echo off\r\nmkdir dir_b 2>nul\r\necho ok>dir_b\\b.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"th_b\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"b ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nmkdir -p dir_b\necho ok > dir_b/b.txt\nprintf '%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"th_b\"}'\nprintf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"b ok\"}}'\nprintf '%s\\n' '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let fs = fast_script.to_string_lossy().to_string();
+
+    let d1 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "par1",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--scope",
+            "dir_a/**",
+            "--detach",
+        ],
+        &[("CODEX_CONSULT_EXE", &hs)],
+    );
+    assert!(
+        d1.status.success(),
+        "detach 1 failed: {} {}",
+        String::from_utf8_lossy(&d1.stdout),
+        String::from_utf8_lossy(&d1.stderr)
+    );
+
+    let wait_start = std::time::Instant::now();
+    while !started_flag.exists() && wait_start.elapsed() < std::time::Duration::from_secs(15) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(started_flag.exists(), "detached worker 1 never started");
+
+    // 1) Launching without --scope refuses
+    let no_scope = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "par1",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[("CODEX_CONSULT_EXE", &fs)],
+    );
+    assert!(!no_scope.status.success());
+    assert!(
+        String::from_utf8_lossy(&no_scope.stderr).contains("already has a live work run"),
+        "{}",
+        String::from_utf8_lossy(&no_scope.stderr)
+    );
+
+    // 2) Overlapping --scope dir_a/sub/** refuses
+    let overlap = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "par1",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--scope",
+            "dir_a/sub/**",
+        ],
+        &[("CODEX_CONSULT_EXE", &fs)],
+    );
+    assert!(!overlap.status.success());
+    assert!(
+        String::from_utf8_lossy(&overlap.stderr).contains("already has a live work run"),
+        "{}",
+        String::from_utf8_lossy(&overlap.stderr)
+    );
+
+    // 3) Disjoint --scope dir_b/** succeeds concurrently while worker 1 is live
+    let w2 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "par1",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--scope",
+            "dir_b/**",
+        ],
+        &[("CODEX_CONSULT_EXE", &fs)],
+    );
+    assert!(
+        w2.status.success(),
+        "disjoint worker 2 failed: {} {}",
+        String::from_utf8_lossy(&w2.stdout),
+        String::from_utf8_lossy(&w2.stderr)
+    );
+
+    // Applying disjoint worker 2 while worker 1 is still live succeeds!
+    let app2 = e.run_c3(&["work", "--task", "par1", "--apply", "--id", "02-"], &[]);
+    assert!(
+        app2.status.success(),
+        "apply worker 2 while worker 1 live failed: {} {}",
+        String::from_utf8_lossy(&app2.stdout),
+        String::from_utf8_lossy(&app2.stderr)
+    );
+    assert!(e.repo.join("dir_b/b.txt").is_file());
+
+    // Release worker 1 and wait for completion, then apply worker 1
+    std::fs::write(&release_flag, "go\n").unwrap();
+    let w1_wait = e.run_c3(&["work", "--task", "par1", "--wait", "--id", "01-"], &[]);
+    assert!(
+        w1_wait.status.success(),
+        "wait 1 failed: {} {}",
+        String::from_utf8_lossy(&w1_wait.stdout),
+        String::from_utf8_lossy(&w1_wait.stderr)
+    );
+    let app1 = e.run_c3(&["work", "--task", "par1", "--apply", "--id", "01-"], &[]);
+    assert!(
+        app1.status.success(),
+        "apply 1 failed: {} {}",
+        String::from_utf8_lossy(&app1.stdout),
+        String::from_utf8_lossy(&app1.stderr)
+    );
+    assert!(e.repo.join("dir_a/a.txt").is_file());
+}
+
+#[test]
+fn cross_lab_board_post_inject_harvest_resolve_and_cap() {
+    let e = IsoEnv::new("board-flow");
+    let bs = e.brief.to_string_lossy().to_string();
+    let capture = e.work.join("captured_prompt.txt");
+    let script = write_capture_board_codex_launcher(&e.work, "codex-brd", &capture);
+    let ss = script.to_string_lossy().to_string();
+
+    // 1. Coordinator posts initial interface message (cap 3 rounds)
+    let post1 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "brd1",
+            "--board-post",
+            "--board-kind",
+            "interface",
+            "--board-summary",
+            "Use Foo v2",
+            "--board-pointer",
+            "app.txt:1",
+            "--board-max-rounds",
+            "3",
+            "--json",
+        ],
+        &[],
+    );
+    assert!(
+        post1.status.success(),
+        "{}",
+        String::from_utf8_lossy(&post1.stderr)
+    );
+
+    // 2. Worker runs, receives <UNTRUSTED_BOARD_CONTEXT>, and emits POINTER + BOARD_NOTE + INPUT_REQUIRED
+    let w = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "brd1",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[("CODEX_CONSULT_EXE", &ss)],
+    );
+    assert!(
+        w.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&w.stdout),
+        String::from_utf8_lossy(&w.stderr)
+    );
+    let sent_prompt = std::fs::read_to_string(&capture).unwrap();
+    assert!(
+        sent_prompt.contains("<UNTRUSTED_BOARD_CONTEXT>"),
+        "{sent_prompt}"
+    );
+    assert!(sent_prompt.contains("Use Foo v2"), "{sent_prompt}");
+
+    // 3. --status --json includes board digest with 3 messages and 1 open question
+    let st = e.run_c3(&["work", "--task", "brd1", "--status", "--json"], &[]);
+    assert!(st.status.success());
+    let j: Value = serde_json::from_slice(&st.stdout).unwrap();
+    assert_eq!(j["board"]["total"], 3, "{j}");
+    assert_eq!(j["board"]["open_questions"], 1, "{j}");
+    assert_eq!(j["board"]["rounds_used"], 3, "{j}");
+
+    // 4. Round cap blocks 4th post
+    let over = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "brd1",
+            "--board-post",
+            "--board-summary",
+            "Fourth post hits cap",
+        ],
+        &[],
+    );
+    assert!(!over.status.success());
+    assert!(
+        String::from_utf8_lossy(&over.stderr).contains("round cap"),
+        "{}",
+        String::from_utf8_lossy(&over.stderr)
+    );
+
+    // 5. --board-resolve clears open question count
+    let res = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "brd1",
+            "--board-resolve",
+            "B003",
+            "--json",
+        ],
+        &[],
+    );
+    assert!(res.status.success());
+    let st2 = e.run_c3(&["work", "--task", "brd1", "--status", "--json"], &[]);
+    let j2: Value = serde_json::from_slice(&st2.stdout).unwrap();
+    assert_eq!(j2["board"]["open_questions"], 0, "{j2}");
+}

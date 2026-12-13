@@ -476,16 +476,35 @@ pub fn query(o: &Options) -> i32 {
         }
     }
     if o.json {
-        print_status_json(o, &work_root, &runs);
+        print_status_json(o, &collab_root_for_board(&task_dir), &work_root, &runs);
         return exit_of(&runs);
     }
+    let board_digest = read_board_digest(&task_dir);
     if runs.is_empty() {
         println!(
             "{TOOL}: no work run in task '{}' ({}).",
             o.task,
             work_root.display()
         );
+        if board_digest.total > 0 {
+            println!(
+                "  board: {}/{} rounds (open questions={}, blockers={})",
+                board_digest.rounds_used,
+                board_digest.max_rounds,
+                board_digest.open_questions,
+                board_digest.open_blockers
+            );
+        }
         return 0;
+    }
+    if board_digest.total > 0 {
+        println!(
+            "board: {}/{} rounds (open questions={}, blockers={})",
+            board_digest.rounds_used,
+            board_digest.max_rounds,
+            board_digest.open_questions,
+            board_digest.open_blockers
+        );
     }
     let mut first = true;
     for r in &runs {
@@ -619,7 +638,22 @@ fn read_report_preview(rec_dir: &Path) -> String {
     }
 }
 
-fn print_status_json(o: &Options, work_root: &Path, runs: &[WorkRun]) {
+fn collab_root_for_board(task_dir: &Path) -> std::path::PathBuf {
+    task_dir.parent().unwrap_or(task_dir).to_path_buf()
+}
+
+fn read_board_digest(task_dir: &Path) -> super::board::BoardDigest {
+    let collab_root = collab_root_for_board(task_dir);
+    let task = task_dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    match super::board::read_board(&collab_root, task) {
+        Ok(b) => super::board::digest(&b, 5),
+        Err(_) => super::board::BoardDigest::default(),
+    }
+}
+
+fn print_status_json(o: &Options, _collab_root: &Path, work_root: &Path, runs: &[WorkRun]) {
+    let task_dir = work_root.parent().unwrap_or(work_root);
+    let board = read_board_digest(task_dir);
     let entries: Vec<serde_json::Value> = runs
         .iter()
         .map(|r| {
@@ -655,6 +689,7 @@ fn print_status_json(o: &Options, work_root: &Path, runs: &[WorkRun]) {
         .collect();
     let payload = serde_json::json!({
         "task": o.task,
+        "board": board,
         "runs": entries,
     });
     println!(

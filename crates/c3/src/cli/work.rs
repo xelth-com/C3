@@ -115,6 +115,36 @@ pub struct WorkArgs {
     /// Passive task category hint recorded in Arena telemetry (e.g. bugfix, feature, refactor, test, docs).
     #[arg(long, default_value = "")]
     pub task_kind: String,
+    /// Read the task's cross-lab pointer-only collaboration board.
+    #[arg(long)]
+    pub board_read: bool,
+    /// Post a pointer-only message to the task's cross-lab collaboration board.
+    #[arg(long)]
+    pub board_post: bool,
+    /// Mark a board message id (e.g. B001) resolved.
+    #[arg(long, default_value = "")]
+    pub board_resolve: String,
+    /// Board message kind (interface | note | question | answer | blocker | handoff).
+    #[arg(long, default_value = "note")]
+    pub board_kind: String,
+    /// Target recipient label for --board-post (default "all").
+    #[arg(long, default_value = "all")]
+    pub board_to: String,
+    /// Author label for --board-post / --board-resolve (default "coordinator").
+    #[arg(long, default_value = "coordinator")]
+    pub board_author: String,
+    /// Short redacted summary (<= 280 chars) for --board-post.
+    #[arg(long, default_value = "")]
+    pub board_summary: String,
+    /// Repo-relative file/line pointer for --board-post (repeatable).
+    #[arg(long = "board-pointer", value_name = "PATH")]
+    pub board_pointer: Vec<String>,
+    /// Optional parent board message id (e.g. B001) when posting an answer/reply.
+    #[arg(long, default_value = "")]
+    pub board_reply_to: String,
+    /// Override the task board round cap (1..=12; default 6) when posting.
+    #[arg(long)]
+    pub board_max_rounds: Option<usize>,
     /// INTERNAL: the background process of --detach; never pass it yourself.
     #[arg(long, default_value = "", hide = true)]
     pub detach_id: String,
@@ -131,6 +161,9 @@ impl WorkArgs {
             && !self.discard
             && self.resume.is_none()
             && !self.kick
+            && !self.board_read
+            && !self.board_post
+            && self.board_resolve.trim().is_empty()
         {
             super::ChildGate::LocalRead
         } else {
@@ -189,5 +222,15 @@ pub fn run(args: WorkArgs) -> i32 {
         max_self_fix: args.max_self_fix,
         json: args.json,
         task_kind: args.task_kind,
+        board_read: args.board_read,
+        board_post: args.board_post,
+        board_resolve: args.board_resolve,
+        board_kind: args.board_kind,
+        board_to: args.board_to,
+        board_author: args.board_author,
+        board_summary: args.board_summary,
+        board_pointer: args.board_pointer,
+        board_reply_to: args.board_reply_to,
+        board_max_rounds: args.board_max_rounds,
     })
 }
