@@ -224,7 +224,7 @@ pub fn coordinator_lab(c: &c3_core::ledger::Coordinator) -> String {
 /// nothing known - the lab of the detected host ([`host_lab`]). `""` when none is known (the rule
 /// is then off).
 pub fn coordinator_lab_in(c: &c3_core::ledger::Coordinator, entries: &[RosterEntry]) -> String {
-    if c.source == "explicit" {
+    if c.named() {
         if let Some(lab) = c.model.as_deref().map(model_lab).filter(|l| !l.is_empty()) {
             return lab;
         }
@@ -1890,6 +1890,19 @@ mod tests {
         assert_eq!(
             coordinator_lab_in(&coord("inferred", Some("zai"), None, "grok"), &entries),
             "xai"
+        );
+        // a host-model record resolves by its named model/provider
+        assert_eq!(
+            coordinator_lab_in(
+                &coord(
+                    c3_core::host::HOST_MODEL_SOURCE,
+                    Some("anthropic-agy"),
+                    Some("claude-opus-5-5-high"),
+                    "antigravity"
+                ),
+                &entries
+            ),
+            "anthropic"
         );
         // the skip line names the lab found through the roster
         let mut ms = vec![

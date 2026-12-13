@@ -109,13 +109,49 @@ pub(crate) fn resolve_coordinator(
     let defaults = c3_core::host::codex_config_defaults(&providers::read_codex_config(
         &providers::get_codex_config_path(),
     ));
-    c3_core::host::resolve_coordinator_identity(
-        &value,
-        roster,
-        &defaults,
-        c3_core::host::coordinator_host(),
-    )
-    .map_err(|refusal| (refusal, 1))
+    let host = c3_core::host::coordinator_host();
+    if value.trim().is_empty()
+        && host == "antigravity"
+        && !c3_core::spelling::plugin()
+        && !std::env::var("C3_HOST_MODEL")
+            .unwrap_or_default()
+            .trim()
+            .eq_ignore_ascii_case("off")
+    {
+        if let Some(transcript_model) = c3_core::host::antigravity_agent_model() {
+            let (provider, model) = match roster.and_then(|entries| {
+                let mut hits = entries.iter().filter(|e| {
+                    !e.inactive
+                        && e.engine.eq_ignore_ascii_case("agy")
+                        && e.model.eq_ignore_ascii_case(&transcript_model)
+                });
+                let first = hits.next()?;
+                hits.next().is_none().then_some(first)
+            }) {
+                Some(entry) => (entry.provider.clone(), entry.model.clone()),
+                None => {
+                    let lab = crate::panel::plan::model_lab(&transcript_model);
+                    let prov = if lab.is_empty() {
+                        "antigravity".to_string()
+                    } else {
+                        lab
+                    };
+                    (prov, transcript_model)
+                }
+            };
+            if let Ok(m) = c3_core::host::resolve_coordinator_match(
+                &format!("{provider} :: {model} [agy]"),
+                roster,
+                &defaults,
+            ) {
+                let mut c = c3_core::host::build_coordinator(host, Some(&m));
+                c.source = c3_core::host::HOST_MODEL_SOURCE.to_string();
+                return Ok(c);
+            }
+        }
+    }
+    c3_core::host::resolve_coordinator_identity(&value, roster, &defaults, host)
+        .map_err(|refusal| (refusal, 1))
 }
 
 /// (wave 28b, D15) The `-c` items a codex reviewer with a roster `context_tokens` n gets on every

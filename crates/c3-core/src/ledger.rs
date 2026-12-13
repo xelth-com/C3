@@ -127,7 +127,7 @@ pub struct LedgerEntry {
     #[serde(default)]
     pub lineage: String,
     /// (wave 27) The coordinator that started this run: `{provider, model, engine, host, source}`,
-    /// sits between `lineage` and `preflight`. `source` is `explicit | inferred | none`; `host` is
+    /// sits between `lineage` and `preflight`. `source` is `explicit | host-model | inferred | none`; `host` is
     /// `codex | zcode | claude-code | unknown`. Tri-state so byte-identity survives a pre-wave-27
     /// store: **absent** (`None`) is skipped on rewrite; a fresh entry always writes the object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -451,7 +451,7 @@ pub struct Reviewer {
 /// `{provider, model, engine, host, host_by, source, in_roster, unresolved}`
 /// (`Resolve-CoordinatorIdentity`) and MUST NOT change. `provider`/`model`/`engine` are `null`
 /// when the host was only inferred (no `CODEX_CONSULT_COORDINATOR` value); `host` is
-/// `codex | zcode | claude-code | unknown`; `source` is `explicit | inferred | none`.
+/// `codex | zcode | claude-code | unknown`; `source` is `explicit | host-model | inferred | none`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Coordinator {
     #[serde(default)]
@@ -480,6 +480,14 @@ pub struct Coordinator {
     pub unresolved: Option<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl Coordinator {
+    /// Whether this coordinator record carries a named model/provider identity
+    /// (`explicit` via `CODEX_CONSULT_COORDINATOR`, or `host-model` read from the host).
+    pub fn named(&self) -> bool {
+        self.source == "explicit" || self.source == crate::host::HOST_MODEL_SOURCE
+    }
 }
 
 /// `entry.mode_fallback` (wave 26): a downgraded fork/resume, `{from, to, reason}`.

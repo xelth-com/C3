@@ -209,6 +209,8 @@ Register the `plugin/` subdirectory of your C3 checkout in `~/.gemini/config/plu
 
 The plugin rule is `plugin/rules/AGENTS.md`: always on while the plugin is enabled. Its leading `---` block (`trigger: always_on` and a `paths:` that no file matches) is for Qwen Code, which scans the same folder (see the layout notes above). Antigravity reads only a leading `description` or `summary` from an `AGENTS.md` block and does not strip it, so the model sees those few lines above the rule. `agy plugin validate <C3 checkout>/plugin` counts `rules 1` with or without the block.
 
+When `CODEX_CONSULT_COORDINATOR` is unset under `antigravity`, C3 reads at most the last 1 MiB of `<ANTIGRAVITY_APP_DATA_DIR>/brain/<ANTIGRAVITY_CONVERSATION_ID>/.system_generated/logs/transcript.jsonl` read-only to learn the model of the latest `MODEL` turn, matches it to the roster's `agy` entry (or falls back to the model's lab), and records it with `source: "host-model"` so the coordinator-lab rule excludes that model's lab instead of defaulting to `google`. Set `C3_HOST_MODEL=off` to disable transcript reading, or set `CODEX_CONSULT_COORDINATOR` to override it explicitly. Limits: in Antigravity's plan/execute mode, the transcript reflects the latest turn's model rather than a single session-wide model, and a `c3 mcp` server started without `ANTIGRAVITY_CONVERSATION_ID` keeps the host default (`google`).
+
 ### Kimi Code
 
 At the Kimi Code prompt, install the `plugin/` directory and then reload or start a new session:

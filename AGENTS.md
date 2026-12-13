@@ -8,6 +8,7 @@ This repository is C3 (Rust): the reviewer bridge and coordinator toolkit. Proje
 - **Coordinator** (the operator's own session - Claude Code, Antigravity, Kimi Code, Codex CLI, Qwen Code, Muse, Z Code, Grok CLI, Mistral Vibe CLI, MiniMax Code): plan, delegate, verify, and finish through `c3 finish` (never a raw `git commit`); manifests are edited with `c3 manifest`.
 
 ## Always
+- State visibility: `.c3/` and the collaboration ledger root (`.collab/` today) never enter the index - the ledger belongs under `.c3/collab/`. The documents that travel with the repository live in `c3/` (see `docs/state-visibility.md`).
 - Build and test as in `.c3/DEPLOY_CHECKLIST.md` (fmt, clippy -D warnings, tests; never a full test run beside a release/LTO build).
 - No secrets in code, logs or reports: name a credential by its variable, never its value.
 - English in code, briefs and handoffs.

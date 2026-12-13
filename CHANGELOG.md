@@ -7,6 +7,12 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [0.2.20] - 2026-12-10
+
+### Fixed
+
+- **Antigravity coordinator model detection (`host-model`).** When `CODEX_CONSULT_COORDINATOR` is unset under host `antigravity`, C3 previously fell back to `host_lab("antigravity") = "google"`. An Antigravity session running a Claude or other non-Google model therefore had Gemini reviewers skipped as `coordinator's lab (google)` while its own `anthropic` / `anthropic-agy` entries remained eligible. C3 now reads at most the last 1 MiB of `<ANTIGRAVITY_APP_DATA_DIR>/brain/<ANTIGRAVITY_CONVERSATION_ID>/.system_generated/logs/transcript.jsonl` (read-only, traversal-checked, `C3_HOST_MODEL=off` to disable, disabled under `C3_PLUGIN_COMPAT=1`, `CODEX_CONSULT_COORDINATOR` always wins), matches the latest valid `MODEL` entry's `model` to the roster's active `agy` entry (or falls back to `model_lab`), and records `source: "host-model"` so the coordinator-lab rule and own-model warnings follow the model actually running.
+
 ## [0.2.19] - 2026-12-10
 
 ### Added
