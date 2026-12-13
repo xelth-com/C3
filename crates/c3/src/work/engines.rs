@@ -24,10 +24,18 @@ pub enum WorkerEngine {
     Claude,
     Codex,
     Muse,
+    Vibe,
+    Zcode,
+    Mcode,
+    Mimo,
+    Kimi,
+    Grok,
+    Agy,
 }
 
 /// The engines a worker entry may run on, for the refusal wording.
-pub const WORKER_ENGINE_LIST: &str = "claude, codex or muse";
+pub const WORKER_ENGINE_LIST: &str =
+    "claude, codex, muse, vibe, zcode, mcode, mimo, kimi, grok or agy";
 
 impl WorkerEngine {
     /// The engine of a roster entry's `engine` string, or `None` when it is not a worker engine.
@@ -36,6 +44,13 @@ impl WorkerEngine {
             "claude" => Some(WorkerEngine::Claude),
             "codex" => Some(WorkerEngine::Codex),
             "muse" => Some(WorkerEngine::Muse),
+            "vibe" => Some(WorkerEngine::Vibe),
+            "zcode" => Some(WorkerEngine::Zcode),
+            "mcode" => Some(WorkerEngine::Mcode),
+            "mimo" => Some(WorkerEngine::Mimo),
+            "kimi" => Some(WorkerEngine::Kimi),
+            "grok" => Some(WorkerEngine::Grok),
+            "agy" => Some(WorkerEngine::Agy),
             _ => None,
         }
     }
@@ -45,14 +60,44 @@ impl WorkerEngine {
             WorkerEngine::Claude => "claude",
             WorkerEngine::Codex => "codex",
             WorkerEngine::Muse => "muse",
+            WorkerEngine::Vibe => "vibe",
+            WorkerEngine::Zcode => "zcode",
+            WorkerEngine::Mcode => "mcode",
+            WorkerEngine::Mimo => "mimo",
+            WorkerEngine::Kimi => "kimi",
+            WorkerEngine::Grok => "grok",
+            WorkerEngine::Agy => "agy",
         }
     }
 
-    /// How the prompt reaches the child: claude/codex on stdin, muse through a `--prompt-file`.
+    /// Whether this engine lacks an enforced repository write sandbox and therefore requires
+    /// `--isolate` (or explicit `--unrestricted`) to run as a worker.
+    pub fn requires_isolation_or_unrestricted(&self) -> bool {
+        matches!(
+            self,
+            WorkerEngine::Vibe
+                | WorkerEngine::Zcode
+                | WorkerEngine::Mcode
+                | WorkerEngine::Mimo
+                | WorkerEngine::Kimi
+                | WorkerEngine::Grok
+                | WorkerEngine::Agy
+        )
+    }
+
+    /// How the prompt reaches the child.
     pub fn prompt_delivery(&self) -> PromptDelivery {
         match self {
-            WorkerEngine::Claude | WorkerEngine::Codex => PromptDelivery::Stdin,
-            WorkerEngine::Muse => PromptDelivery::PromptFile,
+            WorkerEngine::Claude
+            | WorkerEngine::Codex
+            | WorkerEngine::Mcode
+            | WorkerEngine::Mimo
+            | WorkerEngine::Agy => PromptDelivery::Stdin,
+            WorkerEngine::Muse
+            | WorkerEngine::Vibe
+            | WorkerEngine::Zcode
+            | WorkerEngine::Kimi
+            | WorkerEngine::Grok => PromptDelivery::PromptFile,
         }
     }
 }
@@ -148,11 +193,319 @@ pub fn muse_work_args(
     a
 }
 
-/// Turn a stored first-launch argv into its quota-resume argv for `engine`, given the run's child
-/// `session_id` (claude: the minted id; codex: the parsed thread; muse: the minted id) and the
-/// resume prompt file (muse only). Returns `None` when the record cannot be resumed (a codex run
-/// that never named a thread). The flags of the first launch are kept verbatim; only the session
-/// handoff changes.
+/// (vibe) `--prompt-file <f> --output streaming --approval-policy auto-approve --output-dir <dir>`
+/// plus model/thinking/max-turns on new turns, or `--resume <thread>` on resume.
+pub fn vibe_work_args(
+    model: &str,
+    effort: Option<&str>,
+    prompt_file: &str,
+    output_dir: &str,
+    max_turns: i64,
+    resume_thread: Option<&str>,
+) -> Vec<String> {
+    let mut a = vec![
+        "--prompt-file".to_string(),
+        prompt_file.to_string(),
+        "--output".to_string(),
+        "streaming".to_string(),
+        "--approval-policy".to_string(),
+        "auto-approve".to_string(),
+        "--output-dir".to_string(),
+        output_dir.to_string(),
+    ];
+    if let Some(t) = resume_thread.filter(|t| !t.trim().is_empty()) {
+        a.push("--resume".to_string());
+        a.push(t.to_string());
+    } else {
+        if !model.trim().is_empty() {
+            a.push("--model".to_string());
+            a.push(model.to_string());
+        }
+        if let Some(e) = effort.filter(|e| !e.trim().is_empty()) {
+            a.push("--thinking".to_string());
+            a.push(e.to_string());
+        }
+        if max_turns > 0 {
+            a.push("--max-turns".to_string());
+            a.push(max_turns.to_string());
+        }
+    }
+    a
+}
+
+/// (zcode) `--no-color --no-browser --output-format stream-json --cwd <dir> [--resume <t>] -p <pointer>`.
+pub fn zcode_work_args(
+    work_dir: &str,
+    prompt_file: &str,
+    resume_thread: Option<&str>,
+) -> Vec<String> {
+    let resume = resume_thread.is_some_and(|t| !t.trim().is_empty());
+    let pointer = c3_core::engine::kimi_pointer_prompt(prompt_file, resume);
+    let mut a = vec![
+        "--no-color".to_string(),
+        "--no-browser".to_string(),
+        "--output-format".to_string(),
+        "stream-json".to_string(),
+        "--cwd".to_string(),
+        work_dir.to_string(),
+    ];
+    if let Some(t) = resume_thread.filter(|t| !t.trim().is_empty()) {
+        a.push("--resume".to_string());
+        a.push(t.to_string());
+    }
+    a.push("-p".to_string());
+    a.push(pointer);
+    a
+}
+
+/// Ephemeral YAML config for an isolated/unrestricted `mcode` coding worker: workspace read/write/bash
+/// enabled, while sub-agents (`delegation`, `mavis`), `webSearch`, `askUser`, and external skills
+/// remain off.
+pub fn render_mcode_worker_yaml(has_minimax_api_key: bool) -> String {
+    let mut yaml = String::new();
+    if has_minimax_api_key {
+        yaml.push_str(
+            "minimaxModelSource: minimax_api_key\n\
+             minimax_api:\n  \
+               apiKey: \"${MINIMAX_API_KEY}\"\n  \
+               baseURL: \"https://api.minimax.io/anthropic\"\n",
+        );
+    }
+    yaml.push_str(
+        "agents:\n  \
+           default:\n    \
+             persona:\n      \
+               enabled: false\n    \
+             tools: [read, edit, write, bash, grep, glob]\n    \
+             skills: []\n    \
+             features:\n      \
+               mavis: false\n      \
+               delegation: false\n      \
+               webSearch: false\n\
+         memory:\n  \
+           enabled: false\n  \
+           proactive: false\n\
+         askUser:\n  \
+           enabled: false\n\
+         skills:\n  \
+           external:\n    \
+             enabled: false\n\
+         skillEvolve:\n  \
+           enabled: false\n",
+    );
+    yaml
+}
+
+/// (mcode) `exec --model <minimax/model or verbatim> [--effort <e>] [--session <t>] --cwd <dir>
+/// --config <cfg> --permission auto --no-ptc --output-format stream-json --input -`.
+pub fn mcode_work_args(
+    model: &str,
+    effort: Option<&str>,
+    work_dir: &str,
+    cfg_path: &str,
+    resume_thread: Option<&str>,
+) -> Vec<String> {
+    let model_arg = if model.contains('/') || model.trim().is_empty() {
+        model.to_string()
+    } else {
+        format!("minimax/{model}")
+    };
+    let mut a = vec!["exec".to_string()];
+    if !model_arg.is_empty() {
+        a.push("--model".to_string());
+        a.push(model_arg);
+    }
+    if let Some(e) = effort.filter(|e| !e.trim().is_empty()) {
+        a.push("--effort".to_string());
+        a.push(e.to_string());
+    }
+    if let Some(t) = resume_thread.filter(|t| !t.trim().is_empty()) {
+        a.push("--session".to_string());
+        a.push(t.to_string());
+    }
+    a.extend(
+        [
+            "--cwd",
+            work_dir,
+            "--config",
+            cfg_path,
+            "--permission",
+            "auto",
+            "--no-ptc",
+            "--output-format",
+            "stream-json",
+            "--input",
+            "-",
+        ]
+        .into_iter()
+        .map(String::from),
+    );
+    a
+}
+
+/// Permission JSON for an isolated/unrestricted `mimo` coding worker: edit/write/bash allowed inside
+/// the workspace while external directories, web tools, sub-agents (`task`), skills, and MCP gateway
+/// calls remain denied.
+pub const MIMO_WORKER_PERMISSION: &str = r#"{"*":"deny","read":{"*":"allow","*.env":"deny","*.env.*":"deny","*.env.example":"allow"},"glob":"allow","grep":"allow","edit":"allow","write":"allow","apply_patch":"allow","bash":"allow","exec":"allow","external_directory":"deny","webfetch":"deny","websearch":"deny","actor":"deny","task":"deny","skill":"deny","mcp_tool_search":"deny","mcp_tool_use":"deny"}"#;
+
+/// (mimo) `--print-logs --log-level WARN run --format json --title c3-work-<id>
+/// -m c3-mimo/<model> [--variant <e>] [-s <t>]`.
+pub fn mimo_work_args(
+    model: &str,
+    effort: Option<&str>,
+    run_id: &str,
+    resume_thread: Option<&str>,
+) -> Vec<String> {
+    let mut a = vec![
+        "--print-logs".to_string(),
+        "--log-level".to_string(),
+        "WARN".to_string(),
+        "run".to_string(),
+        "--format".to_string(),
+        "json".to_string(),
+        "--title".to_string(),
+        format!("c3-work-{run_id}"),
+        "-m".to_string(),
+        format!(
+            "{}/{}",
+            c3_core::engine::SubprocessEngine::MIMO_PROVIDER_ID,
+            model
+        ),
+    ];
+    if resume_thread.is_none_or(|t| t.trim().is_empty()) {
+        if let Some(e) = effort.filter(|e| !e.trim().is_empty()) {
+            a.push("--variant".to_string());
+            a.push(e.to_string());
+        }
+    }
+    if let Some(t) = resume_thread.filter(|t| !t.trim().is_empty()) {
+        a.push("-s".to_string());
+        a.push(t.to_string());
+    }
+    a
+}
+
+/// (kimi) `-p <pointer> --output-format stream-json -m <model> [-S <t>]`.
+pub fn kimi_work_args(model: &str, prompt_file: &str, resume_thread: Option<&str>) -> Vec<String> {
+    let resume = resume_thread.is_some_and(|t| !t.trim().is_empty());
+    let pointer = c3_core::engine::kimi_pointer_prompt(prompt_file, resume);
+    let mut a = vec![
+        "-p".to_string(),
+        pointer,
+        "--output-format".to_string(),
+        "stream-json".to_string(),
+        "-m".to_string(),
+        model.to_string(),
+    ];
+    if let Some(t) = resume_thread.filter(|t| !t.trim().is_empty()) {
+        a.push("-S".to_string());
+        a.push(t.to_string());
+    }
+    a
+}
+
+/// (grok) `--prompt-file <f> --output-format streaming-json -m <model> [--reasoning-effort <e>]
+/// --disable-web-search --disallowed-tools use_tool,search_tool --permission-mode dontAsk
+/// --no-subagents [--max-turns <n>] [--resume <t>]`.
+pub fn grok_work_args(
+    model: &str,
+    effort: Option<&str>,
+    prompt_file: &str,
+    max_turns: i64,
+    resume_thread: Option<&str>,
+) -> Vec<String> {
+    let mut a = vec![
+        "--prompt-file".to_string(),
+        prompt_file.to_string(),
+        "--output-format".to_string(),
+        "streaming-json".to_string(),
+        "-m".to_string(),
+        model.to_string(),
+    ];
+    if let Some(e) = effort.filter(|e| !e.trim().is_empty()) {
+        a.push("--reasoning-effort".to_string());
+        a.push(e.to_string());
+    }
+    a.extend(
+        [
+            "--disable-web-search",
+            "--disallowed-tools",
+            "use_tool,search_tool",
+            "--permission-mode",
+            "dontAsk",
+            "--no-subagents",
+        ]
+        .into_iter()
+        .map(String::from),
+    );
+    if max_turns > 0 {
+        a.push("--max-turns".to_string());
+        a.push(max_turns.to_string());
+    }
+    if let Some(t) = resume_thread.filter(|t| !t.trim().is_empty()) {
+        a.push("--resume".to_string());
+        a.push(t.to_string());
+    }
+    a
+}
+
+/// (agy) `-p= --input-format stream-json --output-format stream-json --model <model>
+/// --print-timeout 0 --sandbox --disable-slash-commands [--conversation <t>] [--effort <e>]`.
+pub fn agy_work_args(
+    model: &str,
+    effort: Option<&str>,
+    resume_thread: Option<&str>,
+) -> Vec<String> {
+    let mut a = vec![
+        "-p=".to_string(),
+        "--input-format".to_string(),
+        "stream-json".to_string(),
+        "--output-format".to_string(),
+        "stream-json".to_string(),
+        "--model".to_string(),
+        model.to_string(),
+        "--print-timeout".to_string(),
+        "0".to_string(),
+        "--sandbox".to_string(),
+        "--disable-slash-commands".to_string(),
+    ];
+    if let Some(t) = resume_thread.filter(|t| !t.trim().is_empty()) {
+        a.push("--conversation".to_string());
+        a.push(t.to_string());
+    }
+    if let Some(e) = effort.filter(|e| !e.trim().is_empty()) {
+        a.push("--effort".to_string());
+        a.push(e.to_string());
+    }
+    a
+}
+
+fn set_or_replace_flag(argv: &mut Vec<String>, flag: &str, val: &str) {
+    if let Some(pos) = argv.iter().position(|a| a == flag) {
+        if pos + 1 < argv.len() {
+            argv[pos + 1] = val.to_string();
+            return;
+        }
+    }
+    argv.push(flag.to_string());
+    argv.push(val.to_string());
+}
+
+fn strip_flag_pair(argv: &mut Vec<String>, flag: &str) {
+    let mut out = Vec::with_capacity(argv.len());
+    let mut i = 0;
+    while i < argv.len() {
+        if argv[i] == flag && i + 1 < argv.len() {
+            i += 2;
+        } else {
+            out.push(argv[i].clone());
+            i += 1;
+        }
+    }
+    *argv = out;
+}
+
+/// Turn a stored first-launch argv into its quota/self-fix resume argv for `engine`.
 pub fn resume_args(
     engine: WorkerEngine,
     argv: &[String],
@@ -160,7 +513,6 @@ pub fn resume_args(
     resume_prompt_file: &str,
 ) -> Option<Vec<String>> {
     match engine {
-        // claude: `--session-id <x>` -> `--resume <x>`.
         WorkerEngine::Claude => {
             let mut out = Vec::with_capacity(argv.len());
             let mut i = 0;
@@ -178,18 +530,15 @@ pub fn resume_args(
             }
             swapped.then_some(out)
         }
-        // codex: append `resume <thread>` before the trailing `-`.
         WorkerEngine::Codex => {
             if session_id.trim().is_empty() {
                 return None;
             }
-            // Drop a trailing stdin `-`, re-append it after the resume subcommand.
             let mut base: Vec<String> = argv.to_vec();
             let had_dash = base.last().map(|s| s == "-").unwrap_or(false);
             if had_dash {
                 base.pop();
             }
-            // A record that already carries a resume subcommand is reused as is.
             if base.iter().any(|a| a == "resume") {
                 base.push("-".into());
                 return Some(base);
@@ -199,7 +548,6 @@ pub fn resume_args(
             base.push("-".into());
             Some(base)
         }
-        // muse: keep `--session-id <x>`, point `--prompt-file` at the resume prompt.
         WorkerEngine::Muse => {
             if !argv.iter().any(|a| a == "--session-id") {
                 return None;
@@ -218,6 +566,101 @@ pub fn resume_args(
             }
             Some(out)
         }
+        WorkerEngine::Vibe => {
+            if session_id.trim().is_empty() {
+                return None;
+            }
+            let mut out = argv.to_vec();
+            strip_flag_pair(&mut out, "--model");
+            strip_flag_pair(&mut out, "--thinking");
+            set_or_replace_flag(&mut out, "--prompt-file", resume_prompt_file);
+            set_or_replace_flag(&mut out, "--resume", session_id);
+            Some(out)
+        }
+        WorkerEngine::Zcode => {
+            if session_id.trim().is_empty() {
+                return None;
+            }
+            let mut base = argv.to_vec();
+            strip_flag_pair(&mut base, "-p");
+            strip_flag_pair(&mut base, "--resume");
+            base.push("--resume".into());
+            base.push(session_id.to_string());
+            base.push("-p".into());
+            base.push(c3_core::engine::kimi_pointer_prompt(
+                resume_prompt_file,
+                true,
+            ));
+            Some(base)
+        }
+        WorkerEngine::Mcode => {
+            if session_id.trim().is_empty() {
+                return None;
+            }
+            let mut out = Vec::with_capacity(argv.len() + 2);
+            let mut i = 0;
+            let mut inserted = false;
+            while i < argv.len() {
+                if argv[i] == "--session" && i + 1 < argv.len() {
+                    out.push("--session".into());
+                    out.push(session_id.to_string());
+                    i += 2;
+                    inserted = true;
+                } else if argv[i] == "--cwd" && !inserted {
+                    out.push("--session".into());
+                    out.push(session_id.to_string());
+                    out.push(argv[i].clone());
+                    i += 1;
+                    inserted = true;
+                } else {
+                    out.push(argv[i].clone());
+                    i += 1;
+                }
+            }
+            if !inserted {
+                set_or_replace_flag(&mut out, "--session", session_id);
+            }
+            Some(out)
+        }
+        WorkerEngine::Mimo => {
+            if session_id.trim().is_empty() {
+                return None;
+            }
+            let mut out = argv.to_vec();
+            strip_flag_pair(&mut out, "--variant");
+            set_or_replace_flag(&mut out, "-s", session_id);
+            Some(out)
+        }
+        WorkerEngine::Kimi => {
+            if session_id.trim().is_empty() {
+                return None;
+            }
+            let mut out = argv.to_vec();
+            set_or_replace_flag(
+                &mut out,
+                "-p",
+                &c3_core::engine::kimi_pointer_prompt(resume_prompt_file, true),
+            );
+            set_or_replace_flag(&mut out, "-S", session_id);
+            Some(out)
+        }
+        WorkerEngine::Grok => {
+            if session_id.trim().is_empty() {
+                return None;
+            }
+            let mut out = argv.to_vec();
+            set_or_replace_flag(&mut out, "--prompt-file", resume_prompt_file);
+            set_or_replace_flag(&mut out, "--resume", session_id);
+            Some(out)
+        }
+        WorkerEngine::Agy => {
+            if session_id.trim().is_empty() {
+                return None;
+            }
+            let mut out = argv.to_vec();
+            set_or_replace_flag(&mut out, "--conversation", session_id);
+            Some(out)
+        }
     }
 }
 
@@ -232,6 +675,14 @@ pub struct WorkSummary {
     pub turns: Option<i64>,
     pub tool_calls: BTreeMap<String, i64>,
     pub usage: Option<Value>,
+}
+
+fn count_map(label: &str, count: usize) -> BTreeMap<String, i64> {
+    let mut m = BTreeMap::new();
+    if count > 0 {
+        m.insert(label.to_string(), count as i64);
+    }
+    m
 }
 
 /// Summarize the whole event stream of `engine` into a [`WorkSummary`].
@@ -255,6 +706,134 @@ pub fn summarize(engine: WorkerEngine, events_text: &str) -> WorkSummary {
         }
         WorkerEngine::Codex => summarize_codex(events_text),
         WorkerEngine::Muse => summarize_muse(events_text),
+        WorkerEngine::Vibe => {
+            let ev = crate::engines::vibe::read_vibe_events(events_text, true);
+            let report = if !ev.final_text.trim().is_empty() {
+                ev.final_text
+            } else if !ev.text.trim().is_empty() {
+                ev.text
+            } else {
+                crate::engines::vibe::vibe_salvage(events_text).unwrap_or_default()
+            };
+            WorkSummary {
+                report,
+                turns: (ev.records > 0).then_some(1),
+                tool_calls: count_map("vibe_effect", ev.effects.max(ev.tool_calls)),
+                usage: None,
+            }
+        }
+        WorkerEngine::Zcode => {
+            let ev = crate::engines::zcode::read_zcode_events(events_text, true);
+            let report = ev
+                .result_response
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| (!ev.final_text.trim().is_empty()).then_some(ev.final_text))
+                .or_else(|| (!ev.text.trim().is_empty()).then_some(ev.text))
+                .or_else(|| crate::engines::zcode::zcode_salvage(events_text))
+                .unwrap_or_default();
+            WorkSummary {
+                report,
+                turns: (ev.records > 0).then_some(1),
+                tool_calls: count_map("tool_call", ev.tool_calls),
+                usage: ev.usage.map(usage_to_value),
+            }
+        }
+        WorkerEngine::Mcode => {
+            let ev = crate::engines::mcode::read_mcode_events(events_text, true);
+            let report = ev
+                .result_output
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| (!ev.final_text.trim().is_empty()).then_some(ev.final_text))
+                .or_else(|| (!ev.text.trim().is_empty()).then_some(ev.text))
+                .or_else(|| crate::engines::mcode::mcode_salvage(events_text))
+                .unwrap_or_default();
+            WorkSummary {
+                report,
+                turns: (ev.records > 0).then_some(1),
+                tool_calls: count_map("tool_call", ev.tool_calls),
+                usage: ev.usage.map(usage_to_value),
+            }
+        }
+        WorkerEngine::Mimo => {
+            let ev = crate::engines::mimo::read_mimo_events(events_text, true);
+            let report = if !ev.final_text.trim().is_empty() {
+                ev.final_text
+            } else if !ev.text.trim().is_empty() {
+                ev.text
+            } else {
+                crate::engines::mimo::mimo_salvage(events_text).unwrap_or_default()
+            };
+            let mut tool_calls = BTreeMap::new();
+            for t in &ev.tools {
+                *tool_calls.entry(t.clone()).or_insert(0) += 1;
+            }
+            if tool_calls.is_empty() && ev.tool_calls > 0 {
+                tool_calls.insert("tool_call".to_string(), ev.tool_calls as i64);
+            }
+            WorkSummary {
+                report,
+                turns: (ev.records > 0).then_some(1),
+                tool_calls,
+                usage: ev.usage.map(usage_to_value),
+            }
+        }
+        WorkerEngine::Kimi => {
+            let ev = crate::engines::kimi::read_kimi_events(events_text, true);
+            let report = if !ev.final_text.trim().is_empty() {
+                ev.final_text
+            } else if !ev.text.trim().is_empty() {
+                ev.text
+            } else {
+                crate::engines::kimi::kimi_salvage(events_text).unwrap_or_default()
+            };
+            WorkSummary {
+                report,
+                turns: (ev.records > 0).then_some(1),
+                tool_calls: count_map("tool_call", ev.tool_calls),
+                usage: None,
+            }
+        }
+        WorkerEngine::Grok => {
+            let ev = crate::engines::grok::read_grok_events(events_text, true);
+            let report = if !ev.final_text.trim().is_empty() {
+                ev.final_text
+            } else if !ev.text.trim().is_empty() {
+                ev.text
+            } else {
+                crate::engines::grok::grok_salvage(events_text).unwrap_or_default()
+            };
+            WorkSummary {
+                report,
+                turns: (ev.records > 0).then_some(1),
+                tool_calls: count_map("tool_call", ev.tool_calls),
+                usage: ev.usage.map(usage_to_value),
+            }
+        }
+        WorkerEngine::Agy => {
+            let ev = crate::engines::agy::read_agy_events(events_text, true);
+            let report = if ev.has_structured && !ev.structured_json.trim().is_empty() {
+                ev.structured_json
+            } else if !ev.response.trim().is_empty() {
+                ev.response
+            } else {
+                crate::engines::agy::agy_salvage(events_text).unwrap_or_default()
+            };
+            let mut tool_calls: BTreeMap<String, i64> = BTreeMap::new();
+            for name in ev.tool_names {
+                let key = if name.trim().is_empty() {
+                    "tool_call".to_string()
+                } else {
+                    name
+                };
+                *tool_calls.entry(key).or_insert(0) += 1;
+            }
+            WorkSummary {
+                report,
+                turns: (ev.result_count > 0).then_some(ev.result_count as i64),
+                tool_calls,
+                usage: ev.usage.map(usage_to_value),
+            }
+        }
     }
 }
 
@@ -432,6 +1011,35 @@ pub fn quota_evidence(
             };
             text_quota(&err, &stderr_lines)
         }
+        WorkerEngine::Vibe => {
+            let ev = crate::engines::vibe::read_vibe_events(events_text, true);
+            text_quota(&ev.error, &stderr_lines)
+        }
+        WorkerEngine::Zcode => {
+            let ev = crate::engines::zcode::read_zcode_events(events_text, true);
+            text_quota(&ev.error, &stderr_lines)
+        }
+        WorkerEngine::Mcode => {
+            let ev = crate::engines::mcode::read_mcode_events(events_text, true);
+            text_quota(&ev.error, &stderr_lines)
+        }
+        WorkerEngine::Mimo => {
+            let ev = crate::engines::mimo::read_mimo_events(events_text, true);
+            let err = ev.error.map(|e| e.message).unwrap_or_default();
+            text_quota(&err, &stderr_lines)
+        }
+        WorkerEngine::Kimi => {
+            let ev = crate::engines::kimi::read_kimi_events(events_text, true);
+            text_quota(&ev.error, &stderr_lines)
+        }
+        WorkerEngine::Grok => {
+            let ev = crate::engines::grok::read_grok_events(events_text, true);
+            text_quota(&ev.error, &stderr_lines)
+        }
+        WorkerEngine::Agy => {
+            let ev = crate::engines::agy::read_agy_events(events_text, true);
+            text_quota(&ev.error, &stderr_lines)
+        }
     }
 }
 
@@ -528,18 +1136,103 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
                 Terminal::None
             }
         }
+        WorkerEngine::Vibe => {
+            let ev = crate::engines::vibe::read_vibe_events(events_text, true);
+            if !ev.error.is_empty() || !ev.malformed.is_empty() {
+                Terminal::Error
+            } else if ev.records > 0 {
+                Terminal::Success
+            } else {
+                Terminal::None
+            }
+        }
+        WorkerEngine::Zcode => {
+            let ev = crate::engines::zcode::read_zcode_events(events_text, true);
+            if !ev.error.is_empty()
+                || (!ev.turn_result_type.is_empty() && ev.turn_result_type != "success")
+            {
+                Terminal::Error
+            } else if !ev.turn_result_type.is_empty() || ev.result_response.is_some() {
+                Terminal::Success
+            } else {
+                Terminal::None
+            }
+        }
+        WorkerEngine::Mcode => {
+            let ev = crate::engines::mcode::read_mcode_events(events_text, true);
+            if !ev.error.is_empty() || (!ev.exec_status.is_empty() && ev.exec_status != "succeeded")
+            {
+                Terminal::Error
+            } else if ev.exec_status == "succeeded" || ev.result_output.is_some() {
+                Terminal::Success
+            } else {
+                Terminal::None
+            }
+        }
+        WorkerEngine::Mimo => {
+            let ev = crate::engines::mimo::read_mimo_events(events_text, true);
+            if ev.error.is_some() {
+                Terminal::Error
+            } else if ev.completed {
+                Terminal::Success
+            } else {
+                Terminal::None
+            }
+        }
+        WorkerEngine::Kimi => {
+            let ev = crate::engines::kimi::read_kimi_events(events_text, true);
+            if !ev.error.is_empty() {
+                Terminal::Error
+            } else if ev.has_end {
+                Terminal::Success
+            } else {
+                Terminal::None
+            }
+        }
+        WorkerEngine::Grok => {
+            let ev = crate::engines::grok::read_grok_events(events_text, true);
+            if !ev.error.is_empty() {
+                Terminal::Error
+            } else if ev.has_end {
+                Terminal::Success
+            } else {
+                Terminal::None
+            }
+        }
+        WorkerEngine::Agy => {
+            let ev = crate::engines::agy::read_agy_events(events_text, true);
+            if !ev.has_result {
+                Terminal::None
+            } else if ev.status == "success" && ev.error.is_empty() {
+                Terminal::Success
+            } else {
+                Terminal::Error
+            }
+        }
     }
 }
 
 // --------------------------------------------------------------------------- the session id
 
-/// The child session id a resume continues, read from the finished event stream: codex names a
-/// thread in its stream (parsed here); claude and muse mint theirs before the launch, so the
-/// record already holds it and this returns `""`.
+/// The child session id a resume continues, read from the finished event stream.
 pub fn session_from_events(engine: WorkerEngine, events_text: &str) -> String {
     match engine {
         WorkerEngine::Codex => crate::engines::codex::parse_thread_id(events_text),
         WorkerEngine::Claude | WorkerEngine::Muse => String::new(),
+        WorkerEngine::Vibe => crate::engines::vibe::read_vibe_events(events_text, true).session,
+        WorkerEngine::Zcode => crate::engines::zcode::read_zcode_events(events_text, true).session,
+        WorkerEngine::Mcode => crate::engines::mcode::read_mcode_events(events_text, true).session,
+        WorkerEngine::Mimo => crate::engines::mimo::read_mimo_events(events_text, true).session,
+        WorkerEngine::Kimi => crate::engines::kimi::read_kimi_events(events_text, true).session,
+        WorkerEngine::Grok => crate::engines::grok::read_grok_events(events_text, true).session,
+        WorkerEngine::Agy => {
+            let ev = crate::engines::agy::read_agy_events(events_text, true);
+            if !ev.thread.trim().is_empty() {
+                ev.thread
+            } else {
+                ev.init_thread
+            }
+        }
     }
 }
 
@@ -678,5 +1371,62 @@ mod tests {
         // reset epoch in the text is parsed
         let (_, reset) = text_quota("usage limit; resets at 4102444800", &[]);
         assert!(reset.is_some());
+    }
+
+    #[test]
+    fn all_ten_worker_engines_parse_and_build_argv() {
+        for name in [
+            "claude", "codex", "muse", "vibe", "zcode", "mcode", "mimo", "kimi", "grok", "agy",
+        ] {
+            let eng = WorkerEngine::parse(name).unwrap();
+            assert_eq!(eng.as_str(), name);
+        }
+        assert!(WorkerEngine::parse("http").is_none());
+
+        let va = vibe_work_args(
+            "devstral",
+            Some("high"),
+            "/p/brief.md",
+            "/p/.vibe-out",
+            30,
+            None,
+        );
+        assert!(va.contains(&"auto-approve".to_string()));
+        assert!(!va.contains(&"--enabled-tools".to_string()));
+        let vr = resume_args(WorkerEngine::Vibe, &va, "sid-v", "/p/res.md").unwrap();
+        assert!(!vr.contains(&"--model".to_string()));
+        assert!(vr.contains(&"--resume".to_string()));
+
+        let za = zcode_work_args("/wt", "/p/brief.md", None);
+        assert!(za.contains(&"--cwd".to_string()));
+        assert!(!za.contains(&"--mode".to_string()));
+        let zr = resume_args(WorkerEngine::Zcode, &za, "sid-z", "/p/res.md").unwrap();
+        assert!(zr.contains(&"--resume".to_string()));
+
+        let ma = mcode_work_args("MiniMax-M4", Some("high"), "/wt", "/cfg.yaml", None);
+        assert!(ma.contains(&"minimax/MiniMax-M4".to_string()));
+        assert!(ma.contains(&"--permission".to_string()));
+        let mr = resume_args(WorkerEngine::Mcode, &ma, "mvs_1", "/p/res.md").unwrap();
+        assert!(mr.contains(&"--session".to_string()));
+
+        let mia = mimo_work_args("mimo-v2.6-pro", Some("high"), "01-run", None);
+        assert!(mia.contains(&"--variant".to_string()));
+        let mir = resume_args(WorkerEngine::Mimo, &mia, "ses_1", "/p/res.md").unwrap();
+        assert!(!mir.contains(&"--variant".to_string()));
+        assert!(mir.contains(&"-s".to_string()));
+
+        let ka = kimi_work_args("k3.1-pro", "/p/brief.md", None);
+        let kr = resume_args(WorkerEngine::Kimi, &ka, "sess_k", "/p/res.md").unwrap();
+        assert!(kr.contains(&"-S".to_string()));
+
+        let ga = grok_work_args("grok-4.7", Some("high"), "/p/brief.md", 20, None);
+        assert!(!ga.contains(&"--tools".to_string()));
+        let gr = resume_args(WorkerEngine::Grok, &ga, "g-1", "/p/res.md").unwrap();
+        assert!(gr.contains(&"--resume".to_string()));
+
+        let aa = agy_work_args("gemini-4", Some("high"), None);
+        assert!(aa.contains(&"--sandbox".to_string()));
+        let ar = resume_args(WorkerEngine::Agy, &aa, "c-1", "/p/res.md").unwrap();
+        assert!(ar.contains(&"--conversation".to_string()));
     }
 }

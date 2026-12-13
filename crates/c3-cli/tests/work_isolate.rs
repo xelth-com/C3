@@ -12,7 +12,7 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-const ROSTER: &str = r#"{"roster_version":1,"reviewers":[{"provider":"openai","engine":"codex","model":"gpt-6.1-sol","roles":["worker"]},{"provider":"meta","engine":"muse","model":"muse-spark-1.3-contributor","roles":["worker"]}]}"#;
+const ROSTER: &str = r#"{"roster_version":1,"reviewers":[{"provider":"openai","engine":"codex","model":"gpt-6.1-sol","roles":["worker"]},{"provider":"meta","engine":"muse","model":"muse-spark-1.3-contributor","roles":["worker"]},{"provider":"mistral","engine":"vibe","model":"devstral-2","roles":["worker"]},{"provider":"zai","engine":"zcode","model":"glm-5.4","roles":["worker"]},{"provider":"minimax","engine":"mcode","model":"MiniMax-M4","roles":["worker"]},{"provider":"xiaomi","engine":"mimo","model":"mimo-v2.6-pro","roles":["worker"]},{"provider":"moonshot","engine":"kimi","model":"k3.1-pro","roles":["worker"]},{"provider":"xai","engine":"grok","model":"grok-4.7","roles":["worker"]},{"provider":"google","engine":"agy","model":"gemini-3.8-flash","roles":["worker"]}]}"#;
 
 fn c3_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_c3"))
@@ -729,4 +729,197 @@ fn finish_updates_arena_survival_and_rework_metrics() {
     assert_eq!(arena["survived_to_finish"], true);
     assert_eq!(arena["survival_ratio"], 1.0);
     assert_eq!(arena["post_finish_edit_ratio"], 0.5);
+}
+
+#[cfg(windows)]
+fn write_engine_stream_launcher(
+    dir: &Path,
+    name: &str,
+    out_file: &str,
+    json_lines: &[&str],
+) -> PathBuf {
+    let mut s = format!("@echo off\r\necho ok>{out_file}\r\n");
+    for line in json_lines {
+        s.push_str(&format!("@echo {line}\r\n"));
+    }
+    s.push_str("@exit /b 0\r\n");
+    write_codex_script(dir, name, &s)
+}
+
+#[cfg(unix)]
+fn write_engine_stream_launcher(
+    dir: &Path,
+    name: &str,
+    out_file: &str,
+    json_lines: &[&str],
+) -> PathBuf {
+    let mut s = format!("#!/bin/sh\ncat >/dev/null\necho ok > {out_file}\n");
+    for line in json_lines {
+        s.push_str(&format!("printf '%s\\n' '{line}'\n"));
+    }
+    s.push_str("exit 0\n");
+    write_codex_script(dir, name, &s)
+}
+
+#[test]
+fn seven_new_cli_engines_require_isolation_and_run_isolated() {
+    let e = IsoEnv::new("all-engines");
+    let bs = e.brief.to_string_lossy().to_string();
+
+    // Without --isolate or --unrestricted, sandboxless engines are refused before spawning
+    let vibe_script = write_engine_stream_launcher(
+        &e.work,
+        "fake-vibe",
+        "vibe-out.txt",
+        &[
+            r#"{"sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","role":"assistant","content":"vibe done","outcome":"committed","generationStatus":"completed"}"#,
+        ],
+    );
+    let vs = vibe_script.to_string_lossy().to_string();
+    let refused = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tvref",
+            "--brief",
+            &bs,
+            "--provider",
+            "mistral",
+        ],
+        &[("CODEX_CONSULT_VIBE_EXE", &vs)],
+    );
+    assert!(!refused.status.success());
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("--isolate"),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+
+    let cases: [(&str, &str, &str, &str, &[&str]); 7] = [
+        (
+            "mistral",
+            "CODEX_CONSULT_VIBE_EXE",
+            "vibe-out.txt",
+            "a3f84518-286a-6622-fa12-fbb16cafc223",
+            &[
+                r#"{"sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","role":"assistant","content":"vibe worker ok","outcome":"committed","generationStatus":"completed"}"#,
+            ],
+        ),
+        (
+            "zai",
+            "CODEX_CONSULT_ZCODE_EXE",
+            "zcode-out.txt",
+            "sess_z1",
+            &[r#"{"type":"result","sessionId":"sess_z1","response":"zcode worker ok"}"#],
+        ),
+        (
+            "minimax",
+            "CODEX_CONSULT_MCODE_EXE",
+            "mcode-out.txt",
+            "mvs_1",
+            &[
+                r#"{"type":"exec.started","sessionId":"mvs_1"}"#,
+                r#"{"type":"exec.completed","result":{"sessionId":"mvs_1","status":"succeeded","output":"mcode worker ok"}}"#,
+            ],
+        ),
+        (
+            "xiaomi",
+            "CODEX_CONSULT_MIMO_EXE",
+            "mimo-out.txt",
+            "ses_ffe5daa82d862ffeBSdHMey04f",
+            &[
+                r#"{"type":"text","sessionID":"ses_ffe5daa82d862ffeBSdHMey04f","part":{"type":"text","text":"mimo worker ok"}}"#,
+                r#"{"type":"step_finish","sessionID":"ses_ffe5daa82d862ffeBSdHMey04f","part":{"reason":"stop","tokens":{"input":5,"output":2}}}"#,
+            ],
+        ),
+        (
+            "moonshot",
+            "CODEX_CONSULT_KIMI_EXE",
+            "kimi-out.txt",
+            "session_k1",
+            &[
+                r#"{"role":"assistant","content":"kimi worker ok"}"#,
+                r#"{"role":"meta","type":"session.resume_hint","session_id":"session_k1"}"#,
+            ],
+        ),
+        (
+            "xai",
+            "CODEX_CONSULT_GROK_EXE",
+            "grok-out.txt",
+            "grok-s1",
+            &[
+                r#"{"type":"text","content":"grok worker ok"}"#,
+                r#"{"type":"end","sessionId":"grok-s1","stopReason":"end_turn"}"#,
+            ],
+        ),
+        (
+            "google",
+            "CODEX_CONSULT_AGY_EXE",
+            "agy-out.txt",
+            "conv_a1",
+            &[
+                r#"{"event":"init","conversation_id":"conv_a1"}"#,
+                r#"{"event":"result","result":{"status":"success","conversation_id":"conv_a1","response":"agy worker ok"}}"#,
+            ],
+        ),
+    ];
+
+    for (provider, exe_env, out_file, want_sid, lines) in cases {
+        let task = format!("t_{provider}");
+        let script =
+            write_engine_stream_launcher(&e.work, &format!("fake-{provider}"), out_file, lines);
+        let ss = script.to_string_lossy().to_string();
+        let out = e.run_c3(
+            &[
+                "work",
+                "--task",
+                &task,
+                "--brief",
+                &bs,
+                "--provider",
+                provider,
+                "--isolate",
+            ],
+            &[(exe_env, &ss)],
+        );
+        assert!(
+            out.status.success(),
+            "{provider} failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let st = e.run_c3(&["work", "--task", &task, "--status", "--json"], &[]);
+        assert!(st.status.success());
+        let j: Value = serde_json::from_slice(&st.stdout).unwrap();
+        let run_dir = e.repo.join(".collab").join(&task).join("work");
+        let entry = std::fs::read_dir(&run_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|d| d.path())
+            .find(|p| p.is_dir())
+            .unwrap();
+        let run_rec: Value =
+            serde_json::from_str(&std::fs::read_to_string(entry.join("run.json")).unwrap())
+                .unwrap();
+        assert_eq!(run_rec["status"], "done", "{provider}: {run_rec}");
+        assert_eq!(run_rec["session_id"], want_sid, "{provider}: {run_rec}");
+        let fc: Vec<&str> = j["runs"][0]["files_changed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert!(fc.contains(&out_file), "{provider} files: {fc:?}");
+
+        assert!(
+            e.run_c3(&["work", "--task", &task, "--apply"], &[])
+                .status
+                .success(),
+            "{provider} apply failed"
+        );
+        assert!(
+            e.repo.join(out_file).is_file(),
+            "{provider} live file missing"
+        );
+    }
 }

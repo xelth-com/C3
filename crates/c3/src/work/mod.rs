@@ -449,6 +449,13 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
         );
     }
 
+    if engine.requires_isolation_or_unrestricted() && !o.isolate && !unrestricted {
+        return Err(format!(
+            "the {} worker has no repository write containment; pass --isolate (recommended) or --unrestricted (or set \"ext\": {{\"unrestricted\": true}} on its roster entry) to allow it",
+            engine.as_str()
+        ));
+    }
+
     // (0.2.4) A tests run reads the author's change: text planted in it would reach a worker with
     // an unrestricted shell. The muse worker has no other mode, so it never writes tests.
     if role == "tests" && engine == WorkerEngine::Muse {
@@ -508,6 +515,15 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
             "muse --disable-sandbox, unrestricted (the allow list does not apply to muse)"
                 .to_string()
         }
+        other => format!(
+            "{} worker ({})",
+            other.as_str(),
+            if o.isolate {
+                "isolated worktree"
+            } else {
+                "unrestricted"
+            }
+        ),
     };
 
     // The defaults a wire must carry explicitly.
@@ -623,9 +639,7 @@ fn validate_allow_pattern(p: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The "before anything starts" credential guard of a worker engine: claude re-uses the review
-/// engine's endpoint environment (its `problem` is the unset-token refusal); muse re-uses the
-/// per-token-billing / oauth launch guard; codex has none.
+/// The "before anything starts" credential guard of a worker engine.
 fn engine_launch_guard(engine: WorkerEngine, entry: &RosterEntry) -> Result<(), String> {
     match engine {
         WorkerEngine::Claude => {
@@ -647,14 +661,35 @@ fn engine_launch_guard(engine: WorkerEngine, entry: &RosterEntry) -> Result<(), 
                 Err(format!("the muse engine is not usable: {block}"))
             }
         }
-        WorkerEngine::Codex => Ok(()),
+        WorkerEngine::Mimo => {
+            if let Some(ep) = &entry.endpoint {
+                let empty = std::env::var(&ep.env_key)
+                    .map(|v| v.trim().is_empty())
+                    .unwrap_or(true);
+                if empty {
+                    return Err(format!(
+                        "mimo endpoint env variable '{}' is not set",
+                        ep.env_key
+                    ));
+                }
+            }
+            Ok(())
+        }
+        WorkerEngine::Codex
+        | WorkerEngine::Vibe
+        | WorkerEngine::Zcode
+        | WorkerEngine::Mcode
+        | WorkerEngine::Kimi
+        | WorkerEngine::Grok
+        | WorkerEngine::Agy => Ok(()),
     }
 }
 
 /// The child environment of a worker turn plus the scrubbed variable names for the record.
 type ChildEnvAndScrubbed = (Option<Vec<(String, String)>>, Vec<String>);
 
-/// Whether `name` is permitted in an isolated/allow-listed `Codex` or `Muse` worker child env.
+/// Whether `name` is permitted in an allow-listed worker child env for non-Claude/non-Vibe/non-Mimo
+/// engines.
 pub(crate) fn codex_or_muse_env_allowed(
     engine: WorkerEngine,
     name: &str,
@@ -687,12 +722,29 @@ pub(crate) fn codex_or_muse_env_allowed(
             u.starts_with("OPENAI_") || u.starts_with("CODEX_") || u.starts_with("AZURE_OPENAI_")
         }
         WorkerEngine::Muse => u.starts_with("MUSE_"),
-        WorkerEngine::Claude => false,
+        WorkerEngine::Zcode => {
+            u.starts_with("ZCODE_")
+                || u.starts_with("ZAI_")
+                || u.starts_with("ZHIPU_")
+                || u.starts_with("NODE_")
+        }
+        WorkerEngine::Mcode => u.starts_with("MINIMAX_") || u.starts_with("MCODE_"),
+        WorkerEngine::Kimi => u.starts_with("KIMI_") || u.starts_with("MOONSHOT_"),
+        WorkerEngine::Grok => {
+            u == "GROK_HOME"
+                || (crate::engines::grok::grok_allow_api_key()
+                    && c3_core::engine::GROK_API_KEY_VARS
+                        .iter()
+                        .any(|g| u == g.to_uppercase()))
+        }
+        WorkerEngine::Agy => {
+            u.starts_with("AGY_") || u.starts_with("GOOGLE_") || u.starts_with("GEMINI_")
+        }
+        WorkerEngine::Claude | WorkerEngine::Vibe | WorkerEngine::Mimo => false,
     }
 }
 
-/// Build an allow-listed child environment `(env, host_marker_names)` from explicit parent vars
-/// for `Codex` or `Muse` (testable without mutating process env).
+/// Build an allow-listed child environment `(env, host_marker_names)` from explicit parent vars.
 pub(crate) fn build_codex_or_muse_child_env(
     engine: WorkerEngine,
     vars: &[(String, String)],
@@ -720,9 +772,8 @@ pub(crate) fn build_codex_or_muse_child_env(
     (Some(out), c3_core::host::host_marker_names())
 }
 
-/// The child environment of a worker turn: claude travels its endpoint allow-list; codex and muse
-/// use an allow-listed subset of parent vars (preventing foreign vendor keys or host markers
-/// from reaching child workers).
+/// The child environment of a worker turn: strict allow-lists across all 10 engines so foreign
+/// vendor credentials and host markers never leak into child workers.
 fn worker_child_env(
     engine: WorkerEngine,
     entry: &RosterEntry,
@@ -738,7 +789,40 @@ fn worker_child_env(
             }
             Ok((Some(env.env), c3_core::host::host_marker_names()))
         }
-        WorkerEngine::Codex | WorkerEngine::Muse => {
+        WorkerEngine::Vibe => {
+            engine_launch_guard(engine, entry)?;
+            let mut env = crate::engines::vibe::vibe_child_env();
+            if !env
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("GIT_OPTIONAL_LOCKS"))
+            {
+                env.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
+            }
+            Ok((Some(env), c3_core::host::host_marker_names()))
+        }
+        WorkerEngine::Mimo => {
+            engine_launch_guard(engine, entry)?;
+            let key_env = entry
+                .endpoint
+                .as_ref()
+                .map(|ep| ep.env_key.as_str())
+                .unwrap_or("");
+            let mut env = crate::engines::mimo::mimo_child_env(key_env);
+            if !env
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("GIT_OPTIONAL_LOCKS"))
+            {
+                env.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
+            }
+            Ok((Some(env), c3_core::host::host_marker_names()))
+        }
+        WorkerEngine::Codex
+        | WorkerEngine::Muse
+        | WorkerEngine::Zcode
+        | WorkerEngine::Mcode
+        | WorkerEngine::Kimi
+        | WorkerEngine::Grok
+        | WorkerEngine::Agy => {
             engine_launch_guard(engine, entry)?;
             let vars: Vec<(String, String)> = std::env::vars_os()
                 .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
@@ -749,6 +833,102 @@ fn worker_child_env(
             Ok(build_codex_or_muse_child_env(engine, &vars, &pass))
         }
     }
+}
+
+type PreparedRuntime = (String, Vec<String>, Vec<(String, String)>);
+
+/// Prepare engine-specific per-turn runtime files (`extra_env` overrides applied AFTER host marker
+/// scrub, and optional command/argv wrapper e.g. `node zcode.cjs`).
+#[allow(clippy::too_many_arguments)]
+fn prepare_engine_runtime(
+    engine: WorkerEngine,
+    entry: &RosterEntry,
+    rec_dir: &Path,
+    model: &str,
+    effort: Option<&str>,
+    launcher: &str,
+    argv: Vec<String>,
+) -> Result<PreparedRuntime, String> {
+    let mut eff_launcher = launcher.to_string();
+    let mut eff_argv = argv;
+    let mut extra_env: Vec<(String, String)> = Vec::new();
+    match engine {
+        WorkerEngine::Vibe => {
+            let out_dir = rec_dir.join(".vibe-out");
+            std::fs::create_dir_all(&out_dir)
+                .map_err(|e| format!("could not create {}: {e}", out_dir.display()))?;
+            for (k, v) in [
+                ("VIBE_ENABLE_MCP", "false"),
+                ("VIBE_ENABLE_CONNECTORS", "false"),
+                ("VIBE_ENABLE_SUBAGENTS", "false"),
+                ("VIBE_ENABLE_BACKGROUND_PROCESSES", "false"),
+                ("VIBE_OUTSIDE_WORKDIR", "deny"),
+                ("VIBE_BYPASS_TOOL_PERMISSIONS", "false"),
+            ] {
+                extra_env.push((k.into(), v.into()));
+            }
+        }
+        WorkerEngine::Zcode => {
+            let zai_key = std::env::var("ZAI_API_KEY")
+                .ok()
+                .filter(|v| !v.trim().is_empty());
+            let json = crate::engines::zcode::build_zcode_personal_config_json(
+                model,
+                effort,
+                zai_key.as_deref(),
+            );
+            let cfg = rec_dir.join(".zcode-personal.json");
+            std::fs::write(&cfg, json)
+                .map_err(|e| format!("could not write {}: {e}", cfg.display()))?;
+            extra_env.push((
+                "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE".into(),
+                cfg.to_string_lossy().into_owned(),
+            ));
+            if let Some(builtin) = crate::engines::zcode::resolve_zcode_builtin_config(launcher) {
+                extra_env.push((
+                    "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE".into(),
+                    builtin.to_string_lossy().into_owned(),
+                ));
+            }
+            let (l, a) = crate::engines::zcode::resolve_zcode_command(launcher, eff_argv);
+            eff_launcher = l;
+            eff_argv = a;
+        }
+        WorkerEngine::Mcode => {
+            let has_key = std::env::var("MINIMAX_API_KEY")
+                .ok()
+                .is_some_and(|v| !v.trim().is_empty());
+            let yaml = engines::render_mcode_worker_yaml(has_key);
+            let cfg = rec_dir.join(".mcode-worker.yaml");
+            std::fs::write(&cfg, yaml)
+                .map_err(|e| format!("could not write {}: {e}", cfg.display()))?;
+        }
+        WorkerEngine::Mimo => {
+            let home = rec_dir.join(".mimo-home");
+            std::fs::create_dir_all(&home)
+                .map_err(|e| format!("could not create {}: {e}", home.display()))?;
+            extra_env.extend(crate::engines::mimo::mimo_base_env(&home));
+            for (k, v) in crate::engines::mimo::MIMO_ISOLATION_ENV {
+                extra_env.push((k.into(), v.into()));
+            }
+            if let Some(ep) = &entry.endpoint {
+                let cfg =
+                    crate::engines::mimo::mimo_config_json(&ep.base_url, &ep.env_key, model, None);
+                extra_env.push(("MIMOCODE_CONFIG_CONTENT".into(), cfg));
+            }
+            extra_env.push((
+                "MIMOCODE_PERMISSION".into(),
+                engines::MIMO_WORKER_PERMISSION.into(),
+            ));
+        }
+        WorkerEngine::Claude
+        | WorkerEngine::Codex
+        | WorkerEngine::Muse
+        | WorkerEngine::Kimi
+        | WorkerEngine::Grok
+        | WorkerEngine::Agy => {}
+    }
+    Ok((eff_launcher, eff_argv, extra_env))
 }
 
 /// Resolve the launcher of a worker engine (the review engine's own discovery).
@@ -834,9 +1014,15 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
     let effort = (!o.effort.trim().is_empty()).then(|| o.effort.trim().to_string());
     let mut session_id = match pre.engine {
         WorkerEngine::Claude | WorkerEngine::Muse => uuid::Uuid::new_v4().to_string(),
-        WorkerEngine::Codex => String::new(),
+        _ => String::new(),
     };
-    let argv = match pre.engine {
+    let vibe_out_s = rec_dir.join(".vibe-out").to_string_lossy().to_string();
+    let mcode_cfg_s = rec_dir
+        .join(".mcode-worker.yaml")
+        .to_string_lossy()
+        .to_string();
+    let prompt_file_s = prompt_file_for_muse.to_string_lossy().to_string();
+    let raw_argv = match pre.engine {
         WorkerEngine::Claude => claude::work_args(&ClaudeWorkArgs {
             model: pre.model.clone(),
             effort: effort.clone(),
@@ -852,9 +1038,54 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
             &pre.model,
             effort.as_deref(),
             &work_dir_s,
-            &prompt_file_for_muse.to_string_lossy(),
+            &prompt_file_s,
             &session_id,
         ),
+        WorkerEngine::Vibe => engines::vibe_work_args(
+            &pre.model,
+            effort.as_deref(),
+            &prompt_file_s,
+            &vibe_out_s,
+            o.max_turns,
+            None,
+        ),
+        WorkerEngine::Zcode => engines::zcode_work_args(&work_dir_s, &prompt_file_s, None),
+        WorkerEngine::Mcode => engines::mcode_work_args(
+            &pre.model,
+            effort.as_deref(),
+            &work_dir_s,
+            &mcode_cfg_s,
+            None,
+        ),
+        WorkerEngine::Mimo => engines::mimo_work_args(&pre.model, effort.as_deref(), _id, None),
+        WorkerEngine::Kimi => engines::kimi_work_args(&pre.model, &prompt_file_s, None),
+        WorkerEngine::Grok => engines::grok_work_args(
+            &pre.model,
+            effort.as_deref(),
+            &prompt_file_s,
+            o.max_turns,
+            None,
+        ),
+        WorkerEngine::Agy => engines::agy_work_args(&pre.model, effort.as_deref(), None),
+    };
+    let (eff_launcher, eff_argv, extra_env) = match prepare_engine_runtime(
+        pre.engine,
+        &pre.entry,
+        rec_dir,
+        &pre.model,
+        effort.as_deref(),
+        &pre.launcher,
+        raw_argv.clone(),
+    ) {
+        Ok(x) => x,
+        Err(why) => {
+            if o.isolate {
+                crate::setup::branches::clear_worker_keep(&work_dir);
+                let _ =
+                    crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
+            }
+            return refuse_record(rec_dir, &why);
+        }
     };
     let before = if o.isolate {
         Vec::new()
@@ -867,7 +1098,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         record::baseline_hashes(&pre.repo_root, &before)
     };
     if let Ok(Some(mut rec)) = read_record(rec_dir) {
-        rec.argv = sanitize_argv(&argv);
+        rec.argv = sanitize_argv(&raw_argv);
         rec.child_env_scrubbed = scrubbed;
         rec.timeout_sec = o.timeout_sec;
         rec.session_id = session_id.clone();
@@ -918,13 +1149,18 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
     );
     let events_path = rec_dir.join("events.jsonl");
     let stderr_path = rec_dir.join(".stderr");
-    let stdin_text = match pre.engine {
-        WorkerEngine::Muse => "",
-        _ => pre.prompt.as_str(),
+    let agy_stdin = (pre.engine == WorkerEngine::Agy)
+        .then(|| crate::engines::agy::convert_to_agy_stdin(&pre.prompt));
+    let stdin_text = match pre.engine.prompt_delivery() {
+        c3_core::engine::PromptDelivery::PromptFile => "",
+        _ => match &agy_stdin {
+            Some(s) => s.as_str(),
+            None => pre.prompt.as_str(),
+        },
     };
     let spawn = SpawnRequest {
-        launcher: &pre.launcher,
-        argv: &argv,
+        launcher: &eff_launcher,
+        argv: &eff_argv,
         cwd: &work_dir,
         prompt_delivery: pre.engine.prompt_delivery(),
         stdin_text,
@@ -938,14 +1174,18 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         on_kill: None,
         env: child_env.as_deref(),
         crt_quote: matches!(pre.engine, WorkerEngine::Claude),
-        extra_env: &[],
+        extra_env: &extra_env,
         budget: None,
     };
     let result = run_turn_as(&spawn, ChildRole::Worker);
 
     let events_text = std::fs::read_to_string(&events_path).unwrap_or_default();
+    let stderr_text = std::fs::read_to_string(&stderr_path).unwrap_or_default();
     if session_id.trim().is_empty() {
-        let parsed = engines::session_from_events(pre.engine, &events_text);
+        let mut parsed = engines::session_from_events(pre.engine, &events_text);
+        if parsed.is_empty() && pre.engine == WorkerEngine::Mimo {
+            parsed = crate::engines::mimo::stderr_session(&stderr_text);
+        }
         if !parsed.is_empty() {
             session_id = parsed;
         }
@@ -954,7 +1194,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
     let (status, quota_text, reset_at, reason) = classify_attempt(
         pre.engine,
         &events_text,
-        &std::fs::read_to_string(&stderr_path).unwrap_or_default(),
+        &stderr_text,
         result.stop == crate::engines::subprocess::TurnStop::Timeout,
         result.exit_code,
     );
@@ -1640,6 +1880,7 @@ struct ResumeEnv {
     isolated: bool,
     launcher: String,
     env: Option<Vec<(String, String)>>,
+    extra_env: Vec<(String, String)>,
     argv: Vec<String>,
     prompt_delivery: c3_core::engine::PromptDelivery,
     stdin_text: String,
@@ -1679,41 +1920,57 @@ fn resume_env_with_prompt(
     } else {
         session_from_argv(&rec.argv).unwrap_or_default()
     };
+    let needs_prompt_file = matches!(
+        engine.prompt_delivery(),
+        c3_core::engine::PromptDelivery::PromptFile
+    );
     let resume_prompt_file = if rec.isolated {
         isolate::stage_prompt_file(&work_cwd, ".resume-prompt.md", prompt_text)?
     } else {
         let p = rec_dir.join(".resume-prompt.md");
-        if matches!(engine, WorkerEngine::Muse) {
+        if needs_prompt_file {
             std::fs::write(&p, prompt_text)
                 .map_err(|e| format!("could not write the resume prompt ({e})"))?;
         }
         p
     };
-    let (prompt_delivery, stdin_text) = match engine {
-        WorkerEngine::Muse => (c3_core::engine::PromptDelivery::PromptFile, String::new()),
+    let (prompt_delivery, stdin_text) = match engine.prompt_delivery() {
+        c3_core::engine::PromptDelivery::PromptFile => {
+            (c3_core::engine::PromptDelivery::PromptFile, String::new())
+        }
         _ => (
             c3_core::engine::PromptDelivery::Stdin,
-            prompt_text.to_string(),
+            if engine == WorkerEngine::Agy {
+                crate::engines::agy::convert_to_agy_stdin(prompt_text)
+            } else {
+                prompt_text.to_string()
+            },
         ),
     };
-    let argv = engines::resume_args(
+    let raw_argv = engines::resume_args(
         engine,
         &rec.argv,
         &session_id,
         &resume_prompt_file.to_string_lossy(),
     )
     .ok_or_else(|| {
-        "the record has no session to resume (a codex run that never named a thread, or an argv without a session handoff)".to_string()
+        "the record has no session to resume (no emitted session/thread id in prior attempt)"
+            .to_string()
     })?;
+    let eff_effort = (!o.effort.trim().is_empty()).then(|| o.effort.trim());
+    let (eff_launcher, eff_argv, extra_env) = prepare_engine_runtime(
+        engine, &entry, rec_dir, &rec.model, eff_effort, &launcher, raw_argv,
+    )?;
     Ok(ResumeEnv {
         engine,
         repo_root,
         collab_root,
         work_cwd,
         isolated: rec.isolated,
-        launcher,
+        launcher: eff_launcher,
         env,
-        argv,
+        extra_env,
+        argv: eff_argv,
         prompt_delivery,
         stdin_text,
         crt_quote: matches!(engine, WorkerEngine::Claude),
@@ -1815,7 +2072,7 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
         on_kill: None,
         env: renv.env.as_deref(),
         crt_quote: renv.crt_quote,
-        extra_env: &[],
+        extra_env: &renv.extra_env,
         budget: None,
     };
     // (0.2.16) the worker child is marked `C3_CHILD_ROLE=worker`: inside it `c3 consult`, `c3 work`,
@@ -2448,7 +2705,7 @@ fn run_check_and_self_fix(
                     on_kill: None,
                     env: renv.env.as_deref(),
                     crt_quote: renv.crt_quote,
-                    extra_env: &[],
+                    extra_env: &renv.extra_env,
                     budget: None,
                 };
                 let _res = run_turn_as(&spawn, ChildRole::Worker);
@@ -2701,11 +2958,11 @@ mod tests {
 
     #[test]
     fn a_non_worker_engine_is_refused_listing_three_engines() {
-        // an entry on an engine that is not a worker engine (e.g. agy) is refused, naming the three.
-        let r = roster(vec![entry("gemini", "gemini-3.8", "agy", &["worker"])]);
-        let err = select_worker(&r, "gemini").unwrap_err();
-        assert!(err.contains("runs on the 'agy' engine"), "{err}");
-        assert!(err.contains("claude, codex or muse"), "{err}");
+        // an entry on an engine that is not a worker engine (http) is refused, naming all 10 engines.
+        let r = roster(vec![entry("direct", "gpt-5.1", "http", &["worker"])]);
+        let err = select_worker(&r, "direct").unwrap_err();
+        assert!(err.contains("runs on the 'http' engine"), "{err}");
+        assert!(err.contains(engines::WORKER_ENGINE_LIST), "{err}");
     }
 
     #[test]
