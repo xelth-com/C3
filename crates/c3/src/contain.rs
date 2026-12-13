@@ -1096,7 +1096,7 @@ pub(crate) fn remove_link(dir: &Dir, name: &OsStr, dir_attr: bool) -> io::Result
 /// Remove the regular (or other non-directory, non-link) entry `name` of `dir` through its handle.
 /// On Windows a read-only file is made writable first - through a handle opened on it without
 /// following it - and the removal tried again.
-fn remove_file_in(dir: &Dir, name: &OsStr) -> io::Result<()> {
+pub(crate) fn remove_file_in(dir: &Dir, name: &OsStr) -> io::Result<()> {
     #[cfg(windows)]
     {
         match dir.remove_file(name) {

@@ -145,6 +145,106 @@ pub struct RunRecord {
     /// [`DeathRecord`]: crate::consult::detached::DeathRecord
     #[serde(default)]
     pub death: Option<crate::consult::detached::DeathRecord>,
+    /// Whether this run ran inside an isolated worker worktree (`--isolate`).
+    #[serde(default)]
+    pub isolated: bool,
+    /// Path of the retained isolated worker worktree (under the OS temp dir).
+    #[serde(default)]
+    pub worktree_path: String,
+    /// Full HEAD SHA of the repository at the start of the isolated run.
+    #[serde(default)]
+    pub base_head: String,
+    /// Transaction state of an isolated run: `""`, `"pending"`, `"applied"`, `"reverted"`, or
+    /// `"discarded"`.
+    #[serde(default)]
+    pub apply_state: String,
+    /// RFC3339 timestamp when `--apply` committed this run's diff to the live tree.
+    #[serde(default)]
+    pub applied_at: String,
+    /// Whether the live working tree changed concurrently (or unexpectedly) during this run.
+    #[serde(default)]
+    pub tampered: bool,
+    /// Relative paths whose live-tree change triggered [`Self::tampered`].
+    #[serde(default)]
+    pub tampered_paths: Vec<String>,
+    /// Content hashes (`git hash-object`) of pre-existing dirty/untracked files overlaid from the
+    /// live checkout when the isolated worktree was created (allows detecting dirty-to-clean resets).
+    #[serde(default)]
+    pub overlay_hashes: BTreeMap<String, String>,
+    /// Content hashes (`git hash-object`) of `files_changed` at the moment the worker run ended,
+    /// so `c3 finish` can measure unmodified survival and rework mechanically.
+    #[serde(default)]
+    pub worker_end_hashes: BTreeMap<String, String>,
+    /// Result of `--check` gate and any bounded self-fix loop.
+    #[serde(default)]
+    pub check: Option<CheckRecord>,
+    /// Passive mechanical metrics for Arena / routing telemetry (zero extra tokens).
+    #[serde(default)]
+    pub arena: Option<WorkArenaRecord>,
+}
+
+/// Mechanical record of the `--check` gate and bounded self-fix attempts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CheckRecord {
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub baseline_red: bool,
+    #[serde(default)]
+    pub passed: bool,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub duration_ms: u64,
+    #[serde(default)]
+    pub self_fix_attempts: u32,
+    #[serde(default)]
+    pub stop_reason: String,
+    #[serde(default)]
+    pub log_path: String,
+    #[serde(default)]
+    pub weakened_tests: bool,
+}
+
+/// Passive mechanical outcome record collected at zero extra token cost.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WorkArenaRecord {
+    #[serde(default)]
+    pub task_kind: String,
+    #[serde(default)]
+    pub isolated: bool,
+    #[serde(default)]
+    pub apply_state: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub discard_reason: String,
+    #[serde(default)]
+    pub wall_ms: u64,
+    #[serde(default)]
+    pub quota_resumes: u32,
+    #[serde(default)]
+    pub self_fix_used: u32,
+    #[serde(default)]
+    pub check_passed: Option<bool>,
+    #[serde(default)]
+    pub baseline_red: bool,
+    #[serde(default)]
+    pub scope_violations_count: u64,
+    #[serde(default)]
+    pub lines_added: u64,
+    #[serde(default)]
+    pub lines_removed: u64,
+    #[serde(default)]
+    pub substantive_added: u64,
+    #[serde(default)]
+    pub revert_count: u32,
+    #[serde(default)]
+    pub survived_to_finish: Option<bool>,
+    #[serde(default)]
+    pub survival_ratio: Option<f64>,
+    #[serde(default)]
+    pub post_finish_edit_ratio: Option<f64>,
+    #[serde(default)]
+    pub schema_version: u32,
 }
 
 impl RunRecord {
@@ -520,10 +620,11 @@ pub fn allocate(
 // ------------------------------------------------------------------ the git diff (c3 runs git, not the worker)
 
 /// One read-only git command's stdout lines (empty on any failure).
-fn git_lines(repo: &Path, args: &[&str]) -> Vec<String> {
+pub(crate) fn git_lines(repo: &Path, args: &[&str]) -> Vec<String> {
     std::process::Command::new("git")
         .arg("-C")
         .arg(repo)
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .args(args)
         .output()
         .map(|o| {
@@ -539,6 +640,67 @@ fn git_lines(repo: &Path, args: &[&str]) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Parsed record from `git status --porcelain=v1 -z -uall`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StatusEntry {
+    pub xy: [u8; 2],
+    pub path: String,
+    pub orig_path: Option<String>,
+}
+
+/// Parse NUL-delimited `git status --porcelain=v1 -z` bytes into [`StatusEntry`] records.
+pub(crate) fn parse_status_porcelain_z(raw: &[u8]) -> Result<Vec<StatusEntry>, String> {
+    let mut out = Vec::new();
+    let mut iter = raw.split(|b| *b == 0);
+    while let Some(rec) = iter.next() {
+        if rec.is_empty() {
+            continue;
+        }
+        if rec.len() < 4 || rec[2] != b' ' {
+            return Err(format!(
+                "unexpected git status -z record: {:?}",
+                String::from_utf8_lossy(rec)
+            ));
+        }
+        let xy = [rec[0], rec[1]];
+        let path = String::from_utf8_lossy(&rec[3..]).to_string();
+        let orig_path = if matches!(xy[0], b'R' | b'C') || matches!(xy[1], b'R' | b'C') {
+            let orig = iter.next().ok_or_else(|| {
+                format!("git status -z rename/copy entry for '{path}' missing origin path")
+            })?;
+            Some(String::from_utf8_lossy(orig).to_string())
+        } else {
+            None
+        };
+        out.push(StatusEntry {
+            xy,
+            path,
+            orig_path,
+        });
+    }
+    Ok(out)
+}
+
+/// Fallible `git -C <repo> status --porcelain=v1 -z -uall` (`GIT_OPTIONAL_LOCKS=0`).
+pub(crate) fn status_porcelain_z(repo: &Path) -> Result<Vec<StatusEntry>, String> {
+    let o = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(["status", "--porcelain=v1", "-z", "-uall"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("git status -z failed to launch: {e}"))?;
+    if !o.status.success() {
+        return Err(format!(
+            "git status -z failed ({}): {}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    parse_status_porcelain_z(&o.stdout)
+}
+
 /// `git status --short` lines (the baseline before the run, the state after it).
 pub fn status_short(repo: &Path) -> Vec<String> {
     git_lines(repo, &["status", "--short"])
@@ -550,7 +712,7 @@ pub fn diff_stat(repo: &Path) -> Vec<String> {
 }
 
 /// The path a `git status --short` line names (the `R  old -> new` form names the new path).
-fn path_of_status_line(line: &str) -> String {
+pub(crate) fn path_of_status_line(line: &str) -> String {
     let p = line.get(3..).unwrap_or("").trim();
     match p.split_once(" -> ") {
         Some((_, new)) => new.trim().to_string(),
@@ -622,6 +784,7 @@ fn git_raw(repo: &Path, args: &[&str]) -> Option<String> {
     let o = std::process::Command::new("git")
         .arg("-C")
         .arg(repo)
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()
@@ -632,21 +795,22 @@ fn git_raw(repo: &Path, args: &[&str]) -> Option<String> {
 }
 
 /// (0.2.4) Write a working-tree file's content to the object store; its blob id.
-fn store_blob(repo: &Path, path: &str) -> Option<String> {
+pub(crate) fn store_blob(repo: &Path, path: &str) -> Option<String> {
     git_raw(repo, &["hash-object", "-w", "--", path])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
 /// (0.2.4) The empty blob, written so a diff against it (a new or a deleted file) resolves.
-fn empty_blob(repo: &Path) -> Option<String> {
+#[allow(dead_code)]
+pub(crate) fn empty_blob(repo: &Path) -> Option<String> {
     git_raw(repo, &["hash-object", "-w", "--stdin"])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
 /// (0.2.4) The blob of `path` at HEAD; `None` when HEAD has no such path.
-fn head_blob(repo: &Path, path: &str) -> Option<String> {
+pub(crate) fn head_blob(repo: &Path, path: &str) -> Option<String> {
     git_raw(
         repo,
         &["rev-parse", "--verify", "-q", &format!("HEAD:{path}")],
@@ -657,7 +821,7 @@ fn head_blob(repo: &Path, path: &str) -> Option<String> {
 
 /// (0.2.4) A `git status --short` path that names an untracked DIRECTORY (`?? dir/`) stands for
 /// every untracked file under it.
-fn expand_path(repo: &Path, p: &str) -> Vec<String> {
+pub(crate) fn expand_path(repo: &Path, p: &str) -> Vec<String> {
     if p.ends_with('/') {
         git_lines(
             repo,
@@ -948,6 +1112,124 @@ pub fn summarize_events(text: &str) -> EventSummary {
         }
     }
     s
+}
+
+/// Count `(added, removed)` content lines in a unified diff (excluding `+++ ` and `--- ` file headers).
+pub fn count_diff_lines(patch: &str) -> (u64, u64) {
+    let mut added = 0u64;
+    let mut removed = 0u64;
+    for line in patch.lines() {
+        if line.starts_with("+++ ") || line.starts_with("--- ") {
+            continue;
+        }
+        if line.starts_with('+') {
+            added += 1;
+        } else if line.starts_with('-') {
+            removed += 1;
+        }
+    }
+    (added, removed)
+}
+
+/// Count substantive added lines (excluding file headers, blank additions, and single/block comment lines).
+pub fn substantive_added_lines(patch: &str) -> u64 {
+    let mut count = 0u64;
+    let mut in_collab = false;
+    for line in patch.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            in_collab = rest.contains(" b/.collab/") || rest.contains(" a/.collab/");
+            continue;
+        }
+        if in_collab || line.starts_with("+++ ") || line.starts_with("--- ") {
+            continue;
+        }
+        if let Some(body) = line.strip_prefix('+') {
+            let t = body.trim();
+            if t.is_empty()
+                || t.starts_with("//")
+                || t.starts_with('#')
+                || t.starts_with("/*")
+                || t.starts_with("*/")
+                || t.starts_with('*')
+            {
+                continue;
+            }
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Update [`WorkArenaRecord`] survival fields on completed work runs under `collab_root` after
+/// `c3 finish` creates a commit touching `committed_paths`. Strictly mechanical and zero tokens.
+pub fn record_finish_survival(repo_root: &Path, collab_root: &Path, committed_paths: &[String]) {
+    if committed_paths.is_empty() || !collab_root.is_dir() {
+        return;
+    }
+    let committed: std::collections::HashSet<&str> =
+        committed_paths.iter().map(String::as_str).collect();
+    let Ok(tasks) = std::fs::read_dir(collab_root) else {
+        return;
+    };
+    for task_entry in tasks.flatten() {
+        let work_dir = task_entry.path().join("work");
+        if !work_dir.is_dir() {
+            continue;
+        }
+        let Ok(runs) = std::fs::read_dir(&work_dir) else {
+            continue;
+        };
+        for run_entry in runs.flatten() {
+            let run_dir = run_entry.path();
+            if !run_dir.is_dir() {
+                continue;
+            }
+            let Ok(Some(mut rec)) = read_record(&run_dir) else {
+                continue;
+            };
+            let Some(mut arena) = rec.arena.clone() else {
+                continue;
+            };
+            // Only runs with worker changes that have not finalized survival yet (or still wait on apply/commit)
+            if arena.survived_to_finish.is_some() || rec.files_changed.is_empty() {
+                continue;
+            }
+            if rec.isolated && rec.apply_state == "reverted" {
+                arena.survived_to_finish = Some(false);
+                arena.survival_ratio = Some(0.0);
+                arena.post_finish_edit_ratio = Some(0.0);
+                rec.arena = Some(arena);
+                let _ = write_record(&run_dir, &rec);
+                continue;
+            }
+            let applicable = if rec.isolated {
+                rec.apply_state == "applied"
+            } else {
+                rec.status == "done"
+            };
+            if !applicable {
+                continue;
+            }
+            let mut in_commit = 0usize;
+            let mut edited_before_commit = 0usize;
+            for f in &rec.files_changed {
+                if committed.contains(f.as_str()) {
+                    in_commit += 1;
+                    if let Some(end_hash) = rec.worker_end_hashes.get(f) {
+                        if head_blob(repo_root, f).as_deref() != Some(end_hash.as_str()) {
+                            edited_before_commit += 1;
+                        }
+                    }
+                }
+            }
+            let total = rec.files_changed.len() as f64;
+            arena.survived_to_finish = Some(in_commit > 0);
+            arena.survival_ratio = Some(in_commit as f64 / total);
+            arena.post_finish_edit_ratio = Some(edited_before_commit as f64 / total);
+            rec.arena = Some(arena);
+            let _ = write_record(&run_dir, &rec);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1377,5 +1659,39 @@ mod tests {
         assert_eq!(again.status, "died");
         assert_eq!(again.death, Some(d));
         let _ = std::fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn diff_line_counters_ignore_headers_comments_and_blanks() {
+        let patch = "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,5 @@
++// header comment
++
++pub fn answer() -> u32 {
++    42
++}
+-pub fn old() {}
+";
+        assert_eq!(count_diff_lines(patch), (5, 1));
+        assert_eq!(substantive_added_lines(patch), 3);
+    }
+
+    #[test]
+    fn status_porcelain_z_parses_renames_without_dropping() {
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"R  src/new.rs");
+        raw.push(0);
+        raw.extend_from_slice(b"src/old.rs");
+        raw.push(0);
+        raw.extend_from_slice(b"?? src/untracked.rs");
+        raw.push(0);
+        let parsed = parse_status_porcelain_z(&raw).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].path, "src/new.rs");
+        assert_eq!(parsed[0].orig_path.as_deref(), Some("src/old.rs"));
+        assert_eq!(parsed[1].path, "src/untracked.rs");
     }
 }

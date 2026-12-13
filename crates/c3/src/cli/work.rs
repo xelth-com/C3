@@ -87,17 +87,51 @@ pub struct WorkArgs {
     /// outside it is listed as OUT OF SCOPE and the run exits 1.
     #[arg(long)]
     pub scope: Vec<String>,
+    /// Run the worker inside a retained isolated git worktree under temp (copied dirty overlay);
+    /// requires --apply or --discard afterwards to land or drop changes.
+    #[arg(long)]
+    pub isolate: bool,
+    /// Apply an isolated worker run's changes into the live checkout (transactional + journaled).
+    #[arg(long)]
+    pub apply: bool,
+    /// Revert a previously applied isolated worker run using its backup journal.
+    #[arg(long)]
+    pub revert: bool,
+    /// Discard an unapplied isolated worker run and delete its retained worktree.
+    #[arg(long)]
+    pub discard: bool,
+    /// Required reason for --discard (operator | superseded | bad_code | tampered | check_failed | out_of_scope).
+    #[arg(long, default_value = "")]
+    pub discard_reason: String,
+    /// Post-run verification gate command (and optional pre-run baseline check).
+    #[arg(long, default_value = "")]
+    pub check: String,
+    /// Maximum bounded self-fix retries when --check fails (capped at 3).
+    #[arg(long, default_value_t = 0)]
+    pub max_self_fix: u32,
+    /// Emit compact machine-readable JSON for --status/--wait.
+    #[arg(long)]
+    pub json: bool,
+    /// Passive task category hint recorded in Arena telemetry (e.g. bugfix, feature, refactor, test, docs).
+    #[arg(long, default_value = "")]
+    pub task_kind: String,
     /// INTERNAL: the background process of --detach; never pass it yourself.
     #[arg(long, default_value = "", hide = true)]
     pub detach_id: String,
 }
 
 impl WorkArgs {
-    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the listing (`--status`
-    /// without `--wait`; the runner takes `--status` before every other flag) is a local read;
-    /// a run, `--wait`, `--resume` and `--kick` are refused as `c3 work`.
+    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): only `--status` without
+    /// mutations/waits/resumes/apply/revert/discard is a local read; everything else is refused as `c3 work`.
     pub fn child_gate(&self) -> super::ChildGate {
-        if self.status && !self.wait {
+        if self.status
+            && !self.wait
+            && !self.apply
+            && !self.revert
+            && !self.discard
+            && self.resume.is_none()
+            && !self.kick
+        {
             super::ChildGate::LocalRead
         } else {
             super::ChildGate::Refused("c3 work")
@@ -146,5 +180,14 @@ pub fn run(args: WorkArgs) -> i32 {
         role: args.role,
         of: args.of,
         scope: args.scope,
+        isolate: args.isolate,
+        apply: args.apply,
+        revert: args.revert,
+        discard: args.discard,
+        discard_reason: args.discard_reason,
+        check: args.check,
+        max_self_fix: args.max_self_fix,
+        json: args.json,
+        task_kind: args.task_kind,
     })
 }

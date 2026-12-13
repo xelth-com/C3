@@ -78,6 +78,10 @@ pub fn codex_work_args(
         "--color",
         "never",
         "--json",
+        "-c",
+        "features.multi_agent=false",
+        "-c",
+        "agents.enabled=false",
         "-C",
         repo_root,
     ]
@@ -548,13 +552,13 @@ mod tests {
         let a = codex_work_args("gpt-6.1-sol", Some("high"), "C:\\repo", None);
         assert_eq!(
             a.join(" "),
-            "exec --sandbox workspace-write --color never --json -C C:\\repo -m gpt-6.1-sol -c model_reasoning_effort=\"high\" -"
+            "exec --sandbox workspace-write --color never --json -c features.multi_agent=false -c agents.enabled=false -C C:\\repo -m gpt-6.1-sol -c model_reasoning_effort=\"high\" -"
         );
-        // no effort -> no -c; the prompt still on stdin (`-`)
+        // no effort -> no -c model_reasoning_effort; still keeps subagent -c flags and trailing stdin `-`
         let b = codex_work_args("gpt-6.1-sol", None, "/r", None);
         assert_eq!(
             b.join(" "),
-            "exec --sandbox workspace-write --color never --json -C /r -m gpt-6.1-sol -"
+            "exec --sandbox workspace-write --color never --json -c features.multi_agent=false -c agents.enabled=false -C /r -m gpt-6.1-sol -"
         );
         // resume: `resume <thread>` before the trailing `-`, every other flag kept
         let r = resume_args(WorkerEngine::Codex, &a, "th-9", "").unwrap();

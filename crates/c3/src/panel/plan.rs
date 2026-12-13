@@ -2565,6 +2565,7 @@ mod tests {
             ("grok-4.7", "xai"),
             ("muse-spark-1.3-contributor", "meta"),
             ("muse-wonder-1.0", "meta"),
+            ("muse-ember-1.1", "meta"),
             ("deepseek-v4.1-flash-1017", "deepseek"),
             ("qwen4-max", "alibaba"),
             ("kimi-code/k3.1-pro", "moonshot"),

@@ -890,6 +890,193 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
             push_collab(&mut v, args)?;
             Ok((v, DEFAULT_TIMEOUT))
         }
+        "c3_work" => {
+            const ACTIONS: &[&str] = &[
+                "run", "status", "wait", "apply", "revert", "discard", "resume", "kick",
+            ];
+            let action = opt_str(args, "action").unwrap_or_else(|| "run".into());
+            validate_enum(&action, ACTIONS, "action")?;
+            let task = req_str(args, "task")?;
+            validate_slug(&task, "task")?;
+            v.push("work".into());
+            v.push("--task".into());
+            v.push(task);
+            match action.as_str() {
+                "status" => {
+                    v.push("--status".into());
+                    if args.get("json").and_then(Value::as_bool).unwrap_or(true) {
+                        v.push("--json".into());
+                    }
+                    if let Some(id) = opt_str(args, "id") {
+                        v.push("--id".into());
+                        v.push(id);
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "wait" => {
+                    v.push("--wait".into());
+                    if opt_bool(args, "json") {
+                        v.push("--json".into());
+                    }
+                    if let Some(id) = opt_str(args, "id") {
+                        v.push("--id".into());
+                        v.push(id);
+                    }
+                    if let Some(t) = opt_i64(args, "wait_timeout_sec") {
+                        validate_range(t, 1, 86400, "wait_timeout_sec")?;
+                        v.push("--wait-timeout-sec".into());
+                        v.push(t.to_string());
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, CONSULT_TIMEOUT))
+                }
+                "apply" => {
+                    v.push("--apply".into());
+                    if let Some(id) = opt_str(args, "id") {
+                        v.push("--id".into());
+                        v.push(id);
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "revert" => {
+                    v.push("--revert".into());
+                    if let Some(id) = opt_str(args, "id") {
+                        v.push("--id".into());
+                        v.push(id);
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "discard" => {
+                    v.push("--discard".into());
+                    let reason = req_str(args, "discard_reason")?;
+                    validate_enum(
+                        &reason,
+                        crate::work::isolate::DISCARD_REASONS,
+                        "discard_reason",
+                    )?;
+                    v.push("--discard-reason".into());
+                    v.push(reason);
+                    if let Some(id) = opt_str(args, "id") {
+                        v.push("--id".into());
+                        v.push(id);
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "resume" => {
+                    v.push("--resume".into());
+                    if let Some(id) = opt_str(args, "id") {
+                        v.push("--id".into());
+                        v.push(id);
+                    }
+                    if let Some(w) = opt_i64(args, "quota_window_sec") {
+                        validate_range(w, 1, 604800, "quota_window_sec")?;
+                        v.push("--quota-window-sec".into());
+                        v.push(w.to_string());
+                    }
+                    if let Some(m) = opt_i64(args, "max_resumes") {
+                        validate_range(m, 1, 20, "max_resumes")?;
+                        v.push("--max-resumes".into());
+                        v.push(m.to_string());
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, CONSULT_TIMEOUT))
+                }
+                "kick" => {
+                    v.push("--kick".into());
+                    if let Some(id) = opt_str(args, "id") {
+                        v.push("--id".into());
+                        v.push(id);
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "run" => {
+                    let brief = req_str(args, "brief")?;
+                    reject_escape(&brief)?;
+                    v.push("--brief".into());
+                    v.push(brief);
+                    v.push("--provider".into());
+                    v.push(req_str(args, "provider")?);
+                    if let Some(m) = opt_str(args, "model") {
+                        v.push("--model".into());
+                        v.push(m);
+                    }
+                    if let Some(p) = opt_str(args, "prompt") {
+                        v.push("--prompt".into());
+                        v.push(p);
+                    }
+                    if let Some(e) = opt_str(args, "effort") {
+                        validate_enum(&e, &["low", "medium", "high", "xhigh"], "effort")?;
+                        v.push("--effort".into());
+                        v.push(e);
+                    }
+                    if let Some(t) = opt_i64(args, "max_turns") {
+                        validate_range(t, 1, 500, "max_turns")?;
+                        v.push("--max-turns".into());
+                        v.push(t.to_string());
+                    }
+                    if let Some(t) = opt_i64(args, "timeout_sec") {
+                        validate_range(t, 1, 86400, "timeout_sec")?;
+                        v.push("--timeout-sec".into());
+                        v.push(t.to_string());
+                    }
+                    for a in opt_arr(args, "allow") {
+                        v.push("--allow".into());
+                        v.push(a);
+                    }
+                    if opt_bool(args, "isolate") {
+                        v.push("--isolate".into());
+                    }
+                    if opt_bool(args, "unrestricted") {
+                        v.push("--unrestricted".into());
+                    }
+                    if let Some(role) = opt_str(args, "role") {
+                        validate_enum(&role, &["tests"], "role")?;
+                        v.push("--role".into());
+                        v.push(role);
+                    }
+                    if let Some(of_id) = opt_str(args, "of") {
+                        v.push("--of".into());
+                        v.push(of_id);
+                    }
+                    for s in opt_arr(args, "scope") {
+                        v.push("--scope".into());
+                        v.push(s);
+                    }
+                    if let Some(chk) = opt_str(args, "check") {
+                        v.push("--check".into());
+                        v.push(chk);
+                    }
+                    if let Some(m) = opt_i64(args, "max_self_fix") {
+                        validate_range(m, 0, 3, "max_self_fix")?;
+                        v.push("--max-self-fix".into());
+                        v.push(m.to_string());
+                    }
+                    if let Some(tk) = opt_str(args, "task_kind") {
+                        v.push("--task-kind".into());
+                        v.push(tk);
+                    }
+                    let detached = opt_bool(args, "detach");
+                    if detached {
+                        v.push("--detach".into());
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((
+                        v,
+                        if detached {
+                            DEFAULT_TIMEOUT
+                        } else {
+                            CONSULT_TIMEOUT
+                        },
+                    ))
+                }
+                _ => unreachable!(),
+            }
+        }
         other => Err(format!("unknown tool: {other}")),
     }
 }
@@ -1388,6 +1575,42 @@ fn tool_defs() -> Value {
                 },
                 "required": ["file", "action", "content"]
             }
+        },
+        {
+            "name": "c3_work",
+            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `resume`, or `kick`. Coordinator-only: refused inside child workers/reviewers.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | resume | kick (default run)." },
+                    "task": { "type": "string", "description": "Task slug grouping the work runs." },
+                    "id": { "type": "string", "description": "Run id or prefix (for status/wait/apply/revert/discard/resume/kick)." },
+                    "brief": { "type": "string", "description": "Repo-relative brief file for action=run." },
+                    "provider": { "type": "string", "description": "Roster worker provider label for action=run." },
+                    "model": { "type": "string", "description": "Optional model override." },
+                    "prompt": { "type": "string", "description": "Optional extra ask appended after brief." },
+                    "effort": { "type": "string", "description": "low | medium | high | xhigh." },
+                    "max_turns": { "type": "integer", "description": "Turn cap (1..=500)." },
+                    "timeout_sec": { "type": "integer", "description": "Timeout in seconds (1..=86400)." },
+                    "allow": { "type": "array", "items": { "type": "string" }, "description": "Claude allowedTools patterns." },
+                    "isolate": { "type": "boolean", "description": "Run inside a retained isolated git worktree (`--isolate`)." },
+                    "unrestricted": { "type": "boolean", "description": "Lift allow-list grammar / enable muse worker (`--unrestricted`)." },
+                    "role": { "type": "string", "description": "Optional worker role (`tests`)." },
+                    "of": { "type": "string", "description": "Work run id under test when role=tests." },
+                    "scope": { "type": "array", "items": { "type": "string" }, "description": "Allowed repo-relative globs (`--scope`)." },
+                    "check": { "type": "string", "description": "Verification command (`--check`) run before and after the worker." },
+                    "max_self_fix": { "type": "integer", "description": "Bounded self-fix retries on check failure (0..=3)." },
+                    "task_kind": { "type": "string", "description": "Optional passive Arena task kind tag." },
+                    "detach": { "type": "boolean", "description": "Start action=run in the background (`--detach`)." },
+                    "wait_timeout_sec": { "type": "integer", "description": "Wait timeout in seconds for action=wait." },
+                    "discard_reason": { "type": "string", "description": "Required when action=discard: operator | superseded | bad_code | tampered | check_failed | out_of_scope." },
+                    "json": { "type": "boolean", "description": "Emit compact JSON (default true for status)." },
+                    "quota_window_sec": { "type": "integer", "description": "Quota window override for action=resume." },
+                    "max_resumes": { "type": "integer", "description": "Max resumes override for action=resume." },
+                    "collab_dir": { "type": "string", "description": "Where work runs live (inside working directory)." }
+                },
+                "required": ["task"]
+            }
         }
     ])
 }
@@ -1454,6 +1677,7 @@ mod tests {
             "c3_finish_task",
             "c3_fail_task",
             "c3_manifest_edit",
+            "c3_work",
         ] {
             assert!(names.contains(&expected), "missing tool {expected}");
         }
@@ -2145,6 +2369,7 @@ mod tests {
             "c3_consult",
             "c3_finish_task",
             "c3_manifest_edit",
+            "c3_work",
         ] {
             let reply = handle_message_with_child(
                 &req(
@@ -2165,6 +2390,55 @@ mod tests {
         // outside a child every tool is listed
         let list = handle_message_with_child(&req(3, "tools/list", json!({})), None).unwrap();
         assert!(list["result"]["tools"].as_array().unwrap().len() > CHILD_READ_ONLY_TOOLS.len());
+
+        // c3-work-wt-<32hex> is ALSO recognized as ThrowawayWorktree (worker child cannot call c3_work)
+        let worker_wt = base.join(format!("c3-work-wt-{}", "1".repeat(32)));
+        std::fs::create_dir_all(worker_wt.join("sub")).unwrap();
+        std::fs::write(worker_wt.join(".git"), "gitdir: elsewhere\n").unwrap();
+        assert_eq!(
+            child_context_from(false, Some(&worker_wt)),
+            Some(ChildContext::ThrowawayWorktree)
+        );
+        let reply = handle_message_with_child(
+            &req(
+                4,
+                "tools/call",
+                json!({ "name": "c3_work", "arguments": { "task": "t", "action": "status" } }),
+            ),
+            Some(ChildContext::ThrowawayWorktree),
+        )
+        .unwrap();
+        assert_eq!(reply["result"]["isError"], true);
+
+        // c3_work builds CLI flags safely and rejects invalid discard reasons / path escapes
+        let (argv, _t) = build_argv(
+            "c3_work",
+            &json!({
+                "task": "w1",
+                "action": "run",
+                "brief": "b.md",
+                "provider": "ZAI-claude",
+                "isolate": true,
+                "check": "cargo test",
+                "max_self_fix": 2,
+                "detach": true
+            }),
+        )
+        .unwrap();
+        assert!(argv.contains(&"--isolate".to_string()));
+        assert!(argv.contains(&"--check".to_string()));
+        assert!(argv.contains(&"--max-self-fix".to_string()));
+        assert!(argv.contains(&"--detach".to_string()));
+        assert!(build_argv(
+            "c3_work",
+            &json!({ "task": "w1", "action": "discard", "discard_reason": "invalid" })
+        )
+        .is_err());
+        assert!(build_argv(
+            "c3_work",
+            &json!({ "task": "w1", "action": "run", "brief": "../escape.md", "provider": "p" })
+        )
+        .is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

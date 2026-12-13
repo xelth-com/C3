@@ -8401,6 +8401,7 @@ mod model_declared_tests {
             "muse-spark-1.3",
             "muse-spark-1.3-contributor",
             "muse-wonder-1.0",
+            "muse-ember-1.1",
         ];
         assert!(model_declared(&muse, "muse-spark-2.0"));
         assert!(model_declared(&muse, "muse-wonder-1.1"));

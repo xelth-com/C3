@@ -35,6 +35,12 @@ use crate::contain::{self, Kind, Root, Step, StepError};
 /// by an older build does not change.
 pub const THROWAWAY_WORKTREE_PREFIX: &str = "c3-kimi-wt-";
 
+/// The directory-name prefix of an isolated worker's retained worktree (directly under the system
+/// temp directory, followed by a 32-hex uuid). Recognized alongside [`THROWAWAY_WORKTREE_PREFIX`]
+/// for child-cwd guards and `c3 doctor` / `c3 branches` tracking, while `c3-work-keep` in its git
+/// admin dir keeps `c3 doctor --fix` from deleting it before `--apply` or `--discard`.
+pub const WORKER_WORKTREE_PREFIX: &str = "c3-work-wt-";
+
 /// (0.2.5 R5, F18-2 / F20-2) A git command run in `repo` that takes no OPTIONAL lock
 /// (`GIT_OPTIONAL_LOCKS=0`, the environment form of `--no-optional-locks`): setting up or checking a
 /// review worktree never refreshes, rewrites or locks the live repository's index (a parallel
@@ -116,6 +122,8 @@ pub struct ThrowawayWorktree {
     /// and the removal work relative to it, never by the path name. `None` only for a leftover that
     /// `c3 doctor --fix` removes ([`remove_throwaway_worktree`] opens it then).
     root: Option<Root>,
+    /// Retained worker worktrees disarm drop-time removal once overlay staging succeeds.
+    keep_on_drop: bool,
 }
 
 /// (0.2.5 D7) Why a throwaway worktree was not made ([`ThrowawayWorktree::create_at`]).
@@ -445,6 +453,32 @@ impl ThrowawayWorktree {
         at: Option<&Path>,
         record_owner: fn(&Path) -> Result<(), String>,
     ) -> Result<ThrowawayWorktree, CreateError> {
+        Self::create_inner_with_prefix(repo, rev, at, THROWAWAY_WORKTREE_PREFIX, record_owner)
+    }
+
+    /// Create an isolated worker worktree under the system temp directory using
+    /// [`WORKER_WORKTREE_PREFIX`]. Removal on `Drop` stays armed until [`Self::disarm_drop`] is
+    /// called after overlay staging completes.
+    pub(crate) fn create_worker_base(
+        repo: &Path,
+        rev: &str,
+    ) -> Result<ThrowawayWorktree, CreateError> {
+        Self::create_inner_with_prefix(
+            repo,
+            rev,
+            None,
+            WORKER_WORKTREE_PREFIX,
+            crate::setup::branches::record_throwaway_owner,
+        )
+    }
+
+    fn create_inner_with_prefix(
+        repo: &Path,
+        rev: &str,
+        at: Option<&Path>,
+        prefix: &str,
+        record_owner: fn(&Path) -> Result<(), String>,
+    ) -> Result<ThrowawayWorktree, CreateError> {
         let sha = resolve_commit(repo, rev).map_err(CreateError::Failed)?;
         // (R5, F18-2) the live repository's index is only read: no optional lock, no refresh
         let main_dirty = !git_capture(repo, &["--no-optional-locks", "status", "--porcelain"])
@@ -456,11 +490,7 @@ impl ThrowawayWorktree {
         let (path, given) = match at {
             None => {
                 let run_id = uuid::Uuid::new_v4().simple().to_string();
-                (
-                    temp.path()
-                        .join(format!("{THROWAWAY_WORKTREE_PREFIX}{run_id}")),
-                    false,
-                )
+                (temp.path().join(format!("{prefix}{run_id}")), false)
             }
             Some(given) => {
                 let p = reusable_under(&given.to_string_lossy(), &temp).map_err(|why| {
@@ -543,7 +573,19 @@ impl ThrowawayWorktree {
             outside_links,
             removal: None,
             root: Some(root),
+            keep_on_drop: false,
         })
+    }
+
+    /// Prevent [`Drop`] from deleting this worktree directory (used once an isolated worker run
+    /// marks its git admin directory with `c3-work-keep`).
+    pub(crate) fn disarm_drop(&mut self) {
+        self.keep_on_drop = true;
+    }
+
+    /// Contained [`Root`] handle for this worktree.
+    pub(crate) fn root_handle(&self) -> Result<&Root, String> {
+        self.root()
     }
 
     /// (R5, F18-6) The worktree-relative paths of the links removed right after the checkout
@@ -777,7 +819,9 @@ pub struct StagedDir {
 
 impl Drop for ThrowawayWorktree {
     fn drop(&mut self) {
-        let _ = self.remove();
+        if !self.keep_on_drop {
+            let _ = self.remove();
+        }
     }
 }
 
@@ -974,6 +1018,7 @@ pub(crate) fn remove_throwaway_worktree(repo: &Path, path: &Path) -> bool {
         outside_links: Vec::new(),
         removal: None,
         root: None,
+        keep_on_drop: true,
     };
     wt.remove().is_ok()
 }

@@ -25,6 +25,10 @@ pub const NEVER_COMMIT: &[&str] = &[
     // run's `.consult.detached-*.log` stays committed (the repository's convention).
     ".collab/**/work/**/.events-resume-*",
     ".collab/**/work/**/.stderr-resume-*",
+    ".collab/**/work/**/.apply-backup/**",
+    ".collab/**/work/**/check.log",
+    ".collab/**/work/**/.c3-work-prompt/**",
+    ".collab/**/board/**",
     ".collab/**/.consult.detached-*.prompt.txt",
     ".collab/**/.consult.detached-*.status.json",
 ];
@@ -143,6 +147,14 @@ mod tests {
             ".collab/w/work/01-x/.events-resume-2.jsonl"
         ));
         assert!(is_never_commit(".collab/w/work/01-x/.stderr-resume-2"));
+        assert!(is_never_commit(
+            ".collab/w/work/01-x/.apply-backup/journal.json"
+        ));
+        assert!(is_never_commit(".collab/w/work/01-x/check.log"));
+        assert!(is_never_commit(
+            ".collab/w/work/01-x/.c3-work-prompt/brief.md"
+        ));
+        assert!(is_never_commit(".collab/w/board/post.json"));
         assert!(is_never_commit(
             ".collab/w/.consult.detached-abcd1234.prompt.txt"
         ));

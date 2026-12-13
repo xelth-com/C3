@@ -78,6 +78,14 @@ struct WorkWire {
     of: String,
     #[serde(default)]
     scope: Vec<String>,
+    #[serde(default)]
+    isolate: bool,
+    #[serde(default)]
+    check: String,
+    #[serde(default)]
+    max_self_fix: u32,
+    #[serde(default)]
+    task_kind: String,
 }
 
 fn eighty() -> i64 {
@@ -107,6 +115,10 @@ impl WorkWire {
             role: o.role.clone(),
             of: o.of.clone(),
             scope: o.scope.clone(),
+            isolate: o.isolate,
+            check: o.check.clone(),
+            max_self_fix: o.max_self_fix,
+            task_kind: o.task_kind.clone(),
         }
     }
 
@@ -128,6 +140,10 @@ impl WorkWire {
             role: self.role,
             of: self.of,
             scope: self.scope,
+            isolate: self.isolate,
+            check: self.check,
+            max_self_fix: self.max_self_fix,
+            task_kind: self.task_kind,
             ..Default::default()
         }
     }
@@ -459,6 +475,10 @@ pub fn query(o: &Options) -> i32 {
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
     }
+    if o.json {
+        print_status_json(o, &work_root, &runs);
+        return exit_of(&runs);
+    }
     if runs.is_empty() {
         println!(
             "{TOOL}: no work run in task '{}' ({}).",
@@ -526,6 +546,33 @@ pub fn query(o: &Options) -> i32 {
         if !rec.scope_violations.is_empty() {
             println!("  OUT OF SCOPE: {}", rec.scope_violations.join(", "));
         }
+        if rec.isolated {
+            let apply_s = if rec.apply_state.is_empty() {
+                "pending"
+            } else {
+                rec.apply_state.as_str()
+            };
+            let wt_s = if rec.worktree_path.is_empty() {
+                "(none)"
+            } else {
+                rec.worktree_path.as_str()
+            };
+            println!("  isolated: true (apply_state {apply_s}, worktree {wt_s})");
+        }
+        if rec.tampered {
+            println!("  TAMPERED: {}", rec.tampered_paths.join(", "));
+        }
+        if let Some(chk) = &rec.check {
+            let stop = if chk.stop_reason.is_empty() {
+                String::new()
+            } else {
+                format!(", stop={}", chk.stop_reason)
+            };
+            println!(
+                "  check: {} (passed={}, baseline_red={}, self_fix={}{stop})",
+                chk.command, chk.passed, chk.baseline_red, chk.self_fix_attempts
+            );
+        }
         if let Some(q) = &rec.quota {
             if rec.status == "waiting_quota" {
                 // (0.2.4, F89-6) The persisted cap, unless the operator overrode it on this call.
@@ -556,6 +603,64 @@ pub fn query(o: &Options) -> i32 {
         }
     }
     exit_of(&runs)
+}
+
+fn read_report_preview(rec_dir: &Path) -> String {
+    let Ok(raw) = std::fs::read_to_string(rec_dir.join("report.md")) else {
+        return String::new();
+    };
+    let trimmed = raw.trim();
+    if trimmed.chars().count() <= 500 {
+        trimmed.to_string()
+    } else {
+        let mut s: String = trimmed.chars().take(500).collect();
+        s.push_str("...");
+        s
+    }
+}
+
+fn print_status_json(o: &Options, work_root: &Path, runs: &[WorkRun]) {
+    let entries: Vec<serde_json::Value> = runs
+        .iter()
+        .map(|r| {
+            let rec_dir = work_root.join(&r.id);
+            match &r.record {
+                Some(rec) => serde_json::json!({
+                    "id": rec.id,
+                    "provider": rec.provider,
+                    "model": rec.model,
+                    "engine": rec.engine,
+                    "status": rec.status,
+                    "isolated": rec.isolated,
+                    "worktree_path": rec.worktree_path,
+                    "base_head": rec.base_head,
+                    "apply_state": rec.apply_state,
+                    "applied_at": rec.applied_at,
+                    "tampered": rec.tampered,
+                    "tampered_paths": rec.tampered_paths,
+                    "files_changed": rec.files_changed,
+                    "scope_violations": rec.scope_violations,
+                    "check": rec.check,
+                    "arena": rec.arena,
+                    "report_preview": read_report_preview(&rec_dir),
+                    "error": rec.error,
+                }),
+                None => serde_json::json!({
+                    "id": r.id,
+                    "status": "unreadable",
+                    "error": r.error,
+                }),
+            }
+        })
+        .collect();
+    let payload = serde_json::json!({
+        "task": o.task,
+        "runs": entries,
+    });
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".into())
+    );
 }
 
 /// Print a died run's post-mortem (the record's `death` block), mirroring the consult detach's
@@ -729,11 +834,19 @@ mod tests {
             role: "tests".into(),
             of: "01".into(),
             scope: vec!["crates/x/src/lib.rs".into()],
+            isolate: true,
+            check: "cargo test".into(),
+            max_self_fix: 2,
+            task_kind: "bugfix".into(),
         };
         let text = serde_json::to_string(&w).unwrap();
         let back: WorkWire = serde_json::from_str(&text).unwrap();
         let o = back.into_options();
         assert_eq!(o.task, "t");
+        assert!(o.isolate);
+        assert_eq!(o.check, "cargo test");
+        assert_eq!(o.max_self_fix, 2);
+        assert_eq!(o.task_kind, "bugfix");
         assert_eq!(o.model, "glm-5.3");
         assert_eq!(o.max_turns, 40);
         assert_eq!(o.timeout_sec, 120);

@@ -65,6 +65,21 @@ pub const PATCH_CHECK_CAP: usize = 50;
 /// a worktree whose record cannot be written is not used ([`record_throwaway_owner`]).
 pub const THROWAWAY_OWNER_FILE: &str = "c3-owner";
 
+/// Marker file in an isolated worker worktree's git admin directory (`c3-work-keep`) meaning the
+/// worktree holds retained unapplied worker output (still awaiting `--apply`, `--revert`, or
+/// `--discard`). While it is present and the directory exists, `c3 doctor --fix` leaves the
+/// worktree alone even after the worker process exits.
+pub const WORKER_KEEP_FILE: &str = "c3-work-keep";
+
+/// Which C3 role created a throwaway-shaped directory directly under temp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum C3WorktreeRole {
+    /// A read-only reviewer worktree (`c3-kimi-wt-<32hex>`).
+    Reviewer,
+    /// An isolated worker worktree (`c3-work-wt-<32hex>`).
+    Worker,
+}
+
 /// How `c3 branches` / `c3 doctor` report a throwaway path that is itself a link (never followed,
 /// never removed). On Windows every reparse point counts, so the words say so.
 pub const LINK_LEFT_ALONE: &str = if cfg!(windows) {
@@ -859,28 +874,48 @@ pub fn scan(repo: &Path, opts: ScanOpts) -> Option<BranchReport> {
 // C3's throwaway worktrees (a reviewer's frozen tree: the kimi engine, --rev, claude reviews)
 // ---------------------------------------------------------------------------------------------
 
+fn has_prefix_and_32_hex(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix).is_some_and(|id| {
+        id.len() == 32
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
 /// Whether a directory name is exactly the one C3 gives a reviewer's throwaway worktree:
 /// [`crate::engines::worktree::THROWAWAY_WORKTREE_PREFIX`] followed by the run's uuid (32 lower-case hex
 /// digits).
 pub fn is_throwaway_name(name: &str) -> bool {
-    name.strip_prefix(crate::engines::worktree::THROWAWAY_WORKTREE_PREFIX)
-        .is_some_and(|id| {
-            id.len() == 32
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        })
+    has_prefix_and_32_hex(name, crate::engines::worktree::THROWAWAY_WORKTREE_PREFIX)
 }
 
-/// Whether a worktree path is one C3 itself made for a review: directly under the system temp
-/// directory AND named exactly as [`is_throwaway_name`] says. A user's worktree that merely starts
-/// with the prefix, or lives elsewhere, is an ordinary worktree.
+/// Whether a directory name is the one C3 gives an isolated worker worktree:
+/// [`crate::engines::worktree::WORKER_WORKTREE_PREFIX`] followed by 32 lower-case hex digits.
+pub fn is_worker_worktree_name(name: &str) -> bool {
+    has_prefix_and_32_hex(name, crate::engines::worktree::WORKER_WORKTREE_PREFIX)
+}
+
+/// Which C3 role (if any) owns a directory name under temp.
+pub fn c3_worktree_role(name: &str) -> Option<C3WorktreeRole> {
+    if is_throwaway_name(name) {
+        Some(C3WorktreeRole::Reviewer)
+    } else if is_worker_worktree_name(name) {
+        Some(C3WorktreeRole::Worker)
+    } else {
+        None
+    }
+}
+
+/// Whether a worktree path is one C3 itself made for a review or an isolated worker: directly under
+/// the system temp directory AND named with [`c3_worktree_role`]. A user's worktree that merely
+/// starts with the prefix, or lives elsewhere, is an ordinary worktree.
 fn is_c3_throwaway_worktree(path: &str) -> bool {
     let p = Path::new(path);
     let named = p
         .file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(is_throwaway_name);
+        .is_some_and(|n| c3_worktree_role(n).is_some());
     named
         && p.parent()
             .is_some_and(|d| same_dir(d, &std::env::temp_dir()))
@@ -926,6 +961,33 @@ pub(crate) fn record_throwaway_owner(worktree: &Path) -> Result<(), String> {
         Some((p, _)) if p == pid => Ok(()),
         _ => Err(format!("{} did not read back as written", file.display())),
     }
+}
+
+/// Mark an isolated worker worktree as intentionally retained past process exit by writing
+/// [`WORKER_KEEP_FILE`] inside its git admin directory.
+pub(crate) fn set_worker_keep(worktree: &Path) -> Result<(), String> {
+    let admin = worktree_admin_dir(worktree)
+        .ok_or_else(|| "its git admin directory cannot be read from its .git file".to_string())?;
+    let file = admin.join(WORKER_KEEP_FILE);
+    std::fs::write(&file, format!("{}\n", std::process::id()))
+        .map_err(|e| format!("{} could not be written ({e})", file.display()))?;
+    if !file.is_file() {
+        return Err(format!("{} did not persist after write", file.display()));
+    }
+    Ok(())
+}
+
+/// Remove [`WORKER_KEEP_FILE`] from an isolated worker worktree's git admin directory (called
+/// right before `c3 work --apply` or `--discard` tears the worktree down).
+pub(crate) fn clear_worker_keep(worktree: &Path) {
+    if let Some(admin) = worktree_admin_dir(worktree) {
+        let _ = std::fs::remove_file(admin.join(WORKER_KEEP_FILE));
+    }
+}
+
+/// Whether [`WORKER_KEEP_FILE`] is present in `worktree`'s git admin directory.
+pub(crate) fn has_worker_keep(worktree: &Path) -> bool {
+    worktree_admin_dir(worktree).is_some_and(|admin| admin.join(WORKER_KEEP_FILE).is_file())
 }
 
 /// What a throwaway worktree's path is, read WITHOUT following it (`symlink_metadata`).
@@ -1044,6 +1106,12 @@ pub fn stale_verdict(
 /// table.
 fn throwaway_verdict(path: &Path, prunable: bool) -> Option<StaleVerdict> {
     let kind = ThrowawayPath::of(path);
+    if kind == ThrowawayPath::Dir && has_worker_keep(path) {
+        return Some(StaleVerdict::LeaveAlone(
+            "retained worker worktree (`c3-work-keep`), left alone; apply or discard via `c3 work`"
+                .to_string(),
+        ));
+    }
     let owner = if kind == ThrowawayPath::Dir {
         worktree_admin_dir(path)
             .and_then(|a| std::fs::read_to_string(a.join(THROWAWAY_OWNER_FILE)).ok())
@@ -1988,6 +2056,45 @@ mod tests {
                 .join(format!("c3-kimi-wt-{id}"))
                 .to_string_lossy()
         ));
+    }
+
+    #[test]
+    fn worker_worktree_is_recognized_and_kept_while_marker_present() {
+        let id = "0123456789abcdef0123456789abcdef";
+        let wt_name = format!("c3-work-wt-{id}");
+        assert!(is_worker_worktree_name(&wt_name));
+        assert!(!is_throwaway_name(&wt_name));
+        assert_eq!(c3_worktree_role(&wt_name), Some(C3WorktreeRole::Worker));
+        assert_eq!(
+            c3_worktree_role(&format!("c3-kimi-wt-{id}")),
+            Some(C3WorktreeRole::Reviewer)
+        );
+        let tmp = std::env::temp_dir();
+        assert!(is_c3_throwaway_worktree(
+            &tmp.join(&wt_name).to_string_lossy()
+        ));
+
+        let wt = tmp.join(format!(
+            "c3-work-keep-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let admin = wt.join("admin");
+        std::fs::create_dir_all(&admin).unwrap();
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+        // Dead owner PID, no keep marker -> stale verdict asks to Remove
+        std::fs::write(admin.join(THROWAWAY_OWNER_FILE), "99999999 2020-01-01\n").unwrap();
+        // With keep marker -> LeaveAlone (never removed by doctor --fix)
+        set_worker_keep(&wt).unwrap();
+        assert!(has_worker_keep(&wt));
+        match throwaway_verdict(&wt, true) {
+            Some(StaleVerdict::LeaveAlone(why)) => {
+                assert!(why.contains("c3-work-keep"), "{why}");
+            }
+            other => panic!("expected LeaveAlone, got {other:?}"),
+        }
+        clear_worker_keep(&wt);
+        assert!(!has_worker_keep(&wt));
+        let _ = std::fs::remove_dir_all(&wt);
     }
 
     // (R2: F13-1, F13-8, F12-1) Only a gone owner or a prunable (gone) directory is removable; a

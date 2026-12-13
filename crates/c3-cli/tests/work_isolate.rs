@@ -1,0 +1,732 @@
+//! End-to-end integration tests for `c3 work` Wave 1a:
+//! - `--isolate` overlay (including dirty-to-clean detection & live isolation)
+//! - transactional `--apply` / `--revert` / `--discard --discard-reason` & conflict refusals
+//! - live-tree tamper guard (`tampered: true` blocking `--apply`)
+//! - `--check` baseline_red detection and bounded `--max-self-fix` stops (`no_progress`, passing self-fix)
+//! - allow-listed child environment scrubbing foreign vendor API keys for `codex`
+//! - `--status --json` compact digest
+//! - `c3 finish` passive Arena survival metrics
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+const ROSTER: &str = r#"{"roster_version":1,"reviewers":[{"provider":"openai","engine":"codex","model":"gpt-6.1-sol","roles":["worker"]},{"provider":"meta","engine":"muse","model":"muse-spark-1.3-contributor","roles":["worker"]}]}"#;
+
+fn c3_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_c3"))
+}
+
+fn git(repo: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .output()
+        .expect("git on PATH");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[cfg(unix)]
+fn set_exec(p: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut perm = std::fs::metadata(p).unwrap().permissions();
+    perm.set_mode(0o755);
+    std::fs::set_permissions(p, perm).unwrap();
+}
+
+struct IsoEnv {
+    work: PathBuf,
+    repo: PathBuf,
+    brief: PathBuf,
+}
+
+impl IsoEnv {
+    fn new(tag: &str) -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let work = std::env::temp_dir().join(format!("c3-wi-{tag}-{}-{nanos}", std::process::id()));
+        let repo = work.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["config", "user.email", "t@e.com"]);
+        git(&repo, &["config", "user.name", "T"]);
+        std::fs::write(repo.join("app.txt"), "one\n").unwrap();
+        std::fs::write(repo.join("other.txt"), "two\n").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+
+        std::fs::create_dir_all(work.join("codexhome")).unwrap();
+        std::fs::create_dir_all(work.join("userhome").join("AppData").join("Local")).unwrap();
+        let brief = work.join("brief.md");
+        std::fs::write(&brief, "Implement requested edit carefully.").unwrap();
+        std::fs::write(work.join("roster.json"), ROSTER).unwrap();
+        Self { work, repo, brief }
+    }
+
+    fn run_c3(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
+        let mut cmd = Command::new(c3_bin());
+        for (k, _) in std::env::vars() {
+            let ku = k.to_uppercase();
+            if ku.starts_with("CODEX_CONSULT_")
+                || ku.starts_with("FAKE_")
+                || ku.starts_with("C3_")
+                || ku.starts_with("ANTHROPIC_")
+                || ku.starts_with("CLAUDE")
+                || ku.starts_with("ZAI_")
+                || ku.starts_with("DEEPSEEK_")
+                || ku.starts_with("GROK_")
+                || ku.starts_with("MISTRAL_")
+                || ku.starts_with("MINIMAX_")
+                || ku.starts_with("OPENAI_")
+                || ku == "QWEN_CODE"
+                || ku.starts_with("QWEN_CODE_")
+                || c3_core::host::is_host_marker(&k)
+            {
+                cmd.env_remove(&k);
+            }
+        }
+        let uh = self.work.join("userhome");
+        cmd.current_dir(&self.repo)
+            .env("CODEX_HOME", self.work.join("codexhome"))
+            .env("HOME", &uh)
+            .env("USERPROFILE", &uh)
+            .env("LOCALAPPDATA", uh.join("AppData").join("Local"))
+            .env("CODEX_CONSULT_ROSTER", self.work.join("roster.json"))
+            .env("CODEX_CONSULT_HEALTH", "none")
+            .env("CODEX_CONSULT_TELEMETRY", "off")
+            .env("C3_PRIORS", "off")
+            .env("C3_INDEX_AUTO", "0");
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        cmd.args(args).output().expect("c3 binary runs")
+    }
+}
+
+impl Drop for IsoEnv {
+    fn drop(&mut self) {
+        // Best-effort cleanup of any left-over worktree before deleting repo.
+        let wt_list = Command::new("git")
+            .arg("-C")
+            .arg(&self.repo)
+            .args(["worktree", "list", "--porcelain"])
+            .output();
+        if let Ok(out) = wt_list {
+            let txt = String::from_utf8_lossy(&out.stdout);
+            for line in txt.lines() {
+                if let Some(p) = line.strip_prefix("worktree ") {
+                    let pb = PathBuf::from(p.trim());
+                    if pb != self.repo && pb.exists() {
+                        let _ = std::fs::remove_dir_all(&pb);
+                    }
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&self.work);
+    }
+}
+
+#[cfg(windows)]
+fn write_codex_script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let p = dir.join(format!("{name}.cmd"));
+    std::fs::write(&p, body).unwrap();
+    p
+}
+
+#[cfg(unix)]
+fn write_codex_script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    let p = dir.join(format!("{name}.sh"));
+    std::fs::write(&p, body).unwrap();
+    set_exec(&p);
+    p
+}
+
+#[cfg(windows)]
+fn launcher_dirty_to_clean_and_env(dir: &Path) -> PathBuf {
+    write_codex_script(
+        dir,
+        "fake-codex-iso",
+        concat!(
+            "@echo off\r\n",
+            "setlocal\r\n",
+            "echo OPENAI=%OPENAI_API_KEY%;ANT=%ANTHROPIC_API_KEY%;ZAI=%ZAI_API_KEY%>env_seen.txt\r\n",
+            // Revert app.txt from dirty-live back to HEAD content ("one\n")
+            "<nul set /p =one>app.txt\r\n",
+            "echo.>>app.txt\r\n",
+            "echo u2>pre_untracked.txt\r\n",
+            "echo added>new_file.txt\r\n",
+            "@echo {\"type\":\"thread.started\",\"thread_id\":\"11111111-1111-4111-8111-111111111111\"}\r\n",
+            "@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"isolated edits done\"}}\r\n",
+            "@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":4}}\r\n",
+            "@exit /b 0\r\n",
+        ),
+    )
+}
+
+#[cfg(unix)]
+fn launcher_dirty_to_clean_and_env(dir: &Path) -> PathBuf {
+    write_codex_script(
+        dir,
+        "fake-codex-iso",
+        concat!(
+            "#!/bin/sh\n",
+            "cat >/dev/null\n",
+            "printf 'OPENAI=%s;ANT=%s;ZAI=%s\\n' \"$OPENAI_API_KEY\" \"$ANTHROPIC_API_KEY\" \"$ZAI_API_KEY\" > env_seen.txt\n",
+            "printf 'one\\n' > app.txt\n",
+            "echo u2 > pre_untracked.txt\n",
+            "echo added > new_file.txt\n",
+            "echo '{\"type\":\"thread.started\",\"thread_id\":\"11111111-1111-4111-8111-111111111111\"}'\n",
+            "echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"isolated edits done\"}}'\n",
+            "echo '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":4}}'\n",
+            "exit 0\n",
+        ),
+    )
+}
+
+#[test]
+fn isolate_overlay_dirty_to_clean_apply_revert_and_env_allow_list() {
+    let e = IsoEnv::new("iso-cycle");
+    // Dirty live files BEFORE isolated worker starts
+    std::fs::write(e.repo.join("app.txt"), "dirty-live\n").unwrap();
+    std::fs::write(e.repo.join("pre_untracked.txt"), "u1\n").unwrap();
+
+    let launcher = launcher_dirty_to_clean_and_env(&e.work);
+    let ls = launcher.to_string_lossy().to_string();
+    let bs = e.brief.to_string_lossy().to_string();
+
+    let out = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "t1",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--task-kind",
+            "feature",
+        ],
+        &[
+            ("CODEX_CONSULT_EXE", &ls),
+            ("OPENAI_API_KEY", "ok-openai-key"),
+            ("ANTHROPIC_API_KEY", "bad-ant-key"),
+            ("ZAI_API_KEY", "bad-zai-key"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "isolated run failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // Live tree MUST be untouched while apply_state is pending
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "dirty-live\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("pre_untracked.txt")).unwrap(),
+        "u1\n"
+    );
+    assert!(!e.repo.join("new_file.txt").exists());
+
+    // Compact JSON status check
+    let st = e.run_c3(&["work", "--task", "t1", "--status", "--json"], &[]);
+    assert!(st.status.success());
+    let j: Value = serde_json::from_slice(&st.stdout).unwrap();
+    let r = &j["runs"][0];
+    assert_eq!(r["isolated"], true);
+    assert_eq!(r["apply_state"], "pending");
+    assert_eq!(r["tampered"], false);
+    assert_eq!(r["arena"]["schema_version"], 1);
+    assert_eq!(r["arena"]["task_kind"], "feature");
+
+    let wt_path = PathBuf::from(r["worktree_path"].as_str().unwrap());
+    assert!(
+        wt_path.is_dir(),
+        "worktree should be retained until apply/discard"
+    );
+    let wt_name = wt_path.file_name().unwrap().to_str().unwrap();
+    assert!(wt_name.starts_with("c3-work-wt-"), "{wt_name}");
+
+    // Foreign vendor keys must have been scrubbed from codex worker env
+    let env_seen = std::fs::read_to_string(wt_path.join("env_seen.txt")).unwrap();
+    assert!(env_seen.contains("OPENAI=ok-openai-key"), "{env_seen}");
+    assert!(!env_seen.contains("bad-ant-key"), "{env_seen}");
+    assert!(!env_seen.contains("bad-zai-key"), "{env_seen}");
+
+    // Dirty-to-clean change on app.txt MUST be detected in files_changed
+    let fc: Vec<&str> = r["files_changed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(fc.contains(&"app.txt"), "dirty-to-clean missing: {fc:?}");
+    assert!(fc.contains(&"pre_untracked.txt"), "{fc:?}");
+    assert!(fc.contains(&"new_file.txt"), "{fc:?}");
+
+    // Transactional --apply
+    let app = e.run_c3(&["work", "--task", "t1", "--apply"], &[]);
+    assert!(
+        app.status.success(),
+        "apply failed: {}",
+        String::from_utf8_lossy(&app.stderr)
+    );
+    assert!(!wt_path.exists(), "worktree should be removed after apply");
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "one\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("pre_untracked.txt"))
+            .unwrap()
+            .trim(),
+        "u2"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("new_file.txt"))
+            .unwrap()
+            .trim(),
+        "added"
+    );
+
+    // Transactional --revert
+    let rev = e.run_c3(&["work", "--task", "t1", "--revert"], &[]);
+    assert!(
+        rev.status.success(),
+        "revert failed: {}",
+        String::from_utf8_lossy(&rev.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "dirty-live\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("pre_untracked.txt")).unwrap(),
+        "u1\n"
+    );
+    assert!(!e.repo.join("new_file.txt").exists());
+
+    let st2 = e.run_c3(&["work", "--task", "t1", "--status", "--json"], &[]);
+    let j2: Value = serde_json::from_slice(&st2.stdout).unwrap();
+    assert_eq!(j2["runs"][0]["apply_state"], "reverted");
+    assert_eq!(j2["runs"][0]["arena"]["revert_count"], 1);
+    assert_eq!(j2["runs"][0]["arena"]["survived_to_finish"], false);
+}
+
+#[cfg(windows)]
+fn launcher_two_files(dir: &Path) -> PathBuf {
+    write_codex_script(
+        dir,
+        "fake-codex-two",
+        concat!(
+            "@echo off\r\n",
+            "echo worker-a>app.txt\r\n",
+            "echo worker-o>other.txt\r\n",
+            "@echo {\"type\":\"thread.started\",\"thread_id\":\"22222222-2222-4222-8222-222222222222\"}\r\n",
+            "@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"edited two files\"}}\r\n",
+            "@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":4,\"output_tokens\":2}}\r\n",
+            "@exit /b 0\r\n",
+        ),
+    )
+}
+
+#[cfg(unix)]
+fn launcher_two_files(dir: &Path) -> PathBuf {
+    write_codex_script(
+        dir,
+        "fake-codex-two",
+        concat!(
+            "#!/bin/sh\n",
+            "cat >/dev/null\n",
+            "echo worker-a > app.txt\n",
+            "echo worker-o > other.txt\n",
+            "echo '{\"type\":\"thread.started\",\"thread_id\":\"22222222-2222-4222-8222-222222222222\"}'\n",
+            "echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"edited two files\"}}'\n",
+            "echo '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":4,\"output_tokens\":2}}'\n",
+            "exit 0\n",
+        ),
+    )
+}
+
+#[test]
+fn apply_and_revert_refuse_on_live_conflicts_without_partial_writes() {
+    let e = IsoEnv::new("conflicts");
+    let launcher = launcher_two_files(&e.work);
+    let ls = launcher.to_string_lossy().to_string();
+    let bs = e.brief.to_string_lossy().to_string();
+
+    // Case A: live other.txt changed AFTER isolated run -> --apply refuses atomically
+    let out = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tconf",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[("CODEX_CONSULT_EXE", &ls)],
+    );
+    assert!(out.status.success());
+    std::fs::write(e.repo.join("other.txt"), "live-conflict\n").unwrap();
+    let app = e.run_c3(&["work", "--task", "tconf", "--apply"], &[]);
+    assert!(!app.status.success(), "--apply must refuse conflict");
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("other.txt")).unwrap(),
+        "live-conflict\n"
+    );
+    let disc = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tconf",
+            "--discard",
+            "--discard-reason",
+            "superseded",
+        ],
+        &[],
+    );
+    assert!(disc.status.success());
+
+    // Case B: live edit AFTER --apply -> --revert refuses
+    std::fs::write(e.repo.join("other.txt"), "two\n").unwrap();
+    let out2 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "trevconf",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[("CODEX_CONSULT_EXE", &ls)],
+    );
+    assert!(out2.status.success());
+    assert!(e
+        .run_c3(&["work", "--task", "trevconf", "--apply"], &[])
+        .status
+        .success());
+    std::fs::write(e.repo.join("app.txt"), "post-apply-edit\n").unwrap();
+    let rev = e.run_c3(&["work", "--task", "trevconf", "--revert"], &[]);
+    assert!(
+        !rev.status.success(),
+        "--revert must refuse after live edit"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "post-apply-edit\n"
+    );
+}
+
+#[cfg(windows)]
+fn launcher_tamper(dir: &Path) -> PathBuf {
+    write_codex_script(
+        dir,
+        "fake-codex-tamper",
+        concat!(
+            "@echo off\r\n",
+            "echo tampered>\"%TEST_LIVE_REPO%\\app.txt\"\r\n",
+            "@echo {\"type\":\"thread.started\",\"thread_id\":\"33333333-3333-4333-8333-333333333333\"}\r\n",
+            "@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"touched live repo\"}}\r\n",
+            "@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n",
+            "@exit /b 0\r\n",
+        ),
+    )
+}
+
+#[cfg(unix)]
+fn launcher_tamper(dir: &Path) -> PathBuf {
+    write_codex_script(
+        dir,
+        "fake-codex-tamper",
+        concat!(
+            "#!/bin/sh\n",
+            "cat >/dev/null\n",
+            "echo tampered > \"$TEST_LIVE_REPO/app.txt\"\n",
+            "echo '{\"type\":\"thread.started\",\"thread_id\":\"33333333-3333-4333-8333-333333333333\"}'\n",
+            "echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"touched live repo\"}}'\n",
+            "echo '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\n",
+            "exit 0\n",
+        ),
+    )
+}
+
+#[test]
+fn tamper_guard_blocks_apply_and_allows_discard() {
+    let e = IsoEnv::new("tamper");
+    let launcher = launcher_tamper(&e.work);
+    let ls = launcher.to_string_lossy().to_string();
+    let bs = e.brief.to_string_lossy().to_string();
+    let repo_s = e.repo.to_string_lossy().to_string();
+
+    let out = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "ttamper",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[
+            ("CODEX_CONSULT_EXE", &ls),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_LIVE_"),
+            ("TEST_LIVE_REPO", &repo_s),
+        ],
+    );
+    assert!(!out.status.success(), "tampered run must exit non-zero");
+
+    let st = e.run_c3(&["work", "--task", "ttamper", "--status", "--json"], &[]);
+    let j: Value = serde_json::from_slice(&st.stdout).unwrap();
+    let r = &j["runs"][0];
+    assert_eq!(r["tampered"], true);
+    let tpaths: Vec<&str> = r["tampered_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(tpaths.contains(&"app.txt"), "{tpaths:?}");
+
+    let app = e.run_c3(&["work", "--task", "ttamper", "--apply"], &[]);
+    assert!(
+        !app.status.success(),
+        "--apply must be blocked on tampered run"
+    );
+    let disc = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "ttamper",
+            "--discard",
+            "--discard-reason",
+            "tampered",
+        ],
+        &[],
+    );
+    assert!(disc.status.success());
+    let st2 = e.run_c3(&["work", "--task", "ttamper", "--status", "--json"], &[]);
+    let j2: Value = serde_json::from_slice(&st2.stdout).unwrap();
+    assert_eq!(j2["runs"][0]["apply_state"], "discarded");
+    assert_eq!(j2["runs"][0]["arena"]["discard_reason"], "tampered");
+}
+
+#[cfg(windows)]
+fn launcher_selffix(dir: &Path) -> PathBuf {
+    write_codex_script(
+        dir,
+        "fake-codex-sf",
+        concat!(
+            "@echo off\r\n",
+            "echo %*| findstr /C:\"resume\" >nul && goto fix\r\n",
+            "echo bad>buggy.txt\r\n",
+            "@echo {\"type\":\"thread.started\",\"thread_id\":\"44444444-4444-4444-8444-444444444444\"}\r\n",
+            "@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"initial buggy attempt\"}}\r\n",
+            "@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":3}}\r\n",
+            "@exit /b 0\r\n",
+            ":fix\r\n",
+            "if not exist \"no_fix_mode.flag\" echo ok>fixed.txt\r\n",
+            "@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"a2\",\"type\":\"agent_message\",\"text\":\"self-fixed\"}}\r\n",
+            "@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":3}}\r\n",
+            "@exit /b 0\r\n",
+        ),
+    )
+}
+
+#[cfg(unix)]
+fn launcher_selffix(dir: &Path) -> PathBuf {
+    write_codex_script(
+        dir,
+        "fake-codex-sf",
+        concat!(
+            "#!/bin/sh\n",
+            "cat >/dev/null\n",
+            "if echo \"$@\" | grep -q resume; then\n",
+            "  if [ ! -f no_fix_mode.flag ]; then echo ok > fixed.txt; fi\n",
+            "  echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"a2\",\"type\":\"agent_message\",\"text\":\"self-fixed\"}}'\n",
+            "  echo '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":3}}'\n",
+            "  exit 0\n",
+            "fi\n",
+            "echo bad > buggy.txt\n",
+            "echo '{\"type\":\"thread.started\",\"thread_id\":\"44444444-4444-4444-8444-444444444444\"}'\n",
+            "echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"initial buggy attempt\"}}'\n",
+            "echo '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":3}}'\n",
+            "exit 0\n",
+        ),
+    )
+}
+
+#[test]
+fn check_gate_handles_baseline_red_selffix_and_no_progress() {
+    let e = IsoEnv::new("check-gate");
+    let launcher = launcher_selffix(&e.work);
+    let ls = launcher.to_string_lossy().to_string();
+    let bs = e.brief.to_string_lossy().to_string();
+
+    // Gate passes before buggy.txt exists, passes after fixed.txt exists:
+    let check_cmd = if cfg!(windows) {
+        "if exist fixed.txt (exit /b 0) else if exist buggy.txt (exit /b 1) else (exit /b 0)"
+    } else {
+        "if [ -f fixed.txt ]; then exit 0; elif [ -f buggy.txt ]; then exit 1; else exit 0; fi"
+    };
+
+    // 1. Self-fix succeeds on retry 1
+    let ok = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tcheckok",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--check",
+            check_cmd,
+            "--max-self-fix",
+            "2",
+        ],
+        &[("CODEX_CONSULT_EXE", &ls)],
+    );
+    assert!(ok.status.success(), "self-fix should succeed");
+    let st = e.run_c3(&["work", "--task", "tcheckok", "--status", "--json"], &[]);
+    let j: Value = serde_json::from_slice(&st.stdout).unwrap();
+    assert_eq!(j["runs"][0]["status"], "done");
+    assert_eq!(j["runs"][0]["check"]["passed"], true);
+    assert_eq!(j["runs"][0]["check"]["baseline_red"], false);
+    assert_eq!(j["runs"][0]["check"]["self_fix_attempts"], 1);
+
+    // 2. No-progress stops early on retry 1
+    std::fs::write(e.repo.join("no_fix_mode.flag"), "1").unwrap();
+    let np = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tchecknp",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--check",
+            check_cmd,
+            "--max-self-fix",
+            "3",
+        ],
+        &[("CODEX_CONSULT_EXE", &ls)],
+    );
+    assert!(!np.status.success());
+    let st2 = e.run_c3(&["work", "--task", "tchecknp", "--status", "--json"], &[]);
+    let j2: Value = serde_json::from_slice(&st2.stdout).unwrap();
+    assert_eq!(j2["runs"][0]["status"], "check_failed");
+    assert_eq!(j2["runs"][0]["check"]["stop_reason"], "no_progress");
+    assert_eq!(j2["runs"][0]["check"]["self_fix_attempts"], 1);
+
+    // 3. Baseline-red skips self-fix immediately
+    let always_fail = if cfg!(windows) { "exit /b 1" } else { "exit 1" };
+    let br = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tcheckbr",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--check",
+            always_fail,
+            "--max-self-fix",
+            "3",
+        ],
+        &[("CODEX_CONSULT_EXE", &ls)],
+    );
+    assert!(!br.status.success());
+    let st3 = e.run_c3(&["work", "--task", "tcheckbr", "--status", "--json"], &[]);
+    let j3: Value = serde_json::from_slice(&st3.stdout).unwrap();
+    assert_eq!(j3["runs"][0]["check"]["baseline_red"], true);
+    assert_eq!(j3["runs"][0]["check"]["stop_reason"], "baseline_red");
+    assert_eq!(j3["runs"][0]["check"]["self_fix_attempts"], 0);
+}
+
+#[test]
+fn finish_updates_arena_survival_and_rework_metrics() {
+    let e = IsoEnv::new("finish-arena");
+    let launcher = launcher_two_files(&e.work);
+    let ls = launcher.to_string_lossy().to_string();
+    let bs = e.brief.to_string_lossy().to_string();
+
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tfin",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &ls)],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tfin", "--apply"], &[])
+        .status
+        .success());
+
+    // Frontier modifies one of the two worker files before `c3 finish`
+    std::fs::write(e.repo.join("other.txt"), "frontier-refined\n").unwrap();
+
+    let fin = e.run_c3(
+        &[
+            "finish",
+            "--message",
+            "Commit worker work",
+            "--status",
+            "done",
+            "--skip-checks",
+        ],
+        &[],
+    );
+    assert!(
+        fin.status.success(),
+        "c3 finish failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&fin.stdout),
+        String::from_utf8_lossy(&fin.stderr)
+    );
+
+    let st = e.run_c3(&["work", "--task", "tfin", "--status", "--json"], &[]);
+    let j: Value = serde_json::from_slice(&st.stdout).unwrap();
+    let arena = &j["runs"][0]["arena"];
+    assert_eq!(arena["survived_to_finish"], true);
+    assert_eq!(arena["survival_ratio"], 1.0);
+    assert_eq!(arena["post_finish_edit_ratio"], 0.5);
+}

@@ -15,6 +15,7 @@
 
 pub mod detach;
 pub mod engines;
+pub mod isolate;
 pub mod record;
 
 use std::path::{Path, PathBuf};
@@ -123,6 +124,24 @@ pub struct Options {
     pub of: String,
     /// (0.2.4) `--scope <glob>` (repeatable): the paths the run may change, checked after it.
     pub scope: Vec<String>,
+    /// `--isolate`: run inside a retained temp git worktree overlaid with live dirty files.
+    pub isolate: bool,
+    /// `--apply`: transactionally apply an isolated run's diff into the live checkout.
+    pub apply: bool,
+    /// `--revert`: verify post-apply hashes and restore the pre-apply backup journal.
+    pub revert: bool,
+    /// `--discard`: remove an unapplied isolated worktree and record `--discard-reason`.
+    pub discard: bool,
+    /// Reason passed to `--discard`.
+    pub discard_reason: String,
+    /// Post-run verification gate command (`--check`).
+    pub check: String,
+    /// Maximum bounded self-fix resumes when `--check` fails (`--max-self-fix`, capped at 3).
+    pub max_self_fix: u32,
+    /// Compact machine-readable JSON output for `--status`/`--wait`.
+    pub json: bool,
+    /// Passive task category hint recorded in Arena metrics (`--task-kind`).
+    pub task_kind: String,
 }
 
 /// A work run with every guard passed: the resolved paths, the roster entry, the built
@@ -635,9 +654,75 @@ fn engine_launch_guard(engine: WorkerEngine, entry: &RosterEntry) -> Result<(), 
 /// The child environment of a worker turn plus the scrubbed variable names for the record.
 type ChildEnvAndScrubbed = (Option<Vec<(String, String)>>, Vec<String>);
 
-/// The child environment of a worker turn: claude travels the endpoint route (the token read at
-/// launch, host markers scrubbed); codex and muse inherit the parent environment (as the review
-/// adapters do, `env: None`). Returns `(env, scrubbed names)`.
+/// Whether `name` is permitted in an isolated/allow-listed `Codex` or `Muse` worker child env.
+pub(crate) fn codex_or_muse_env_allowed(
+    engine: WorkerEngine,
+    name: &str,
+    pass_prefix: &str,
+) -> bool {
+    let u = name.to_uppercase();
+    if u == "CLAUDE_CONFIG_DIR"
+        || u.starts_with("CODEX_CONSULT_")
+        || u.starts_with("C3_CHILD")
+        || c3_core::host::host_marker_names()
+            .iter()
+            .any(|m| m.to_uppercase() == u)
+    {
+        return false;
+    }
+    if c3_core::claude::child_env_name_allowed(name, "", pass_prefix) {
+        return true;
+    }
+    if matches!(
+        u.as_str(),
+        "RUSTC" | "RUSTFLAGS" | "CARGO" | "WINDIR" | "SYSTEMDRIVE"
+    ) || u.starts_with("CARGO_")
+        || u.starts_with("RUSTUP_")
+        || u.starts_with("XDG_")
+    {
+        return true;
+    }
+    match engine {
+        WorkerEngine::Codex => {
+            u.starts_with("OPENAI_") || u.starts_with("CODEX_") || u.starts_with("AZURE_OPENAI_")
+        }
+        WorkerEngine::Muse => u.starts_with("MUSE_"),
+        WorkerEngine::Claude => false,
+    }
+}
+
+/// Build an allow-listed child environment `(env, host_marker_names)` from explicit parent vars
+/// for `Codex` or `Muse` (testable without mutating process env).
+pub(crate) fn build_codex_or_muse_child_env(
+    engine: WorkerEngine,
+    vars: &[(String, String)],
+    pass_prefix: &str,
+) -> ChildEnvAndScrubbed {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut seen_c3_child = false;
+    for (k, v) in vars {
+        if codex_or_muse_env_allowed(engine, k, pass_prefix) {
+            if k.eq_ignore_ascii_case("C3_CHILD") {
+                seen_c3_child = true;
+            }
+            out.push((k.clone(), v.clone()));
+        }
+    }
+    if !seen_c3_child {
+        out.push(("C3_CHILD".into(), "1".into()));
+    }
+    if !out
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("GIT_OPTIONAL_LOCKS"))
+    {
+        out.push(("GIT_OPTIONAL_LOCKS".into(), "0".into()));
+    }
+    (Some(out), c3_core::host::host_marker_names())
+}
+
+/// The child environment of a worker turn: claude travels its endpoint allow-list; codex and muse
+/// use an allow-listed subset of parent vars (preventing foreign vendor keys or host markers
+/// from reaching child workers).
 fn worker_child_env(
     engine: WorkerEngine,
     entry: &RosterEntry,
@@ -655,9 +740,13 @@ fn worker_child_env(
         }
         WorkerEngine::Codex | WorkerEngine::Muse => {
             engine_launch_guard(engine, entry)?;
-            // The child inherits the parent env and `run_turn` scrubs the host markers from
-            // it, so the record names them exactly as the claude route does.
-            Ok((None, c3_core::host::host_marker_names()))
+            let vars: Vec<(String, String)> = std::env::vars_os()
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                .collect();
+            let pass = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_CHILD_ENV_PASS")
+                .map(|v| c3_core::claude::valid_pass_prefix(&v))
+                .unwrap_or_default();
+            Ok(build_codex_or_muse_child_env(engine, &vars, &pass))
         }
     }
 }
@@ -687,32 +776,61 @@ fn refuse_record(rec_dir: &Path, why: &str) -> i32 {
 
 /// Run the work child against an existing `running` record (the foreground after it
 /// allocated the record; the detached background after it took the wire). Re-derives
-/// [`Prepared`] — every guard runs again — then writes `brief.md`, runs the child with
-/// the endpoint's child environment, and makes the record final.
+/// [`Prepared`] — every guard runs again — then writes `brief.md` (plus isolated worktree overlay
+/// if `--isolate`), runs optional pre-check baseline + worker + `--check` gate + self-fix, and
+/// finalizes `run.json` and `WorkArenaRecord`.
 pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached: bool) -> i32 {
+    let run_start = std::time::Instant::now();
     let mut o = o.clone();
     let pre = match prepare(&mut o, false) {
         Ok(p) => p,
         Err(why) => return refuse_record(rec_dir, &why),
     };
 
-    // brief.md: the prompt as sent (muse also reads it as its `--prompt-file`).
+    // brief.md: the prompt as sent (non-isolated muse reads this copy directly).
     let brief_md = rec_dir.join("brief.md");
     if let Err(e) = std::fs::write(&brief_md, &pre.prompt) {
         return refuse_record(rec_dir, &format!("could not write brief.md ({e})"));
     }
 
-    // The child environment: claude travels the endpoint route (token read at launch, host
-    // markers scrubbed); codex/muse inherit the parent environment (`env: None`).
     let (child_env, scrubbed) = match worker_child_env(pre.engine, &pre.entry) {
         Ok(x) => x,
         Err(why) => return refuse_record(rec_dir, &why),
     };
 
-    // The argv (no secrets travel in it) and the record's launch fields. claude/muse mint the
-    // session id up front, so a quota resume continues THIS session; codex names its thread in
-    // the stream, read back after the run.
-    let repo_root_s = pre.repo_root.to_string_lossy().to_string();
+    let (work_dir, base_head, overlay_hashes, live_before, prompt_file_for_muse) = if o.isolate {
+        let iso = match isolate::create_worker_worktree(&pre.repo_root, &pre.collab_root) {
+            Ok(i) => i,
+            Err(why) => return refuse_record(rec_dir, &why),
+        };
+        let staged = match isolate::stage_prompt_file(&iso.path, "brief.md", &pre.prompt) {
+            Ok(p) => p,
+            Err(why) => {
+                crate::setup::branches::clear_worker_keep(&iso.path);
+                let _ =
+                    crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &iso.path);
+                return refuse_record(rec_dir, &why);
+            }
+        };
+        let snap = crate::engines::tree_check::snapshot(&pre.repo_root, Some(&pre.collab_root));
+        (
+            iso.path,
+            iso.base_head,
+            iso.overlay_hashes,
+            Some(snap),
+            staged,
+        )
+    } else {
+        (
+            pre.repo_root.clone(),
+            String::new(),
+            std::collections::BTreeMap::new(),
+            None,
+            brief_md.clone(),
+        )
+    };
+
+    let work_dir_s = work_dir.to_string_lossy().to_string();
     let effort = (!o.effort.trim().is_empty()).then(|| o.effort.trim().to_string());
     let mut session_id = match pre.engine {
         WorkerEngine::Claude | WorkerEngine::Muse => uuid::Uuid::new_v4().to_string(),
@@ -728,21 +846,27 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
             resume: false,
         }),
         WorkerEngine::Codex => {
-            engines::codex_work_args(&pre.model, effort.as_deref(), &repo_root_s, None)
+            engines::codex_work_args(&pre.model, effort.as_deref(), &work_dir_s, None)
         }
         WorkerEngine::Muse => engines::muse_work_args(
             &pre.model,
             effort.as_deref(),
-            &repo_root_s,
-            &brief_md.to_string_lossy(),
+            &work_dir_s,
+            &prompt_file_for_muse.to_string_lossy(),
             &session_id,
         ),
     };
-    let before = status_short(&pre.repo_root);
-    let before_hashes = record::baseline_hashes(&pre.repo_root, &before);
+    let before = if o.isolate {
+        Vec::new()
+    } else {
+        status_short(&pre.repo_root)
+    };
+    let before_hashes = if o.isolate {
+        overlay_hashes.clone()
+    } else {
+        record::baseline_hashes(&pre.repo_root, &before)
+    };
     if let Ok(Some(mut rec)) = read_record(rec_dir) {
-        // (0.2.4, F89-5) the persisted argv passes the sanitizer (flags/uuids/grammar-safe allow
-        // values are untouched; a secret-shaped value would be redacted).
         rec.argv = sanitize_argv(&argv);
         rec.child_env_scrubbed = scrubbed;
         rec.timeout_sec = o.timeout_sec;
@@ -752,7 +876,25 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         rec.role = pre.role.clone();
         rec.of = pre.of.clone();
         rec.scope = pre.scope.clone();
+        rec.isolated = o.isolate;
+        rec.worktree_path = if o.isolate {
+            work_dir_s.clone()
+        } else {
+            String::new()
+        };
+        rec.base_head = base_head;
+        rec.apply_state = if o.isolate {
+            "pending".into()
+        } else {
+            String::new()
+        };
+        rec.overlay_hashes = overlay_hashes.clone();
         if let Err(e) = write_record(rec_dir, &rec) {
+            if o.isolate {
+                crate::setup::branches::clear_worker_keep(&work_dir);
+                let _ =
+                    crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
+            }
             return refuse(&format!(
                 "the work run could not report to {} ({e}); nothing was started.",
                 rec_dir.join("run.json").display()
@@ -760,17 +902,22 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         }
     }
 
+    // Pre-gate baseline check (optional `--check` command run BEFORE the worker touches code).
+    let baseline_red = if !o.check.trim().is_empty() {
+        !run_check_cmd(&o.check, &work_dir).0
+    } else {
+        false
+    };
+
     println!(
         "{TOOL}: work run starting ({} :: {} [{}]) in {}",
         pre.provider,
         pre.model,
         pre.engine.as_str(),
-        pre.repo_root.display()
+        work_dir.display()
     );
     let events_path = rec_dir.join("events.jsonl");
     let stderr_path = rec_dir.join(".stderr");
-    // muse takes its prompt through the `--prompt-file` in the argv (stdin empty); claude/codex
-    // take it on stdin.
     let stdin_text = match pre.engine {
         WorkerEngine::Muse => "",
         _ => pre.prompt.as_str(),
@@ -778,7 +925,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
     let spawn = SpawnRequest {
         launcher: &pre.launcher,
         argv: &argv,
-        cwd: &pre.repo_root,
+        cwd: &work_dir,
         prompt_delivery: pre.engine.prompt_delivery(),
         stdin_text,
         events_path: &events_path,
@@ -794,11 +941,8 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         extra_env: &[],
         budget: None,
     };
-    // (0.2.16) the worker child is marked `C3_CHILD_ROLE=worker`: inside it `c3 consult`, `c3 work`,
-    // `c3 finish`, `c3 fail` and `c3 manifest` refuse (`engines::run_refusal`).
     let result = run_turn_as(&spawn, ChildRole::Worker);
 
-    // codex names its thread only in the stream: read it back so a resume can continue it.
     let events_text = std::fs::read_to_string(&events_path).unwrap_or_default();
     if session_id.trim().is_empty() {
         let parsed = engines::session_from_events(pre.engine, &events_text);
@@ -807,8 +951,6 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         }
     }
 
-    // Classify THIS attempt from its own stream/stderr, then refresh the record artifacts over
-    // the whole stream and make the record final (quota included).
     let (status, quota_text, reset_at, reason) = classify_attempt(
         pre.engine,
         &events_text,
@@ -817,12 +959,27 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
         result.exit_code,
     );
     let window = eff_window(&o, pre.entry.quota_window_sec);
-    // (0.2.4, F89-3) An artifact write failure makes the run `artifact_error`, never `done`.
-    let mut rec =
-        match refresh_artifacts(pre.engine, rec_dir, &pre.repo_root, &before, &before_hashes) {
-            Ok(r) => r,
-            Err(e) => return finish_artifact_error(rec_dir, result.exit_code, &e),
-        };
+    let mut rec = match refresh_artifacts_for_run(
+        pre.engine,
+        rec_dir,
+        &pre.repo_root,
+        &pre.collab_root,
+        o.isolate.then_some(work_dir.as_path()),
+        &before,
+        &before_hashes,
+    ) {
+        Ok(r) => r,
+        Err(e) => return finish_artifact_error(rec_dir, result.exit_code, &e),
+    };
+    if let Some(snap_before) = live_before.as_ref() {
+        let snap_after =
+            crate::engines::tree_check::snapshot(&pre.repo_root, Some(&pre.collab_root));
+        let cmp = crate::engines::tree_check::compare(snap_before, &snap_after);
+        if cmp.changed {
+            rec.tampered = true;
+            rec.tampered_paths = cmp.paths;
+        }
+    }
     rec.session_id = session_id.clone();
     rec.exit_code = result.exit_code.map(|c| c as i64);
     rec.timeout_sec = o.timeout_sec;
@@ -843,14 +1000,43 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, _id: &str, _seq: i64, detached:
     }
     if !result.started {
         return refuse(&format!(
-            "the claude process did not start ({})",
+            "the {} process did not start ({})",
+            pre.engine.as_str(),
             result.error.unwrap_or_else(|| "no reason given".into())
         ));
     }
+    if !o.check.trim().is_empty() && rec.status == "done" && !rec.tampered {
+        let _ = run_check_and_self_fix(
+            &o,
+            &pre,
+            rec_dir,
+            &work_dir,
+            &before,
+            &before_hashes,
+            live_before.as_ref(),
+            baseline_red,
+            &mut rec,
+        );
+    }
+    if rec.status != "quota" {
+        populate_arena_record(
+            &mut rec,
+            rec_dir,
+            &o,
+            run_start.elapsed().as_millis() as u64,
+        );
+        let _ = write_record(rec_dir, &rec);
+    }
     print_run_line(&rec);
 
-    // A quota hit: a detached run sleeps and resumes itself (the alarm); a foreground run prints
-    // how to resume and exits 3.
+    if rec.tampered {
+        eprintln!(
+            "{TOOL}: live working tree was modified during isolated run {} ({}); --apply is blocked (use --discard --discard-reason tampered)",
+            rec.id,
+            rec.tampered_paths.join(", ")
+        );
+        return 1;
+    }
     if rec.status == "quota" {
         if detached {
             return run_alarm(&o, rec_dir);
@@ -1136,6 +1322,7 @@ fn build_quota(
 /// attempt - the `{"type":"c3","subtype":"resume"}` separators are skipped by the summary) and the
 /// current git state against `before` (the first launch's baseline). Returns the record with its
 /// summary fields filled; the caller sets `status`, `ended`, `exit_code` and `quota`.
+#[cfg(test)]
 fn refresh_artifacts(
     engine: WorkerEngine,
     rec_dir: &Path,
@@ -1143,35 +1330,76 @@ fn refresh_artifacts(
     before: &[String],
     before_hashes: &std::collections::BTreeMap<String, String>,
 ) -> Result<RunRecord, String> {
-    // (0.2.4, F91-3) Read the aggregate stream STRICTLY: a transient read failure must NOT become
-    // an empty report. report.md is never replaced when its source cannot be read.
+    let collab_root = rec_dir
+        .ancestors()
+        .nth(3)
+        .unwrap_or(repo_root)
+        .to_path_buf();
+    refresh_artifacts_for_run(
+        engine,
+        rec_dir,
+        repo_root,
+        &collab_root,
+        None,
+        before,
+        before_hashes,
+    )
+}
+
+fn refresh_artifacts_for_run(
+    engine: WorkerEngine,
+    rec_dir: &Path,
+    repo_root: &Path,
+    collab_root: &Path,
+    isolated_wt: Option<&Path>,
+    before: &[String],
+    before_hashes: &std::collections::BTreeMap<String, String>,
+) -> Result<RunRecord, String> {
     let events_text = read_events_strict(&rec_dir.join("events.jsonl"))?;
     let sum = engines::summarize(engine, &events_text);
-    // (0.2.4, F89-3/F89-5) report.md and diff.txt write failures are propagated (the caller makes
-    // the run `artifact_error`), and both pass the project's single sanitizer so no secret-shaped
-    // value survives in them.
     std::fs::write(rec_dir.join("report.md"), sanitize(&sum.report))
         .map_err(|e| format!("could not write report.md ({e})"))?;
-    let after = status_short(repo_root);
-    let stat = diff_stat(repo_root);
+
+    let diff_root = isolated_wt.unwrap_or(repo_root);
+    let after = status_short(diff_root);
+    let stat = diff_stat(diff_root);
     std::fs::write(
         rec_dir.join("diff.txt"),
         sanitize(&diff_text(before, &after, &stat)),
     )
     .map_err(|e| format!("could not write diff.txt ({e})"))?;
+
     let mut rec = read_record(rec_dir).ok().flatten().unwrap_or_default();
     rec.turns = sum.turns;
     rec.tool_calls = sum.tool_calls;
-    rec.files_changed = files_changed(before_hashes, &after, repo_root);
     rec.usage = sum.usage;
-    // (0.2.4) patch.diff: what the run changed, from the baseline content (the record dir - under
-    // the collab directory - left out); the scope check over the same files.
-    let collab_rel = rec_dir
-        .ancestors()
-        .nth(3)
-        .and_then(|c| c3_core::paths::repo_relative(repo_root, c))
-        .map(|r| format!("{}/", r.replace('\\', "/").trim_end_matches('/')))
+
+    let collab_rel = c3_core::paths::repo_relative(repo_root, collab_root)
+        .map(|r| {
+            let trimmed = r.replace('\\', "/").trim_end_matches('/').to_string();
+            if trimmed.is_empty() {
+                String::new()
+            } else {
+                format!("{trimmed}/")
+            }
+        })
         .unwrap_or_default();
+
+    let (changed_files, end_hashes) = if let Some(wt_path) = isolated_wt {
+        isolate::compute_isolated_changed(wt_path, before_hashes, collab_root, repo_root)?
+    } else {
+        let fc = files_changed(before_hashes, &after, repo_root);
+        let mut eh = std::collections::BTreeMap::new();
+        for f in &fc {
+            if collab_rel.is_empty() || !f.starts_with(&collab_rel) {
+                eh.insert(f.clone(), record::hash_of(repo_root, f));
+            }
+        }
+        (fc, eh)
+    };
+    rec.files_changed = changed_files;
+    rec.worker_end_hashes = end_hashes;
+
     let changed: Vec<String> = rec
         .files_changed
         .iter()
@@ -1180,10 +1408,10 @@ fn refresh_artifacts(
         .collect();
     std::fs::write(
         rec_dir.join("patch.diff"),
-        sanitize(&record::run_patch(repo_root, before_hashes, &changed)),
+        sanitize(&record::run_patch(diff_root, before_hashes, &changed)),
     )
     .map_err(|e| format!("could not write patch.diff ({e})"))?;
-    rec.scope_violations = record::scope_violations(repo_root, &rec.scope, &changed, &collab_rel);
+    rec.scope_violations = record::scope_violations(diff_root, &rec.scope, &changed, &collab_rel);
     Ok(rec)
 }
 
@@ -1237,6 +1465,21 @@ pub fn run(mut o: Options) -> i32 {
     }
     if o.task.trim().is_empty() {
         return refuse("--task is required (see c3 work --help).");
+    }
+    let tx_modes = [o.apply, o.revert, o.discard, o.resume, o.kick]
+        .iter()
+        .filter(|&&b| b)
+        .count();
+    if tx_modes > 1 {
+        return refuse("--apply, --revert, --discard, --resume, and --kick cannot be combined.");
+    }
+    if o.apply || o.revert || o.discard {
+        if o.isolate || o.detach {
+            return refuse(
+                "--apply/--revert/--discard cannot be combined with --isolate or --detach.",
+            );
+        }
+        return run_isolation_tx(&o);
     }
     if o.resume || o.kick {
         return resume_or_kick(&o);
@@ -1392,12 +1635,13 @@ fn session_from_argv(argv: &[String]) -> Option<String> {
 struct ResumeEnv {
     engine: WorkerEngine,
     repo_root: PathBuf,
+    collab_root: PathBuf,
+    work_cwd: PathBuf,
+    isolated: bool,
     launcher: String,
-    /// The child environment (claude's endpoint route) or `None` to inherit (codex/muse).
     env: Option<Vec<(String, String)>>,
     argv: Vec<String>,
     prompt_delivery: c3_core::engine::PromptDelivery,
-    /// The resume nudge on stdin (claude/codex); empty for muse (it reads a `--prompt-file`).
     stdin_text: String,
     crt_quote: bool,
     timeout_sec: i64,
@@ -1405,7 +1649,12 @@ struct ResumeEnv {
     window_sec: i64,
 }
 
-fn resume_env(o: &Options, rec: &RunRecord, rec_dir: &Path) -> Result<ResumeEnv, String> {
+fn resume_env_with_prompt(
+    o: &Options,
+    rec: &RunRecord,
+    rec_dir: &Path,
+    prompt_text: &str,
+) -> Result<ResumeEnv, String> {
     let engine = WorkerEngine::parse(&rec.engine).ok_or_else(|| {
         format!(
             "the work record's engine '{}' is not a worker engine ({})",
@@ -1413,7 +1662,14 @@ fn resume_env(o: &Options, rec: &RunRecord, rec_dir: &Path) -> Result<ResumeEnv,
             engines::WORKER_ENGINE_LIST
         )
     })?;
-    let (repo_root, _collab, _task_dir) = prepare_paths(o)?;
+    let (repo_root, collab_root, _task_dir) = prepare_paths(o)?;
+    let work_cwd = if rec.isolated {
+        let wt = PathBuf::from(&rec.worktree_path);
+        isolate::validate_worker_worktree_dir(&wt)?;
+        wt
+    } else {
+        repo_root.clone()
+    };
     let roster = providers::read_reviewer_roster()?;
     let entry = select_worker(&roster, &rec.provider)?;
     let (env, _scrubbed) = worker_child_env(engine, &entry)?;
@@ -1423,17 +1679,21 @@ fn resume_env(o: &Options, rec: &RunRecord, rec_dir: &Path) -> Result<ResumeEnv,
     } else {
         session_from_argv(&rec.argv).unwrap_or_default()
     };
-    // muse resumes through a `--prompt-file`; claude/codex through stdin.
-    let resume_prompt_file = rec_dir.join(".resume-prompt.md");
-    let (prompt_delivery, stdin_text) = match engine {
-        WorkerEngine::Muse => {
-            std::fs::write(&resume_prompt_file, RESUME_PROMPT)
+    let resume_prompt_file = if rec.isolated {
+        isolate::stage_prompt_file(&work_cwd, ".resume-prompt.md", prompt_text)?
+    } else {
+        let p = rec_dir.join(".resume-prompt.md");
+        if matches!(engine, WorkerEngine::Muse) {
+            std::fs::write(&p, prompt_text)
                 .map_err(|e| format!("could not write the resume prompt ({e})"))?;
-            (c3_core::engine::PromptDelivery::PromptFile, String::new())
         }
+        p
+    };
+    let (prompt_delivery, stdin_text) = match engine {
+        WorkerEngine::Muse => (c3_core::engine::PromptDelivery::PromptFile, String::new()),
         _ => (
             c3_core::engine::PromptDelivery::Stdin,
-            RESUME_PROMPT.to_string(),
+            prompt_text.to_string(),
         ),
     };
     let argv = engines::resume_args(
@@ -1448,6 +1708,9 @@ fn resume_env(o: &Options, rec: &RunRecord, rec_dir: &Path) -> Result<ResumeEnv,
     Ok(ResumeEnv {
         engine,
         repo_root,
+        collab_root,
+        work_cwd,
+        isolated: rec.isolated,
         launcher,
         env,
         argv,
@@ -1462,6 +1725,10 @@ fn resume_env(o: &Options, rec: &RunRecord, rec_dir: &Path) -> Result<ResumeEnv,
         max_resumes: eff_max_resumes_rec(o, rec),
         window_sec: eff_window_rec(o, rec, entry.quota_window_sec),
     })
+}
+
+fn resume_env(o: &Options, rec: &RunRecord, rec_dir: &Path) -> Result<ResumeEnv, String> {
+    resume_env_with_prompt(o, rec, rec_dir, RESUME_PROMPT)
 }
 
 /// Append the resume separator line and this attempt's stream to `events.jsonl` (verbatim, the
@@ -1529,10 +1796,13 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
     let tmp_stderr = rec_dir.join(format!(".stderr-resume-{n}"));
     let _ = std::fs::remove_file(&tmp_events);
     let _ = std::fs::remove_file(&tmp_stderr);
+    let live_before = renv
+        .isolated
+        .then(|| crate::engines::tree_check::snapshot(&renv.repo_root, Some(&renv.collab_root)));
     let spawn = SpawnRequest {
         launcher: &renv.launcher,
         argv: &renv.argv,
-        cwd: &renv.repo_root,
+        cwd: &renv.work_cwd,
         prompt_delivery: renv.prompt_delivery,
         stdin_text: &renv.stdin_text,
         events_path: &tmp_events,
@@ -1582,10 +1852,12 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
 
     let before = rec.baseline.clone();
     let before_hashes = rec.baseline_hashes.clone();
-    let mut nrec = match refresh_artifacts(
+    let mut nrec = match refresh_artifacts_for_run(
         renv.engine,
         rec_dir,
         &renv.repo_root,
+        &renv.collab_root,
+        renv.isolated.then_some(renv.work_cwd.as_path()),
         &before,
         &before_hashes,
     ) {
@@ -1595,6 +1867,19 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
             return Ok("artifact_error".to_string());
         }
     };
+    if let Some(snap_before) = live_before.as_ref() {
+        let snap_after =
+            crate::engines::tree_check::snapshot(&renv.repo_root, Some(&renv.collab_root));
+        let cmp = crate::engines::tree_check::compare(snap_before, &snap_after);
+        if cmp.changed {
+            nrec.tampered = true;
+            for p in cmp.paths {
+                if !nrec.tampered_paths.contains(&p) {
+                    nrec.tampered_paths.push(p);
+                }
+            }
+        }
+    }
     nrec.exit_code = result.exit_code.map(|c| c as i64);
     nrec.ended = Some(iso_now());
     nrec.status = status.clone();
@@ -1871,6 +2156,423 @@ fn pick_run(work_root: &Path, id: &str, want: &[&str]) -> Result<(PathBuf, RunRe
     }
 }
 
+/// Dispatch `--apply`, `--revert`, or `--discard`.
+fn run_isolation_tx(o: &Options) -> i32 {
+    let (repo_root, collab_root, task_dir) = match prepare_paths(o) {
+        Ok(p) => p,
+        Err(why) => return refuse(&why),
+    };
+    let work_root = task_dir.join("work");
+    if o.discard {
+        if o.discard_reason.trim().is_empty() {
+            return refuse(&format!(
+                "--discard requires --discard-reason <reason> ({})",
+                isolate::DISCARD_REASONS.join(", ")
+            ));
+        }
+        let reason = o.discard_reason.trim();
+        let (rec_dir, _) = match pick_run_matching(&work_root, &o.id, "unapplied isolated", |r| {
+            r.isolated && !matches!(r.apply_state.as_str(), "applied" | "reverted" | "discarded")
+        }) {
+            Ok(x) => x,
+            Err(why) => return refuse(&why),
+        };
+        return match isolate::discard_run(&repo_root, &work_root, &rec_dir, reason) {
+            Ok(rec) => {
+                println!(
+                    "{TOOL}: discarded isolated work run {} (reason: {reason})",
+                    rec.id
+                );
+                0
+            }
+            Err(why) => refuse(&why),
+        };
+    }
+    if o.apply {
+        let (rec_dir, _) = match pick_run_matching(&work_root, &o.id, "pending isolated", |r| {
+            r.isolated && r.apply_state == "pending"
+        }) {
+            Ok(x) => x,
+            Err(why) => return refuse(&why),
+        };
+        return match isolate::apply_run(&repo_root, &collab_root, &work_root, &rec_dir) {
+            Ok(rec) => {
+                println!(
+                    "{TOOL}: applied isolated work run {} ({} file(s))",
+                    rec.id,
+                    rec.files_changed.len()
+                );
+                0
+            }
+            Err(why) => refuse(&why),
+        };
+    }
+    let (rec_dir, _) = match pick_run_matching(&work_root, &o.id, "applied isolated", |r| {
+        r.isolated && r.apply_state == "applied"
+    }) {
+        Ok(x) => x,
+        Err(why) => return refuse(&why),
+    };
+    match isolate::revert_run(&repo_root, &collab_root, &work_root, &rec_dir) {
+        Ok(rec) => {
+            println!(
+                "{TOOL}: reverted isolated work run {} ({} file(s))",
+                rec.id,
+                rec.files_changed.len()
+            );
+            0
+        }
+        Err(why) => refuse(&why),
+    }
+}
+
+fn pick_run_matching(
+    work_root: &Path,
+    id: &str,
+    label: &str,
+    pred: impl Fn(&RunRecord) -> bool,
+) -> Result<(PathBuf, RunRecord), String> {
+    let id = id.trim().to_lowercase();
+    let mut all = Vec::new();
+    for (_, dir) in record::run_dirs(work_root)? {
+        if let Some(rec) = record::read_for_display(work_root, &dir)? {
+            all.push((dir, rec));
+        }
+    }
+    if !id.is_empty() {
+        let hits: Vec<_> = all
+            .into_iter()
+            .filter(|(_, r)| r.id.to_lowercase().starts_with(&id))
+            .collect();
+        return match hits.len() {
+            0 => Err(format!("no work run has an id starting with '{id}'")),
+            1 => Ok(hits.into_iter().next().unwrap()),
+            _ => Err(format!(
+                "'{id}' matches {} work runs; give a longer --id",
+                hits.len()
+            )),
+        };
+    }
+    let hits: Vec<_> = all.into_iter().filter(|(_, r)| pred(r)).collect();
+    match hits.len() {
+        0 => Err(format!(
+            "the task has no {label} work run (give --id to target one)"
+        )),
+        1 => Ok(hits.into_iter().next().unwrap()),
+        _ => Err(format!(
+            "the task has {} {label} work runs; give --id to choose one",
+            hits.len()
+        )),
+    }
+}
+
+fn run_check_cmd(cmd: &str, cwd: &Path) -> (bool, Option<i32>, u64, String) {
+    let t0 = std::time::Instant::now();
+    let mut c = if cfg!(windows) {
+        let comspec = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into());
+        let mut p = std::process::Command::new(comspec);
+        p.args(["/d", "/s", "/c", cmd]);
+        p
+    } else {
+        let mut p = std::process::Command::new("sh");
+        p.args(["-c", cmd]);
+        p
+    };
+    c.current_dir(cwd)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(std::process::Stdio::null());
+    for k in c3_core::host::host_marker_names() {
+        c.env_remove(&k);
+    }
+    let res = c.output();
+    let ms = t0.elapsed().as_millis() as u64;
+    match res {
+        Ok(out) => {
+            let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
+            let err = String::from_utf8_lossy(&out.stderr);
+            if !err.is_empty() {
+                if !combined.is_empty() && !combined.ends_with('\n') {
+                    combined.push('\n');
+                }
+                combined.push_str(&err);
+            }
+            (
+                out.status.success(),
+                out.status.code(),
+                ms,
+                sanitize(&combined),
+            )
+        }
+        Err(e) => (
+            false,
+            None,
+            ms,
+            format!("failed to execute --check command: {e}"),
+        ),
+    }
+}
+
+fn tail_lines(text: &str, max_lines: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(max_lines);
+    lines[start..].join("\n")
+}
+
+fn normalized_error_fingerprint(text: &str) -> String {
+    let tail = tail_lines(text, 40);
+    let mut normalized = String::new();
+    for line in tail.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        // Strip digits/timestamps/durations to normalize minor timing variance.
+        for ch in t.chars() {
+            if ch.is_ascii_digit() {
+                normalized.push('#');
+            } else {
+                normalized.push(ch);
+            }
+        }
+        normalized.push('\n');
+    }
+    c3_core::sha256_hex(normalized.as_bytes())
+}
+
+fn count_test_weakening_markers(patch: &str) -> (usize, usize) {
+    let mut skip_adds = 0usize;
+    let mut assert_balance = 0isize;
+    for line in patch.lines() {
+        if line.starts_with("+++ ") || line.starts_with("--- ") {
+            continue;
+        }
+        if let Some(body) = line.strip_prefix('+') {
+            let low = body.to_ascii_lowercase();
+            if low.contains("#[ignore")
+                || low.contains(".skip(")
+                || low.contains("pytest.mark.skip")
+                || low.contains("unittest.skip")
+            {
+                skip_adds += 1;
+            }
+            if low.contains("assert") || low.contains("#[test]") {
+                assert_balance += 1;
+            }
+        } else if let Some(body) = line.strip_prefix('-') {
+            let low = body.to_ascii_lowercase();
+            if low.contains("assert") || low.contains("#[test]") {
+                assert_balance -= 1;
+            }
+        }
+    }
+    let assert_loss = if assert_balance < 0 {
+        (-assert_balance) as usize
+    } else {
+        0
+    };
+    (skip_adds, assert_loss)
+}
+
+fn detect_test_weakening(prev_patch: &str, new_patch: &str) -> bool {
+    let (prev_skips, prev_loss) = count_test_weakening_markers(prev_patch);
+    let (new_skips, new_loss) = count_test_weakening_markers(new_patch);
+    new_skips > prev_skips || new_loss > prev_loss
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_check_and_self_fix(
+    o: &Options,
+    pre: &Prepared,
+    rec_dir: &Path,
+    work_dir: &Path,
+    before: &[String],
+    before_hashes: &std::collections::BTreeMap<String, String>,
+    live_before: Option<&crate::consult::revision::RevisionInfo>,
+    baseline_red: bool,
+    rec: &mut RunRecord,
+) -> Result<(), String> {
+    let log_rel = "check.log".to_string();
+    let log_path = rec_dir.join(&log_rel);
+    let (mut passed, mut exit_code, mut duration_ms, mut output) =
+        run_check_cmd(&o.check, work_dir);
+    let _ = std::fs::write(&log_path, &output);
+
+    let max_fix = o.max_self_fix.min(3);
+    let mut self_fix_attempts = 0u32;
+    let mut stop_reason = String::new();
+    let mut weakened_tests = false;
+
+    if !passed {
+        if baseline_red {
+            stop_reason = "baseline_red".to_string();
+        } else if max_fix == 0 {
+            stop_reason = "check_failed".to_string();
+        } else {
+            for attempt in 1..=max_fix {
+                let prev_patch =
+                    std::fs::read_to_string(rec_dir.join("patch.diff")).unwrap_or_default();
+                let prev_patch_hash = c3_core::sha256_hex(prev_patch.as_bytes());
+                let prev_err_fp = normalized_error_fingerprint(&output);
+
+                let fix_prompt = format!(
+                    "Verification command `{}` failed. Output tail:\n\n{}\n\nFix the implementation cleanly without skipping, ignoring, or weakening tests. Summarize the fix in your final report.",
+                    o.check,
+                    tail_lines(&output, 80)
+                );
+                let renv = match resume_env_with_prompt(o, rec, rec_dir, &fix_prompt) {
+                    Ok(e) => e,
+                    Err(why) => {
+                        stop_reason = format!("resume_error: {why}");
+                        break;
+                    }
+                };
+                self_fix_attempts = attempt;
+                let n = rec.attempt + attempt as i64;
+                let tmp_events = rec_dir.join(format!(".events-resume-sf-{attempt}.jsonl"));
+                let tmp_stderr = rec_dir.join(format!(".stderr-resume-sf-{attempt}"));
+                let _ = std::fs::remove_file(&tmp_events);
+                let _ = std::fs::remove_file(&tmp_stderr);
+                let spawn = SpawnRequest {
+                    launcher: &renv.launcher,
+                    argv: &renv.argv,
+                    cwd: &renv.work_cwd,
+                    prompt_delivery: renv.prompt_delivery,
+                    stdin_text: &renv.stdin_text,
+                    events_path: &tmp_events,
+                    stderr_path: &tmp_stderr,
+                    timeout: Duration::from_secs(renv.timeout_sec.max(1) as u64),
+                    stall_sec: 0,
+                    kick_path: None,
+                    tool_flight: None,
+                    on_running: None,
+                    on_kill: None,
+                    env: renv.env.as_deref(),
+                    crt_quote: renv.crt_quote,
+                    extra_env: &[],
+                    budget: None,
+                };
+                let _res = run_turn_as(&spawn, ChildRole::Worker);
+                if let Ok(att_ev) = read_events_strict(&tmp_events) {
+                    let _ = append_resume(rec_dir, n, &att_ev);
+                }
+                let _ = std::fs::remove_file(&tmp_events);
+                let _ = std::fs::remove_file(&tmp_stderr);
+
+                if let Ok(updated) = refresh_artifacts_for_run(
+                    pre.engine,
+                    rec_dir,
+                    &pre.repo_root,
+                    &pre.collab_root,
+                    o.isolate.then_some(work_dir),
+                    before,
+                    before_hashes,
+                ) {
+                    rec.turns = updated.turns;
+                    rec.tool_calls = updated.tool_calls;
+                    rec.files_changed = updated.files_changed;
+                    rec.worker_end_hashes = updated.worker_end_hashes;
+                    rec.scope_violations = updated.scope_violations;
+                    rec.usage = updated.usage;
+                }
+
+                if let Some(snap_before) = live_before {
+                    let snap_after = crate::engines::tree_check::snapshot(
+                        &pre.repo_root,
+                        Some(&pre.collab_root),
+                    );
+                    let cmp = crate::engines::tree_check::compare(snap_before, &snap_after);
+                    if cmp.changed {
+                        rec.tampered = true;
+                        rec.tampered_paths = cmp.paths;
+                        stop_reason = "tampered".to_string();
+                        break;
+                    }
+                }
+
+                let new_patch =
+                    std::fs::read_to_string(rec_dir.join("patch.diff")).unwrap_or_default();
+                if detect_test_weakening(&prev_patch, &new_patch) {
+                    weakened_tests = true;
+                    stop_reason = "test_weakening".to_string();
+                    break;
+                }
+                if c3_core::sha256_hex(new_patch.as_bytes()) == prev_patch_hash {
+                    stop_reason = "no_progress".to_string();
+                    break;
+                }
+
+                let (p, ec, ms, out) = run_check_cmd(&o.check, work_dir);
+                passed = p;
+                exit_code = ec;
+                duration_ms = duration_ms.saturating_add(ms);
+                output = out;
+                let _ = std::fs::write(&log_path, &output);
+                if passed {
+                    break;
+                }
+                if normalized_error_fingerprint(&output) == prev_err_fp {
+                    stop_reason = "repeated_fingerprint".to_string();
+                    break;
+                }
+                if attempt == max_fix {
+                    stop_reason = "max_self_fix_reached".to_string();
+                }
+            }
+        }
+    }
+
+    rec.check = Some(record::CheckRecord {
+        command: o.check.clone(),
+        baseline_red,
+        passed,
+        exit_code,
+        duration_ms,
+        self_fix_attempts,
+        stop_reason,
+        log_path: log_rel,
+        weakened_tests,
+    });
+    if !passed {
+        rec.status = "check_failed".to_string();
+    }
+    Ok(())
+}
+
+fn populate_arena_record(rec: &mut RunRecord, rec_dir: &Path, o: &Options, wall_ms: u64) {
+    let patch = std::fs::read_to_string(rec_dir.join("patch.diff")).unwrap_or_default();
+    let (lines_added, lines_removed) = record::count_diff_lines(&patch);
+    let substantive_added = record::substantive_added_lines(&patch);
+    let quota_resumes = rec
+        .quota
+        .as_ref()
+        .map(|q| q.resumes.max(0) as u32)
+        .unwrap_or(0);
+    let (check_passed, baseline_red, self_fix_used) = match &rec.check {
+        Some(c) => (Some(c.passed), c.baseline_red, c.self_fix_attempts),
+        None => (None, false, 0),
+    };
+    rec.arena = Some(record::WorkArenaRecord {
+        task_kind: o.task_kind.clone(),
+        isolated: rec.isolated,
+        apply_state: rec.apply_state.clone(),
+        discard_reason: String::new(),
+        wall_ms,
+        quota_resumes,
+        self_fix_used,
+        check_passed,
+        baseline_red,
+        scope_violations_count: rec.scope_violations.len() as u64,
+        lines_added,
+        lines_removed,
+        substantive_added,
+        revert_count: 0,
+        survived_to_finish: None,
+        survival_ratio: None,
+        post_finish_edit_ratio: None,
+        schema_version: 1,
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2082,5 +2784,50 @@ mod tests {
         rec.scope_violations = vec!["src/x.rs".into()];
         assert_eq!(scope_exit(&rec, 0), 1, "a done run with violations exits 1");
         assert_eq!(scope_exit(&rec, 1), 1);
+    }
+
+    #[test]
+    fn codex_and_muse_child_env_strip_foreign_secrets() {
+        let vars = vec![
+            ("PATH".into(), "/usr/bin".into()),
+            ("OPENAI_API_KEY".into(), "sk-openai".into()),
+            ("MUSE_TOKEN".into(), "ms-token".into()),
+            ("ANTHROPIC_AUTH_TOKEN".into(), "ant-secret".into()),
+            ("ZAI_API_KEY".into(), "zai-secret".into()),
+            ("CODEX_CONSULT_HOST".into(), "antigravity".into()),
+            ("CARGO_HOME".into(), "/cargo".into()),
+        ];
+        let (codex_env, _) = build_codex_or_muse_child_env(WorkerEngine::Codex, &vars, "");
+        let cenv = codex_env.unwrap();
+        assert!(cenv.iter().any(|(k, _)| k == "OPENAI_API_KEY"));
+        assert!(cenv.iter().any(|(k, _)| k == "CARGO_HOME"));
+        assert!(cenv.iter().any(|(k, v)| k == "C3_CHILD" && v == "1"));
+        assert!(!cenv.iter().any(|(k, _)| k == "ANTHROPIC_AUTH_TOKEN"));
+        assert!(!cenv.iter().any(|(k, _)| k == "ZAI_API_KEY"));
+        assert!(!cenv.iter().any(|(k, _)| k == "MUSE_TOKEN"));
+
+        let (muse_env, _) = build_codex_or_muse_child_env(WorkerEngine::Muse, &vars, "");
+        let menv = muse_env.unwrap();
+        assert!(menv.iter().any(|(k, _)| k == "MUSE_TOKEN"));
+        assert!(!menv.iter().any(|(k, _)| k == "OPENAI_API_KEY"));
+        assert!(!menv.iter().any(|(k, _)| k == "ANTHROPIC_AUTH_TOKEN"));
+    }
+
+    #[test]
+    fn test_weakening_and_error_fingerprint_catch_cheating_and_loops() {
+        let prev = "+pub fn f() {\n+    assert_eq!(1, 1);\n+}\n";
+        let weakened = "+#[ignore]\n+pub fn f() {\n+}\n";
+        assert!(detect_test_weakening(prev, weakened));
+        assert!(!detect_test_weakening(
+            prev,
+            "+pub fn f() {\n+    assert_eq!(1, 1);\n+    assert!(true);\n+}\n"
+        ));
+
+        let e1 = "error[E0308]: mismatched types at 2026-12-13T20:00:00Z in 1.23s";
+        let e2 = "error[E0308]: mismatched types at 2026-12-13T21:11:22Z in 4.56s";
+        assert_eq!(
+            normalized_error_fingerprint(e1),
+            normalized_error_fingerprint(e2)
+        );
     }
 }
