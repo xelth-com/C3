@@ -47,6 +47,14 @@ pub struct FindingsArgs {
     #[arg(long, default_value = "")]
     pub evidence: String,
 
+    /// Canonical finding id this finding duplicates (with `--id`).
+    #[arg(long, default_value = "")]
+    pub same_as: String,
+
+    /// Orthogonal Defect Classification tag (`checking | interface | algorithm | assignment | timing | build | docs | security | performance`).
+    #[arg(long, default_value = "")]
+    pub odc: String,
+
     /// Consultation n (a ledger entry of the task) to mark with `--useful`.
     #[arg(long)]
     pub rate: Option<i64>,

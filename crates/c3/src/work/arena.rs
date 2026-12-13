@@ -1,0 +1,916 @@
+//! Passive Arena aggregation and adaptive tiering advisor (`c3 work --arena`, `--recommend`).
+//!
+//! Strictly passive: reads ONLY existing `.collab/<task>/work/*/run.json` records and local
+//! health/quota state — zero extra LLM runs, zero network calls, zero subprocess launches.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+
+use c3_core::roster::{Roster, RosterEntry};
+
+use super::engines::WorkerEngine;
+use super::record::{read_record, run_dirs, RunRecord};
+
+const REWORK_ESCALATION_THRESHOLD: f64 = 0.45;
+const MIN_EVALUATED_FOR_ESCALATION: usize = 3;
+const SURVIVAL_ESCALATION_THRESHOLD: f64 = 0.50;
+const MIN_SURVIVAL_FOR_ESCALATION: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerTier {
+    NearFree,
+    Economy,
+    Frontier,
+}
+
+impl WorkerTier {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            WorkerTier::NearFree => "near_free",
+            WorkerTier::Economy => "economy",
+            WorkerTier::Frontier => "frontier",
+        }
+    }
+}
+
+/// Deterministic cost-tier classification for a roster worker entry.
+pub fn classify_tier(entry: &RosterEntry) -> WorkerTier {
+    let prov = entry.provider.to_ascii_lowercase();
+    let eng = entry.engine.to_ascii_lowercase();
+    let model = entry.model.to_ascii_lowercase();
+
+    if prov == "meta"
+        || prov == "xiaomi"
+        || eng == "mimo"
+        || model.contains("free")
+        || model.contains("flash-lite")
+        || model.contains("spark")
+    {
+        return WorkerTier::NearFree;
+    }
+    if prov == "openai"
+        || prov == "anthropic"
+        || model.contains("opus")
+        || model.contains("gpt-6")
+        || model.contains("sonnet")
+    {
+        return WorkerTier::Frontier;
+    }
+    WorkerTier::Economy
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TaskKindStats {
+    pub evaluated_runs: usize,
+    pub effective_rework_rate: f64,
+    pub survival_samples: usize,
+    pub mean_survival_ratio: Option<f64>,
+    pub tampered: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ArenaModelStats {
+    pub provider: String,
+    pub model: String,
+    pub engine: String,
+    pub total_runs: usize,
+    pub evaluated_runs: usize,
+    pub applied: usize,
+    pub reverted: usize,
+    pub discarded: usize,
+    pub tampered: usize,
+    pub check_passed: usize,
+    pub check_failed: usize,
+    pub self_fix_total: usize,
+    pub effective_rework_rate: f64,
+    pub survival_samples: usize,
+    pub mean_survival_ratio: Option<f64>,
+    pub mean_wall_sec: Option<f64>,
+    pub by_task_kind: BTreeMap<String, TaskKindStats>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ArenaReport {
+    pub scope_task: Option<String>,
+    pub task_kind_filter: Option<String>,
+    pub total_runs: usize,
+    pub models: Vec<ArenaModelStats>,
+}
+
+#[derive(Default)]
+struct KindAccum {
+    evaluated_runs: usize,
+    reverted: usize,
+    discarded: usize,
+    check_failed: usize,
+    tampered: usize,
+    survival_sum: f64,
+    survival_samples: usize,
+}
+
+impl KindAccum {
+    fn rework_rate(&self) -> f64 {
+        (self.reverted + self.discarded + self.check_failed) as f64
+            / self.evaluated_runs.max(1) as f64
+    }
+
+    fn mean_survival(&self) -> Option<f64> {
+        (self.survival_samples > 0).then(|| self.survival_sum / self.survival_samples as f64)
+    }
+
+    fn into_stats(self) -> TaskKindStats {
+        let rate = self.rework_rate();
+        let mean_surv = self.mean_survival();
+        TaskKindStats {
+            evaluated_runs: self.evaluated_runs,
+            effective_rework_rate: rate,
+            survival_samples: self.survival_samples,
+            mean_survival_ratio: mean_surv,
+            tampered: self.tampered,
+        }
+    }
+}
+
+#[derive(Default)]
+struct ModelAccum {
+    engine: String,
+    total_runs: usize,
+    applied: usize,
+    self_fix_total: usize,
+    check_passed: usize,
+    wall_ms_sum: u64,
+    wall_samples: usize,
+    overall: KindAccum,
+    by_kind: BTreeMap<String, KindAccum>,
+}
+
+fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
+    let arena = rec.arena.as_ref();
+    let is_discarded =
+        rec.apply_state == "discarded" || arena.is_some_and(|a| a.apply_state == "discarded");
+    let is_reverted = rec.apply_state == "reverted"
+        || arena.is_some_and(|a| a.apply_state == "reverted" || a.revert_count > 0);
+    let is_applied =
+        rec.apply_state == "applied" || arena.is_some_and(|a| a.apply_state == "applied");
+    let is_tampered =
+        rec.tampered || arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("tampered"));
+    let is_check_failed = rec.check.as_ref().is_some_and(|c| !c.passed)
+        || arena.and_then(|a| a.check_passed) == Some(false);
+    let is_evaluated = matches!(
+        rec.status.as_str(),
+        "done" | "died" | "timeout" | "exhausted" | "artifact_error"
+    ) || is_discarded
+        || is_reverted
+        || is_applied;
+
+    if is_evaluated {
+        acc.evaluated_runs += 1;
+    }
+    if is_reverted {
+        acc.reverted += 1;
+    }
+    if is_discarded {
+        acc.discarded += 1;
+    }
+    if is_check_failed {
+        acc.check_failed += 1;
+    }
+    if is_tampered {
+        acc.tampered += 1;
+    }
+    if let Some(surv) = arena.and_then(|a| a.survival_ratio) {
+        acc.survival_sum += surv;
+        acc.survival_samples += 1;
+    }
+}
+
+fn collect_task_work_roots(
+    collab_root: &Path,
+    task_filter: Option<&str>,
+) -> Result<Vec<std::path::PathBuf>, String> {
+    if let Some(task) = task_filter.map(str::trim).filter(|s| !s.is_empty()) {
+        if !c3_core::task_slug::is_slug(task) {
+            return Err(format!("invalid task slug `{task}`"));
+        }
+        let work = collab_root.join(task).join("work");
+        if work.is_dir() {
+            return Ok(vec![work]);
+        }
+        return Ok(Vec::new());
+    }
+    let Ok(entries) = std::fs::read_dir(collab_root) else {
+        return Ok(Vec::new());
+    };
+    let mut roots = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name_s = name.to_string_lossy();
+        if path.is_dir() && !name_s.starts_with('.') {
+            let work = path.join("work");
+            if work.is_dir() {
+                roots.push(work);
+            }
+        }
+    }
+    roots.sort();
+    Ok(roots)
+}
+
+/// Aggregate historical worker metrics passively from `<collab>/<task>/work/*/run.json`.
+pub fn aggregate_arena(
+    collab_root: &Path,
+    task_filter: Option<&str>,
+    task_kind_filter: Option<&str>,
+) -> Result<ArenaReport, String> {
+    let scope_task = task_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let kind_filter = task_kind_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase());
+
+    let work_roots = collect_task_work_roots(collab_root, scope_task.as_deref())?;
+    let mut map: BTreeMap<(String, String), ModelAccum> = BTreeMap::new();
+    let mut total_runs = 0usize;
+
+    for wr in work_roots {
+        let Ok(dirs) = run_dirs(&wr) else {
+            continue;
+        };
+        for (_, dir) in dirs {
+            let Ok(Some(rec)) = read_record(&dir) else {
+                continue;
+            };
+            let rec_kind = rec
+                .arena
+                .as_ref()
+                .map(|a| a.task_kind.trim().to_ascii_lowercase())
+                .unwrap_or_default();
+            if let Some(want_kind) = kind_filter.as_deref() {
+                if rec_kind != want_kind {
+                    continue;
+                }
+            }
+            total_runs += 1;
+            let key = (rec.provider.clone(), rec.model.clone());
+            let entry = map.entry(key).or_default();
+            if entry.engine.is_empty() && !rec.engine.is_empty() {
+                entry.engine = rec.engine.clone();
+            }
+            entry.total_runs += 1;
+
+            let arena = rec.arena.as_ref();
+            if rec.apply_state == "applied" || arena.is_some_and(|a| a.apply_state == "applied") {
+                entry.applied += 1;
+            }
+            if rec.check.as_ref().is_some_and(|c| c.passed)
+                || arena.and_then(|a| a.check_passed) == Some(true)
+            {
+                entry.check_passed += 1;
+            }
+            let sfx = rec
+                .check
+                .as_ref()
+                .map(|c| c.self_fix_attempts as usize)
+                .or_else(|| arena.map(|a| a.self_fix_used as usize))
+                .unwrap_or(0);
+            entry.self_fix_total += sfx;
+            if let Some(w) = arena.map(|a| a.wall_ms).filter(|&ms| ms > 0) {
+                entry.wall_ms_sum += w;
+                entry.wall_samples += 1;
+            }
+
+            push_kind(&mut entry.overall, &rec);
+            if !rec_kind.is_empty() {
+                let ka = entry.by_kind.entry(rec_kind).or_default();
+                push_kind(ka, &rec);
+            }
+        }
+    }
+
+    let models = map
+        .into_iter()
+        .map(|((provider, model), acc)| {
+            let rework_rate = acc.overall.rework_rate();
+            let mean_surv = acc.overall.mean_survival();
+            let mean_wall_sec = (acc.wall_samples > 0)
+                .then(|| (acc.wall_ms_sum as f64 / acc.wall_samples as f64) / 1000.0);
+            let by_task_kind = acc
+                .by_kind
+                .into_iter()
+                .map(|(k, ka)| (k, ka.into_stats()))
+                .collect();
+            ArenaModelStats {
+                provider,
+                model,
+                engine: acc.engine,
+                total_runs: acc.total_runs,
+                evaluated_runs: acc.overall.evaluated_runs,
+                applied: acc.applied,
+                reverted: acc.overall.reverted,
+                discarded: acc.overall.discarded,
+                tampered: acc.overall.tampered,
+                check_passed: acc.check_passed,
+                check_failed: acc.overall.check_failed,
+                self_fix_total: acc.self_fix_total,
+                effective_rework_rate: rework_rate,
+                survival_samples: acc.overall.survival_samples,
+                mean_survival_ratio: mean_surv,
+                mean_wall_sec,
+                by_task_kind,
+            }
+        })
+        .collect();
+
+    Ok(ArenaReport {
+        scope_task,
+        task_kind_filter: kind_filter,
+        total_runs,
+        models,
+    })
+}
+
+/// Passively detect providers currently `OUT` (auth/quota cooldown/active quota work run) from
+/// existing local health journals and `run.json` records (zero network or subprocess calls).
+pub fn passive_out_providers(collab_root: &Path, roster: &Roster) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let mut consults = crate::providers::read_all_task_consults_health(collab_root);
+    consults.extend(crate::providers::machine_health_consults());
+    let config_path = crate::providers::get_codex_config_path();
+    let config = crate::providers::read_codex_config(&config_path);
+    let now = Utc::now();
+
+    for e in roster.active_entries() {
+        let id = c3_core::lineage::resolve_reviewer_identity_auth(
+            &c3_core::lineage::ReviewerIdentityQuery {
+                config: &config,
+                provider: &e.provider,
+                model: &e.model,
+                openai_base_url: "",
+                engine: &e.engine,
+                launcher: "",
+                auth: &e.auth,
+                endpoint: e.endpoint.as_ref(),
+            },
+        );
+        if id.fingerprint.is_empty() {
+            continue;
+        }
+        let h = c3_core::health::endpoint_health(&consults, &id.fingerprint, now);
+        if h.auth.is_some()
+            || h.quota.is_some()
+            || h.models_unsupported.iter().any(|r| r.model == e.model)
+        {
+            out.insert(e.provider.clone());
+        }
+    }
+
+    // Also mark any provider that has a work run currently parked in quota/waiting_quota whose
+    // `resume_at` instant is still in the future.
+    if let Ok(roots) = collect_task_work_roots(collab_root, None) {
+        for wr in roots {
+            let Ok(dirs) = run_dirs(&wr) else {
+                continue;
+            };
+            for (_, dir) in dirs {
+                let Ok(Some(rec)) = read_record(&dir) else {
+                    continue;
+                };
+                if matches!(rec.status.as_str(), "quota" | "waiting_quota") {
+                    if let Some(q) = &rec.quota {
+                        if let Ok(ts) = DateTime::parse_from_rfc3339(&q.resume_at) {
+                            if ts.with_timezone(&Utc) > now {
+                                out.insert(rec.provider);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    out
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EscalationNote {
+    pub provider: String,
+    pub model: String,
+    pub tier: WorkerTier,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CandidateScore {
+    pub provider: String,
+    pub model: String,
+    pub engine: String,
+    pub tier: WorkerTier,
+    /// `selected` | `escalated` | `out` | `eligible`
+    pub status: String,
+    pub evaluated_runs: usize,
+    pub effective_rework_rate: f64,
+    pub mean_survival_ratio: Option<f64>,
+    pub tampered: usize,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Recommendation {
+    pub task_kind: Option<String>,
+    pub chosen: Option<CandidateScore>,
+    pub reason: String,
+    pub escalated_from: Vec<EscalationNote>,
+    pub candidates: Vec<CandidateScore>,
+}
+
+fn effective_stats_for_candidate(
+    stats: Option<&ArenaModelStats>,
+    task_kind_filter: Option<&str>,
+) -> (usize, f64, usize, Option<f64>, usize) {
+    let Some(s) = stats else {
+        return (0, 0.0, 0, None, 0);
+    };
+    if let Some(k) = task_kind_filter {
+        if let Some(ks) = s.by_task_kind.get(k) {
+            if ks.evaluated_runs >= MIN_EVALUATED_FOR_ESCALATION || ks.tampered > 0 {
+                return (
+                    ks.evaluated_runs,
+                    ks.effective_rework_rate,
+                    ks.survival_samples,
+                    ks.mean_survival_ratio,
+                    ks.tampered,
+                );
+            }
+        }
+    }
+    (
+        s.evaluated_runs,
+        s.effective_rework_rate,
+        s.survival_samples,
+        s.mean_survival_ratio,
+        s.tampered,
+    )
+}
+
+fn escalation_reason(
+    evaluated: usize,
+    rework_rate: f64,
+    survival_samples: usize,
+    mean_survival: Option<f64>,
+    tampered: usize,
+) -> Option<String> {
+    if tampered > 0 {
+        return Some(format!(
+            "tampered worktree/live-tree detected ({tampered} run(s))"
+        ));
+    }
+    if evaluated >= MIN_EVALUATED_FOR_ESCALATION && rework_rate >= REWORK_ESCALATION_THRESHOLD {
+        return Some(format!(
+            "high rework rate {:.0}% across {evaluated} runs",
+            rework_rate * 100.0
+        ));
+    }
+    if survival_samples >= MIN_SURVIVAL_FOR_ESCALATION {
+        if let Some(ms) = mean_survival {
+            if ms < SURVIVAL_ESCALATION_THRESHOLD {
+                return Some(format!(
+                    "low finish survival ratio {:.0}% across {survival_samples} runs",
+                    ms * 100.0
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// Recommend the cheapest healthy worker that has not hit anti-junk auto-escalation thresholds.
+pub fn recommend_worker(
+    collab_root: &Path,
+    task_filter: Option<&str>,
+    task_kind_filter: Option<&str>,
+    roster: &Roster,
+    out_providers: &HashSet<String>,
+) -> Result<Recommendation, String> {
+    let kind_norm = task_kind_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase());
+    let report = aggregate_arena(collab_root, task_filter, None)?;
+    let stats_by_key: BTreeMap<(&str, &str), &ArenaModelStats> = report
+        .models
+        .iter()
+        .map(|m| ((m.provider.as_str(), m.model.as_str()), m))
+        .collect();
+
+    let mut worker_entries: Vec<(WorkerTier, usize, &RosterEntry)> = roster
+        .active_entries()
+        .enumerate()
+        .filter(|(_, e)| {
+            WorkerEngine::parse(&e.engine).is_some()
+                && (e.roles.is_empty() || e.roles.iter().any(|r| r == "worker"))
+        })
+        .map(|(idx, e)| (classify_tier(e), idx, e))
+        .collect();
+    worker_entries.sort_by_key(|(tier, idx, _)| (*tier, *idx));
+
+    let mut escalated_from = Vec::new();
+    let mut candidates = Vec::with_capacity(worker_entries.len());
+    let mut chosen: Option<CandidateScore> = None;
+
+    for (tier, _, entry) in worker_entries {
+        let stats = stats_by_key
+            .get(&(entry.provider.as_str(), entry.model.as_str()))
+            .copied();
+        let (evaluated, rework_rate, survival_samples, mean_survival, tampered) =
+            effective_stats_for_candidate(stats, kind_norm.as_deref());
+
+        if out_providers.contains(&entry.provider) {
+            candidates.push(CandidateScore {
+                provider: entry.provider.clone(),
+                model: entry.model.clone(),
+                engine: entry.engine.clone(),
+                tier,
+                status: "out".to_string(),
+                evaluated_runs: evaluated,
+                effective_rework_rate: rework_rate,
+                mean_survival_ratio: mean_survival,
+                tampered,
+                reason: "provider currently OUT on cooldown/quota".to_string(),
+            });
+            continue;
+        }
+
+        if chosen.is_none() {
+            if let Some(esc_why) = escalation_reason(
+                evaluated,
+                rework_rate,
+                survival_samples,
+                mean_survival,
+                tampered,
+            ) {
+                escalated_from.push(EscalationNote {
+                    provider: entry.provider.clone(),
+                    model: entry.model.clone(),
+                    tier,
+                    reason: esc_why.clone(),
+                });
+                candidates.push(CandidateScore {
+                    provider: entry.provider.clone(),
+                    model: entry.model.clone(),
+                    engine: entry.engine.clone(),
+                    tier,
+                    status: "escalated".to_string(),
+                    evaluated_runs: evaluated,
+                    effective_rework_rate: rework_rate,
+                    mean_survival_ratio: mean_survival,
+                    tampered,
+                    reason: esc_why,
+                });
+                continue;
+            }
+            let why = if evaluated == 0 {
+                format!(
+                    "cheapest healthy {} worker (no rework history)",
+                    tier.as_str()
+                )
+            } else {
+                format!(
+                    "cheapest healthy {} worker ({:.0}% rework across {evaluated} runs)",
+                    tier.as_str(),
+                    rework_rate * 100.0
+                )
+            };
+            let sel = CandidateScore {
+                provider: entry.provider.clone(),
+                model: entry.model.clone(),
+                engine: entry.engine.clone(),
+                tier,
+                status: "selected".to_string(),
+                evaluated_runs: evaluated,
+                effective_rework_rate: rework_rate,
+                mean_survival_ratio: mean_survival,
+                tampered,
+                reason: why,
+            };
+            chosen = Some(sel.clone());
+            candidates.push(sel);
+        } else {
+            candidates.push(CandidateScore {
+                provider: entry.provider.clone(),
+                model: entry.model.clone(),
+                engine: entry.engine.clone(),
+                tier,
+                status: "eligible".to_string(),
+                evaluated_runs: evaluated,
+                effective_rework_rate: rework_rate,
+                mean_survival_ratio: mean_survival,
+                tampered,
+                reason: "healthy standby candidate".to_string(),
+            });
+        }
+    }
+
+    // Fallback: if all healthy candidates had non-tampered escalations, pick highest-tier healthy
+    // non-tampered candidate rather than returning nothing.
+    if chosen.is_none() {
+        if let Some(fb_idx) = candidates
+            .iter()
+            .rposition(|c| c.status != "out" && c.tampered == 0)
+        {
+            candidates[fb_idx].status = "selected".to_string();
+            candidates[fb_idx].reason =
+                "fallback to strongest non-tampered healthy worker after escalation".to_string();
+            chosen = Some(candidates[fb_idx].clone());
+        }
+    }
+
+    let summary_reason = match &chosen {
+        Some(c) if escalated_from.is_empty() => {
+            format!("{} ({}) — {}", c.provider, c.tier.as_str(), c.reason)
+        }
+        Some(c) => format!(
+            "escalated past {} candidate(s) to {} ({}) — {}",
+            escalated_from.len(),
+            c.provider,
+            c.tier.as_str(),
+            c.reason
+        ),
+        None => "no healthy worker candidate available in roster".to_string(),
+    };
+
+    Ok(Recommendation {
+        task_kind: kind_norm,
+        chosen,
+        reason: summary_reason,
+        escalated_from,
+        candidates,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::work::record::{CheckRecord, WorkArenaRecord};
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "c3-arena-test-{tag}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn seed_run(
+        collab: &Path,
+        task: &str,
+        id: &str,
+        provider: &str,
+        model: &str,
+        engine: &str,
+        apply_state: &str,
+        check_passed: Option<bool>,
+        survival: Option<f64>,
+        tampered: bool,
+        task_kind: &str,
+    ) {
+        let dir = collab.join(task).join("work").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let rec = RunRecord {
+            id: id.into(),
+            task: task.into(),
+            provider: provider.into(),
+            model: model.into(),
+            engine: engine.into(),
+            status: "done".into(),
+            apply_state: apply_state.into(),
+            tampered,
+            check: check_passed.map(|p| CheckRecord {
+                command: "cargo test".into(),
+                baseline_red: false,
+                passed: p,
+                self_fix_attempts: u32::from(!p),
+                stop_reason: String::new(),
+                ..Default::default()
+            }),
+            arena: Some(WorkArenaRecord {
+                task_kind: task_kind.into(),
+                isolated: true,
+                apply_state: apply_state.into(),
+                discard_reason: if tampered {
+                    "tampered".into()
+                } else {
+                    String::new()
+                },
+                wall_ms: 2000,
+                check_passed,
+                survival_ratio: survival,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        crate::work::record::write_record(&dir, &rec).unwrap();
+    }
+
+    fn entry(provider: &str, engine: &str, model: &str) -> RosterEntry {
+        RosterEntry {
+            provider: provider.into(),
+            engine: engine.into(),
+            model: model.into(),
+            roles: vec!["worker".into()],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn aggregate_arena_computes_rework_survival_and_tamper() {
+        let collab = temp_dir("agg");
+        seed_run(
+            &collab,
+            "t1",
+            "01-m",
+            "meta",
+            "muse-spark",
+            "muse",
+            "applied",
+            Some(true),
+            Some(1.0),
+            false,
+            "feature",
+        );
+        seed_run(
+            &collab,
+            "t1",
+            "02-m",
+            "meta",
+            "muse-spark",
+            "muse",
+            "reverted",
+            Some(false),
+            Some(0.2),
+            false,
+            "feature",
+        );
+        seed_run(
+            &collab,
+            "t1",
+            "03-m",
+            "meta",
+            "muse-spark",
+            "muse",
+            "discarded",
+            Some(true),
+            None,
+            true,
+            "bugfix",
+        );
+
+        let rep = aggregate_arena(&collab, None, None).unwrap();
+        assert_eq!(rep.total_runs, 3);
+        let m = &rep.models[0];
+        assert_eq!(m.evaluated_runs, 3);
+        assert_eq!(m.applied, 1);
+        assert_eq!(m.reverted, 1);
+        assert_eq!(m.discarded, 1);
+        assert_eq!(m.tampered, 1);
+        assert_eq!(m.check_failed, 1);
+        assert!((m.effective_rework_rate - 1.0).abs() < 1e-6);
+        assert!((m.mean_survival_ratio.unwrap() - 0.6).abs() < 1e-6);
+        let _ = std::fs::remove_dir_all(&collab);
+    }
+
+    #[test]
+    fn recommend_picks_cheapest_filters_out_and_escalates_on_all_triggers() {
+        let roster = Roster {
+            entries: vec![
+                entry("meta", "muse", "muse-spark"),
+                entry("xiaomi", "mimo", "mimo-v2.6-pro"),
+                entry("zai", "zcode", "glm-5.4"),
+                entry("openai", "codex", "gpt-6.1-sol"),
+            ],
+            ..Default::default()
+        };
+
+        // 1. Empty history -> picks cheapest NearFree (`meta`), skips OUT if marked
+        let collab_clean = temp_dir("clean");
+        let rec1 = recommend_worker(&collab_clean, None, None, &roster, &HashSet::new()).unwrap();
+        assert_eq!(rec1.chosen.as_ref().unwrap().provider, "meta");
+        let mut out = HashSet::new();
+        out.insert("meta".to_string());
+        let rec2 = recommend_worker(&collab_clean, None, None, &roster, &out).unwrap();
+        assert_eq!(rec2.chosen.as_ref().unwrap().provider, "xiaomi");
+        let _ = std::fs::remove_dir_all(&collab_clean);
+
+        // 2. Escalate past high rework (>= 0.45) and low survival (< 0.50) and tampered (> 0)
+        let collab_esc = temp_dir("esc");
+        // meta: 3 runs, 2 reverted -> 66% rework
+        seed_run(
+            &collab_esc,
+            "t1",
+            "01-meta",
+            "meta",
+            "muse-spark",
+            "muse",
+            "applied",
+            Some(true),
+            Some(0.9),
+            false,
+            "feature",
+        );
+        seed_run(
+            &collab_esc,
+            "t1",
+            "02-meta",
+            "meta",
+            "muse-spark",
+            "muse",
+            "reverted",
+            Some(true),
+            Some(0.9),
+            false,
+            "feature",
+        );
+        seed_run(
+            &collab_esc,
+            "t1",
+            "03-meta",
+            "meta",
+            "muse-spark",
+            "muse",
+            "reverted",
+            Some(true),
+            Some(0.9),
+            false,
+            "feature",
+        );
+        // xiaomi: 1 run tampered
+        seed_run(
+            &collab_esc,
+            "t1",
+            "04-mimo",
+            "xiaomi",
+            "mimo-v2.6-pro",
+            "mimo",
+            "discarded",
+            None,
+            None,
+            true,
+            "feature",
+        );
+        // zai: 3 runs applied, but survival mean = 0.30 (< 0.50)
+        seed_run(
+            &collab_esc,
+            "t1",
+            "05-zai",
+            "zai",
+            "glm-5.4",
+            "zcode",
+            "applied",
+            Some(true),
+            Some(0.3),
+            false,
+            "feature",
+        );
+        seed_run(
+            &collab_esc,
+            "t1",
+            "06-zai",
+            "zai",
+            "glm-5.4",
+            "zcode",
+            "applied",
+            Some(true),
+            Some(0.3),
+            false,
+            "feature",
+        );
+        seed_run(
+            &collab_esc,
+            "t1",
+            "07-zai",
+            "zai",
+            "glm-5.4",
+            "zcode",
+            "applied",
+            Some(true),
+            Some(0.3),
+            false,
+            "feature",
+        );
+
+        let rec_esc =
+            recommend_worker(&collab_esc, None, Some("feature"), &roster, &HashSet::new()).unwrap();
+        assert_eq!(rec_esc.chosen.as_ref().unwrap().provider, "openai");
+        assert_eq!(rec_esc.escalated_from.len(), 3);
+        let _ = std::fs::remove_dir_all(&collab_esc);
+    }
+}

@@ -214,6 +214,14 @@ fn format_finding_line(f: &Value, orphan: bool) -> String {
     if orphan {
         line += "  [ORPHAN: no ledger entry for its consult]";
     }
+    let odc = pv_str(f, "odc");
+    if !odc.is_empty() {
+        line += &format!("  [odc={odc}]");
+    }
+    let same_as = pv_str(f, "same_as");
+    if !same_as.is_empty() {
+        line += &format!("  (same_as={same_as})");
+    }
     line
 }
 
@@ -526,33 +534,50 @@ fn validate(args: &FindingsArgs) -> Result<Validated, String> {
         return Err("-Task must be a slug (letters, digits, dot, dash, underscore).".to_string());
     }
     let mut status = args.status.clone();
+    if !args.odc.trim().is_empty() {
+        let odc = args.odc.trim().to_ascii_lowercase();
+        if !c3_core::findings::ODC_TAGS.contains(&odc.as_str()) {
+            return Err(format!(
+                "--odc must be one of: {} (got '{}').",
+                c3_core::findings::ODC_TAGS.join(", "),
+                args.odc.trim()
+            ));
+        }
+    }
+    if (!args.same_as.trim().is_empty() || !args.odc.trim().is_empty()) && args.id.trim().is_empty()
+    {
+        return Err("--same-as/--odc require -Id <finding id>.".to_string());
+    }
     if !args.id.is_empty() || !args.status.is_empty() {
         if args.id.is_empty() {
             return Err("-Status needs -Id <finding id>.".to_string());
         }
         if args.status.is_empty() {
-            return Err(format!(
-                "-Id needs -Status <{}>.",
-                FINDING_STATUSES.join("|")
-            ));
-        }
-        status = status.trim().to_lowercase();
-        if !FINDING_STATUSES.contains(&status.as_str()) {
-            return Err(format!(
-                "-Status must be one of: {} (got '{status}').",
-                FINDING_STATUSES.join(", ")
-            ));
-        }
-        if status == "verified" && args.evidence.trim().is_empty() {
-            return Err(
-                "-Status verified requires -Evidence (what was run, or where the proof is)."
-                    .to_string(),
-            );
-        }
-        if status == "rejected" && args.note.trim().is_empty() {
-            return Err(
-                "-Status rejected requires -Note (why the finding is rejected).".to_string(),
-            );
+            if args.same_as.trim().is_empty() && args.odc.trim().is_empty() {
+                return Err(format!(
+                    "-Id needs -Status <{}>.",
+                    FINDING_STATUSES.join("|")
+                ));
+            }
+        } else {
+            status = status.trim().to_lowercase();
+            if !FINDING_STATUSES.contains(&status.as_str()) {
+                return Err(format!(
+                    "-Status must be one of: {} (got '{status}').",
+                    FINDING_STATUSES.join(", ")
+                ));
+            }
+            if status == "verified" && args.evidence.trim().is_empty() {
+                return Err(
+                    "-Status verified requires -Evidence (what was run, or where the proof is)."
+                        .to_string(),
+                );
+            }
+            if status == "rejected" && args.note.trim().is_empty() {
+                return Err(
+                    "-Status rejected requires -Note (why the finding is rejected).".to_string(),
+                );
+            }
         }
     }
     Ok(Validated {
@@ -1380,7 +1405,40 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
         }
     };
     let current = findings.findings[idx].status().as_str().to_string();
-    if ctx.status == "proposed" && current != "proposed" && ctx.args.note.trim().is_empty() {
+    let canon_same_as = if ctx.args.same_as.trim().is_empty() {
+        None
+    } else {
+        let raw_same = ctx.args.same_as.trim();
+        if raw_same.eq_ignore_ascii_case(&findings.findings[idx].id) {
+            return Err(format!(
+                "--same-as cannot self-link {} to itself.",
+                findings.findings[idx].id
+            ));
+        }
+        let target_same = findings
+            .findings
+            .iter()
+            .find(|f| f.id.eq_ignore_ascii_case(raw_same))
+            .map(|f| f.id.clone())
+            .ok_or_else(|| {
+                format!(
+                    "--same-as target '{}' does not exist in {}.",
+                    raw_same,
+                    ctx.findings_path.display()
+                )
+            })?;
+        Some(target_same)
+    };
+    let canon_odc = if ctx.args.odc.trim().is_empty() {
+        None
+    } else {
+        Some(ctx.args.odc.trim().to_ascii_lowercase())
+    };
+    if !ctx.status.is_empty()
+        && ctx.status == "proposed"
+        && current != "proposed"
+        && ctx.args.note.trim().is_empty()
+    {
         return Err(format!(
             "reopening {} ({current} -> proposed) requires -Note (why it is open again).",
             findings.findings[idx].id
@@ -1388,20 +1446,28 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     }
 
     let rev = revision::revision_info(&ctx.repo_root, &ctx.collab_root);
-    let to = FindingStatus::from_token(&ctx.status);
     let target: &mut Finding = &mut findings.findings[idx];
-    target
-        .set_status(
-            to,
-            ctx.args.note.trim(),
-            ctx.args.evidence.trim(),
-            &iso_timestamp(),
-            "coordinator",
-        )
-        .map_err(|e| format!("{} {e}", target.id))?;
-    if let Some(last) = target.history.last_mut() {
-        last.base_commit = rev.base_commit.clone();
-        last.tree_sha256 = rev.tree_sha256.clone();
+    if !ctx.status.is_empty() {
+        let to = FindingStatus::from_token(&ctx.status);
+        target
+            .set_status(
+                to,
+                ctx.args.note.trim(),
+                ctx.args.evidence.trim(),
+                &iso_timestamp(),
+                "coordinator",
+            )
+            .map_err(|e| format!("{} {e}", target.id))?;
+        if let Some(last) = target.history.last_mut() {
+            last.base_commit = rev.base_commit.clone();
+            last.tree_sha256 = rev.tree_sha256.clone();
+        }
+    }
+    if let Some(sa) = canon_same_as {
+        target.same_as = Some(sa);
+    }
+    if let Some(odc) = canon_odc {
+        target.odc = Some(odc);
     }
     let history_len = target.history.len();
     let id_display = target.id.clone();
@@ -1418,9 +1484,13 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     } else {
         rev.tree_sha256.chars().take(12).collect()
     };
+    let next_status = if ctx.status.is_empty() {
+        current.as_str()
+    } else {
+        ctx.status.as_str()
+    };
     println!(
-        "{TOOL}: {id_display} {current} -> {} (history: {history_len} records; tree sha256 {sha}).",
-        ctx.status
+        "{TOOL}: {id_display} {current} -> {next_status} (history: {history_len} records; tree sha256 {sha}).",
     );
     // The line for the changed finding, as a Value (orphan not computed for a status change).
     let value = serde_json::to_value(&findings.findings[idx]).unwrap_or(Value::Null);
@@ -1626,5 +1696,34 @@ mod tests {
         assert_eq!(finding_consult(&f), Some(4));
         let f2 = json!({"id": "x"});
         assert_eq!(finding_consult(&f2), None);
+    }
+
+    #[test]
+    fn validate_odc_and_same_as_rules() {
+        let mut a = base_args();
+        a.id = "F01-1".into();
+        a.odc = "bogus".into();
+        assert!(validate(&a).is_err());
+
+        let mut a2 = base_args();
+        a2.id = "F01-1".into();
+        a2.odc = "Interface".into();
+        a2.same_as = "F01-2".into();
+        assert!(validate(&a2).is_ok());
+    }
+
+    #[test]
+    fn format_finding_line_includes_odc_and_same_as_only_when_set() {
+        let f = json!({
+            "id": "F02-2",
+            "status": "implemented",
+            "severity": "minor",
+            "claim": "dup",
+            "odc": "interface",
+            "same_as": "F02-1"
+        });
+        let line = format_finding_line(&f, false);
+        assert!(line.contains("[odc=interface]"), "{line}");
+        assert!(line.contains("(same_as=F02-1)"), "{line}");
     }
 }

@@ -13,6 +13,7 @@
 //! exact same route), and the run itself through the shared
 //! [`crate::engines::subprocess::run_turn`].
 
+pub mod arena;
 pub mod board;
 pub mod detach;
 pub mod engines;
@@ -153,6 +154,8 @@ pub struct Options {
     pub board_pointer: Vec<String>,
     pub board_reply_to: String,
     pub board_max_rounds: Option<usize>,
+    pub arena: bool,
+    pub recommend: bool,
 }
 
 /// A work run with every guard passed: the resolved paths, the roster entry, the built
@@ -1771,6 +1774,27 @@ pub fn run(mut o: Options) -> i32 {
     if !o.detach_id.trim().is_empty() {
         return detach::background(&o);
     }
+    if o.arena || o.recommend {
+        if o.arena && o.recommend {
+            return refuse("--arena and --recommend cannot be combined.");
+        }
+        if o.apply
+            || o.revert
+            || o.discard
+            || o.resume
+            || o.kick
+            || o.board_read
+            || o.board_post
+            || !o.board_resolve.trim().is_empty()
+            || o.isolate
+            || o.detach
+        {
+            return refuse(
+                "--arena/--recommend cannot be combined with run or board mutation flags.",
+            );
+        }
+        return run_arena_or_recommend(&o);
+    }
     if o.task.trim().is_empty() {
         return refuse("--task is required (see c3 work --help).");
     }
@@ -2685,6 +2709,91 @@ fn run_board_command(o: &Options) -> i32 {
         println!(
             "  {} [{} -> {} | {} | {}]{}: {}",
             m.id, m.kind, m.to, m.author, state, ptrs, m.summary
+        );
+    }
+    0
+}
+
+fn run_arena_or_recommend(o: &Options) -> i32 {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let repo_root = providers::resolve_repo_root(&cwd);
+    let given = Path::new(o.collab_dir.trim());
+    let collab_root = if o.collab_dir.trim().is_empty() {
+        repo_root.join(".collab")
+    } else if given.is_absolute() {
+        given.to_path_buf()
+    } else {
+        repo_root.join(given)
+    };
+    let task_filter = (!o.task.trim().is_empty()).then(|| o.task.trim());
+    let kind_filter = (!o.task_kind.trim().is_empty()).then(|| o.task_kind.trim());
+
+    if o.arena {
+        let rep = match arena::aggregate_arena(&collab_root, task_filter, kind_filter) {
+            Ok(r) => r,
+            Err(why) => return refuse(&why),
+        };
+        if o.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&rep).unwrap_or_else(|_| "{}".into())
+            );
+            return 0;
+        }
+        println!(
+            "{TOOL}: arena across {} ({} run(s)):",
+            rep.scope_task.as_deref().unwrap_or("all tasks"),
+            rep.total_runs
+        );
+        for m in &rep.models {
+            let surv = m
+                .mean_survival_ratio
+                .map(|r| format!("{:.0}%", r * 100.0))
+                .unwrap_or_else(|| "-".into());
+            println!(
+                "  {} :: {} [{}] runs={} eval={} applied={} reverted={} discarded={} tampered={} rework={:.0}% survival={}",
+                m.provider,
+                m.model,
+                m.engine,
+                m.total_runs,
+                m.evaluated_runs,
+                m.applied,
+                m.reverted,
+                m.discarded,
+                m.tampered,
+                m.effective_rework_rate * 100.0,
+                surv
+            );
+        }
+        return 0;
+    }
+
+    let roster = match providers::read_reviewer_roster() {
+        Ok(r) => r,
+        Err(why) => return refuse(&why),
+    };
+    let out = arena::passive_out_providers(&collab_root, &roster);
+    let rec = match arena::recommend_worker(&collab_root, task_filter, kind_filter, &roster, &out) {
+        Ok(r) => r,
+        Err(why) => return refuse(&why),
+    };
+    if o.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&rec).unwrap_or_else(|_| "{}".into())
+        );
+        return 0;
+    }
+    println!("{TOOL}: recommend: {}", rec.reason);
+    for c in &rec.candidates {
+        println!(
+            "  {} :: {} [{} | {}] -> {} ({})",
+            c.provider,
+            c.model,
+            c.engine,
+            c.tier.as_str(),
+            c.status,
+            c.reason
         );
     }
     0

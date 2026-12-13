@@ -1234,3 +1234,249 @@ fn cross_lab_board_post_inject_harvest_resolve_and_cap() {
     let j2: Value = serde_json::from_slice(&st2.stdout).unwrap();
     assert_eq!(j2["board"]["open_questions"], 0, "{j2}");
 }
+
+#[test]
+fn arena_and_recommend_aggregate_and_escalate_passively() {
+    let e = IsoEnv::new("arena-rec");
+    let collab = e.repo.join(".collab");
+
+    // Seed meta: 3 feature runs, 2 reverted -> 66% rework => auto-escalated
+    for (idx, st) in ["applied", "reverted", "reverted"].iter().enumerate() {
+        let dir = collab
+            .join("ta")
+            .join("work")
+            .join(format!("0{}-meta-muse", idx + 1));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rec = serde_json::json!({
+            "id": format!("0{}-meta-muse", idx + 1),
+            "task": "ta",
+            "seq": idx + 1,
+            "provider": "meta",
+            "model": "muse-spark-1.3-contributor",
+            "engine": "muse",
+            "argv": [],
+            "child_env_scrubbed": [],
+            "started": "2026-12-13T10:00:00+00:00",
+            "status": "done",
+            "isolated": true,
+            "apply_state": st,
+            "arena": {
+                "task_kind": "feature",
+                "isolated": true,
+                "apply_state": st,
+                "wall_ms": 1500,
+                "survival_ratio": 0.8
+            }
+        });
+        std::fs::write(
+            dir.join("run.json"),
+            serde_json::to_string_pretty(&rec).unwrap(),
+        )
+        .unwrap();
+    }
+
+    // Seed xiaomi: 1 tampered run => auto-escalated
+    let dir_x = collab.join("ta").join("work").join("04-xiaomi-mimo");
+    std::fs::create_dir_all(&dir_x).unwrap();
+    std::fs::write(
+        dir_x.join("run.json"),
+        serde_json::json!({
+            "id": "04-xiaomi-mimo",
+            "task": "ta",
+            "seq": 4,
+            "provider": "xiaomi",
+            "model": "mimo-v2.6-pro",
+            "engine": "mimo",
+            "argv": [],
+            "child_env_scrubbed": [],
+            "started": "2026-12-13T10:00:00+00:00",
+            "status": "done",
+            "isolated": true,
+            "apply_state": "discarded",
+            "tampered": true,
+            "arena": {
+                "task_kind": "feature",
+                "isolated": true,
+                "apply_state": "discarded",
+                "discard_reason": "tampered",
+                "wall_ms": 900
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // Seed mistral: currently parked on quota with future resume_at => marked OUT
+    let dir_m = collab.join("tb").join("work").join("01-mistral-vibe");
+    std::fs::create_dir_all(&dir_m).unwrap();
+    std::fs::write(
+        dir_m.join("run.json"),
+        serde_json::json!({
+            "id": "01-mistral-vibe",
+            "task": "tb",
+            "seq": 1,
+            "provider": "mistral",
+            "model": "devstral-2",
+            "engine": "vibe",
+            "argv": [],
+            "child_env_scrubbed": [],
+            "started": "2026-12-13T10:00:00+00:00",
+            "status": "quota",
+            "quota": {
+                "text": "rate limit",
+                "resume_at": "2099-01-01T00:00:00+00:00",
+                "resumes": 0,
+                "exhausted": false
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let arena_out = e.run_c3(&["work", "--arena", "--json"], &[]);
+    assert!(
+        arena_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&arena_out.stderr)
+    );
+    let aj: Value = serde_json::from_slice(&arena_out.stdout).unwrap();
+    assert_eq!(aj["total_runs"], 5, "{aj}");
+
+    let rec_out = e.run_c3(
+        &["work", "--recommend", "--task-kind", "feature", "--json"],
+        &[],
+    );
+    assert!(
+        rec_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rec_out.stderr)
+    );
+    let rj: Value = serde_json::from_slice(&rec_out.stdout).unwrap();
+    assert_eq!(rj["chosen"]["provider"], "zai", "{rj}");
+    assert_eq!(rj["escalated_from"].as_array().unwrap().len(), 2, "{rj}");
+    let out_row = rj["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["provider"] == "mistral")
+        .unwrap();
+    assert_eq!(out_row["status"], "out", "{rj}");
+}
+
+#[test]
+fn findings_same_as_and_odc_tags_persist_and_validate() {
+    let e = IsoEnv::new("findings-tags");
+    let task_dir = e.repo.join(".collab").join("ft1");
+    std::fs::create_dir_all(&task_dir).unwrap();
+    let initial = serde_json::json!({
+        "task_id": "ft1",
+        "findings": [
+            {
+                "id": "F01-1",
+                "status": "proposed",
+                "severity": "major",
+                "locations": [],
+                "claim": "Null check missing on API boundary",
+                "trigger": "empty body",
+                "evidence": [],
+                "verification": "",
+                "remedy": "",
+                "supersedes": [],
+                "superseded_by": [],
+                "source": { "consult": 1, "reply": "", "thread": "", "base_commit": "", "tree_sha256": "" },
+                "history": [],
+                "reviewer_checks": []
+            },
+            {
+                "id": "F01-2",
+                "status": "proposed",
+                "severity": "minor",
+                "locations": [],
+                "claim": "Duplicate report",
+                "trigger": "empty body",
+                "evidence": [],
+                "verification": "",
+                "remedy": "",
+                "supersedes": [],
+                "superseded_by": [],
+                "source": { "consult": 2, "reply": "", "thread": "", "base_commit": "", "tree_sha256": "" },
+                "history": [],
+                "reviewer_checks": []
+            }
+        ]
+    });
+    std::fs::write(
+        task_dir.join("findings.json"),
+        serde_json::to_string_pretty(&initial).unwrap(),
+    )
+    .unwrap();
+
+    // Reject self-link and bogus ODC tag
+    let self_link = e.run_c3(
+        &[
+            "findings",
+            "--task",
+            "ft1",
+            "--id",
+            "F01-1",
+            "--status",
+            "implemented",
+            "--same-as",
+            "F01-1",
+        ],
+        &[],
+    );
+    assert!(!self_link.status.success());
+
+    let bad_odc = e.run_c3(
+        &[
+            "findings",
+            "--task",
+            "ft1",
+            "--id",
+            "F01-1",
+            "--odc",
+            "invalid_tag",
+        ],
+        &[],
+    );
+    assert!(!bad_odc.status.success());
+
+    // Persist --same-as + --odc with status transition
+    let ok = e.run_c3(
+        &[
+            "findings",
+            "--task",
+            "ft1",
+            "--id",
+            "F01-2",
+            "--status",
+            "superseded",
+            "--same-as",
+            "F01-1",
+            "--odc",
+            "interface",
+        ],
+        &[],
+    );
+    assert!(
+        ok.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&ok.stdout),
+        String::from_utf8_lossy(&ok.stderr)
+    );
+
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(task_dir.join("findings.json")).unwrap())
+            .unwrap();
+    assert_eq!(saved["findings"][1]["same_as"], "F01-1", "{saved}");
+    assert_eq!(saved["findings"][1]["odc"], "interface", "{saved}");
+    assert!(saved["findings"][0].get("same_as").is_none());
+    assert!(saved["findings"][0].get("odc").is_none());
+
+    let listed = e.run_c3(&["findings", "--task", "ft1", "--list", "--all"], &[]);
+    assert!(listed.status.success());
+    let list_s = String::from_utf8_lossy(&listed.stdout);
+    assert!(list_s.contains("[odc=interface]"), "{list_s}");
+    assert!(list_s.contains("(same_as=F01-1)"), "{list_s}");
+}

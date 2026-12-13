@@ -683,6 +683,16 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 v.push("--evidence".into());
                 v.push(e);
             }
+            if let Some(sa) = opt_str(args, "same_as") {
+                v.push("--same-as".into());
+                v.push(sa);
+            }
+            if let Some(odc) = opt_str(args, "odc") {
+                let norm = odc.trim().to_ascii_lowercase();
+                validate_enum(&norm, c3_core::findings::ODC_TAGS, "odc")?;
+                v.push("--odc".into());
+                v.push(norm);
+            }
             push_collab(&mut v, args)?;
             Ok((v, DEFAULT_TIMEOUT))
         }
@@ -903,14 +913,24 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 "board_read",
                 "board_post",
                 "board_resolve",
+                "arena",
+                "recommend",
             ];
             let action = opt_str(args, "action").unwrap_or_else(|| "run".into());
             validate_enum(&action, ACTIONS, "action")?;
-            let task = req_str(args, "task")?;
-            validate_slug(&task, "task")?;
             v.push("work".into());
-            v.push("--task".into());
-            v.push(task);
+            if matches!(action.as_str(), "arena" | "recommend") {
+                if let Some(task) = opt_str(args, "task") {
+                    validate_slug(&task, "task")?;
+                    v.push("--task".into());
+                    v.push(task);
+                }
+            } else {
+                let task = req_str(args, "task")?;
+                validate_slug(&task, "task")?;
+                v.push("--task".into());
+                v.push(task);
+            }
             match action.as_str() {
                 "status" => {
                     v.push("--status".into());
@@ -1060,6 +1080,22 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                     if let Some(author) = opt_str(args, "board_author") {
                         v.push("--board-author".into());
                         v.push(author);
+                    }
+                    if args.get("json").and_then(Value::as_bool).unwrap_or(true) {
+                        v.push("--json".into());
+                    }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "arena" | "recommend" => {
+                    v.push(if action == "arena" {
+                        "--arena".into()
+                    } else {
+                        "--recommend".into()
+                    });
+                    if let Some(tk) = opt_str(args, "task_kind") {
+                        v.push("--task-kind".into());
+                        v.push(tk);
                     }
                     if args.get("json").and_then(Value::as_bool).unwrap_or(true) {
                         v.push("--json".into());
@@ -1430,7 +1466,7 @@ fn tool_defs() -> Value {
                     "wait_timeout_sec": { "type": "integer", "description": "1..=3600; default 300 when wait is true." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
-                "required": ["task"]
+                "required": []
             }
         },
         {
@@ -1456,7 +1492,7 @@ fn tool_defs() -> Value {
                     "nn": { "type": "integer", "description": "Replay only this consult number; omit to replay every distinct routed panel." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
-                "required": ["task"]
+                "required": []
             }
         },
         {
@@ -1469,7 +1505,7 @@ fn tool_defs() -> Value {
                     "all": { "type": "boolean", "description": "Print every finding, not just the open ones." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
-                "required": ["task"]
+                "required": []
             }
         },
         {
@@ -1481,7 +1517,7 @@ fn tool_defs() -> Value {
                     "task": { "type": "string", "description": "The task slug." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
-                "required": ["task"]
+                "required": []
             }
         },
         {
@@ -1495,6 +1531,8 @@ fn tool_defs() -> Value {
                     "status": { "type": "string", "description": "proposed | implemented | verified | rejected | wontfix | superseded." },
                     "note": { "type": "string", "description": "Why (required for rejected and for a reopen to proposed)." },
                     "evidence": { "type": "string", "description": "What was run / where the proof is (required for verified)." },
+                    "same_as": { "type": "string", "description": "Optional canonical finding id this finding duplicates (--same-as)." },
+                    "odc": { "type": "string", "description": "Optional ODC defect tag: checking | interface | algorithm | assignment | timing | build | docs | security | performance." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
                 "required": ["task", "id", "status"]
@@ -1651,11 +1689,11 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_work",
-            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `resume`, or `kick`. Coordinator-only: refused inside child workers/reviewers.",
+            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | resume | kick | board_read | board_post | board_resolve (default run)." },
+                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | resume | kick | board_read | board_post | board_resolve | arena | recommend (default run)." },
                     "task": { "type": "string", "description": "Task slug grouping the work runs." },
                     "id": { "type": "string", "description": "Run id or prefix (or board message id B001 for board_resolve)." },
                     "brief": { "type": "string", "description": "Repo-relative brief file for action=run." },
@@ -1689,7 +1727,7 @@ fn tool_defs() -> Value {
                     "max_resumes": { "type": "integer", "description": "Max resumes override for action=resume." },
                     "collab_dir": { "type": "string", "description": "Where work runs live (inside working directory)." }
                 },
-                "required": ["task"]
+                "required": []
             }
         }
     ])

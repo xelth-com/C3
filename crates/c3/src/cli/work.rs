@@ -115,6 +115,12 @@ pub struct WorkArgs {
     /// Passive task category hint recorded in Arena telemetry (e.g. bugfix, feature, refactor, test, docs).
     #[arg(long, default_value = "")]
     pub task_kind: String,
+    /// Aggregate passive worker Arena statistics from existing `run.json` records (no LLM calls).
+    #[arg(long)]
+    pub arena: bool,
+    /// Recommend the cheapest healthy worker tier using passive Arena metrics & health state.
+    #[arg(long)]
+    pub recommend: bool,
     /// Read the task's cross-lab pointer-only collaboration board.
     #[arg(long)]
     pub board_read: bool,
@@ -164,6 +170,8 @@ impl WorkArgs {
             && !self.board_read
             && !self.board_post
             && self.board_resolve.trim().is_empty()
+            && !self.arena
+            && !self.recommend
         {
             super::ChildGate::LocalRead
         } else {
@@ -232,5 +240,7 @@ pub fn run(args: WorkArgs) -> i32 {
         board_pointer: args.board_pointer,
         board_reply_to: args.board_reply_to,
         board_max_rounds: args.board_max_rounds,
+        arena: args.arena,
+        recommend: args.recommend,
     })
 }

@@ -306,3 +306,27 @@ Resume is NOT the `muse resume <id>` subcommand (interactive, no prompt/`--json`
 both creates and later continues the session (verified: a second exec on the same id recalled the
 first turn's work). The byteplus worker's ark model id is `deepseek-v4-1-flash-261017` (the roster
 now carries a second byteplus worker entry with it).
+
+## Waves 1–3: Isolation, All 10 Engines, Cross-Lab Board & Passive Arena
+
+1. **Transactional Isolated Worktrees (Wave 1a):**
+   - `--isolate` runs a worker inside a retained detached worktree under temp (`c3-work-wt-<32hex>`, marked with `c3-work-keep`) seeded with `HEAD` + live dirty overlay.
+   - Live-tree snapshots detect out-of-worktree writes (`tampered: true`, blocking `--apply`).
+   - `--apply [--id]`, `--revert [--id]`, and `--discard --discard-reason <operator|superseded|bad_code|tampered|check_failed|out_of_scope>` manage transactional landing and backup journals.
+   - `--check <cmd>` + `--max-self-fix <0..=3>` runs baseline-aware verification and bounded self-fix resumes (stopping on `no_progress` or test-weakening guards).
+   - `--status --json` emits a compact machine digest; `c3_work` exposes worker operations to MCP coordinators while staying refused inside worker/reviewer children.
+
+2. **All 10 CLI Engines (Wave 1b):**
+   - `WorkerEngine` supports `claude`, `codex`, `muse`, `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok`, and `agy`.
+   - Sandboxless engines (`muse`, `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok`, `agy`) require `--isolate` or `--unrestricted`.
+   - `codex` and `muse` receive strict allow-listed child environments (foreign vendor API keys stripped).
+
+3. **Disjoint Parallel `--scope` & Cross-Lab Pointer Board (Wave 2):**
+   - Multiple `--isolate` runs on one task run concurrently when every live run and incoming run declare non-empty `--scope` globs that are provably disjoint (`scopes_disjoint`).
+   - `<collab>/<task>/board/board.json` stores capped (<=280 chars), redacted, pointer-only messages (`--board-read`, `--board-post`, `--board-resolve`), injected inside `<UNTRUSTED_BOARD_CONTEXT>` tags and harvested from `BOARD_NOTE:`, `INPUT_REQUIRED:`, and `POINTER:` lines.
+
+4. **Findings Tags & Passive Arena Advisor (Wave 3):**
+   - `c3 findings --same-as <id> --odc <tag>` deduplicates and tags findings with closed ODC categories without changing status formats.
+   - `c3 work --arena [--task <t>] [--task-kind <k>] [--json]` passively aggregates `run.json` metrics (apply/revert/discard rates, check outcomes, `c3 finish` survival ratios) with zero extra LLM runs.
+   - `c3 work --recommend [--task-kind <k>] [--json]` recommends the cheapest healthy worker tier (`NearFree` -> `Economy` -> `Frontier`), filters out `OUT` providers on quota/auth cooldown, and auto-escalates past tampered runs, high rework (`>= 45%` over `>= 3` runs), or low survival (`< 50%` over `>= 3` runs).
+
