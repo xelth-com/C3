@@ -148,6 +148,9 @@ pub struct RunRecord {
     /// Whether this run ran inside an isolated worker worktree (`--isolate`).
     #[serde(default)]
     pub isolated: bool,
+    /// Coordinator-minted per-run generation token binding worktree ownership & ledger records.
+    #[serde(default)]
+    pub generation: String,
     /// Path of the retained isolated worker worktree (under the OS temp dir).
     #[serde(default)]
     pub worktree_path: String,
@@ -171,10 +174,16 @@ pub struct RunRecord {
     /// live checkout when the isolated worktree was created (allows detecting dirty-to-clean resets).
     #[serde(default)]
     pub overlay_hashes: BTreeMap<String, String>,
+    /// Raw byte+mode fingerprints of overlaid live files (`sha256:<hex>:mode:<exec>`).
+    #[serde(default)]
+    pub overlay_fingerprints: BTreeMap<String, String>,
     /// Content hashes (`git hash-object`) of `files_changed` at the moment the worker run ended,
     /// so `c3 finish` can measure unmodified survival and rework mechanically.
     #[serde(default)]
     pub worker_end_hashes: BTreeMap<String, String>,
+    /// Raw byte+mode fingerprints of `files_changed` at verification/completion.
+    #[serde(default)]
+    pub worker_end_fingerprints: BTreeMap<String, String>,
     /// Result of `--check` gate and any bounded self-fix loop.
     #[serde(default)]
     pub check: Option<CheckRecord>,

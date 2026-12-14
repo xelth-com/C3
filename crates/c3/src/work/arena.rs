@@ -373,8 +373,7 @@ pub fn aggregate_arena(
 /// existing local health journals and `run.json` records (zero network or subprocess calls).
 pub fn passive_out_providers(collab_root: &Path, roster: &Roster) -> HashSet<String> {
     let mut out = HashSet::new();
-    let mut consults = crate::providers::read_all_task_consults_health(collab_root);
-    consults.extend(crate::providers::machine_health_consults());
+    let consults = crate::providers::read_all_task_consults_health(collab_root);
     let config_path = crate::providers::get_codex_config_path();
     let config = crate::providers::read_codex_config(&config_path);
     let now = Utc::now();
@@ -446,6 +445,7 @@ pub struct CandidateScore {
     pub engine: String,
     pub tier: WorkerTier,
     pub requires_isolate: bool,
+    pub launch_requirement: String,
     /// `selected` | `escalated` | `out` | `eligible`
     pub status: String,
     pub evaluated_runs: usize,
@@ -563,8 +563,11 @@ pub fn recommend_worker(
             .copied();
         let (evaluated, rework_rate, survival_samples, mean_survival, tampered) =
             effective_stats_for_candidate(stats, kind_norm.as_deref());
-        let requires_isolate = WorkerEngine::parse(&entry.engine)
-            .is_some_and(|w| w.requires_isolation_or_unrestricted() || w == WorkerEngine::Muse);
+        let eng_opt = WorkerEngine::parse(&entry.engine);
+        let requires_isolate = eng_opt.is_some_and(|w| w.requires_isolation_or_unrestricted());
+        let launch_requirement = eng_opt
+            .map(|w| w.launch_requirement().to_string())
+            .unwrap_or_else(|| "none".to_string());
 
         if out_providers.contains(&entry.provider) {
             candidates.push(CandidateScore {
@@ -573,6 +576,7 @@ pub fn recommend_worker(
                 engine: entry.engine.clone(),
                 tier,
                 requires_isolate,
+                launch_requirement: launch_requirement.clone(),
                 status: "out".to_string(),
                 evaluated_runs: evaluated,
                 effective_rework_rate: rework_rate,
@@ -603,6 +607,7 @@ pub fn recommend_worker(
                     engine: entry.engine.clone(),
                     tier,
                     requires_isolate,
+                    launch_requirement: launch_requirement.clone(),
                     status: "escalated".to_string(),
                     evaluated_runs: evaluated,
                     effective_rework_rate: rework_rate,
@@ -630,6 +635,7 @@ pub fn recommend_worker(
                 engine: entry.engine.clone(),
                 tier,
                 requires_isolate,
+                launch_requirement: launch_requirement.clone(),
                 status: "selected".to_string(),
                 evaluated_runs: evaluated,
                 effective_rework_rate: rework_rate,
@@ -646,6 +652,7 @@ pub fn recommend_worker(
                 engine: entry.engine.clone(),
                 tier,
                 requires_isolate,
+                launch_requirement: launch_requirement.clone(),
                 status: "eligible".to_string(),
                 evaluated_runs: evaluated,
                 effective_rework_rate: rework_rate,
@@ -975,7 +982,24 @@ mod tests {
         let clean = recommend_worker(&collab, None, None, &roster, &HashSet::new()).unwrap();
         assert_eq!(clean.chosen.as_ref().unwrap().provider, "xiaomi");
         assert!(clean.chosen.as_ref().unwrap().requires_isolate);
+        assert_eq!(
+            clean.chosen.as_ref().unwrap().launch_requirement,
+            "isolate_or_unrestricted"
+        );
         assert!(clean.candidates.iter().all(|c| c.provider != "meta"));
+
+        // Verify Muse alone reports launch_requirement="unrestricted" and requires_isolate=false (`F07-19`).
+        let muse_only = Roster {
+            entries: vec![entry("meta", "muse", "muse-spark")],
+            ..Default::default()
+        };
+        let muse_rec = recommend_worker(&collab, None, None, &muse_only, &HashSet::new()).unwrap();
+        assert_eq!(muse_rec.chosen.as_ref().unwrap().provider, "meta");
+        assert!(!muse_rec.chosen.as_ref().unwrap().requires_isolate);
+        assert_eq!(
+            muse_rec.chosen.as_ref().unwrap().launch_requirement,
+            "unrestricted"
+        );
 
         // Old (>30d) tampered run + operator-discarded tampered run do not escalate `xiaomi`.
         for (id, reason, days_ago) in [("01-old", "tampered", 31), ("02-op", "operator", 1)] {

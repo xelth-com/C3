@@ -70,19 +70,29 @@ impl WorkerEngine {
         }
     }
 
+    /// Machine-readable launch requirement matching actual `c3 work` admission policy:
+    /// - `"none"` for `claude` and `codex`
+    /// - `"unrestricted"` for `muse` (always requires `--unrestricted`, even under `--isolate`)
+    /// - `"isolate_or_unrestricted"` for sandboxless CLI engines (`vibe`, `zcode`, `mcode`, `mimo`,
+    ///   `kimi`, `grok`, `agy`)
+    pub fn launch_requirement(&self) -> &'static str {
+        match self {
+            WorkerEngine::Claude | WorkerEngine::Codex => "none",
+            WorkerEngine::Muse => "unrestricted",
+            WorkerEngine::Vibe
+            | WorkerEngine::Zcode
+            | WorkerEngine::Mcode
+            | WorkerEngine::Mimo
+            | WorkerEngine::Kimi
+            | WorkerEngine::Grok
+            | WorkerEngine::Agy => "isolate_or_unrestricted",
+        }
+    }
+
     /// Whether this engine lacks an enforced repository write sandbox and therefore requires
     /// `--isolate` (or explicit `--unrestricted`) to run as a worker.
     pub fn requires_isolation_or_unrestricted(&self) -> bool {
-        matches!(
-            self,
-            WorkerEngine::Vibe
-                | WorkerEngine::Zcode
-                | WorkerEngine::Mcode
-                | WorkerEngine::Mimo
-                | WorkerEngine::Kimi
-                | WorkerEngine::Grok
-                | WorkerEngine::Agy
-        )
+        self.launch_requirement() == "isolate_or_unrestricted"
     }
 
     /// How the prompt reaches the child.

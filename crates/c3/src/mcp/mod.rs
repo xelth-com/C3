@@ -689,7 +689,9 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
             }
             if let Some(odc) = opt_str(args, "odc") {
                 let norm = odc.trim().to_ascii_lowercase();
-                validate_enum(&norm, c3_core::findings::ODC_TAGS, "odc")?;
+                if norm != "none" {
+                    validate_enum(&norm, c3_core::findings::ODC_TAGS, "odc")?;
+                }
                 v.push("--odc".into());
                 v.push(norm);
             }
@@ -1532,7 +1534,7 @@ fn tool_defs() -> Value {
                     "note": { "type": "string", "description": "Why (required for rejected and for a reopen to proposed)." },
                     "evidence": { "type": "string", "description": "What was run / where the proof is (required for verified)." },
                     "same_as": { "type": "string", "description": "Optional canonical finding id this finding duplicates (--same-as)." },
-                    "odc": { "type": "string", "description": "Optional ODC defect tag: checking | interface | algorithm | assignment | timing | build | docs | security | performance." },
+                    "odc": { "type": "string", "description": "Optional ODC defect tag: checking | interface | algorithm | assignment | timing | build | docs | security | performance | none (clears)." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
                 "required": ["task", "id", "status"]
@@ -2557,6 +2559,13 @@ mod tests {
             &json!({ "task": "w1", "action": "run", "brief": "../escape.md", "provider": "p" })
         )
         .is_err());
+        let (f_argv, _) = build_argv(
+            "c3_findings_status",
+            &json!({ "task": "w1", "id": "F01-1", "status": "verified", "evidence": "ok", "odc": "none", "same_as": "none" })
+        )
+        .unwrap();
+        assert!(f_argv.windows(2).any(|w| w == ["--odc", "none"]));
+        assert!(f_argv.windows(2).any(|w| w == ["--same-as", "none"]));
         let _ = std::fs::remove_dir_all(&base);
     }
 }

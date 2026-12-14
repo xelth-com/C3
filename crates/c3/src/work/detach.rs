@@ -452,12 +452,14 @@ pub fn query(o: &Options) -> i32 {
                 .unwrap_or(3600)
         };
         let waiting: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
-        println!(
-            "{TOOL}: waiting for {} work run{} of task '{}' - up to {limit} s, checking every 2 s",
-            waiting.len(),
-            if waiting.len() != 1 { "s" } else { "" },
-            o.task
-        );
+        if !o.json {
+            println!(
+                "{TOOL}: waiting for {} work run{} of task '{}' - up to {limit} s, checking every 2 s",
+                waiting.len(),
+                if waiting.len() != 1 { "s" } else { "" },
+                o.task
+            );
+        }
         let watch = std::time::Instant::now();
         loop {
             runs = select(&want);
@@ -643,7 +645,11 @@ fn collab_root_for_board(task_dir: &Path) -> std::path::PathBuf {
 fn read_board_digest(task_dir: &Path) -> super::board::BoardDigest {
     let collab_root = collab_root_for_board(task_dir);
     let task = task_dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
-    match super::board::read_board(&collab_root, task) {
+    let repo_root = task_dir
+        .ancestors()
+        .find(|a| a.join(".git").exists())
+        .map(Path::to_path_buf);
+    match super::board::read_board_in(repo_root.as_deref(), &collab_root, task) {
         Ok(b) => super::board::digest(&b, 5),
         Err(_) => super::board::BoardDigest::default(),
     }

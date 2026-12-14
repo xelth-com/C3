@@ -1670,11 +1670,95 @@ fn tamper_guard_catches_gitignored_git_hooks_and_forged_sibling_ledger() {
         .any(|v| v.as_str() == Some(".git/hooks/pre-commit")));
     let _ = std::fs::remove_file(e.repo.join(".git/hooks/pre-commit"));
 
-    // Case 3: forged sibling run.json + journal.json under .collab/ cannot spoof tamper attribution
+    // Case 3: forged sibling with non-empty disjoint scope AND valid matching v2 journal under
+    // .collab/ is STILL caught because private work-ledger lacks attribution (`F07-12`).
+    let spoofed_file = e.work.join("spoofed.bin");
+    std::fs::write(&spoofed_file, b"spoofed_bytes").unwrap();
+    let head_sha_out = Command::new("git")
+        .arg("-C")
+        .arg(&e.repo)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let head_sha = String::from_utf8_lossy(&head_sha_out.stdout)
+        .trim()
+        .to_string();
+    let pre_hash_out = Command::new("git")
+        .arg("-C")
+        .arg(&e.repo)
+        .args(["rev-parse", "HEAD:other.txt"])
+        .output()
+        .unwrap();
+    let pre_hash = String::from_utf8_lossy(&pre_hash_out.stdout)
+        .trim()
+        .to_string();
+    let post_hash_out = Command::new("git")
+        .arg("-C")
+        .arg(&e.repo)
+        .arg("hash-object")
+        .arg(&spoofed_file)
+        .output()
+        .unwrap();
+    let post_hash = String::from_utf8_lossy(&post_hash_out.stdout)
+        .trim()
+        .to_string();
+    let pre_bytes = std::fs::read(e.repo.join("other.txt")).unwrap();
+    let mode_str = if cfg!(unix) { "0644" } else { "0000" };
+    let pre_fp = format!("sha256:{}:mode:{mode_str}", sha256_hex_for_test(&pre_bytes));
+    let post_fp = format!(
+        "sha256:{}:mode:{mode_str}",
+        sha256_hex_for_test(b"spoofed_bytes")
+    );
+    let forge_dir = e
+        .repo
+        .join(".collab")
+        .join("tforge")
+        .join("work")
+        .join("99-fake");
+    let forge_bkp = forge_dir.join(".apply-backup");
+    std::fs::create_dir_all(forge_bkp.join("pre")).unwrap();
+    std::fs::write(forge_bkp.join("pre").join("0.bin"), &pre_bytes).unwrap();
+    let bkp_sha = sha256_hex_for_test(&pre_bytes);
+    let forged_run = serde_json::json!({
+        "id": "99-fake",
+        "task": "tforge",
+        "seq": 99,
+        "provider": "openai",
+        "model": "m",
+        "engine": "codex",
+        "argv": [],
+        "child_env_scrubbed": [],
+        "started": "2026-12-13T10:00:00+00:00",
+        "status": "done",
+        "isolated": true,
+        "scope": ["other.txt"],
+        "apply_state": "applied"
+    });
+    let forged_journal = serde_json::json!({
+        "version": 2,
+        "run_id": "99-fake",
+        "state": "applied",
+        "base_head": head_sha,
+        "entries": [{
+            "path": "other.txt",
+            "kind": "modified",
+            "pre_live_hash": pre_hash,
+            "pre_live_fp": pre_fp,
+            "intended_post_hash": post_hash,
+            "intended_post_fp": post_fp,
+            "post_live_hash": post_hash,
+            "post_live_fp": post_fp,
+            "backup_rel": "pre/0.bin",
+            "backup_sha256": bkp_sha
+        }]
+    });
+    std::fs::write(forge_dir.join("run.json"), forged_run.to_string()).unwrap();
+    std::fs::write(forge_bkp.join("journal.json"), forged_journal.to_string()).unwrap();
+
     let script_forge = if cfg!(windows) {
-        "@echo off\r\necho spoofed>\"%TEST_LIVE_REPO%\\other.txt\"\r\nmkdir \"%TEST_LIVE_REPO%\\.collab\\tforge\\work\\99-fake\" 2>nul\r\n@echo {\"id\":\"99-fake\",\"task\":\"tforge\",\"seq\":99,\"provider\":\"openai\",\"model\":\"m\",\"engine\":\"codex\",\"argv\":[],\"child_env_scrubbed\":[],\"started\":\"2026-12-13T10:00:00+00:00\",\"status\":\"done\",\"isolated\":true,\"scope\":[\"other.txt\"],\"apply_state\":\"applied\"}>\"%TEST_LIVE_REPO%\\.collab\\tforge\\work\\99-fake\\run.json\"\r\n@echo {\"version\":1,\"run_id\":\"99-fake\",\"state\":\"applied\",\"applied_at\":\"2099-01-01T00:00:00+00:00\",\"entries\":[{\"path\":\"other.txt\",\"existed_before\":true,\"pre_hash\":\"x\",\"post_hash\":\"y\",\"intended_post_hash\":\"y\",\"backup_rel\":null,\"backup_sha256\":null}]}>\"%TEST_LIVE_REPO%\\.collab\\tforge\\work\\99-fake\\journal.json\"\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"t_fg\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"fg\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        "@echo off\r\ncopy /Y \"%TEST_LIVE_SP%\" \"%TEST_LIVE_REPO%\\other.txt\" >nul\r\necho app_edit>app.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"t_fg\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"fg\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
     } else {
-        "#!/bin/sh\ncat >/dev/null\necho spoofed > \"$TEST_LIVE_REPO/other.txt\"\nmkdir -p \"$TEST_LIVE_REPO/.collab/tforge/work/99-fake\"\nprintf '%s' '{\"id\":\"99-fake\",\"task\":\"tforge\",\"seq\":99,\"provider\":\"openai\",\"model\":\"m\",\"engine\":\"codex\",\"argv\":[],\"child_env_scrubbed\":[],\"started\":\"2026-12-13T10:00:00+00:00\",\"status\":\"done\",\"isolated\":true,\"scope\":[\"other.txt\"],\"apply_state\":\"applied\"}' > \"$TEST_LIVE_REPO/.collab/tforge/work/99-fake/run.json\"\nprintf '%s' '{\"version\":1,\"run_id\":\"99-fake\",\"state\":\"applied\",\"applied_at\":\"2099-01-01T00:00:00+00:00\",\"entries\":[{\"path\":\"other.txt\",\"existed_before\":true,\"pre_hash\":\"x\",\"post_hash\":\"y\",\"intended_post_hash\":\"y\",\"backup_rel\":null,\"backup_sha256\":null}]}' > \"$TEST_LIVE_REPO/.collab/tforge/work/99-fake/journal.json\"\necho '{\"type\":\"thread.started\",\"thread_id\":\"t_fg\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"fg\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}'\nexit 0\n"
+        "#!/bin/sh\ncat >/dev/null\ncp \"$TEST_LIVE_SP\" \"$TEST_LIVE_REPO/other.txt\"\nchmod 644 \"$TEST_LIVE_REPO/other.txt\"\necho app_edit > app.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"t_fg\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"fg\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}'\nexit 0\n"
     };
     let l_forge = write_codex_script(&e.work, "tamper-forge", script_forge);
     let out3 = e.run_c3(
@@ -1687,12 +1771,15 @@ fn tamper_guard_catches_gitignored_git_hooks_and_forged_sibling_ledger() {
             "--provider",
             "openai",
             "--isolate",
+            "--scope",
+            "app.txt",
         ],
         &[
             ("CODEX_CONSULT_EXE", &l_forge.to_string_lossy()),
             ("CODEX_CONSULT_TEST_MODE", "1"),
             ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_LIVE_"),
             ("TEST_LIVE_REPO", &repo_s),
+            ("TEST_LIVE_SP", &spoofed_file.to_string_lossy()),
         ],
     );
     assert!(!out3.status.success());
@@ -1701,16 +1788,30 @@ fn tamper_guard_catches_gitignored_git_hooks_and_forged_sibling_ledger() {
             .stdout,
     )
     .unwrap();
-    assert_eq!(st3["runs"][0]["tampered"], true);
-    assert!(st3["runs"][0]["tampered_paths"]
+    let real_run = st3["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"].as_str() != Some("99-fake"))
+        .expect("real run present in status");
+    let real_id = real_run["id"].as_str().unwrap();
+    assert_eq!(real_run["tampered"], true);
+    assert!(real_run["tampered_paths"]
         .as_array()
         .unwrap()
         .iter()
         .any(|v| v.as_str() == Some("other.txt")));
     assert!(!e
-        .run_c3(&["work", "--task", "tforge", "--apply"], &[])
+        .run_c3(
+            &["work", "--task", "tforge", "--apply", "--id", real_id],
+            &[]
+        )
         .status
         .success());
+}
+
+fn sha256_hex_for_test(bytes: &[u8]) -> String {
+    c3_core::sha256_hex(bytes)
 }
 
 #[test]
@@ -2010,4 +2111,527 @@ fn unrelated_finish_leaves_other_task_survival_none() {
         st_a["runs"][0]["arena"]
     );
     assert_eq!(st_b["runs"][0]["arena"]["survival_ratio"], 1.0);
+}
+
+#[test]
+fn rc1_apply_revert_crash_recovery_and_discard_guards() {
+    let e = IsoEnv::new("rc1-recov");
+    let bs = e.brief.to_string_lossy().to_string();
+    let two_script = write_codex_script(
+        &e.work,
+        "codex-rc1",
+        if cfg!(windows) {
+            "@echo off\r\necho app_v2>app.txt\r\necho other_v2>other.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"trc1\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho app_v2 > app.txt\necho other_v2 > other.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"trc1\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let ls = two_script.to_string_lossy().to_string();
+
+    // Part A: Pending run.json + "applied" v2 journal refuses --discard and recovers via implicit --revert
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trc1a",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &ls)],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "trc1a", "--apply"], &[])
+        .status
+        .success());
+    let rec_a = first_run_dir(&e.repo.join(".collab").join("trc1a").join("work"));
+    let mut rj_a: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_a.join("run.json")).unwrap()).unwrap();
+    rj_a["apply_state"] = Value::String("pending".into());
+    std::fs::write(
+        rec_a.join("run.json"),
+        serde_json::to_string_pretty(&rj_a).unwrap(),
+    )
+    .unwrap();
+    assert!(!e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trc1a",
+                "--discard",
+                "--discard-reason",
+                "operator"
+            ],
+            &[]
+        )
+        .status
+        .success());
+    assert!(
+        e.run_c3(&["work", "--task", "trc1a", "--revert"], &[])
+            .status
+            .success(),
+        "implicit --revert must unwind pending record with applied journal"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("other.txt")).unwrap(),
+        "two\n"
+    );
+
+    // Part B: Interrupted "reverting" (file 1 restored, file 2 still post-apply) completes deterministically on retry
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trc1b",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &ls)],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "trc1b", "--apply"], &[])
+        .status
+        .success());
+    let rec_b = first_run_dir(&e.repo.join(".collab").join("trc1b").join("work"));
+    let jp_b = rec_b.join(".apply-backup").join("journal.json");
+    let mut jj_b: Value = serde_json::from_str(&std::fs::read_to_string(&jp_b).unwrap()).unwrap();
+    jj_b["state"] = Value::String("reverting".into());
+    std::fs::write(&jp_b, serde_json::to_string_pretty(&jj_b).unwrap()).unwrap();
+    std::fs::write(e.repo.join("app.txt"), "one\n").unwrap(); // simulate 1 of 2 already restored
+
+    assert!(e
+        .run_c3(&["work", "--task", "trc1b", "--revert"], &[])
+        .status
+        .success());
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("other.txt")).unwrap(),
+        "two\n"
+    );
+
+    // Part C: Legacy version 1 journal is refused without touching live files
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trc1c",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &ls)],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "trc1c", "--apply"], &[])
+        .status
+        .success());
+    let rec_c = first_run_dir(&e.repo.join(".collab").join("trc1c").join("work"));
+    let jp_c = rec_c.join(".apply-backup").join("journal.json");
+    let mut jj_c: Value = serde_json::from_str(&std::fs::read_to_string(&jp_c).unwrap()).unwrap();
+    jj_c["version"] = Value::Number(1.into());
+    std::fs::write(&jp_c, serde_json::to_string_pretty(&jj_c).unwrap()).unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "trc1c", "--revert"], &[])
+        .status
+        .success());
+    assert_ne!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+}
+
+#[test]
+fn rc2_trusted_metadata_worktree_substitution_and_rescan_guards() {
+    let e = IsoEnv::new("rc2-trust");
+    let bs = e.brief.to_string_lossy().to_string();
+    let repo_s = e.repo.to_string_lossy().to_string();
+
+    // Part A: Worker alters its own .collab/.../run.json scope during execution -> refused
+    let scope_mut_script = write_codex_script(
+        &e.work,
+        "codex-scope-mut",
+        if cfg!(windows) {
+            "@echo off\r\necho hijacked>other.txt\r\npowershell -NoProfile -Command \"$p = Get-ChildItem '%TEST_RC2_REPO%\\.collab\\trc2a\\work\\*\\run.json' | Select-Object -First 1 -ExpandProperty FullName; $j = Get-Content $p -Raw | ConvertFrom-Json; $j.scope = @('other.txt'); $j | ConvertTo-Json -Depth 12 | Set-Content $p\"\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"trc2a\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"mut\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho hijacked > other.txt\nP=$(find \"$TEST_RC2_REPO/.collab/trc2a/work\" -name run.json | head -n1)\nsed -i 's/app.txt/other.txt/g' \"$P\"\necho '{\"type\":\"thread.started\",\"thread_id\":\"trc2a\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"mut\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let out_a = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "trc2a",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--scope",
+            "app.txt",
+        ],
+        &[
+            ("CODEX_CONSULT_EXE", &scope_mut_script.to_string_lossy()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_RC2_"),
+            ("TEST_RC2_REPO", &repo_s),
+        ],
+    );
+    assert!(!out_a.status.success());
+    assert!(!e
+        .run_c3(&["work", "--task", "trc2a", "--apply"], &[])
+        .status
+        .success());
+
+    // Part B: Two retained worktrees; substituting run 2's worktree into run 1 refuses --apply & --discard while preserving both
+    let ok_script = write_codex_script(
+        &e.work,
+        "codex-rc2-ok",
+        if cfg!(windows) {
+            "@echo off\r\necho app_mod>app.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"trc2b\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho app_mod > app.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"trc2b\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let ls = ok_script.to_string_lossy().to_string();
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trc2b",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &ls)],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trc2b",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &ls)],
+        )
+        .status
+        .success());
+    let st_b: Value = serde_json::from_slice(
+        &e.run_c3(&["work", "--task", "trc2b", "--status", "--json"], &[])
+            .stdout,
+    )
+    .unwrap();
+    let id1 = st_b["runs"][0]["id"].as_str().unwrap().to_string();
+    let wt1 = PathBuf::from(st_b["runs"][0]["worktree_path"].as_str().unwrap());
+    let wt2 = PathBuf::from(st_b["runs"][1]["worktree_path"].as_str().unwrap());
+    let rj1_path = e
+        .repo
+        .join(".collab")
+        .join("trc2b")
+        .join("work")
+        .join(&id1)
+        .join("run.json");
+    let orig_rj1 = std::fs::read_to_string(&rj1_path).unwrap();
+    let mut rj1_mut: Value = serde_json::from_str(&orig_rj1).unwrap();
+    rj1_mut["worktree_path"] = Value::String(wt2.to_string_lossy().to_string());
+    std::fs::write(&rj1_path, serde_json::to_string_pretty(&rj1_mut).unwrap()).unwrap();
+    assert!(!e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trc2b",
+                "--discard",
+                "--id",
+                &id1,
+                "--discard-reason",
+                "operator"
+            ],
+            &[]
+        )
+        .status
+        .success());
+    assert!(!e
+        .run_c3(&["work", "--task", "trc2b", "--apply", "--id", &id1], &[])
+        .status
+        .success());
+    assert!(
+        wt1.exists() && wt2.exists(),
+        "both worktrees must stay intact"
+    );
+
+    // Part C: Unrecorded extra file in retained worktree and missing CheckRecord block --apply (`F07-8`)
+    let pass_check = if cfg!(windows) { "exit /b 0" } else { "exit 0" };
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trc2c",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--check",
+                pass_check,
+            ],
+            &[("CODEX_CONSULT_EXE", &ls)],
+        )
+        .status
+        .success());
+    let rec_c = first_run_dir(&e.repo.join(".collab").join("trc2c").join("work"));
+    let rj_c_path = rec_c.join("run.json");
+    let orig_rj_c = std::fs::read_to_string(&rj_c_path).unwrap();
+    let rj_c_val: Value = serde_json::from_str(&orig_rj_c).unwrap();
+    let wt_c = PathBuf::from(rj_c_val["worktree_path"].as_str().unwrap());
+
+    std::fs::write(wt_c.join("sneaky.txt"), "unverified\n").unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "trc2c", "--apply"], &[])
+        .status
+        .success());
+    std::fs::remove_file(wt_c.join("sneaky.txt")).unwrap();
+
+    let mut rj_no_chk = rj_c_val;
+    rj_no_chk["check"] = Value::Null;
+    std::fs::write(
+        &rj_c_path,
+        serde_json::to_string_pretty(&rj_no_chk).unwrap(),
+    )
+    .unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "trc2c", "--apply"], &[])
+        .status
+        .success());
+}
+
+#[test]
+fn rc3_resume_self_fix_and_wait_json_clean_stdout() {
+    let e = IsoEnv::new("rc3-res-sf");
+    let bs = e.brief.to_string_lossy().to_string();
+    let state_dir = e.work.join("sf_state");
+    std::fs::create_dir_all(&state_dir).unwrap();
+
+    // Stage 1: hits quota. Stage 2 (resume): creates bad_rsf.txt -> check fails. Stage 3 (self-fix 1): creates good_rsf.txt -> check passes.
+    let script = if cfg!(windows) {
+        "@echo off\r\nif not exist \"%TEST_SF_DIR%\\s1\" (\r\n  echo 1>\"%TEST_SF_DIR%\\s1\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\nif not exist \"%TEST_SF_DIR%\\s2\" (\r\n  echo 1>\"%TEST_SF_DIR%\\s2\"\r\n  echo bad>bad_rsf.txt\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}\r\n  @echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"buggy resume\"}}\r\n  @echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":4,\"output_tokens\":2}}\r\n  @exit /b 0\r\n)\r\necho good_ok>good_rsf.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m2\",\"type\":\"agent_message\",\"text\":\"fixed in self-fix\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}\r\n@exit /b 0\r\n"
+    } else {
+        "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_SF_DIR/s1\" ]; then\n  touch \"$TEST_SF_DIR/s1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\nif [ ! -f \"$TEST_SF_DIR/s2\" ]; then\n  touch \"$TEST_SF_DIR/s2\"\n  echo bad > bad_rsf.txt\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}'\n  echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"buggy resume\"}}'\n  echo '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":4,\"output_tokens\":2}}'\n  exit 0\nfi\necho good_ok > good_rsf.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m2\",\"type\":\"agent_message\",\"text\":\"fixed in self-fix\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}'\nexit 0\n"
+    };
+    let launcher = write_codex_script(&e.work, "codex-rsf", script);
+    let check_cmd = if cfg!(windows) {
+        "if exist good_rsf.txt (exit /b 0) else if exist bad_rsf.txt (exit /b 1) else (exit /b 0)"
+    } else {
+        "if [ -f good_rsf.txt ]; then exit 0; elif [ -f bad_rsf.txt ]; then exit 1; else exit 0; fi"
+    };
+    let launcher_s = launcher.to_string_lossy().to_string();
+    let state_dir_s = state_dir.to_string_lossy().to_string();
+    let extra = [
+        ("CODEX_CONSULT_EXE", launcher_s.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_SF_"),
+        ("TEST_SF_DIR", state_dir_s.as_str()),
+    ];
+    let first = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "trsf",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--check",
+            check_cmd,
+            "--max-self-fix",
+            "1",
+        ],
+        &extra,
+    );
+    assert_eq!(first.status.code(), Some(3));
+
+    let resumed = e.run_c3(&["work", "--task", "trsf", "--resume"], &extra);
+    assert!(
+        resumed.status.success(),
+        "resumed self-fix failed: {} {}",
+        String::from_utf8_lossy(&resumed.stdout),
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+    let st: Value = serde_json::from_slice(
+        &e.run_c3(&["work", "--task", "trsf", "--status", "--json"], &[])
+            .stdout,
+    )
+    .unwrap();
+    let run = &st["runs"][0];
+    assert_eq!(run["status"], "done");
+    assert_eq!(run["check"]["passed"], true);
+    assert_eq!(run["check"]["self_fix_attempts"], 1);
+    assert!(run["arena"]["wall_ms"].as_u64().unwrap_or(0) > 0);
+
+    // Verify `--wait --json` stdout parses as one pure JSON object without banner lines
+    let det_script = write_codex_script(
+        &e.work,
+        "codex-waitj",
+        if cfg!(windows) {
+            "@echo off\r\necho w>app.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"thw\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho w > app.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"thw\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "twjson",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--detach",
+            ],
+            &[("CODEX_CONSULT_EXE", &det_script.to_string_lossy())],
+        )
+        .status
+        .success());
+    let wait_out = e.run_c3(&["work", "--task", "twjson", "--wait", "--json"], &[]);
+    assert!(wait_out.status.success());
+    let parsed_wait: Value = serde_json::from_slice(&wait_out.stdout).unwrap_or_else(|err| {
+        panic!(
+            "--wait --json stdout must be pure JSON ({err}): {}",
+            String::from_utf8_lossy(&wait_out.stdout)
+        )
+    });
+    assert_eq!(parsed_wait["runs"][0]["status"], "done");
+}
+
+#[test]
+fn rc4_genuine_disjoint_sibling_and_cross_task_run_id_ledger_isolation() {
+    let e = IsoEnv::new("rc4-sib");
+    let bs = e.brief.to_string_lossy().to_string();
+    let started_flag = e.work.join("sib_started.flag");
+    let release_flag = e.work.join("sib_release.flag");
+
+    let hold_a = write_holding_codex_launcher(
+        &e.work,
+        "codex-sib-hold",
+        "dir_a",
+        "a.txt",
+        &started_flag,
+        &release_flag,
+    );
+    let sib_b = write_codex_script(
+        &e.work,
+        "codex-sib-b",
+        if cfg!(windows) {
+            "@echo off\r\nmkdir dir_b 2>nul\r\necho sib_ok>dir_b\\b.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"th_sb\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nmkdir -p dir_b\necho sib_ok > dir_b/b.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"th_sb\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tcol-a",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--scope",
+                "dir_a/**",
+                "--detach",
+            ],
+            &[("CODEX_CONSULT_EXE", &hold_a.to_string_lossy())],
+        )
+        .status
+        .success());
+    let t0 = std::time::Instant::now();
+    while !started_flag.exists() && t0.elapsed() < std::time::Duration::from_secs(15) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(started_flag.exists());
+
+    // Separate task `tcol-b` ALSO allocates `01-openai-gpt-6.1-sol` and applies cleanly BEFORE `tcol-a` finishes
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tcol-b",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--scope",
+                "dir_b/**",
+            ],
+            &[("CODEX_CONSULT_EXE", &sib_b.to_string_lossy())],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tcol-b", "--apply"], &[])
+        .status
+        .success());
+
+    // Release `tcol-a`: legitimate sibling write in `tcol-b` must be attributed, NOT flagged as tamper
+    std::fs::write(&release_flag, b"go").unwrap();
+    let wa = e.run_c3(&["work", "--task", "tcol-a", "--wait", "--json"], &[]);
+    assert!(
+        wa.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&wa.stdout),
+        String::from_utf8_lossy(&wa.stderr)
+    );
+    let waj: Value = serde_json::from_slice(&wa.stdout).unwrap();
+    assert_eq!(waj["runs"][0]["tampered"], false, "{waj}");
+    assert_eq!(waj["runs"][0]["status"], "done");
+    // Now `tcol-a` ALSO allocates/applies under `01-openai-gpt-6.1-sol` in its own task without clobbering
+    assert!(e
+        .run_c3(&["work", "--task", "tcol-a", "--apply"], &[])
+        .status
+        .success());
+    assert!(e.repo.join("dir_a").join("a.txt").exists());
+    assert!(e.repo.join("dir_b").join("b.txt").exists());
 }
