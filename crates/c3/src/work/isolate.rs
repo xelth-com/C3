@@ -26,7 +26,8 @@ use crate::setup::branches::{clear_worker_keep, is_worker_worktree_name, set_wor
 
 use super::record::{
     admission_lock_in, git_lines, hash_bytes_for_path, is_owner_alive, other_live_runs_in,
-    read_record_for_root, status_porcelain_z, store_blob_bytes, write_record_in, RunRecord,
+    parse_status_porcelain_z, read_record_for_root, status_porcelain_z, store_blob_bytes,
+    write_record_in, RunRecord, StatusEntry,
 };
 
 /// Closed set of allowed reasons for `c3 work --discard --discard-reason <reason>`.
@@ -125,7 +126,7 @@ const BACKUP_DIR_NAME: &str = ".apply-backup";
 const PRE_BACKUP_SUBDIR: &str = "pre";
 const JOURNAL_FILE_NAME: &str = "journal.json";
 const JOURNAL_VERSION: u32 = 2;
-const LEDGER_VERSION: u32 = 3;
+const LEDGER_VERSION: u32 = 5;
 const WORKTREE_OWNER_FILE: &str = "c3-work-owner";
 /// Non-empty sentinel basis passed to `contain::publish_exchange_strict` when expecting target
 /// absence, so an existing empty file cannot match.
@@ -496,12 +497,14 @@ pub struct TrustedTxEntry {
 }
 
 /// Coordinator-owned transaction plan persisted before any live file mutation (`F10-3`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct TrustedTxPlan {
     pub collab_id: String,
     pub task: String,
     pub run_id: String,
     pub generation: String,
+    #[serde(default)]
+    pub tmp_nonce: String,
     pub base_head: String,
     pub phase: String,
     pub entries: Vec<TrustedTxEntry>,
@@ -567,6 +570,10 @@ pub struct TrustedRunRecord {
     pub effort: String,
     #[serde(default)]
     pub pending_claim: Option<TrustedPendingClaim>,
+    #[serde(default)]
+    pub active_child_pid: Option<i64>,
+    #[serde(default)]
+    pub active_child_start: String,
     #[serde(default)]
     pub outcome: String,
     #[serde(default)]
@@ -768,7 +775,7 @@ fn read_trusted_ledger(ledger_path: &Path) -> Result<WorkLedger, String> {
             applies,
         });
     }
-    let ledger: WorkLedger = serde_json::from_str(&raw)
+    let mut ledger: WorkLedger = serde_json::from_str(&raw)
         .map_err(|e| format!("corrupt work-ledger {}: {e}", ledger_path.display()))?;
     if ledger.version < 2 || ledger.version > LEDGER_VERSION {
         return Err(format!(
@@ -776,6 +783,18 @@ fn read_trusted_ledger(ledger_path: &Path) -> Result<WorkLedger, String> {
             ledger.version,
             ledger_path.display()
         ));
+    }
+    if ledger.version < 5 {
+        for r in &mut ledger.runs {
+            if matches!(r.lifecycle.as_str(), "reverted" | "discarded")
+                && !r.cleanup_complete
+                && r.tx_plan.is_none()
+                && (r.worktree_path.is_empty()
+                    || Path::new(&r.worktree_path).symlink_metadata().is_err())
+            {
+                r.cleanup_complete = true;
+            }
+        }
     }
     Ok(ledger)
 }
@@ -987,6 +1006,19 @@ pub(crate) fn record_trusted_resume_claim_locked(
             row.lifecycle
         ));
     }
+    if row.outcome == "launching" {
+        return Err(format!(
+            "work run {run_id} died in 'launching' state (uncertain child launch; attempt {} already charged); inspect/wait or --discard instead of duplicate resume",
+            row.attempt
+        ));
+    }
+    if let Some(cpid) = row.active_child_pid {
+        if is_owner_alive(cpid, &row.active_child_start) {
+            return Err(format!(
+                "work run {run_id} worker child pid {cpid} is still alive; refusing concurrent launch"
+            ));
+        }
+    }
     if row.outcome == "claiming" {
         if let Some(pc) = row.pending_claim.take() {
             if is_owner_alive(pc.owner_pid, &pc.owner_start) {
@@ -1051,7 +1083,7 @@ pub(crate) fn record_trusted_resume_claim_locked(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn commit_trusted_resume_claim_locked(
+pub(crate) fn mark_trusted_resume_launching_locked(
     repo_root: &Path,
     _repo_lock: &RepoMutationLock,
     collab_root: &Path,
@@ -1063,6 +1095,98 @@ pub(crate) fn commit_trusted_resume_claim_locked(
 ) -> Result<(), String> {
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
     let mut ledger = read_trusted_ledger(&ledger_path)?;
+    ledger.version = LEDGER_VERSION;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| {
+            !r.collab_id.is_empty()
+                && r.collab_id == cid
+                && r.task == task
+                && r.run_id == run_id
+                && r.generation == generation
+        })
+        .ok_or_else(|| {
+            format!("trusted run record missing for {task}/{run_id} on pre-spawn launch mark")
+        })?;
+    if row.outcome != "claiming" {
+        return Err(format!(
+            "cannot mark launching for {run_id}: unexpected outcome '{}'",
+            row.outcome
+        ));
+    }
+    match row.pending_claim.as_ref() {
+        Some(pc) if pc.owner_pid == owner_pid && pc.owner_start == owner_start => {}
+        _ => {
+            return Err(format!(
+                "cannot mark launching for {run_id}: pending claim owner mismatch"
+            ));
+        }
+    }
+    row.outcome = "launching".to_string();
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn downgrade_trusted_launching_to_claiming_locked(
+    repo_root: &Path,
+    _repo_lock: &RepoMutationLock,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    owner_pid: i64,
+    owner_start: &str,
+) -> Result<(), String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    ledger.version = LEDGER_VERSION;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| {
+            !r.collab_id.is_empty()
+                && r.collab_id == cid
+                && r.task == task
+                && r.run_id == run_id
+                && r.generation == generation
+        })
+        .ok_or_else(|| {
+            format!("trusted run record missing for {task}/{run_id} on launch downgrade")
+        })?;
+    if row.outcome == "launching" {
+        match row.pending_claim.as_ref() {
+            Some(pc) if pc.owner_pid == owner_pid && pc.owner_start == owner_start => {
+                row.outcome = "claiming".to_string();
+            }
+            _ => {
+                return Err(format!(
+                    "cannot downgrade launch for {run_id}: pending claim owner mismatch"
+                ));
+            }
+        }
+    }
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn commit_trusted_resume_claim_locked(
+    repo_root: &Path,
+    _repo_lock: &RepoMutationLock,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    owner_pid: i64,
+    owner_start: &str,
+    child_pid: i64,
+    child_start: &str,
+) -> Result<(), String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    ledger.version = LEDGER_VERSION;
     let cid = collab_identity(repo_root, collab_root);
     let row = ledger
         .runs
@@ -1075,7 +1199,7 @@ pub(crate) fn commit_trusted_resume_claim_locked(
                 && r.generation == generation
         })
         .ok_or_else(|| format!("trusted run record missing for {task}/{run_id} on claim commit"))?;
-    if row.outcome != "claiming" {
+    if !matches!(row.outcome.as_str(), "launching" | "claiming") {
         return Err(format!(
             "cannot commit claim for {run_id}: unexpected outcome '{}'",
             row.outcome
@@ -1087,6 +1211,8 @@ pub(crate) fn commit_trusted_resume_claim_locked(
         }
     }
     row.outcome = "running".to_string();
+    row.active_child_pid = Some(child_pid);
+    row.active_child_start = child_start.to_string();
     row.pending_claim = None;
     write_trusted_ledger(&ledger_path, &ledger)
 }
@@ -1205,6 +1331,10 @@ pub fn update_trusted_run_verification(
         })?;
     row.outcome = outcome.to_string();
     row.pending_claim = None;
+    if outcome != "running" {
+        row.active_child_pid = None;
+        row.active_child_start.clear();
+    }
     row.tampered = row.tampered || tampered;
     if row.session_id.trim().is_empty() {
         if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
@@ -1918,15 +2048,46 @@ fn create_private_dir_in(dir: &cap_std::fs::Dir, name: &OsStr) -> std::io::Resul
     dir.create_dir_with(name, &b)
 }
 
+fn open_or_create_private_child(
+    parent: &cap_std::fs::Dir,
+    name: &OsStr,
+) -> Result<cap_std::fs::Dir, String> {
+    match contain::open_child(parent, name, false) {
+        Ok(d) => Ok(d),
+        Err(contain::Step::Missing) => {
+            match create_private_dir_in(parent, name) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => {
+                    return Err(format!(
+                        "cannot create private directory `{}` ({e})",
+                        name.to_string_lossy()
+                    ));
+                }
+            }
+            contain::open_child(parent, name, false)
+                .map_err(|e| format!("cannot open `{}` ({e})", name.to_string_lossy()))
+        }
+        Err(e) => Err(format!("cannot open `{}` ({e})", name.to_string_lossy())),
+    }
+}
+
 fn retire_owned_stage_dir(
     dir: &cap_std::fs::Dir,
     stage_os: &OsStr,
     stage_dir: cap_std::fs::Dir,
     owner_os: &OsStr,
+    expected_owner_bytes: &[u8],
 ) -> Result<(), String> {
+    let expected_stage_id = contain::dir_id(&stage_dir).map_err(|e| {
+        format!(
+            "cannot read identity of delete staging dir `{}` ({e})",
+            stage_os.to_string_lossy()
+        )
+    })?;
     drop(stage_dir);
     contain::race_point("work-stage-before-retire");
-    let retire_name = format!(".c3-stage-retire-{}.d", uuid::Uuid::new_v4().simple());
+    let retire_name = format!("{}.retire", stage_os.to_string_lossy());
     let retire_os = OsStr::new(&retire_name);
     contain::rename_noreplace_in(dir, stage_os, dir, retire_os).map_err(|e| {
         format!(
@@ -1934,11 +2095,86 @@ fn retire_owned_stage_dir(
             stage_os.to_string_lossy()
         )
     })?;
-    let retire_dir = contain::open_child(dir, retire_os, false)
-        .map_err(|e| format!("cannot open retired delete staging dir `{retire_name}` ({e})"))?;
-    contain::remove_file_in(&retire_dir, owner_os).map_err(|e| {
-        format!("cannot remove owner marker in retired stage `{retire_name}` ({e})")
-    })?;
+    let restore_stage = |d_opt: Option<cap_std::fs::Dir>| {
+        drop(d_opt);
+        let _ = contain::rename_noreplace_in(dir, retire_os, dir, stage_os);
+    };
+    let retire_dir = match contain::open_child(dir, retire_os, false) {
+        Ok(d) => d,
+        Err(e) => {
+            restore_stage(None);
+            return Err(format!(
+                "cannot open retired delete staging dir `{retire_name}` ({e})"
+            ));
+        }
+    };
+    let actual_stage_id = match contain::dir_id(&retire_dir) {
+        Ok(id) => id,
+        Err(e) => {
+            restore_stage(Some(retire_dir));
+            return Err(format!(
+                "cannot verify identity of retired stage `{retire_name}` ({e})"
+            ));
+        }
+    };
+    if actual_stage_id != expected_stage_id {
+        restore_stage(Some(retire_dir));
+        return Err(format!(
+            "competing delete staging dir `{}` substituted before retirement; preserved intact",
+            stage_os.to_string_lossy()
+        ));
+    }
+    match contain::list(&retire_dir) {
+        Ok(entries) if entries.len() == 1 && entries[0] == owner_os => {}
+        Ok(entries) => {
+            restore_stage(Some(retire_dir));
+            return Err(format!(
+                "unexpected entries {entries:?} in retired stage `{retire_name}`; preserved intact"
+            ));
+        }
+        Err(e) => {
+            restore_stage(Some(retire_dir));
+            return Err(format!("cannot list retired stage `{retire_name}` ({e})"));
+        }
+    }
+    let (owner_bytes, owner_mode, owner_id) =
+        match contain::open_read_and_id_in(&retire_dir, owner_os) {
+            Ok(v) => v,
+            Err(e) => {
+                restore_stage(Some(retire_dir));
+                return Err(format!(
+                    "cannot verify owner marker in retired stage `{retire_name}` ({e})"
+                ));
+            }
+        };
+    if owner_bytes != expected_owner_bytes {
+        restore_stage(Some(retire_dir));
+        return Err(format!(
+            "competing owner marker in delete staging dir `{}`; preserved intact",
+            stage_os.to_string_lossy()
+        ));
+    }
+    match contain::remove_file_if_verified_with_slot_in(
+        &retire_dir,
+        owner_os,
+        owner_id,
+        expected_owner_bytes,
+        owner_mode,
+        Some(OsStr::new(".c3-owner.vdel")),
+    ) {
+        Ok(true) => {}
+        Ok(false) => {
+            restore_stage(Some(retire_dir));
+            return Err(format!(
+                "concurrent owner marker change in retired stage `{retire_name}`; preserved intact"
+            ));
+        }
+        Err(e) => {
+            return Err(format!(
+                "cannot remove owner marker in retired stage `{retire_name}` ({e})"
+            ));
+        }
+    }
     drop(retire_dir);
     dir.remove_dir(retire_os)
         .map_err(|e| format!("cannot remove retired delete staging dir `{retire_name}` ({e})"))
@@ -1947,10 +2183,8 @@ fn retire_owned_stage_dir(
 /// Remove regular file `rel` atomically through an exclusively created private staging directory
 /// (`prep` created `0o700` on Unix with `.c3-owner` written first, then atomically published at
 /// `stage_dir_name` via `rename_noreplace_in`), atomic no-replace rename into `item`,
-/// open-handle identity+bytes+mode verification before removal, and atomic stage retirement
-/// (`F12-12`, `F14-8`, `F14-9`, `F17-1`, `F17-7`). Never publishes an unmarked stage dir, never
-/// overwrites a pre-existing staging entry, never deletes unacquired pre-existing dirs, and
-/// preserves any competing file substituted during the window.
+/// open-handle identity+bytes+mode verification before removal (using deterministic `.vdel-item`),
+/// and authenticated stage retirement (`F12-12`, `F14-8`, `F14-9`, `F17-1`, `F17-7`, `F19-2`..`F19-4`).
 fn delete_live_staged(
     root: &Root,
     rel: &str,
@@ -2094,10 +2328,14 @@ fn delete_live_staged(
     contain::race_point("work-del-before-rename");
 
     let staged_leaf = OsStr::new("item");
+    let vdel_leaf = OsStr::new(".vdel-item");
     if let Err(e) = contain::rename_noreplace_in(&dir, &leaf, &stage_dir, staged_leaf) {
-        // Retire only if `stage_dir/item` is still absent; preserve any competing entry inside it.
-        if matches!(contain::entry(&stage_dir, staged_leaf), Ok(None)) {
-            let _ = retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os);
+        // Retire only if neither `item` nor `.vdel-item` exists inside `stage_dir`.
+        if matches!(contain::entry(&stage_dir, staged_leaf), Ok(None))
+            && matches!(contain::entry(&stage_dir, vdel_leaf), Ok(None))
+        {
+            let _ =
+                retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os, owner_txt.as_bytes());
         }
         return Err(DeleteStageError::NotAcquired(format!(
             "concurrent change prevented no-replace staging of `{rel}` ({e})"
@@ -2118,16 +2356,21 @@ fn delete_live_staged(
     if staged_bytes != expected_live_bytes || !mode_matches {
         match stage_dir.hard_link(staged_leaf, &dir, &leaf) {
             Ok(()) => {
-                let removed = contain::remove_file_if_verified_in(
+                let removed = contain::remove_duplicate_link_if_id_matches_in(
                     &stage_dir,
                     staged_leaf,
                     staged_id,
-                    &staged_bytes,
-                    staged_mode,
+                    Some(vdel_leaf),
                 )
                 .unwrap_or(false);
                 if removed {
-                    let _ = retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os);
+                    let _ = retire_owned_stage_dir(
+                        &dir,
+                        stage_os,
+                        stage_dir,
+                        owner_os,
+                        owner_txt.as_bytes(),
+                    );
                 }
                 return Err(DeleteStageError::AfterAcquire(format!(
                     "concurrent external edit on `{rel}` blocked deletion; competing version restored"
@@ -2142,12 +2385,13 @@ fn delete_live_staged(
     }
     contain::race_point("work-del-after-verify");
 
-    match contain::remove_file_if_verified_in(
+    match contain::remove_file_if_verified_with_slot_in(
         &stage_dir,
         staged_leaf,
         staged_id,
         expected_live_bytes,
         expected_live_mode,
+        Some(vdel_leaf),
     ) {
         Ok(true) => {}
         Ok(false) => {
@@ -2161,14 +2405,12 @@ fn delete_live_staged(
             )));
         }
     }
-    retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os)
+    retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os, owner_txt.as_bytes())
         .map_err(DeleteStageError::AfterAcquire)
 }
 
-/// Reconcile a transaction-owned staged deletion directory after an interruption (`F10-7`, `F12-13`, `F14-8`, `F14-9`).
-/// Refuses unless `.c3-owner` proves transaction ownership, verifies inode+bytes+mode before
-/// removing, and when `leaf` is still present under `restore_to_leaf = true`, requires `leaf` and
-/// `item` to share the exact same `(dev, ino)` (`FileId`) from an interrupted hard-link restore.
+/// Reconcile a transaction-owned staged deletion directory (or interrupted `.retire` / `.vdel-item`
+/// slot) after an interruption (`F10-7`, `F12-13`, `F14-8`, `F14-9`, `F19-2`, `F19-4`).
 fn recover_staged_delete_if_matching(
     root: &Root,
     rel: &str,
@@ -2185,26 +2427,78 @@ fn recover_staged_delete_if_matching(
         Err(e) if matches!(e.why, crate::contain::Step::Missing) => return Ok(false),
         Err(e) => return Err(format!("cannot open parent of `{rel}`: {}", e.why)),
     };
+    let owner_os = OsStr::new(STAGE_OWNER_FILE);
+    let expected_owner = stage_owner_content(owner.0, owner.1, owner.2, rel);
+    let leaf_is_clean = || {
+        let leaf_entry = contain::entry(&dir, &leaf);
+        match (restore_to_leaf, leaf_entry) {
+            (true, Ok(Some(Kind::File))) => contain::open_read_and_id_in(&dir, &leaf)
+                .is_ok_and(|(lb, lm, _)| format_raw_fingerprint(&lb, lm) == expected_fp),
+            (false, Ok(None)) => true,
+            _ => false,
+        }
+    };
+
+    // Reconcile any interrupted `{st}.retire` directory first (`F19-4`).
+    let retire_name = format!("{st}.retire");
+    let retire_os = OsStr::new(&retire_name);
+    if let Ok(retire_dir) = contain::open_child(&dir, retire_os, false) {
+        let entries = contain::list(&retire_dir)
+            .map_err(|e| format!("cannot list interrupted retire stage `{retire_name}` ({e})"))?;
+        let owner_vdel_os = OsStr::new(".c3-owner.vdel");
+        if entries.is_empty() {
+            if !leaf_is_clean() {
+                return Err(format!(
+                    "empty retire stage `{retire_name}` without expected live state for `{rel}`"
+                ));
+            }
+            drop(retire_dir);
+            dir.remove_dir(retire_os)
+                .map_err(|e| format!("cannot remove empty retire stage `{retire_name}` ({e})"))?;
+        } else if entries.len() == 1 && (entries[0] == owner_os || entries[0] == owner_vdel_os) {
+            let marker = &entries[0];
+            let (ob, om, oid) = contain::open_read_and_id_in(&retire_dir, marker)
+                .map_err(|e| format!("cannot verify `{retire_name}` marker ({e})"))?;
+            if ob != expected_owner.as_bytes() {
+                return Err(format!(
+                    "retire stage `{retire_name}` owner marker diverges; preserving intact"
+                ));
+            }
+            let slot = (marker == owner_os).then_some(owner_vdel_os);
+            let removed = contain::remove_file_if_verified_with_slot_in(
+                &retire_dir,
+                marker,
+                oid,
+                expected_owner.as_bytes(),
+                om,
+                slot,
+            )
+            .map_err(|e| format!("cannot unlink `{retire_name}` marker ({e})"))?;
+            if !removed {
+                return Err(format!(
+                    "competing replacement in `{retire_name}` marker; preserved"
+                ));
+            }
+            drop(retire_dir);
+            dir.remove_dir(retire_os)
+                .map_err(|e| format!("cannot remove `{retire_name}` ({e})"))?;
+        } else {
+            return Err(format!(
+                "unexpected entries {entries:?} in retire stage `{retire_name}`; preserving intact"
+            ));
+        }
+    }
+
     let stage_os = OsStr::new(st);
     let stage_dir = match contain::open_child(&dir, stage_os, false) {
         Ok(d) => d,
         Err(crate::contain::Step::Missing) => return Ok(false),
         Err(e) => return Err(format!("cannot inspect delete stage `{st}` ({e})")),
     };
-    let owner_os = OsStr::new(STAGE_OWNER_FILE);
-    let expected_owner = stage_owner_content(owner.0, owner.1, owner.2, rel);
     match contain::read_file_in(&stage_dir, owner_os) {
         Ok(b) if String::from_utf8_lossy(&b) == expected_owner => {}
         Ok(_) | Err(crate::contain::Step::Missing) => {
-            // Preserve unrelated unmarked directory when live state proves no owned item remains (`F17-7`).
-            let leaf_entry = contain::entry(&dir, &leaf);
-            let live_proves_clean = match (restore_to_leaf, leaf_entry) {
-                (true, Ok(Some(Kind::File))) => contain::open_read_and_id_in(&dir, &leaf)
-                    .is_ok_and(|(lb, lm, _)| format_raw_fingerprint(&lb, lm) == expected_fp),
-                (false, Ok(None)) => true,
-                _ => false,
-            };
-            if live_proves_clean {
+            if leaf_is_clean() {
                 return Ok(false);
             }
             return Err(format!(
@@ -2219,47 +2513,80 @@ fn recover_staged_delete_if_matching(
     }
 
     let staged_leaf = OsStr::new("item");
-    match contain::entry(&stage_dir, staged_leaf) {
+    let vdel_leaf = OsStr::new(".vdel-item");
+    let vdel_rec_leaf = OsStr::new(".vdel-rec");
+    let present: Vec<&OsStr> = [staged_leaf, vdel_leaf, vdel_rec_leaf]
+        .into_iter()
+        .filter(|name| !matches!(contain::entry(&stage_dir, name), Ok(None)))
+        .collect();
+    if present.is_empty() {
+        retire_owned_stage_dir(
+            &dir,
+            stage_os,
+            stage_dir,
+            owner_os,
+            expected_owner.as_bytes(),
+        )?;
+        return Ok(false);
+    }
+    if present.len() > 1 {
+        return Err(format!(
+            "delete stage `{st}` for `{rel}` contains multiple active items; resolve manually"
+        ));
+    }
+    let active_leaf = present[0];
+    match contain::entry(&stage_dir, active_leaf) {
         Ok(Some(Kind::File)) => {}
-        Ok(None) => {
-            retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os)?;
-            return Ok(false);
-        }
         Ok(Some(_)) => {
             return Err(format!(
-                "staged delete `{st}/item` for `{rel}` is not a regular file"
+                "staged delete `{st}/{}` for `{rel}` is not a regular file",
+                active_leaf.to_string_lossy()
             ));
         }
-        Err(e) => return Err(format!("cannot inspect `{st}/item` ({e})")),
+        _ => unreachable!(),
     }
-    let (bytes, mode, staged_id) = contain::open_read_and_id_in(&stage_dir, staged_leaf)
-        .map_err(|e| format!("cannot read staged delete `{st}/item` ({e})"))?;
+    let next_slot = if active_leaf == staged_leaf {
+        Some(vdel_leaf)
+    } else if active_leaf == vdel_leaf {
+        Some(vdel_rec_leaf)
+    } else {
+        None
+    };
+
+    let (bytes, mode, staged_id) = contain::open_read_and_id_in(&stage_dir, active_leaf)
+        .map_err(|e| format!("cannot read staged delete `{st}` ({e})"))?;
     if format_raw_fingerprint(&bytes, mode) != expected_fp {
         return Err(format!(
-            "staged file `{st}/item` for `{rel}` changed externally; refusing overwrite"
+            "staged file `{st}/{}` for `{rel}` changed externally; refusing overwrite",
+            active_leaf.to_string_lossy()
         ));
     }
     let leaf_entry = contain::entry(&dir, &leaf)
         .map_err(|e| format!("cannot inspect `{rel}` during stage recovery ({e})"))?;
     match (restore_to_leaf, leaf_entry) {
         (true, None) => {
-            stage_dir.hard_link(staged_leaf, &dir, &leaf).map_err(|e| {
+            stage_dir.hard_link(active_leaf, &dir, &leaf).map_err(|e| {
                 format!("could not restore `{rel}` from staged delete `{st}` ({e})")
             })?;
-            let removed = contain::remove_file_if_verified_in(
+            let removed = contain::remove_duplicate_link_if_id_matches_in(
                 &stage_dir,
-                staged_leaf,
+                active_leaf,
                 staged_id,
-                &bytes,
-                mode,
+                next_slot,
             )
-            .map_err(|e| format!("cannot unlink `{st}/item` after restore ({e})"))?;
+            .map_err(|e| format!("cannot unlink `{st}` item after restore ({e})"))?;
             if !removed {
                 return Err(format!(
-                    "staged item `{st}/item` changed concurrently during restore of `{rel}`"
+                    "staged item `{st}` changed concurrently during restore of `{rel}`"
                 ));
             }
-            retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os)?;
+            retire_owned_stage_dir(
+                &dir,
+                stage_os,
+                stage_dir,
+                owner_os,
+                expected_owner.as_bytes(),
+            )?;
             Ok(true)
         }
         (true, Some(Kind::File)) => {
@@ -2267,47 +2594,59 @@ fn recover_staged_delete_if_matching(
                 .map_err(|e| format!("cannot verify `{rel}` beside stage `{st}` ({e})"))?;
             if leaf_id != staged_id {
                 return Err(format!(
-                    "`{rel}` is a distinct file from delete stage `{st}/item`; resolve manually"
+                    "`{rel}` is a distinct file from delete stage `{st}`; resolve manually"
                 ));
             }
-            let removed = contain::remove_file_if_verified_in(
+            let removed = contain::remove_duplicate_link_if_id_matches_in(
                 &stage_dir,
-                staged_leaf,
+                active_leaf,
                 staged_id,
-                &bytes,
-                mode,
+                next_slot,
             )
-            .map_err(|e| format!("cannot unlink `{st}/item` after restore ({e})"))?;
+            .map_err(|e| format!("cannot unlink `{st}` item after restore ({e})"))?;
             if !removed {
                 return Err(format!(
-                    "staged item `{st}/item` changed concurrently during restore of `{rel}`"
+                    "staged item `{st}` changed concurrently during restore of `{rel}`"
                 ));
             }
-            retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os)?;
+            retire_owned_stage_dir(
+                &dir,
+                stage_os,
+                stage_dir,
+                owner_os,
+                expected_owner.as_bytes(),
+            )?;
             Ok(true)
         }
         (false, None) => {
-            let removed = contain::remove_file_if_verified_in(
+            let removed = contain::remove_file_if_verified_with_slot_in(
                 &stage_dir,
-                staged_leaf,
+                active_leaf,
                 staged_id,
                 &bytes,
                 mode,
+                next_slot,
             )
-            .map_err(|e| format!("could not remove staged delete `{st}/item` ({e})"))?;
+            .map_err(|e| format!("could not remove staged delete `{st}` item ({e})"))?;
             if !removed {
                 return Err(format!(
-                    "staged item `{st}/item` changed concurrently; competing item preserved"
+                    "staged item `{st}` changed concurrently; competing item preserved"
                 ));
             }
-            retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os)?;
+            retire_owned_stage_dir(
+                &dir,
+                stage_os,
+                stage_dir,
+                owner_os,
+                expected_owner.as_bytes(),
+            )?;
             Ok(true)
         }
         (false, Some(_)) => Err(format!(
-            "`{rel}` still present while delete stage `{st}/item` exists; resolve manually"
+            "`{rel}` still present while delete stage `{st}` item exists; resolve manually"
         )),
         (true, Some(_)) => Err(format!(
-            "`{rel}` is not a regular file beside delete stage `{st}/item`"
+            "`{rel}` is not a regular file beside delete stage `{st}` item"
         )),
     }
 }
@@ -2325,11 +2664,244 @@ fn tx_tmp_suffix(generation: &str) -> String {
     }
 }
 
+fn tx_tmp_suffix_for_plan(plan_opt: Option<&TrustedTxPlan>, generation: &str) -> String {
+    if let Some(nonce) = plan_opt
+        .map(|p| p.tmp_nonce.trim())
+        .filter(|s| !s.is_empty())
+    {
+        format!(".c3tmp-{nonce}")
+    } else {
+        tx_tmp_suffix(generation)
+    }
+}
+
+fn tx_vdel_suffix_for_plan(plan_opt: Option<&TrustedTxPlan>, generation: &str) -> String {
+    if let Some(nonce) = plan_opt
+        .map(|p| p.tmp_nonce.trim())
+        .filter(|s| !s.is_empty())
+    {
+        format!(".vdel-{nonce}")
+    } else {
+        let tag: String = generation
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(8)
+            .collect();
+        if tag.is_empty() {
+            ".vdel".to_string()
+        } else {
+            format!(".vdel-{tag}")
+        }
+    }
+}
+
+fn tx_vdel2_suffix_for_plan(plan_opt: Option<&TrustedTxPlan>, generation: &str) -> String {
+    if let Some(nonce) = plan_opt
+        .map(|p| p.tmp_nonce.trim())
+        .filter(|s| !s.is_empty())
+    {
+        format!(".vdel2-{nonce}")
+    } else {
+        let tag: String = generation
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(8)
+            .collect();
+        if tag.is_empty() {
+            ".vdel2".to_string()
+        } else {
+            format!(".vdel2-{tag}")
+        }
+    }
+}
+
+fn journal_matches_plan_structure(
+    j: &ApplyJournal,
+    plan_opt: Option<&TrustedTxPlan>,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    base_head: &str,
+) -> Result<(), String> {
+    if j.version != JOURNAL_VERSION {
+        return Err(format!("unsupported apply journal version {}", j.version));
+    }
+    if j.task != task
+        || j.run_id != run_id
+        || j.generation != generation
+        || j.base_head != base_head
+    {
+        return Err("apply journal identity diverges from coordinator transaction".into());
+    }
+    if !matches!(
+        j.state.as_str(),
+        "applying" | "applied" | "reverting" | "reverted" | "rolled_back"
+    ) {
+        return Err(format!("unexpected apply journal state '{}'", j.state));
+    }
+    if let Some(p) = plan_opt {
+        if j.entries.len() != p.entries.len() {
+            return Err("apply journal entry count diverges from plan".into());
+        }
+        for (je, pe) in j.entries.iter().zip(p.entries.iter()) {
+            if je.path != pe.path
+                || je.kind != pe.kind
+                || je.pre_live_hash != pe.pre_live_hash
+                || je.pre_live_fp != pe.pre_live_fp
+                || je.intended_post_hash != pe.intended_post_hash
+                || je.intended_post_fp != pe.intended_post_fp
+                || je.backup_rel != pe.backup_rel
+                || je.backup_sha256 != pe.backup_sha256
+                || je.pre_mode != pe.pre_mode
+                || je.post_mode != pe.post_mode
+                || je.delete_stage_name != pe.delete_stage_name
+            {
+                return Err(format!(
+                    "apply journal entry `{}` diverges from plan",
+                    je.path
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_valid_or_prefix_journal_for_plan(
+    plan_opt: Option<&TrustedTxPlan>,
+    sample: Option<&ApplyJournal>,
+    bytes: &[u8],
+) -> bool {
+    if bytes.is_empty() {
+        return true;
+    }
+    let (task, run_id, generation, base_head) = if let Some(p) = plan_opt {
+        (
+            p.task.as_str(),
+            p.run_id.as_str(),
+            p.generation.as_str(),
+            p.base_head.as_str(),
+        )
+    } else if let Some(s) = sample {
+        (
+            s.task.as_str(),
+            s.run_id.as_str(),
+            s.generation.as_str(),
+            s.base_head.as_str(),
+        )
+    } else {
+        return false;
+    };
+    if let Ok(parsed) = serde_json::from_slice::<ApplyJournal>(bytes) {
+        if journal_matches_plan_structure(&parsed, plan_opt, task, run_id, generation, base_head)
+            .is_ok()
+        {
+            if let Some(s) = sample {
+                return parsed.entries == s.entries
+                    || (parsed.entries.len() == s.entries.len()
+                        && parsed
+                            .entries
+                            .iter()
+                            .zip(s.entries.iter())
+                            .all(|(a, b)| a.path == b.path && a.pre_live_fp == b.pre_live_fp));
+            }
+            return true;
+        }
+    }
+    // Check whether `bytes` is a strict truncated prefix of any valid pretty/compact journal JSON
+    // derived from `plan_opt` or `sample` across transaction lifecycle states (`F19-1`, `F19-9`).
+    let mut base_entries: Option<Vec<ApplyEntry>> = sample.map(|s| s.entries.clone());
+    if base_entries.is_none() {
+        base_entries = plan_opt.map(|p| {
+            p.entries
+                .iter()
+                .map(|pe| ApplyEntry {
+                    path: pe.path.clone(),
+                    kind: pe.kind.clone(),
+                    pre_live_hash: pe.pre_live_hash.clone(),
+                    pre_live_fp: pe.pre_live_fp.clone(),
+                    intended_post_hash: pe.intended_post_hash.clone(),
+                    intended_post_fp: pe.intended_post_fp.clone(),
+                    post_live_hash: pe.post_live_hash.clone(),
+                    post_live_fp: pe.post_live_fp.clone(),
+                    backup_rel: pe.backup_rel.clone(),
+                    backup_sha256: pe.backup_sha256.clone(),
+                    pre_mode: pe.pre_mode,
+                    post_mode: pe.post_mode,
+                    delete_stage_name: pe.delete_stage_name.clone(),
+                })
+                .collect()
+        });
+    }
+    let Some(entries) = base_entries else {
+        return false;
+    };
+    let entries_without_post: Vec<ApplyEntry> = entries
+        .iter()
+        .cloned()
+        .map(|mut e| {
+            e.post_live_hash.clear();
+            e.post_live_fp.clear();
+            e
+        })
+        .collect();
+    for ent_variant in [&entries, &entries_without_post] {
+        for state in [
+            "applying",
+            "applied",
+            "reverting",
+            "reverted",
+            "rolled_back",
+        ] {
+            let cand = ApplyJournal {
+                version: JOURNAL_VERSION,
+                task: task.to_string(),
+                run_id: run_id.to_string(),
+                generation: generation.to_string(),
+                state: state.to_string(),
+                base_head: base_head.to_string(),
+                entries: ent_variant.clone(),
+            };
+            if serde_json::to_vec_pretty(&cand).is_ok_and(|v| v.starts_with(bytes))
+                || serde_json::to_vec(&cand).is_ok_and(|v| v.starts_with(bytes))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_valid_or_prefix_backup_for_plan(
+    live_root: Option<&Root>,
+    expected_sha: &str,
+    plan_entry: Option<&TrustedTxEntry>,
+    bytes: &[u8],
+) -> bool {
+    if bytes.is_empty() {
+        return true;
+    }
+    if !expected_sha.is_empty() && c3_core::sha256_hex(bytes) == expected_sha {
+        return true;
+    }
+    if let (Some(lr), Some(pe)) = (live_root, plan_entry) {
+        if let Ok(Some((live_bytes, _))) = read_bytes_and_mode_under_root(lr, &pe.path) {
+            if !expected_sha.is_empty()
+                && c3_core::sha256_hex(&live_bytes) == expected_sha
+                && live_bytes.starts_with(bytes)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 struct VerifiedBackupFile {
     name: std::ffi::OsString,
     bytes: Vec<u8>,
     mode: Option<u32>,
     file_id: contain::FileId,
+    already_vdel: bool,
 }
 
 struct VerifiedBackupSet {
@@ -2339,21 +2911,24 @@ struct VerifiedBackupSet {
     top_temps: Vec<VerifiedBackupFile>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn collect_verified_backup_storage_under_root(
     rec_root: &Root,
     plan: &TrustedTxPlan,
+    expected_journal: Option<&ApplyJournal>,
     allow_journal: bool,
     allow_tx_temps: bool,
     require_complete: bool,
+    live_root: Option<&Root>,
 ) -> Result<Option<VerifiedBackupSet>, String> {
-    let mut expected: BTreeMap<String, String> = BTreeMap::new();
+    let mut expected: BTreeMap<String, (String, &TrustedTxEntry)> = BTreeMap::new();
     for entry in &plan.entries {
         if let Some(rel) = entry.backup_rel.as_deref() {
             let prefix = format!("{PRE_BACKUP_SUBDIR}/");
             let file_name = rel
                 .strip_prefix(&prefix)
                 .ok_or_else(|| format!("unexpected backup_rel `{rel}` in plan"))?;
-            expected.insert(file_name.to_string(), entry.backup_sha256.clone());
+            expected.insert(file_name.to_string(), (entry.backup_sha256.clone(), entry));
         }
     }
 
@@ -2373,8 +2948,14 @@ fn collect_verified_backup_storage_under_root(
     };
     let top_entries = contain::list(&bkp_dir)
         .map_err(|e| format!("cannot list `.apply-backup` for cleanup ({e})"))?;
-    let suffix = tx_tmp_suffix(&plan.generation);
+    let suffix = tx_tmp_suffix_for_plan(Some(plan), &plan.generation);
+    let vdel_suffix = tx_vdel_suffix_for_plan(Some(plan), &plan.generation);
+    let vdel2_suffix = tx_vdel2_suffix_for_plan(Some(plan), &plan.generation);
     let expected_journal_tmp = format!("{JOURNAL_FILE_NAME}{suffix}");
+    let expected_journal_vdel = format!("{JOURNAL_FILE_NAME}{vdel_suffix}");
+    let expected_journal_vdel2 = format!("{JOURNAL_FILE_NAME}{vdel2_suffix}");
+    let expected_journal_tmp_vdel = format!("{expected_journal_tmp}{vdel_suffix}");
+    let expected_journal_tmp_vdel2 = format!("{expected_journal_tmp}{vdel2_suffix}");
 
     let mut has_pre = false;
     let mut journal_vf: Option<VerifiedBackupFile> = None;
@@ -2390,30 +2971,58 @@ fn collect_verified_backup_storage_under_root(
                     ));
                 }
             }
-        } else if s == JOURNAL_FILE_NAME && allow_journal {
+        } else if allow_journal
+            && (s == JOURNAL_FILE_NAME || s == expected_journal_vdel || s == expected_journal_vdel2)
+        {
             let (bytes, mode, file_id) = contain::open_read_and_id_in(&bkp_dir, name)
                 .map_err(|e| format!("cannot verify `.apply-backup/{s}` ({e})"))?;
             let j: ApplyJournal = serde_json::from_slice(&bytes)
                 .map_err(|e| format!("corrupt `.apply-backup/{s}` during cleanup ({e})"))?;
-            if j.task != plan.task || j.run_id != plan.run_id || j.generation != plan.generation {
-                return Err(format!(
-                    "apply journal identity inside `.apply-backup/{s}` diverges from plan; refusing cleanup"
-                ));
+            validate_journal_against_plan(
+                &j,
+                Some(plan),
+                &plan.task,
+                &plan.run_id,
+                &plan.generation,
+                &plan.base_head,
+            )?;
+            if let Some(ej) = expected_journal {
+                if &j != ej {
+                    return Err(format!(
+                        "apply journal `.apply-backup/{s}` diverges from validated journal contents; refusing cleanup"
+                    ));
+                }
+            }
+            if journal_vf.is_some() {
+                return Err(
+                    "duplicate journal slots inside `.apply-backup`; refusing cleanup".into(),
+                );
             }
             journal_vf = Some(VerifiedBackupFile {
                 name: name.clone(),
                 bytes,
                 mode,
                 file_id,
+                already_vdel: s != JOURNAL_FILE_NAME,
             });
-        } else if allow_tx_temps && s == expected_journal_tmp {
+        } else if allow_tx_temps
+            && (s == expected_journal_tmp
+                || s == expected_journal_tmp_vdel
+                || s == expected_journal_tmp_vdel2)
+        {
             let (bytes, mode, file_id) = contain::open_read_and_id_in(&bkp_dir, name)
                 .map_err(|e| format!("cannot verify tx temp `.apply-backup/{s}` ({e})"))?;
+            if !is_valid_or_prefix_journal_for_plan(Some(plan), expected_journal, &bytes) {
+                return Err(format!(
+                    "unauthenticated bytes in journal temporary file `.apply-backup/{s}`; preserving intact"
+                ));
+            }
             top_temps.push(VerifiedBackupFile {
                 name: name.clone(),
                 bytes,
                 mode,
                 file_id,
+                already_vdel: s != expected_journal_tmp,
             });
         } else {
             return Err(format!(
@@ -2431,7 +3040,7 @@ fn collect_verified_backup_storage_under_root(
             .map_err(|e| format!("cannot list `.apply-backup/pre` ({e})"))?;
         for name in &pre_entries {
             let key = name.to_string_lossy().to_string();
-            if let Some(exp_sha) = expected.get(&key) {
+            if let Some((exp_sha, _pe)) = expected.get(&key) {
                 let (bytes, mode, file_id) = contain::open_read_and_id_in(&pre_dir, name)
                     .map_err(|e| format!("cannot read backup `{key}` ({e})"))?;
                 if exp_sha.is_empty() || c3_core::sha256_hex(&bytes) != *exp_sha {
@@ -2444,21 +3053,57 @@ fn collect_verified_backup_storage_under_root(
                     bytes,
                     mode,
                     file_id,
+                    already_vdel: false,
                 });
                 verified_complete_count += 1;
-            } else if allow_tx_temps
-                && key
-                    .strip_suffix(&suffix)
-                    .is_some_and(|stem| expected.contains_key(stem))
+            } else if let Some((exp_sha, _pe)) = key
+                .strip_suffix(&vdel_suffix)
+                .or_else(|| key.strip_suffix(&vdel2_suffix))
+                .and_then(|stem| expected.get(stem))
             {
                 let (bytes, mode, file_id) = contain::open_read_and_id_in(&pre_dir, name)
-                    .map_err(|e| format!("cannot verify backup temp `{key}` ({e})"))?;
+                    .map_err(|e| format!("cannot read detached backup `{key}` ({e})"))?;
+                if exp_sha.is_empty() || c3_core::sha256_hex(&bytes) != *exp_sha {
+                    return Err(format!(
+                        "detached backup checksum mismatch on `.apply-backup/pre/{key}`; refusing cleanup"
+                    ));
+                }
                 pre_files.push(VerifiedBackupFile {
                     name: name.clone(),
                     bytes,
                     mode,
                     file_id,
+                    already_vdel: true,
                 });
+            } else if allow_tx_temps {
+                let is_temp_vdel = key.ends_with(&vdel_suffix) || key.ends_with(&vdel2_suffix);
+                let base_key = key
+                    .strip_suffix(&vdel_suffix)
+                    .or_else(|| key.strip_suffix(&vdel2_suffix))
+                    .unwrap_or(&key);
+                if let Some((exp_sha, pe)) = base_key
+                    .strip_suffix(&suffix)
+                    .and_then(|stem| expected.get(stem))
+                {
+                    let (bytes, mode, file_id) = contain::open_read_and_id_in(&pre_dir, name)
+                        .map_err(|e| format!("cannot verify backup temp `{key}` ({e})"))?;
+                    if !is_valid_or_prefix_backup_for_plan(live_root, exp_sha, Some(pe), &bytes) {
+                        return Err(format!(
+                            "unauthenticated bytes in backup temp `.apply-backup/pre/{key}`; preserving intact"
+                        ));
+                    }
+                    pre_files.push(VerifiedBackupFile {
+                        name: name.clone(),
+                        bytes,
+                        mode,
+                        file_id,
+                        already_vdel: is_temp_vdel,
+                    });
+                } else {
+                    return Err(format!(
+                        "unrecognized file `{key}` in `.apply-backup/pre`; refusing cleanup"
+                    ));
+                }
             } else {
                 return Err(format!(
                     "unrecognized file `{key}` in `.apply-backup/pre`; refusing cleanup"
@@ -2487,26 +3132,16 @@ fn collect_verified_backup_storage_under_root(
     }))
 }
 
-/// Verify every entry inside `.apply-backup` (and `.apply-backup/pre/`) against `plan` digests and
-/// remove ONLY verified regular files (plus exact tx-generation temp names when `allow_tx_temps`)
-/// via `remove_file_if_verified_in`, failing closed on any concurrent replacement (`F14-10`, `F17-12`, `F17-13`).
-fn remove_authenticated_backup_storage_under_root(
+fn remove_verified_backup_storage_under_root(
     rec_root: &Root,
     plan: &TrustedTxPlan,
-    allow_journal: bool,
-    allow_tx_temps: bool,
-    require_complete: bool,
+    verified_opt: Option<VerifiedBackupSet>,
 ) -> Result<(), String> {
-    let Some(verified) = collect_verified_backup_storage_under_root(
-        rec_root,
-        plan,
-        allow_journal,
-        allow_tx_temps,
-        require_complete,
-    )?
-    else {
+    let Some(verified) = verified_opt else {
         return Ok(());
     };
+    let vdel_suffix = tx_vdel_suffix_for_plan(Some(plan), &plan.generation);
+    let vdel2_suffix = tx_vdel2_suffix_for_plan(Some(plan), &plan.generation);
     let bkp_os = OsStr::new(BACKUP_DIR_NAME);
     let bkp_dir = contain::open_child(rec_root.dir(), bkp_os, false)
         .map_err(|e| format!("cannot reopen `.apply-backup` for cleanup ({e})"))?;
@@ -2517,8 +3152,24 @@ fn remove_authenticated_backup_storage_under_root(
         let pre_dir = contain::open_child(&bkp_dir, OsStr::new(PRE_BACKUP_SUBDIR), false)
             .map_err(|e| format!("cannot reopen `.apply-backup/pre` ({e})"))?;
         for vf in &verified.pre_files {
-            match contain::remove_file_if_verified_in(
-                &pre_dir, &vf.name, vf.file_id, &vf.bytes, vf.mode,
+            let slot_str = if vf.already_vdel {
+                let s = vf.name.to_string_lossy();
+                let stem = s
+                    .strip_suffix(&vdel2_suffix)
+                    .or_else(|| s.strip_suffix(&vdel_suffix))
+                    .unwrap_or(&s);
+                format!("{stem}{vdel2_suffix}")
+            } else {
+                format!("{}{vdel_suffix}", vf.name.to_string_lossy())
+            };
+            let slot_os = OsStr::new(&slot_str);
+            match contain::remove_file_if_verified_with_slot_in(
+                &pre_dir,
+                &vf.name,
+                vf.file_id,
+                &vf.bytes,
+                vf.mode,
+                Some(slot_os),
             ) {
                 Ok(true) => {}
                 Ok(false) => {
@@ -2542,8 +3193,24 @@ fn remove_authenticated_backup_storage_under_root(
     }
 
     for vf in verified.journal.iter().chain(verified.top_temps.iter()) {
-        match contain::remove_file_if_verified_in(
-            &bkp_dir, &vf.name, vf.file_id, &vf.bytes, vf.mode,
+        let slot_str = if vf.already_vdel {
+            let s = vf.name.to_string_lossy();
+            let stem = s
+                .strip_suffix(&vdel2_suffix)
+                .or_else(|| s.strip_suffix(&vdel_suffix))
+                .unwrap_or(&s);
+            format!("{stem}{vdel2_suffix}")
+        } else {
+            format!("{}{vdel_suffix}", vf.name.to_string_lossy())
+        };
+        let slot_os = OsStr::new(&slot_str);
+        match contain::remove_file_if_verified_with_slot_in(
+            &bkp_dir,
+            &vf.name,
+            vf.file_id,
+            &vf.bytes,
+            vf.mode,
+            Some(slot_os),
         ) {
             Ok(true) => {}
             Ok(false) => {
@@ -2567,6 +3234,31 @@ fn remove_authenticated_backup_storage_under_root(
         .map_err(|e| format!("could not remove `.apply-backup` ({e})"))
 }
 
+/// Verify every entry inside `.apply-backup` (and `.apply-backup/pre/`) against `plan` digests and
+/// remove ONLY verified regular files (plus authenticated tx-generation temp/vdel files) using
+/// tracked slots (`F14-10`, `F17-12`, `F17-13`, `F19-1`, `F19-2`, `F19-9`, `F19-10`).
+#[allow(clippy::too_many_arguments)]
+fn remove_authenticated_backup_storage_under_root(
+    rec_root: &Root,
+    plan: &TrustedTxPlan,
+    expected_journal: Option<&ApplyJournal>,
+    allow_journal: bool,
+    allow_tx_temps: bool,
+    require_complete: bool,
+    live_root: Option<&Root>,
+) -> Result<(), String> {
+    let verified = collect_verified_backup_storage_under_root(
+        rec_root,
+        plan,
+        expected_journal,
+        allow_journal,
+        allow_tx_temps,
+        require_complete,
+        live_root,
+    )?;
+    remove_verified_backup_storage_under_root(rec_root, plan, verified)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cleanup_unstarted_backup_and_plan(
     repo_root: &Path,
@@ -2574,6 +3266,7 @@ fn cleanup_unstarted_backup_and_plan(
     rec_root: &Root,
     plan: &TrustedTxPlan,
     allow_journal: bool,
+    live_root: Option<&Root>,
     cause: String,
 ) -> String {
     if plan.phase == "prepared" {
@@ -2583,9 +3276,15 @@ fn cleanup_unstarted_backup_and_plan(
             return format!("{cause}; failed to record cancelling tx phase ({pe})");
         }
     }
-    if let Err(ce) =
-        remove_authenticated_backup_storage_under_root(rec_root, plan, allow_journal, true, false)
-    {
+    if let Err(ce) = remove_authenticated_backup_storage_under_root(
+        rec_root,
+        plan,
+        None,
+        allow_journal,
+        true,
+        false,
+        live_root,
+    ) {
         return format!("{cause}; backup cleanup failed ({ce}); retry --revert or --apply");
     }
     if let Err(pe) = clear_trusted_tx_plan(
@@ -2602,7 +3301,7 @@ fn cleanup_unstarted_backup_and_plan(
 
 /// Safely cancel an unstarted `"preparing"`, `"prepared"`, or `"cancelling"` transaction (with
 /// `None` or `"applying"` journal) after verifying untouched `pre_live` state and authenticated
-/// backups (`F14-6`, `F14-10`, `F14-11`, `F15-1`, `F17-5`).
+/// backups (`F14-6`, `F14-10`, `F14-11`, `F15-1`, `F17-5`, `F19-1`, `F19-2`, `F19-9`, `F19-10`).
 fn cancel_unstarted_tx(
     repo_root: &Path,
     collab_root: &Path,
@@ -2638,26 +3337,45 @@ fn cancel_unstarted_tx(
     }
     match plan.phase.as_str() {
         "prepared" => {
-            // Verify the COMPLETE authenticated backup set read-only BEFORE any unlink, then
-            // persist durable `"cancelling"` so an interrupted cleanup can resume (`F17-5`).
-            collect_verified_backup_storage_under_root(rec_root, plan, true, false, true)?;
+            // Verify the COMPLETE authenticated backup set read-only BEFORE any unlink (allowing
+            // an interrupted initial journal temp file, `F19-1`), keep the validated set across
+            // the durable `"cancelling"` transition (`F19-10`), and delete only those exact items.
+            let verified = collect_verified_backup_storage_under_root(
+                rec_root,
+                plan,
+                journal_opt,
+                true,
+                true,
+                true,
+                Some(live_root),
+            )?;
             let mut cancelling = plan.clone();
             cancelling.phase = "cancelling".to_string();
             set_trusted_tx_plan(repo_root, collab_root, &cancelling)?;
             contain::race_point("work-cancel-after-phase");
+            remove_verified_backup_storage_under_root(rec_root, &cancelling, verified)?;
+        }
+        "cancelling" => {
             remove_authenticated_backup_storage_under_root(
                 rec_root,
-                &cancelling,
+                plan,
+                journal_opt,
                 true,
                 true,
                 false,
+                Some(live_root),
             )?;
         }
-        "cancelling" => {
-            remove_authenticated_backup_storage_under_root(rec_root, plan, true, true, false)?;
-        }
         "preparing" => {
-            remove_authenticated_backup_storage_under_root(rec_root, plan, false, true, false)?;
+            remove_authenticated_backup_storage_under_root(
+                rec_root,
+                plan,
+                None,
+                false,
+                true,
+                false,
+                Some(live_root),
+            )?;
         }
         other => {
             return Err(format!(
@@ -2915,15 +3633,32 @@ pub fn create_worker_worktree(
     })
 }
 
-/// Write a prompt/brief file safely inside `<wt>/.c3-work-prompt/<name>`.
-pub fn stage_prompt_file(wt_path: &Path, name: &str, content: &str) -> Result<PathBuf, String> {
+/// Write a prompt/brief file safely inside `<wt>/.c3-work-prompt/<name>` using an already-verified
+/// worktree [`Root`] descriptor (`F19-15`). Returns a worktree-relative path on Unix (for
+/// descriptor-bound `fchdir` launches) and an absolute path on non-Unix platforms.
+pub(crate) fn stage_prompt_file_in(
+    wt_root: &Root,
+    name: &str,
+    content: &str,
+) -> Result<PathBuf, String> {
     if name.is_empty() || name.contains('/') || name.contains('\\') || name == ".." || name == "." {
         return Err(format!("invalid staged prompt filename '{name}'"));
     }
+    let _prompt_dir = open_or_create_private_child(wt_root.dir(), OsStr::new(PROMPT_STAGE_DIR))?;
     let rel = format!("{PROMPT_STAGE_DIR}/{name}");
+    publish_under_root(wt_root, &rel, content.as_bytes())?;
+    if cfg!(unix) {
+        Ok(PathBuf::from(PROMPT_STAGE_DIR).join(name))
+    } else {
+        Ok(wt_root.path().join(PROMPT_STAGE_DIR).join(name))
+    }
+}
+
+/// Write a prompt/brief file safely inside `<wt>/.c3-work-prompt/<name>`.
+pub fn stage_prompt_file(wt_path: &Path, name: &str, content: &str) -> Result<PathBuf, String> {
     let root = Root::open(wt_path)
         .map_err(|e| format!("worker worktree {} {}", wt_path.display(), e.words()))?;
-    publish_under_root(&root, &rel, content.as_bytes())?;
+    stage_prompt_file_in(&root, name, content)?;
     Ok(wt_path.join(PROMPT_STAGE_DIR).join(name))
 }
 
@@ -3063,7 +3798,7 @@ pub(crate) fn validate_worker_worktree_dir_for_run(
         ));
     }
     if !trusted.base_head.is_empty() {
-        let wt_head = resolve_commit(worktree_path, "HEAD")?;
+        let wt_head = resolve_commit_in(&wt_root, "HEAD")?;
         if wt_head != trusted.base_head {
             return Err(format!(
                 "worker worktree `{}` HEAD drifted to '{}' (expected trusted base '{}')",
@@ -3118,6 +3853,168 @@ fn safely_cleanup_verified_worktree(
     }
 }
 
+/// Build a `git` command pinned to the already-validated directory handle `root`:
+/// on Unix via `pre_exec` `fchdir(root_fd)` (no `-C path` re-resolution); on non-Unix by
+/// re-verifying `Root::open(root.path()).id() == root.id()` immediately before spawning (`F19-14`).
+fn build_git_cmd_in_root(root: &Root, args: &[&str]) -> Result<std::process::Command, String> {
+    let mut cmd = std::process::Command::new("git");
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::{AsRawFd, BorrowedFd};
+        use std::os::unix::process::CommandExt;
+        let root_fd = root.dir().as_raw_fd();
+        // SAFETY: `root` outlives spawning of `cmd`, and `fchdir` is async-signal-safe.
+        unsafe {
+            cmd.pre_exec(move || {
+                let fd = BorrowedFd::borrow_raw(root_fd);
+                rustix::process::fchdir(fd)
+                    .map_err(|e| std::io::Error::from_raw_os_error(e.raw_os_error()))
+            });
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let current = Root::open(root.path())
+            .map_err(|e| format!("directory `{}` {}", root.path().display(), e.words()))?;
+        if current.id() != root.id() {
+            return Err(format!(
+                "directory `{}` changed identity before git execution",
+                root.path().display()
+            ));
+        }
+        cmd.arg("-C").arg(root.path());
+    }
+    cmd.env("GIT_OPTIONAL_LOCKS", "0")
+        .args(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    Ok(cmd)
+}
+
+fn run_git_in_root(root: &Root, args: &[&str]) -> Result<std::process::Output, String> {
+    let mut cmd = build_git_cmd_in_root(root, args)?;
+    cmd.stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("git {:?} failed to launch: {e}", args))
+}
+
+pub(crate) fn resolve_commit_in(root: &Root, rev: &str) -> Result<String, String> {
+    let rev = rev.trim();
+    if rev.is_empty()
+        || rev.starts_with('-')
+        || rev.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(format!("'{}' is not a revision", rev.escape_debug()));
+    }
+    let spec = format!("{rev}^{{commit}}");
+    let out = run_git_in_root(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &spec,
+        ],
+    )?;
+    if !out.status.success() {
+        return Err(format!(
+            "'{rev}' is not a commit git knows in {}",
+            root.path().display()
+        ));
+    }
+    let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if sha.len() < 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "'{rev}' is not a commit git knows in {}",
+            root.path().display()
+        ));
+    }
+    Ok(sha)
+}
+
+fn status_porcelain_z_in(root: &Root) -> Result<Vec<StatusEntry>, String> {
+    let o = run_git_in_root(root, &["status", "--porcelain=v1", "-z", "-uall"])?;
+    if !o.status.success() {
+        return Err(format!(
+            "git status -z failed ({}): {}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    parse_status_porcelain_z(&o.stdout)
+}
+
+pub(crate) fn status_short_in(root: &Root) -> Vec<String> {
+    match run_git_in_root(root, &["status", "--short"]) {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub(crate) fn diff_stat_in(root: &Root) -> Vec<String> {
+    match run_git_in_root(root, &["diff", "--stat"]) {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn hash_bytes_for_path_in(root: &Root, rel: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::io::Write;
+    let path_arg = format!("--path={rel}");
+    let mut cmd = build_git_cmd_in_root(root, &["hash-object", "--stdin", &path_arg])?;
+    cmd.stdin(std::process::Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("git hash-object failed to launch for `{rel}`: {e}"))?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| format!("git hash-object stdin missing for `{rel}`"))?;
+    let (write_res, out_res) = std::thread::scope(|s| {
+        let writer = s.spawn(move || {
+            let r = stdin.write_all(bytes);
+            drop(stdin);
+            r
+        });
+        let output = child.wait_with_output();
+        let wr = writer.join();
+        (wr, output)
+    });
+    let out = out_res.map_err(|e| format!("git hash-object wait failed for `{rel}`: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "git hash-object failed for `{rel}` ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    match write_res {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            return Err(format!(
+                "git hash-object stdin write failed for `{rel}`: {e}"
+            ));
+        }
+        Err(_) => {
+            return Err(format!(
+                "git hash-object stdin writer thread panicked for `{rel}`"
+            ));
+        }
+    }
+    let h = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if h.is_empty() {
+        return Err(format!("git hash-object returned empty hash for `{rel}`"));
+    }
+    Ok(h)
+}
+
 /// Changed path list, git hashes, and raw byte+mode fingerprints returned by [`compute_isolated_changed`].
 pub(crate) type IsolatedChanges = (
     Vec<String>,
@@ -3125,12 +4022,13 @@ pub(crate) type IsolatedChanges = (
     BTreeMap<String, String>,
 );
 
-/// Compute changed files, git blob hashes, AND raw-byte+mode fingerprints inside `wt_path`.
-/// Verifies `HEAD == expected_base_head` (when supplied) before and after scanning (`F10-11`),
+/// Compute changed files, git blob hashes, AND raw-byte+mode fingerprints inside `wt_root`
+/// using descriptor-bound git commands (`F10-11`, `F19-14`).
+/// Verifies `HEAD == expected_base_head` (when supplied) before and after scanning,
 /// and inspects BOTH `git status --porcelain=v1 -z -uall` AND every overlaid key.
 pub(crate) fn compute_isolated_changed(
     wt_root: &Root,
-    wt_path: &Path,
+    _wt_path: &Path,
     expected_base_head: &str,
     overlay_hashes: &BTreeMap<String, String>,
     overlay_fps: &BTreeMap<String, String>,
@@ -3138,7 +4036,7 @@ pub(crate) fn compute_isolated_changed(
     repo_root: &Path,
 ) -> Result<IsolatedChanges, String> {
     if !expected_base_head.is_empty() {
-        let head_now = resolve_commit(wt_path, "HEAD")?;
+        let head_now = resolve_commit_in(wt_root, "HEAD")?;
         if head_now != expected_base_head {
             return Err(format!(
                 "retained worktree HEAD drifted from '{expected_base_head}' to '{head_now}'"
@@ -3146,7 +4044,7 @@ pub(crate) fn compute_isolated_changed(
         }
     }
     let collab_rel = collab_rel_prefix(repo_root, collab_root);
-    let entries = status_porcelain_z(wt_path)?;
+    let entries = status_porcelain_z_in(wt_root)?;
     let mut candidates: BTreeSet<String> = BTreeSet::new();
     for entry in entries {
         if let Some(orig) = entry.orig_path {
@@ -3178,7 +4076,7 @@ pub(crate) fn compute_isolated_changed(
                         "retained worker path `{rel}` has forbidden special permission bits"
                     ));
                 }
-                let h = hash_bytes_for_path(wt_path, &rel, &b)?;
+                let h = hash_bytes_for_path_in(wt_root, &rel, &b)?;
                 (format_raw_fingerprint(&b, m), h)
             }
         };
@@ -3196,7 +4094,7 @@ pub(crate) fn compute_isolated_changed(
         }
     }
     if !expected_base_head.is_empty() {
-        let head_after = resolve_commit(wt_path, "HEAD")?;
+        let head_after = resolve_commit_in(wt_root, "HEAD")?;
         if head_after != expected_base_head {
             return Err(format!(
                 "retained worktree HEAD drifted during scan from '{expected_base_head}' to '{head_after}'"
@@ -3379,9 +4277,91 @@ fn validate_journal_against_plan(
     Ok(())
 }
 
-fn write_journal_under_root(rec_root: &Root, journal: &ApplyJournal) -> Result<(), String> {
+fn reconcile_stale_journal_tmp(
+    rec_root: &Root,
+    plan: Option<&TrustedTxPlan>,
+    journal: &ApplyJournal,
+) -> Result<(), String> {
+    let bkp_dir = match contain::open_child(rec_root.dir(), OsStr::new(BACKUP_DIR_NAME), false) {
+        Ok(d) => d,
+        Err(contain::Step::Missing) => return Ok(()),
+        Err(e) => {
+            return Err(format!(
+                "cannot open `.apply-backup` for journal write ({e})"
+            ))
+        }
+    };
+    let tmp_suffix = tx_tmp_suffix_for_plan(plan, &journal.generation);
+    let vdel_suffix = tx_vdel_suffix_for_plan(plan, &journal.generation);
+    let vdel2_suffix = tx_vdel2_suffix_for_plan(plan, &journal.generation);
+    let tmp_name = format!("{JOURNAL_FILE_NAME}{tmp_suffix}");
+    let tmp_vdel_name = format!("{tmp_name}{vdel_suffix}");
+    let tmp_vdel2_name = format!("{tmp_name}{vdel2_suffix}");
+    for (candidate_name, next_slot, label) in [
+        (&tmp_vdel2_name, None, "stale detached journal temp"),
+        (
+            &tmp_vdel_name,
+            Some(OsStr::new(&tmp_vdel2_name)),
+            "stale detached journal temp",
+        ),
+        (
+            &tmp_name,
+            Some(OsStr::new(&tmp_vdel_name)),
+            "stale journal temp",
+        ),
+    ] {
+        let cos = OsStr::new(candidate_name);
+        match contain::entry(&bkp_dir, cos) {
+            Ok(None) => continue,
+            Ok(Some(Kind::File)) => {}
+            Ok(Some(_)) => {
+                return Err(format!(
+                    "unsafe non-file `{candidate_name}` inside `.apply-backup`; preserving intact"
+                ));
+            }
+            Err(e) => {
+                return Err(format!(
+                    "cannot inspect `{candidate_name}` inside `.apply-backup` ({e})"
+                ));
+            }
+        }
+        let (bytes, mode, fid) = contain::open_read_and_id_in(&bkp_dir, cos)
+            .map_err(|e| format!("cannot verify {label} `{candidate_name}` ({e})"))?;
+        if !is_valid_or_prefix_journal_for_plan(plan, Some(journal), &bytes) {
+            return Err(format!(
+                "refusing to remove unauthenticated {label} `.apply-backup/{candidate_name}`; preserving competing bytes"
+            ));
+        }
+        match contain::remove_file_if_verified_with_slot_in(
+            &bkp_dir, cos, fid, &bytes, mode, next_slot,
+        ) {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(format!(
+                    "concurrent change to {label} `.apply-backup/{candidate_name}`; preserving intact"
+                ));
+            }
+            Err(e) => {
+                return Err(format!(
+                    "cannot reconcile {label} `.apply-backup/{candidate_name}` ({e})"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn write_journal_under_root(
+    rec_root: &Root,
+    plan: Option<&TrustedTxPlan>,
+    journal: &ApplyJournal,
+) -> Result<(), String> {
+    reconcile_stale_journal_tmp(rec_root, plan, journal)?;
     let rel = format!("{BACKUP_DIR_NAME}/{JOURNAL_FILE_NAME}");
-    let tmp = format!("{JOURNAL_FILE_NAME}{}", tx_tmp_suffix(&journal.generation));
+    let tmp = format!(
+        "{JOURNAL_FILE_NAME}{}",
+        tx_tmp_suffix_for_plan(plan, &journal.generation)
+    );
     let json = serde_json::to_vec_pretty(journal).map_err(|e| e.to_string())?;
     publish_under_root_with_tmp(rec_root, &rel, &tmp, &json, None)
 }
@@ -3408,12 +4388,18 @@ fn check_no_symlink_along(root: &Path, rel: &str) -> Result<(), String> {
 }
 
 fn ensure_clean_backup_storage_for_apply(rec_root: &Root) -> Result<(), String> {
-    let pre_dir = rec_root
-        .open_dir(
-            Path::new(&format!("{BACKUP_DIR_NAME}/{PRE_BACKUP_SUBDIR}")),
-            true,
-        )
-        .map_err(|e| format!("cannot open contained backup storage: {}", e.why))?;
+    let bkp_dir = open_or_create_private_child(rec_root.dir(), OsStr::new(BACKUP_DIR_NAME))?;
+    let top_entries = contain::list(&bkp_dir)
+        .map_err(|e| format!("cannot enumerate `.apply-backup` before --apply ({e})"))?;
+    for name in &top_entries {
+        if name != OsStr::new(PRE_BACKUP_SUBDIR) {
+            return Err(format!(
+                "unexpected pre-existing entry `{}` inside `.apply-backup` before --apply; refusing overwrite",
+                name.to_string_lossy()
+            ));
+        }
+    }
+    let pre_dir = open_or_create_private_child(&bkp_dir, OsStr::new(PRE_BACKUP_SUBDIR))?;
     let mut rd = pre_dir
         .entries()
         .map_err(|e| format!("cannot enumerate contained backup storage ({e})"))?;
@@ -3976,18 +4962,20 @@ pub fn apply_run(
         task: expected_task.to_string(),
         run_id: expected_run_id.to_string(),
         generation: trusted.generation.clone(),
+        tmp_nonce: uuid::Uuid::new_v4().simple().to_string(),
         base_head: trusted.base_head.clone(),
         phase: "preparing".to_string(),
         entries: plan_entries.clone(),
     };
     set_trusted_tx_plan(repo_root, collab_root, &tx_plan)?;
+    let bkp_tmp_suffix = tx_tmp_suffix_for_plan(Some(&tx_plan), &trusted.generation);
     for (idx, op) in ops.iter().enumerate() {
         let Some(bytes) = &op.live_bytes else {
             continue;
         };
         let rel_in_backup = format!("{PRE_BACKUP_SUBDIR}/{idx}.bin");
         let rel_in_rec = format!("{BACKUP_DIR_NAME}/{rel_in_backup}");
-        let bkp_tmp = format!("{idx}.bin{}", tx_tmp_suffix(&trusted.generation));
+        let bkp_tmp = format!("{idx}.bin{bkp_tmp_suffix}");
         if let Err(e) = publish_under_root_with_tmp(&rec_root, &rel_in_rec, &bkp_tmp, bytes, None) {
             return Err(cleanup_unstarted_backup_and_plan(
                 repo_root,
@@ -3995,6 +4983,7 @@ pub fn apply_run(
                 &rec_root,
                 &tx_plan,
                 false,
+                Some(&live_root),
                 e,
             ));
         }
@@ -4007,6 +4996,7 @@ pub fn apply_run(
                     &rec_root,
                     &tx_plan,
                     false,
+                    Some(&live_root),
                     e,
                 ));
             }
@@ -4018,6 +5008,7 @@ pub fn apply_run(
                 &rec_root,
                 &tx_plan,
                 false,
+                Some(&live_root),
                 format!("backup verification mismatch immediately after writing `{rel_in_rec}`"),
             ));
         }
@@ -4030,16 +5021,18 @@ pub fn apply_run(
             &rec_root,
             &tx_plan,
             false,
+            Some(&live_root),
             e,
         ));
     }
-    if let Err(e) = write_journal_under_root(&rec_root, &journal) {
+    if let Err(e) = write_journal_under_root(&rec_root, Some(&tx_plan), &journal) {
         return Err(cleanup_unstarted_backup_and_plan(
             repo_root,
             collab_root,
             &rec_root,
             &tx_plan,
             true,
+            Some(&live_root),
             e,
         ));
     }
@@ -4051,6 +5044,7 @@ pub fn apply_run(
             &rec_root,
             &tx_plan,
             true,
+            Some(&live_root),
             e,
         ));
     }
@@ -4176,7 +5170,7 @@ pub fn apply_run(
                 )
                 .map_err(|pe| format!("--apply failed on `{}` ({err}) and could not persist rolled_back ledger phase ({pe}); run --revert --id {} to recover", op.rel, rec.id))?;
                 journal.state = "rolled_back".to_string();
-                write_journal_under_root(&rec_root, &journal).map_err(|je| {
+                write_journal_under_root(&rec_root, Some(&tx_plan), &journal).map_err(|je| {
                     format!("--apply failed on `{}` ({err}) and could not persist rolled_back journal ({je}); run --revert --id {} to recover", op.rel, rec.id)
                 })?;
                 return Err(format!(
@@ -4240,7 +5234,7 @@ pub fn apply_run(
     )?;
 
     journal.state = "applied".to_string();
-    write_journal_under_root(&rec_root, &journal)?;
+    write_journal_under_root(&rec_root, Some(&tx_plan), &journal)?;
 
     rec.apply_state = "applied".to_string();
     rec.applied_at = applied_at;
@@ -4349,7 +5343,7 @@ pub fn revert_run(
             }
         }
         journal.state = "rolled_back".to_string();
-        write_journal_under_root(&rec_root, &journal)?;
+        write_journal_under_root(&rec_root, Some(auth_plan), &journal)?;
         return Ok(rec);
     }
 
@@ -4391,7 +5385,7 @@ pub fn revert_run(
         )?;
         if journal.state != "reverted" {
             journal.state = "reverted".to_string();
-            write_journal_under_root(&rec_root, &journal)?;
+            write_journal_under_root(&rec_root, Some(auth_plan), &journal)?;
         }
         if rec.apply_state != "reverted" {
             rec.apply_state = "reverted".to_string();
@@ -4598,7 +5592,7 @@ pub fn revert_run(
     )?;
     if journal.state != "reverting" {
         journal.state = "reverting".to_string();
-        write_journal_under_root(&rec_root, &journal)?;
+        write_journal_under_root(&rec_root, Some(auth_plan), &journal)?;
     }
 
     let rev_owner = (expected_task, expected_run_id, trusted.generation.as_str());
@@ -4749,7 +5743,7 @@ pub fn revert_run(
         Some("reverted"),
     )?;
     journal.state = "reverted".to_string();
-    write_journal_under_root(&rec_root, &journal)?;
+    write_journal_under_root(&rec_root, Some(auth_plan), &journal)?;
 
     rec.apply_state = "reverted".to_string();
     if let Some(arena) = rec.arena.as_mut() {
@@ -4811,6 +5805,65 @@ pub fn discard_run(
             "work run {} was not started with --isolate",
             rec.id
         ));
+    }
+    let wt_exists_now = !trusted.worktree_path.is_empty()
+        && Path::new(&trusted.worktree_path).symlink_metadata().is_ok();
+    let pending_discard_reconcile = (trusted.lifecycle == "discarded"
+        || rec.apply_state == "discarded")
+        && (!trusted.cleanup_complete
+            || rec.apply_state != "discarded"
+            || trusted.lifecycle != "discarded"
+            || wt_exists_now);
+    if pending_discard_reconcile {
+        if let Some(plan) = trusted.tx_plan.as_ref() {
+            if matches!(plan.phase.as_str(), "applying" | "applied" | "reverting") {
+                return Err(format!(
+                    "work run {} has active coordinator tx plan in phase '{}'; run --revert --id {} before discarding",
+                    rec.id, plan.phase, rec.id
+                ));
+            }
+        }
+        if !trusted.worktree_path.is_empty() {
+            safely_cleanup_verified_worktree(
+                repo_root,
+                &trusted,
+                Path::new(&trusted.worktree_path),
+            )?;
+        }
+        if trusted.lifecycle != "discarded" {
+            update_trusted_tx_phase_and_lifecycle(
+                repo_root,
+                collab_root,
+                expected_task,
+                expected_run_id,
+                &trusted.generation,
+                trusted
+                    .tx_plan
+                    .as_ref()
+                    .map(|p| p.phase.as_str())
+                    .unwrap_or("none"),
+                Some("discarded"),
+            )?;
+        }
+        if rec.apply_state != "discarded" {
+            rec.apply_state = "discarded".to_string();
+            if let Some(arena) = rec.arena.as_mut() {
+                arena.apply_state = "discarded".to_string();
+                arena.discard_reason = reason.to_string();
+            }
+            write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+        }
+        contain::race_point("work-discard-before-cleanup-complete");
+        if !trusted.cleanup_complete {
+            mark_trusted_run_cleanup_complete(
+                repo_root,
+                collab_root,
+                expected_task,
+                expected_run_id,
+                &trusted.generation,
+            )?;
+        }
+        return Ok(rec);
     }
     if matches!(
         rec.apply_state.as_str(),
@@ -4893,6 +5946,7 @@ pub fn discard_run(
         arena.discard_reason = reason.to_string();
     }
     write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+    contain::race_point("work-discard-before-cleanup-complete");
     mark_trusted_run_cleanup_complete(
         repo_root,
         collab_root,
@@ -4984,6 +6038,7 @@ mod tests {
                 post_mode: None,
                 delete_stage_name: None,
             }],
+            ..Default::default()
         };
         let mut legacy = ApplyJournal {
             version: 1,
@@ -5255,6 +6310,7 @@ mod tests {
             task: "t_c".into(),
             run_id: "01-r6c".into(),
             generation: gen.clone(),
+            tmp_nonce: "r6nonce1".into(),
             base_head: "head1".into(),
             phase: "prepared".into(),
             entries: vec![entry],
@@ -5328,17 +6384,38 @@ mod tests {
         let mid_plan = mid_trusted.tx_plan.as_ref().unwrap();
         assert_eq!(mid_plan.phase, "cancelling");
 
-        // Restore genuine backup, leave deterministic tx-generation temp artifacts alongside partial
-        // deletion (journal already deleted), and verify foreign temp files are STILL rejected (`F17-5`, `F17-13`).
+        // Restore genuine backup, leave authenticated partial tx-nonce temp artifacts alongside
+        // partial deletion (journal already deleted), and verify foreign temp bytes AND unrecognized
+        // files are BOTH rejected and preserved (`F17-5`, `F17-13`, `F19-9`).
         std::fs::write(bkp_pre.join("0.bin"), live_bytes).unwrap();
         std::fs::remove_file(rec_dir.join(".apply-backup").join("journal.json")).unwrap();
-        let sfx = tx_tmp_suffix(&gen);
-        std::fs::write(bkp_pre.join(format!("0.bin{sfx}")), b"half").unwrap();
+        let sfx = tx_tmp_suffix_for_plan(Some(mid_plan), &gen);
+        let j_bytes = serde_json::to_vec_pretty(&j).unwrap();
+        std::fs::write(bkp_pre.join(format!("0.bin{sfx}")), &live_bytes[..4]).unwrap();
         std::fs::write(
             rec_dir
                 .join(".apply-backup")
                 .join(format!("journal.json{sfx}")),
-            b"half-j",
+            b"FOREIGN-SENTINEL",
+        )
+        .unwrap();
+        let ferr_foreign =
+            cancel_unstarted_tx(&repo, &collab, &live_root, &rec_root, mid_plan, None).unwrap_err();
+        assert!(ferr_foreign.contains("unauthenticated"), "{ferr_foreign}");
+        assert_eq!(
+            std::fs::read(
+                rec_dir
+                    .join(".apply-backup")
+                    .join(format!("journal.json{sfx}"))
+            )
+            .unwrap(),
+            b"FOREIGN-SENTINEL"
+        );
+        std::fs::write(
+            rec_dir
+                .join(".apply-backup")
+                .join(format!("journal.json{sfx}")),
+            &j_bytes[..16],
         )
         .unwrap();
         std::fs::write(bkp_pre.join("unrelated.bin"), b"keep-me").unwrap();
@@ -5437,5 +6514,287 @@ mod tests {
         assert!(!is_terminal_evictable_run(&incomplete));
         incomplete.cleanup_complete = true;
         assert!(is_terminal_evictable_run(&incomplete));
+    }
+
+    #[test]
+    fn r7_journal_temp_reconciliation_and_divergent_journal_swap() {
+        let tmp =
+            std::env::temp_dir().join(format!("c3-iso-r7jtmp-{}", uuid::Uuid::new_v4().simple()));
+        let repo = tmp.join("repo");
+        let collab = repo.join(".collab");
+        let rec_dir = collab.join("t_j").join("work").join("01-r7j");
+        let codex_home = tmp.join("codexhome");
+        std::fs::create_dir_all(&rec_dir).unwrap();
+        std::fs::create_dir_all(&codex_home).unwrap();
+        let _ch = c3_core::test_hooks::set_thread_hook(
+            "CODEX_CONSULT_TEST_CODEX_HOME",
+            &codex_home.to_string_lossy(),
+        );
+        assert!(std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success());
+        let cid = collab_identity(&repo, &collab);
+        let gen = "b1c2d3e4f5000011".to_string();
+        let live_bytes = b"r7-live\n";
+        std::fs::write(repo.join("f.txt"), live_bytes).unwrap();
+        let live_root = Root::open(&repo).unwrap();
+        let (lb, lm) = read_bytes_and_mode_under_root(&live_root, "f.txt")
+            .unwrap()
+            .unwrap();
+        let live_h = hash_bytes_for_path(&repo, "f.txt", &lb).unwrap();
+        let live_fp = format_raw_fingerprint(&lb, lm);
+        let bkp_sha = c3_core::sha256_hex(&lb);
+
+        let entry = TrustedTxEntry {
+            path: "f.txt".into(),
+            kind: "modified".into(),
+            pre_live_hash: live_h.clone(),
+            pre_live_fp: live_fp.clone(),
+            intended_post_hash: live_h.clone(),
+            intended_post_fp: live_fp.clone(),
+            post_live_hash: String::new(),
+            post_live_fp: String::new(),
+            backup_rel: Some("pre/0.bin".into()),
+            backup_sha256: bkp_sha.clone(),
+            pre_mode: lm,
+            post_mode: lm,
+            delete_stage_name: None,
+        };
+        let plan = TrustedTxPlan {
+            collab_id: cid.clone(),
+            task: "t_j".into(),
+            run_id: "01-r7j".into(),
+            generation: gen.clone(),
+            tmp_nonce: "r7nonce01".into(),
+            base_head: "head1".into(),
+            phase: "prepared".into(),
+            entries: vec![entry],
+        };
+        register_trusted_run(
+            &repo,
+            TrustedRunRecord {
+                collab_id: cid,
+                task: "t_j".into(),
+                run_id: "01-r7j".into(),
+                generation: gen.clone(),
+                isolated: true,
+                base_head: "head1".into(),
+                outcome: "done".into(),
+                apply_eligible: true,
+                lifecycle: "active".into(),
+                tx_plan: Some(plan.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let rec_root = Root::open(&rec_dir).unwrap();
+        let bkp_pre = rec_dir.join(".apply-backup").join("pre");
+        std::fs::create_dir_all(&bkp_pre).unwrap();
+        std::fs::write(bkp_pre.join("0.bin"), live_bytes).unwrap();
+        let j = ApplyJournal {
+            version: JOURNAL_VERSION,
+            task: "t_j".into(),
+            run_id: "01-r7j".into(),
+            generation: gen.clone(),
+            state: "applying".into(),
+            base_head: "head1".into(),
+            entries: vec![ApplyEntry {
+                path: "f.txt".into(),
+                kind: "modified".into(),
+                pre_live_hash: live_h,
+                pre_live_fp: live_fp,
+                intended_post_hash: String::new(),
+                intended_post_fp: String::new(),
+                post_live_hash: String::new(),
+                post_live_fp: String::new(),
+                backup_rel: Some("pre/0.bin".into()),
+                backup_sha256: bkp_sha,
+                pre_mode: lm,
+                post_mode: lm,
+                delete_stage_name: None,
+            }],
+        };
+
+        // 1. Pre-existing foreign file in `.apply-backup/` blocks `--apply` preflight (`F19-9`):
+        let sfx = tx_tmp_suffix_for_plan(Some(&plan), &gen);
+        let top_jtmp = rec_dir
+            .join(".apply-backup")
+            .join(format!("journal.json{sfx}"));
+        std::fs::write(&top_jtmp, b"PREEXISTING-SENTINEL").unwrap();
+        let pre_err = ensure_clean_backup_storage_for_apply(&rec_root).unwrap_err();
+        assert!(
+            pre_err.contains("unexpected pre-existing entry"),
+            "{pre_err}"
+        );
+        assert_eq!(std::fs::read(&top_jtmp).unwrap(), b"PREEXISTING-SENTINEL");
+
+        // 2. Divergent same-identity journal swap at `work-cancel-after-phase` is refused & preserved (`F19-10`):
+        std::fs::remove_file(&top_jtmp).unwrap();
+        let mut full_j = j.clone();
+        full_j.entries[0].intended_post_hash = plan.entries[0].intended_post_hash.clone();
+        full_j.entries[0].intended_post_fp = plan.entries[0].intended_post_fp.clone();
+        let j_path = rec_dir.join(".apply-backup").join("journal.json");
+        std::fs::write(&j_path, serde_json::to_vec_pretty(&full_j).unwrap()).unwrap();
+        let mut div_j = full_j.clone();
+        div_j.state = "applied".into();
+        let div_bytes = serde_json::to_string(&div_j).unwrap();
+        let swap_hook = format!(
+            "work-cancel-after-phase|replace:{}|{}",
+            j_path.display(),
+            div_bytes
+        );
+        {
+            let _g = c3_core::test_hooks::set_thread_hook(crate::contain::RACE_HOOK, &swap_hook);
+            let err =
+                cancel_unstarted_tx(&repo, &collab, &live_root, &rec_root, &plan, Some(&full_j))
+                    .unwrap_err();
+            assert!(
+                err.contains("concurrent replacement") || err.contains("diverges"),
+                "{err}"
+            );
+        }
+        assert_eq!(std::fs::read(&j_path).unwrap(), div_bytes.as_bytes());
+        // Clean up the swapped file, recreate verified pre-backup removed during partial cancel, & reset phase to `prepared` for step 3:
+        std::fs::remove_file(&j_path).unwrap();
+        std::fs::create_dir_all(&bkp_pre).unwrap();
+        std::fs::write(bkp_pre.join("0.bin"), live_bytes).unwrap();
+        set_trusted_tx_plan(&repo, &collab, &plan).unwrap();
+
+        // 3. Initial prepared journal temp (`F19-1`) + `write_journal_under_root` transition retry (`F19-1`):
+        let j_prefix = serde_json::to_vec_pretty(&full_j).unwrap();
+        std::fs::write(&top_jtmp, &j_prefix[..24]).unwrap();
+        let mut transition_j = full_j.clone();
+        transition_j.state = "reverting".into();
+        // `write_journal_under_root` reconciles stale valid prefix and succeeds cleanly:
+        write_journal_under_root(&rec_root, Some(&plan), &transition_j).unwrap();
+        assert!(j_path.exists());
+        assert!(!top_jtmp.exists());
+
+        // Restore `prepared` with ONLY stale `journal.json.c3tmp-*` (before final rename) -> `cancel_unstarted_tx` succeeds (`F19-1`):
+        std::fs::remove_file(&j_path).unwrap();
+        std::fs::write(&top_jtmp, &j_prefix[..24]).unwrap();
+        cancel_unstarted_tx(&repo, &collab, &live_root, &rec_root, &plan, None).unwrap();
+        assert!(!rec_dir.join(".apply-backup").exists());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn r7_stage_retirement_preserves_competing_and_recovers_retire() {
+        let tmp =
+            std::env::temp_dir().join(format!("c3-iso-r7ret-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let root = Root::open(&tmp).unwrap();
+        let stage_name = ".c3-del-r7.fwd.d";
+        let owner = ("t_r", "01", "g1");
+        let victim = tmp.join("victim.txt");
+        let v_bytes = b"v1\n";
+        std::fs::write(&victim, v_bytes).unwrap();
+        let (vb, vm) = read_bytes_and_mode_under_root(&root, "victim.txt")
+            .unwrap()
+            .unwrap();
+        let fp = format_raw_fingerprint(&vb, vm);
+
+        // 1. Simulate interrupted `.vdel-item` inside owned stage dir (Unix detach crash `F19-2`):
+        let stage_dir_path = tmp.join(stage_name);
+        std::fs::create_dir_all(&stage_dir_path).unwrap();
+        let owner_txt = stage_owner_content(owner.0, owner.1, owner.2, "victim.txt");
+        std::fs::write(stage_dir_path.join(STAGE_OWNER_FILE), owner_txt.as_bytes()).unwrap();
+        std::fs::rename(&victim, stage_dir_path.join(".vdel-item")).unwrap();
+        assert!(!victim.exists());
+        let recovered = recover_staged_delete_if_matching(
+            &root,
+            "victim.txt",
+            Some(stage_name),
+            owner,
+            &fp,
+            true,
+        )
+        .unwrap();
+        assert!(recovered);
+        assert_eq!(std::fs::read(&victim).unwrap(), v_bytes);
+        assert!(!stage_dir_path.exists());
+
+        // 2. Simulate interrupted `{stage_name}.retire` dir with `.c3-owner.vdel` (`F19-4`):
+        let retire_path = tmp.join(format!("{stage_name}.retire"));
+        std::fs::create_dir_all(&retire_path).unwrap();
+        std::fs::write(retire_path.join(".c3-owner.vdel"), owner_txt.as_bytes()).unwrap();
+        let rec_ret = recover_staged_delete_if_matching(
+            &root,
+            "victim.txt",
+            Some(stage_name),
+            owner,
+            &fp,
+            true,
+        )
+        .unwrap();
+        assert!(!rec_ret);
+        assert!(!retire_path.exists());
+
+        // 3. Competing directory with distinct `.c3-owner` swapped in at `work-stage-before-retire` is
+        //    refused, restored to `stage_name`, and its `.c3-owner` survives intact (`F19-4`):
+        let stage_dir = contain::open_child(root.dir(), OsStr::new(stage_name), true).unwrap();
+        std::fs::write(stage_dir_path.join(STAGE_OWNER_FILE), owner_txt.as_bytes()).unwrap();
+        let competing = tmp.join("competing_stage");
+        std::fs::create_dir_all(&competing).unwrap();
+        std::fs::write(competing.join(STAGE_OWNER_FILE), b"FOREIGN-OWNER\n").unwrap();
+        let hook = format!(
+            "work-stage-before-retire|swap_dir:{}|{}",
+            stage_dir_path.display(),
+            competing.display()
+        );
+        let ret_err = {
+            let _g = c3_core::test_hooks::set_thread_hook(crate::contain::RACE_HOOK, &hook);
+            retire_owned_stage_dir(
+                root.dir(),
+                OsStr::new(stage_name),
+                stage_dir,
+                OsStr::new(STAGE_OWNER_FILE),
+                owner_txt.as_bytes(),
+            )
+            .unwrap_err()
+        };
+        assert!(ret_err.contains("competing"), "{ret_err}");
+        assert_eq!(
+            std::fs::read(stage_dir_path.join(STAGE_OWNER_FILE)).unwrap(),
+            b"FOREIGN-OWNER\n"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn r7_legacy_v4_discarded_row_becomes_evictable() {
+        let tmp =
+            std::env::temp_dir().join(format!("c3-iso-r7leg-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let p = tmp.join("ledger.json");
+        let v4 = serde_json::json!({
+            "version": 4,
+            "runs": [{
+                "collab_id": "repo:.collab",
+                "task": "t_old",
+                "run_id": "01-old",
+                "generation": "g1",
+                "isolated": true,
+                "base_head": "abc",
+                "worktree_path": "",
+                "worktree_git_admin": "",
+                "outcome": "done",
+                "lifecycle": "discarded"
+            }],
+            "applies": []
+        });
+        std::fs::write(&p, v4.to_string()).unwrap();
+        let loaded = read_trusted_ledger(&p).unwrap();
+        assert_eq!(loaded.runs.len(), 1);
+        assert!(loaded.runs[0].cleanup_complete);
+        assert!(is_terminal_evictable_run(&loaded.runs[0]));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

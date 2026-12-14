@@ -627,12 +627,14 @@ pub fn extra_env_allowed(name: &str) -> bool {
 }
 
 /// Pre-opened contained handles for [`run_turn_as_with_handles`]: stdout/stderr files opened
-/// without following links inside the contained run directory, plus an optional pinned working
-/// directory [`crate::contain::Root`] descriptor (`F17-3`, `F17-4`).
+/// without following links inside the contained run directory, an optional pinned working
+/// directory [`crate::contain::Root`] descriptor (`F17-3`, `F17-4`), and an optional final
+/// pre-spawn callback run immediately before `cmd.spawn()` (`F19-8`, `F19-15`).
 pub(crate) struct ContainedSpawnHandles<'a> {
     pub(crate) stdout: File,
     pub(crate) stderr: File,
     pub(crate) cwd_root: Option<&'a crate::contain::Root>,
+    pub(crate) before_spawn: Option<&'a dyn Fn() -> Result<(), String>>,
 }
 
 /// Run one subprocess turn (spawn, feed stdin, capture streams, wait with a timeout kill). The
@@ -654,8 +656,8 @@ pub(crate) fn run_turn_as_with_handles(
     role: super::ChildRole,
     handles: Option<ContainedSpawnHandles<'_>>,
 ) -> TurnResult {
-    let (stdout_file, stderr_file, cwd_root) = match handles {
-        Some(h) => (h.stdout, h.stderr, h.cwd_root),
+    let (stdout_file, stderr_file, cwd_root, before_spawn) = match handles {
+        Some(h) => (h.stdout, h.stderr, h.cwd_root, h.before_spawn),
         None => {
             let stdout_file = match File::create(req.events_path) {
                 Ok(f) => f,
@@ -669,7 +671,7 @@ pub(crate) fn run_turn_as_with_handles(
                     return TurnResult::not_started(format!("could not open the stderr file: {e}"))
                 }
             };
-            (stdout_file, stderr_file, None)
+            (stdout_file, stderr_file, None, None)
         }
     };
 
@@ -748,10 +750,16 @@ pub(crate) fn run_turn_as_with_handles(
         use chrono::SubsecRound;
         chrono::Utc::now().trunc_subsecs(3)
     };
+    if let Some(cb) = before_spawn {
+        if let Err(why) = cb() {
+            return TurnResult::not_started(why);
+        }
+    }
     let mut child: Child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => return TurnResult::not_started(format!("could not start {program}: {e}")),
     };
+    crate::contain::race_point("work-after-spawn-before-commit");
 
     // Register the running child (recovery record `launching` -> `running`) before it is
     // waited on. The pid is the launcher's; on Windows the real codex is a descendant of the

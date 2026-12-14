@@ -881,21 +881,69 @@ fn worker_child_env(
     }
 }
 
+struct TempPrivateRuntimeDir {
+    path: PathBuf,
+    _root: crate::contain::Root,
+}
+
+impl TempPrivateRuntimeDir {
+    fn create(prefix: &str) -> Result<Self, String> {
+        let dir_name = format!("{prefix}-{}", uuid::Uuid::new_v4().simple());
+        let parent = std::env::temp_dir();
+        let path = parent.join(&dir_name);
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
+        }
+        b.create(&path).map_err(|e| {
+            format!(
+                "could not create private runtime dir `{}` ({e})",
+                path.display()
+            )
+        })?;
+        let root = crate::contain::Root::open(&path).map_err(|e| {
+            let _ = std::fs::remove_dir_all(&path);
+            format!(
+                "unsafe private runtime dir `{}`: {}",
+                path.display(),
+                e.words()
+            )
+        })?;
+        Ok(Self { path, _root: root })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempPrivateRuntimeDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
 struct PreparedRuntime {
     launcher: String,
     argv: Vec<String>,
     extra_env: Vec<(String, String)>,
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
+    _mimo_dir: Option<TempPrivateRuntimeDir>,
+    _runtime_dirs: Vec<cap_std::fs::Dir>,
 }
 
 /// Prepare engine-specific per-turn runtime files (`extra_env` overrides applied AFTER host marker
-/// scrub, and optional command/argv wrapper e.g. `node zcode.cjs`), using contained directory
-/// handles under `rec_root` (`F17-3`).
+/// scrub, and optional command/argv wrapper e.g. `node zcode.cjs`), keeping open directory handles
+/// alive through child exit (`F17-3`, `F19-15`).
 #[allow(clippy::too_many_arguments)]
 fn prepare_engine_runtime(
     engine: WorkerEngine,
     entry: &RosterEntry,
     rec_root: &crate::contain::Root,
+    wt_root: Option<&crate::contain::Root>,
     model: &str,
     effort: Option<&str>,
     launcher: &str,
@@ -905,10 +953,34 @@ fn prepare_engine_runtime(
     let mut eff_argv = argv;
     let mut extra_env: Vec<(String, String)> = Vec::new();
     let mut zcode_guard = None;
+    let mut mimo_dir = None;
+    let mut runtime_dirs: Vec<cap_std::fs::Dir> = Vec::new();
     match engine {
         WorkerEngine::Vibe => {
-            crate::contain::open_child(rec_root.dir(), std::ffi::OsStr::new(".vibe-out"), true)
+            if let (true, Some(wt)) = (cfg!(unix), wt_root) {
+                let prompt_dir = crate::contain::open_child(
+                    wt.dir(),
+                    std::ffi::OsStr::new(isolate::PROMPT_STAGE_DIR),
+                    true,
+                )
+                .map_err(|e| format!("could not open prompt stage dir ({e})"))?;
+                let out_dir = crate::contain::open_child(
+                    &prompt_dir,
+                    std::ffi::OsStr::new(".vibe-out"),
+                    true,
+                )
                 .map_err(|e| format!("could not create .vibe-out ({e})"))?;
+                runtime_dirs.push(prompt_dir);
+                runtime_dirs.push(out_dir);
+            } else {
+                let out_dir = crate::contain::open_child(
+                    rec_root.dir(),
+                    std::ffi::OsStr::new(".vibe-out"),
+                    true,
+                )
+                .map_err(|e| format!("could not create .vibe-out ({e})"))?;
+                runtime_dirs.push(out_dir);
+            }
             for (k, v) in [
                 ("VIBE_ENABLE_MCP", "false"),
                 ("VIBE_ENABLE_CONNECTORS", "false"),
@@ -949,18 +1021,37 @@ fn prepare_engine_runtime(
                 .ok()
                 .is_some_and(|v| !v.trim().is_empty());
             let yaml = engines::render_mcode_worker_yaml(has_key);
-            write_contained_file(rec_root, ".mcode-worker.yaml", yaml.as_bytes())?;
+            if let (true, Some(wt)) = (cfg!(unix), wt_root) {
+                let prompt_dir = crate::contain::open_child(
+                    wt.dir(),
+                    std::ffi::OsStr::new(isolate::PROMPT_STAGE_DIR),
+                    true,
+                )
+                .map_err(|e| format!("could not open prompt stage dir ({e})"))?;
+                let leaf = std::ffi::OsStr::new(".mcode-worker.yaml");
+                let tmp_name =
+                    format!(".mcode-worker.yaml.c3tmp-{}", uuid::Uuid::new_v4().simple());
+                crate::contain::publish(&crate::contain::Publish {
+                    dir: &prompt_dir,
+                    leaf,
+                    tmp: std::ffi::OsStr::new(&tmp_name),
+                    bytes: yaml.as_bytes(),
+                    permissions: None,
+                    check: &|_| Ok(()),
+                    race: "work-mcode-yaml",
+                })
+                .map_err(|f| {
+                    f.with_cleanup("could not write .c3-work-prompt/.mcode-worker.yaml".into())
+                        .to_string()
+                })?;
+                runtime_dirs.push(prompt_dir);
+            } else {
+                write_contained_file(rec_root, ".mcode-worker.yaml", yaml.as_bytes())?;
+            }
         }
         WorkerEngine::Mimo => {
-            let home_dir = crate::contain::open_child(
-                rec_root.dir(),
-                std::ffi::OsStr::new(".mimo-home"),
-                true,
-            )
-            .map_err(|e| format!("could not create .mimo-home ({e})"))?;
-            drop(home_dir);
-            let home = rec_root.path().join(".mimo-home");
-            extra_env.extend(crate::engines::mimo::mimo_base_env(&home));
+            let priv_home = TempPrivateRuntimeDir::create("c3-mimo-home")?;
+            extra_env.extend(crate::engines::mimo::mimo_base_env(priv_home.path()));
             for (k, v) in crate::engines::mimo::MIMO_ISOLATION_ENV {
                 extra_env.push((k.into(), v.into()));
             }
@@ -973,6 +1064,7 @@ fn prepare_engine_runtime(
                 "MIMOCODE_PERMISSION".into(),
                 engines::MIMO_WORKER_PERMISSION.into(),
             ));
+            mimo_dir = Some(priv_home);
         }
         WorkerEngine::Claude
         | WorkerEngine::Codex
@@ -986,6 +1078,8 @@ fn prepare_engine_runtime(
         argv: eff_argv,
         extra_env,
         _zcode_guard: zcode_guard,
+        _mimo_dir: mimo_dir,
+        _runtime_dirs: runtime_dirs,
     })
 }
 
@@ -1001,13 +1095,20 @@ fn resolve_worker_launcher(engine: WorkerEngine) -> Result<String, String> {
     }
 }
 
-/// Mark the task's `running` record `refused` (a guard failed after the record was
-/// written; the record stays as the evidence).
-fn refuse_record(rec_dir: &Path, why: &str) -> i32 {
-    if let Ok(Some(mut rec)) = read_record(rec_dir) {
-        rec.status = "refused".into();
-        rec.ended = Some(iso_now());
-        let _ = write_record(rec_dir, &rec);
+/// Mark the task's `running` record `refused` ONLY through an authenticated `rec_root` handle (`F19-7`).
+/// When containment could not open `rec_root`, refuse without touching ambient filesystem paths.
+fn refuse_record_in(
+    rec_root: Option<&crate::contain::Root>,
+    task: &str,
+    id: &str,
+    why: &str,
+) -> i32 {
+    if let Some(root) = rec_root {
+        if let Ok(Some(mut rec)) = record::read_record_for_root(root, task, id) {
+            rec.status = "refused".into();
+            rec.ended = Some(iso_now());
+            let _ = record::write_record_in(root.dir(), root.path(), &rec);
+        }
     }
     refuse(why)
 }
@@ -1036,47 +1137,66 @@ fn append_board_context(pre: &mut Prepared, task: &str) -> Result<(), String> {
 pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: bool) -> i32 {
     let run_start = std::time::Instant::now();
     let mut o = o.clone();
+    let task_slug = o.task.trim().to_string();
     let mut pre = match prepare(&mut o, false) {
         Ok(p) => p,
-        Err(why) => return refuse_record(rec_dir, &why),
+        Err(why) => {
+            let rr = isolate::open_contained_work_root_if_exists(
+                &prepare_paths(&o).map(|(r, _, _)| r).unwrap_or_default(),
+                &prepare_paths(&o).map(|(_, c, _)| c).unwrap_or_default(),
+                &task_slug,
+            )
+            .ok()
+            .flatten()
+            .and_then(|wr| wr.open_child_root(Path::new(id), false).ok());
+            return refuse_record_in(rr.as_ref(), &task_slug, id, &why);
+        }
     };
-    if let Err(why) = append_board_context(&mut pre, o.task.trim()) {
-        return refuse_record(rec_dir, &why);
-    }
-
     let work_root_handle =
-        match isolate::open_contained_work_root(&pre.repo_root, &pre.collab_root, o.task.trim()) {
+        match isolate::open_contained_work_root(&pre.repo_root, &pre.collab_root, &task_slug) {
             Ok(r) => r,
-            Err(why) => return refuse_record(rec_dir, &why),
+            Err(why) => return refuse_record_in(None, &task_slug, id, &why),
         };
     let rec_root_handle = match work_root_handle.open_child_root(Path::new(id), false) {
         Ok(r) => r,
         Err(e) => {
-            return refuse_record(
-                rec_dir,
+            return refuse_record_in(
+                None,
+                &task_slug,
+                id,
                 &format!("unsafe work record directory `{id}`: {}", e.why),
             );
         }
     };
+    let mut initial_rec = match record::read_record_for_root(&rec_root_handle, &task_slug, id) {
+        Ok(Some(r)) => r,
+        Ok(None) => {
+            return refuse_record_in(
+                None,
+                &task_slug,
+                id,
+                &format!("missing authenticated run.json in `{id}`"),
+            );
+        }
+        Err(why) => return refuse_record_in(None, &task_slug, id, &why),
+    };
+    if let Err(why) = append_board_context(&mut pre, &task_slug) {
+        return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
+    }
 
     // brief.md: the prompt as sent (non-isolated muse reads this copy directly).
     let brief_md = rec_dir.join("brief.md");
     if let Err(why) = write_contained_file(&rec_root_handle, "brief.md", pre.prompt.as_bytes()) {
-        return refuse_record(rec_dir, &why);
+        return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
     }
 
     let (child_env, scrubbed) = match worker_child_env(pre.engine, &pre.entry) {
         Ok(x) => x,
-        Err(why) => return refuse_record(rec_dir, &why),
+        Err(why) => return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why),
     };
 
-    let task_slug = o.task.trim().to_string();
     let generation = uuid::Uuid::new_v4().simple().to_string();
-    let rec_started = read_record(rec_dir)
-        .ok()
-        .flatten()
-        .map(|r| r.started)
-        .unwrap_or_else(iso_now);
+    let rec_started = initial_rec.started.clone();
     let max_resumes = eff_max_resumes(&o);
     let (
         work_dir,
@@ -1101,7 +1221,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             false,
         ) {
             Ok(i) => i,
-            Err(why) => return refuse_record(rec_dir, &why),
+            Err(why) => return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why),
         };
         let wt_root_handle = match crate::contain::Root::open(&iso.path) {
             Ok(r) => r,
@@ -1109,8 +1229,10 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 crate::setup::branches::clear_worker_keep(&iso.path);
                 let _ =
                     crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &iso.path);
-                return refuse_record(
-                    rec_dir,
+                return refuse_record_in(
+                    Some(&rec_root_handle),
+                    &task_slug,
+                    id,
                     &format!(
                         "unsafe isolated worktree `{}`: {}",
                         iso.path.display(),
@@ -1119,14 +1241,14 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 );
             }
         };
-        let staged = match isolate::stage_prompt_file(&iso.path, "brief.md", &pre.prompt) {
+        let staged = match isolate::stage_prompt_file_in(&wt_root_handle, "brief.md", &pre.prompt) {
             Ok(p) => p,
             Err(why) => {
                 drop(wt_root_handle);
                 crate::setup::branches::clear_worker_keep(&iso.path);
                 let _ =
                     crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &iso.path);
-                return refuse_record(rec_dir, &why);
+                return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
             }
         };
         let snap = match isolate::capture_live_snapshot(&pre.repo_root, &pre.collab_root) {
@@ -1136,7 +1258,12 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 crate::setup::branches::clear_worker_keep(&iso.path);
                 let _ =
                     crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &iso.path);
-                return refuse_record(rec_dir, &format!("live tamper pre-snapshot failed: {why}"));
+                return refuse_record_in(
+                    Some(&rec_root_handle),
+                    &task_slug,
+                    id,
+                    &format!("live tamper pre-snapshot failed: {why}"),
+                );
             }
         };
         (
@@ -1175,7 +1302,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 ..Default::default()
             },
         ) {
-            return refuse_record(rec_dir, &why);
+            return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
         }
         (
             pre.repo_root.clone(),
@@ -1189,16 +1316,30 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     };
 
     let work_dir_s = work_dir.to_string_lossy().to_string();
+    let argv_work_dir_s = if cfg!(unix) && wt_root.is_some() {
+        ".".to_string()
+    } else {
+        work_dir_s.clone()
+    };
     let effort = (!o.effort.trim().is_empty()).then(|| o.effort.trim().to_string());
     let mut session_id = match pre.engine {
         WorkerEngine::Claude | WorkerEngine::Muse => uuid::Uuid::new_v4().to_string(),
         _ => String::new(),
     };
-    let vibe_out_s = rec_dir.join(".vibe-out").to_string_lossy().to_string();
-    let mcode_cfg_s = rec_dir
-        .join(".mcode-worker.yaml")
-        .to_string_lossy()
-        .to_string();
+    let (vibe_out_s, mcode_cfg_s) = if cfg!(unix) && wt_root.is_some() {
+        (
+            format!("{}/.vibe-out", isolate::PROMPT_STAGE_DIR),
+            format!("{}/.mcode-worker.yaml", isolate::PROMPT_STAGE_DIR),
+        )
+    } else {
+        (
+            rec_dir.join(".vibe-out").to_string_lossy().to_string(),
+            rec_dir
+                .join(".mcode-worker.yaml")
+                .to_string_lossy()
+                .to_string(),
+        )
+    };
     let prompt_file_s = prompt_file_for_muse.to_string_lossy().to_string();
     let raw_argv = match pre.engine {
         WorkerEngine::Claude => claude::work_args(&ClaudeWorkArgs {
@@ -1210,12 +1351,12 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             resume: false,
         }),
         WorkerEngine::Codex => {
-            engines::codex_work_args(&pre.model, effort.as_deref(), &work_dir_s, None)
+            engines::codex_work_args(&pre.model, effort.as_deref(), &argv_work_dir_s, None)
         }
         WorkerEngine::Muse => engines::muse_work_args(
             &pre.model,
             effort.as_deref(),
-            &work_dir_s,
+            &argv_work_dir_s,
             &prompt_file_s,
             &session_id,
         ),
@@ -1227,11 +1368,11 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             o.max_turns,
             None,
         ),
-        WorkerEngine::Zcode => engines::zcode_work_args(&work_dir_s, &prompt_file_s, None),
+        WorkerEngine::Zcode => engines::zcode_work_args(&argv_work_dir_s, &prompt_file_s, None),
         WorkerEngine::Mcode => engines::mcode_work_args(
             &pre.model,
             effort.as_deref(),
-            &work_dir_s,
+            &argv_work_dir_s,
             &mcode_cfg_s,
             None,
         ),
@@ -1250,6 +1391,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         pre.engine,
         &pre.entry,
         &rec_root_handle,
+        wt_root.as_ref(),
         &pre.model,
         effort.as_deref(),
         &pre.launcher,
@@ -1263,7 +1405,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 let _ =
                     crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
             }
-            return refuse_record(rec_dir, &why);
+            return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
         }
     };
     let before = if o.isolate {
@@ -1277,7 +1419,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         record::baseline_hashes(&pre.repo_root, &before)
     };
     let baseline_red = if !o.check.trim().is_empty() {
-        !run_check_cmd(&o.check, &work_dir).0
+        !run_check_cmd(&o.check, &work_dir, wt_root.as_ref()).0
     } else {
         false
     };
@@ -1305,57 +1447,50 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             crate::setup::branches::clear_worker_keep(&work_dir);
             let _ = crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
         }
-        return refuse_record(rec_dir, &why);
+        return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
     }
 
-    let mut fallback_rec = record::read_record_in(rec_root_handle.dir(), rec_root_handle.path())
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    if let Ok(Some(mut rec)) = record::read_record_in(rec_root_handle.dir(), rec_root_handle.path())
+    initial_rec.argv = clean_raw_argv;
+    initial_rec.child_env_scrubbed = scrubbed;
+    initial_rec.timeout_sec = o.timeout_sec;
+    initial_rec.session_id = session_id.clone();
+    initial_rec.baseline = before.clone();
+    initial_rec.baseline_hashes = before_hashes.clone();
+    initial_rec.role = pre.role.clone();
+    initial_rec.of = pre.of.clone();
+    initial_rec.scope = pre.scope.clone();
+    initial_rec.isolated = o.isolate;
+    initial_rec.generation = generation.clone();
+    initial_rec.worktree_path = if o.isolate {
+        work_dir_s.clone()
+    } else {
+        String::new()
+    };
+    initial_rec.base_head = base_head.clone();
+    initial_rec.apply_state = if o.isolate {
+        "pending".into()
+    } else {
+        String::new()
+    };
+    initial_rec.overlay_hashes = overlay_hashes.clone();
+    initial_rec.overlay_fingerprints = overlay_fps.clone();
+    initial_rec.check_cmd = o.check.clone();
+    initial_rec.max_self_fix = o.max_self_fix;
+    initial_rec.baseline_red = baseline_red;
+    initial_rec.task_kind = o.task_kind.clone();
+    let fallback_rec = initial_rec.clone();
+    if let Err(e) =
+        record::write_record_in(rec_root_handle.dir(), rec_root_handle.path(), &initial_rec)
     {
-        rec.argv = clean_raw_argv;
-        rec.child_env_scrubbed = scrubbed;
-        rec.timeout_sec = o.timeout_sec;
-        rec.session_id = session_id.clone();
-        rec.baseline = before.clone();
-        rec.baseline_hashes = before_hashes.clone();
-        rec.role = pre.role.clone();
-        rec.of = pre.of.clone();
-        rec.scope = pre.scope.clone();
-        rec.isolated = o.isolate;
-        rec.generation = generation.clone();
-        rec.worktree_path = if o.isolate {
-            work_dir_s.clone()
-        } else {
-            String::new()
-        };
-        rec.base_head = base_head.clone();
-        rec.apply_state = if o.isolate {
-            "pending".into()
-        } else {
-            String::new()
-        };
-        rec.overlay_hashes = overlay_hashes.clone();
-        rec.overlay_fingerprints = overlay_fps.clone();
-        rec.check_cmd = o.check.clone();
-        rec.max_self_fix = o.max_self_fix;
-        rec.baseline_red = baseline_red;
-        rec.task_kind = o.task_kind.clone();
-        fallback_rec = rec.clone();
-        if let Err(e) = record::write_record_in(rec_root_handle.dir(), rec_root_handle.path(), &rec)
-        {
-            if o.isolate {
-                drop(wt_root);
-                crate::setup::branches::clear_worker_keep(&work_dir);
-                let _ =
-                    crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
-            }
-            return refuse(&format!(
-                "the work run could not report to {} ({e}); nothing was started.",
-                rec_dir.join("run.json").display()
-            ));
+        if o.isolate {
+            drop(wt_root);
+            crate::setup::branches::clear_worker_keep(&work_dir);
+            let _ = crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
         }
+        return refuse(&format!(
+            "the work run could not report to {} ({e}); nothing was started.",
+            rec_dir.join("run.json").display()
+        ));
     }
 
     println!(
@@ -1368,7 +1503,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     let events_name = std::ffi::OsStr::new("events.jsonl");
     let stderr_name = std::ffi::OsStr::new(".stderr");
     let stdout_file =
-        match crate::contain::create_file_nofollow_in(rec_root_handle.dir(), events_name) {
+        match crate::contain::create_new_file_nofollow_in(rec_root_handle.dir(), events_name) {
             Ok(f) => f.into_std(),
             Err(e) => {
                 return finalize_attempt_error(
@@ -1391,7 +1526,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             }
         };
     let stderr_file =
-        match crate::contain::create_file_nofollow_in(rec_root_handle.dir(), stderr_name) {
+        match crate::contain::create_new_file_nofollow_in(rec_root_handle.dir(), stderr_name) {
             Ok(f) => f.into_std(),
             Err(e) => {
                 return finalize_attempt_error(
@@ -1443,6 +1578,22 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         extra_env: &rt.extra_env,
         budget: None,
     };
+    let before_spawn_init = || -> Result<(), String> {
+        let cur_wr =
+            isolate::open_contained_work_root(&pre.repo_root, &pre.collab_root, &task_slug)?;
+        if cur_wr.id() != work_root_handle.id() {
+            return Err(format!(
+                "work directory `{task_slug}` changed identity before spawn"
+            ));
+        }
+        let cur_rr = cur_wr
+            .open_child_root(Path::new(id), false)
+            .map_err(|e| format!("work run `{id}` became unsafe before spawn: {}", e.why))?;
+        if cur_rr.id() != rec_root_handle.id() {
+            return Err(format!("work run `{id}` changed identity before spawn"));
+        }
+        Ok(())
+    };
     let result = crate::engines::subprocess::run_turn_as_with_handles(
         &spawn,
         ChildRole::Worker,
@@ -1450,6 +1601,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             stdout: stdout_file,
             stderr: stderr_file,
             cwd_root: wt_root.as_ref(),
+            before_spawn: Some(&before_spawn_init),
         }),
     );
     drop(rt);
@@ -1487,7 +1639,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         &rec_root_handle,
         &pre.repo_root,
         &pre.collab_root,
-        o.isolate.then_some(work_dir.as_path()),
+        wt_root.as_ref(),
         &before,
         &before_hashes,
         &overlay_fps,
@@ -2082,24 +2234,39 @@ fn rollback_failed_claim_and_record(
     collab_root: &Path,
     work_root: &crate::contain::Root,
     rec_root: &crate::contain::Root,
-    prev_rec: &RunRecord,
+    rollback_rec: &RunRecord,
     generation: &str,
     owner_pid: i64,
     owner_start: &str,
+    was_launching: bool,
 ) -> Result<(), String> {
     let repo_lock = isolate::repo_mutation_lock(repo_root)?;
     let _adm_lock = record::admission_lock_in(work_root)?;
+    if was_launching {
+        isolate::downgrade_trusted_launching_to_claiming_locked(
+            repo_root,
+            &repo_lock,
+            collab_root,
+            &rollback_rec.task,
+            &rollback_rec.id,
+            generation,
+            owner_pid,
+            owner_start,
+        )?;
+    }
+    // Restore public resumable record FIRST while ledger still holds `pending_claim`, so an
+    // interruption between writes remains cleanly recoverable (`F19-11`).
+    record::write_record_in(rec_root.dir(), rec_root.path(), rollback_rec)?;
     isolate::rollback_trusted_resume_claim_locked(
         repo_root,
         &repo_lock,
         collab_root,
-        &prev_rec.task,
-        &prev_rec.id,
+        &rollback_rec.task,
+        &rollback_rec.id,
         generation,
         owner_pid,
         owner_start,
-    )?;
-    record::write_record_in(rec_root.dir(), rec_root.path(), prev_rec)
+    )
 }
 
 struct ClaimedTurn {
@@ -2142,10 +2309,27 @@ fn claim_resume(
     let _adm_lock = record::admission_lock_in(&fresh_work)?;
     let mut rec = record::read_record_for_root(&fresh_rec, &renv.task, &renv.run_id)?
         .ok_or_else(|| "the work record vanished before it could be claimed".to_string())?;
-    let prev_rec = rec.clone();
     let trusted =
         isolate::load_trusted_run(&renv.repo_root, &renv.collab_root, &renv.task, &renv.run_id)?;
     verify_rec_matches_trusted_resume(&rec, &trusted, &renv.task, &renv.run_id)?;
+    let dead_claiming_recovery = is_reader_dead_claiming(&rec, &trusted);
+    let mut rollback_rec = rec.clone();
+    if dead_claiming_recovery {
+        if let Some(pc) = trusted.pending_claim.as_ref() {
+            rollback_rec.status = pc.prev_outcome.clone();
+            rollback_rec.attempt = pc.prev_attempt;
+            rollback_rec.death = None;
+            rollback_rec.pid = None;
+            rollback_rec.pid_start.clear();
+            rollback_rec.ended = Some(iso_now());
+            rollback_rec.error.clear();
+            if let Some(q) = rollback_rec.quota.as_mut() {
+                q.resumes = pc.prev_resumes;
+                q.exhausted = false;
+            }
+        }
+    }
+    let prev_rec = rollback_rec;
     if let Some(expected_wt) = renv.wt_root.as_ref() {
         let cur_wt = isolate::validate_worker_worktree_dir_for_run(
             &renv.repo_root,
@@ -2264,30 +2448,44 @@ fn finalize_attempt_error(
     exit_code: Option<i32>,
     err: &str,
 ) -> i32 {
-    let (mut rec, reread_note) = match record::read_record_in(rec_root.dir(), rec_root.path()) {
-        Ok(Some(existing)) => {
-            if existing.task != task
-                || existing.id != id
-                || (!generation.is_empty()
-                    && !existing.generation.is_empty()
-                    && existing.generation != generation)
-            {
-                eprintln!(
-                    "{TOOL}: refusing to overwrite conflicting work record in {} ({}/{})",
-                    rec_root.path().display(),
-                    existing.task,
-                    existing.id
-                );
-                return 1;
+    let (mut rec, reread_note, conflicting_public) =
+        match record::read_record_in(rec_root.dir(), rec_root.path()) {
+            Ok(Some(existing)) => {
+                if existing.task != task
+                    || existing.id != id
+                    || (!generation.is_empty()
+                        && !existing.generation.is_empty()
+                        && existing.generation != generation)
+                {
+                    eprintln!(
+                        "{TOOL}: preserving conflicting public work record in {} ({}/{})",
+                        rec_root.path().display(),
+                        existing.task,
+                        existing.id
+                    );
+                    (
+                        fallback_rec.clone(),
+                        Some(format!(
+                            "conflicting public run.json ({}/{}) preserved",
+                            existing.task, existing.id
+                        )),
+                        true,
+                    )
+                } else {
+                    (existing, None, false)
+                }
             }
-            (existing, None)
-        }
-        Ok(None) => (fallback_rec.clone(), None),
-        Err(read_err) => (
-            fallback_rec.clone(),
-            Some(format!("existing run.json unreadable ({read_err})")),
-        ),
-    };
+            Ok(None) => (
+                fallback_rec.clone(),
+                Some("existing run.json missing during error finalization".to_string()),
+                false,
+            ),
+            Err(read_err) => (
+                fallback_rec.clone(),
+                Some(format!("existing run.json unreadable ({read_err})")),
+                false,
+            ),
+        };
     if rec.task.is_empty() {
         rec.task = task.to_string();
     }
@@ -2356,19 +2554,21 @@ fn finalize_attempt_error(
         rec.error = format!("{}; coordinator ledger update failed: {le}", rec.error);
         eprintln!("{TOOL}: coordinator ledger update failed on artifact_error: {le}");
     }
-    match record::admission_lock_in(work_root) {
-        Ok(_adm_lock) => {
-            if let Err(we) = record::write_record_in(rec_root.dir(), rec_root.path(), &rec) {
-                rec.error = format!("{}; public record update failed: {we}", rec.error);
-                eprintln!("{TOOL}: public run.json write failed on artifact_error: {we}");
+    if !conflicting_public {
+        match record::admission_lock_in(work_root) {
+            Ok(_adm_lock) => {
+                if let Err(we) = record::write_record_in(rec_root.dir(), rec_root.path(), &rec) {
+                    rec.error = format!("{}; public record update failed: {we}", rec.error);
+                    eprintln!("{TOOL}: public run.json write failed on artifact_error: {we}");
+                }
             }
-        }
-        Err(ae) => {
-            rec.error = format!(
-                "{}; admission lock failed on artifact_error: {ae}",
-                rec.error
-            );
-            eprintln!("{TOOL}: admission lock failed on artifact_error: {ae}");
+            Err(ae) => {
+                rec.error = format!(
+                    "{}; admission lock failed on artifact_error: {ae}",
+                    rec.error
+                );
+                eprintln!("{TOOL}: admission lock failed on artifact_error: {ae}");
+            }
         }
     }
     print_run_line(&rec);
@@ -2498,7 +2698,7 @@ fn refresh_artifacts_for_run(
     rec_root: &crate::contain::Root,
     repo_root: &Path,
     collab_root: &Path,
-    isolated_wt: Option<&Path>,
+    isolated_wt_root: Option<&crate::contain::Root>,
     before: &[String],
     before_hashes: &std::collections::BTreeMap<String, String>,
     before_fps: &std::collections::BTreeMap<String, String>,
@@ -2510,9 +2710,14 @@ fn refresh_artifacts_for_run(
     let sum = engines::summarize(engine, &events_text);
     write_contained_file(rec_root, "report.md", sanitize(&sum.report).as_bytes())?;
 
-    let diff_root = isolated_wt.unwrap_or(repo_root);
-    let after = status_short(diff_root);
-    let stat = diff_stat(diff_root);
+    let (after, stat) = if let Some(wt_root) = isolated_wt_root {
+        (
+            isolate::status_short_in(wt_root),
+            isolate::diff_stat_in(wt_root),
+        )
+    } else {
+        (status_short(repo_root), diff_stat(repo_root))
+    };
     write_contained_file(
         rec_root,
         "diff.txt",
@@ -2558,12 +2763,10 @@ fn refresh_artifacts_for_run(
         })
         .unwrap_or_default();
 
-    let (changed_files, end_hashes, end_fps) = if let Some(wt_path) = isolated_wt {
-        let wt_root = crate::contain::Root::open(wt_path)
-            .map_err(|e| format!("worktree {} {}", wt_path.display(), e.words()))?;
+    let (changed_files, end_hashes, end_fps) = if let Some(wt_root) = isolated_wt_root {
         isolate::compute_isolated_changed(
-            &wt_root,
-            wt_path,
+            wt_root,
+            wt_root.path(),
             expected_base_head,
             before_hashes,
             before_fps,
@@ -2584,6 +2787,25 @@ fn refresh_artifacts_for_run(
     rec.worker_end_hashes = end_hashes;
     rec.worker_end_fingerprints = end_fps;
 
+    if let Some(wt_root) = isolated_wt_root {
+        match crate::contain::Root::open(wt_root.path()) {
+            Ok(cur) if cur.id() == wt_root.id() => {}
+            Ok(_) => {
+                return Err(format!(
+                    "worker worktree `{}` changed identity before patch/scope refresh",
+                    wt_root.path().display()
+                ));
+            }
+            Err(e) => {
+                return Err(format!(
+                    "worker worktree `{}` {} before patch/scope refresh",
+                    wt_root.path().display(),
+                    e.words()
+                ));
+            }
+        }
+    }
+    let diff_root = isolated_wt_root.map(|r| r.path()).unwrap_or(repo_root);
     let changed: Vec<String> = rec
         .files_changed
         .iter()
@@ -2904,6 +3126,8 @@ struct ResumeEnv {
     cap_override: Option<i64>,
     window_sec: i64,
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
+    _mimo_dir: Option<TempPrivateRuntimeDir>,
+    _runtime_dirs: Vec<cap_std::fs::Dir>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2996,6 +3220,12 @@ fn resume_env_with_prompt(
             rec.id
         ));
     }
+    if trusted.outcome == "launching" {
+        return Err(format!(
+            "work run {} died in 'launching' state (uncertain child launch; attempt {} already charged); inspect/wait or --discard instead of resuming",
+            rec.id, trusted.attempt
+        ));
+    }
     let (eff_outcome, expected_resumes) = if trusted.outcome == "claiming" {
         if let Some(pc) = trusted.pending_claim.as_ref() {
             if record::is_owner_alive(pc.owner_pid, &pc.owner_start) {
@@ -3071,8 +3301,16 @@ fn resume_env_with_prompt(
         engine.prompt_delivery(),
         c3_core::engine::PromptDelivery::PromptFile
     );
-    let resume_prompt_file = if effective_isolated {
-        isolate::stage_prompt_file(&work_cwd, ".resume-prompt.md", prompt_text)?
+    let resume_prompt_file = if let Some(wt) = wt_root.as_ref() {
+        if needs_prompt_file {
+            isolate::stage_prompt_file_in(wt, ".resume-prompt.md", prompt_text)?
+        } else if cfg!(unix) {
+            PathBuf::from(isolate::PROMPT_STAGE_DIR).join(".resume-prompt.md")
+        } else {
+            wt.path()
+                .join(isolate::PROMPT_STAGE_DIR)
+                .join(".resume-prompt.md")
+        }
     } else {
         let prompt_name = std::ffi::OsStr::new(".resume-prompt.md");
         let p = rec_root.path().join(prompt_name);
@@ -3116,7 +3354,7 @@ fn resume_env_with_prompt(
             },
         ),
     };
-    let raw_argv = engines::resume_args(
+    let mut raw_argv = engines::resume_args(
         engine,
         &trusted.launch_argv,
         &session_id,
@@ -3126,6 +3364,24 @@ fn resume_env_with_prompt(
         "the record has no session to resume (no emitted session/thread id in prior attempt)"
             .to_string()
     })?;
+    if cfg!(unix) && wt_root.is_some() {
+        let mut i = 0;
+        while i < raw_argv.len() {
+            if matches!(raw_argv[i].as_str(), "-C" | "--cwd" | "--workspace")
+                && i + 1 < raw_argv.len()
+            {
+                raw_argv[i + 1] = ".".to_string();
+                i += 2;
+                continue;
+            }
+            if raw_argv[i].starts_with("--cwd=") {
+                raw_argv[i] = "--cwd=.".to_string();
+            } else if raw_argv[i].starts_with("--workspace=") {
+                raw_argv[i] = "--workspace=.".to_string();
+            }
+            i += 1;
+        }
+    }
     let eff_effort = if !trusted.effort.trim().is_empty() {
         Some(trusted.effort.trim())
     } else {
@@ -3135,6 +3391,7 @@ fn resume_env_with_prompt(
         engine,
         &entry,
         rec_root,
+        wt_root.as_ref(),
         &trusted.model,
         eff_effort,
         &launcher,
@@ -3181,6 +3438,8 @@ fn resume_env_with_prompt(
         cap_override,
         window_sec,
         _zcode_guard: rt._zcode_guard,
+        _mimo_dir: rt._mimo_dir,
+        _runtime_dirs: rt._runtime_dirs,
     })
 }
 
@@ -3193,50 +3452,101 @@ fn resume_env(
     resume_env_with_prompt(o, rec, rec_root, RESUME_PROMPT, mode)
 }
 
-/// Append the resume separator line and this attempt's stream to `events.jsonl` via contained
-/// non-following handle (`F17-3`), keeping the whole record in order.
+/// Exclusively open a fresh per-attempt output/stderr file inside `dir`, safely removing any
+/// unlinked (`nlink == 1`) regular leftover at `name` first, and refusing any hard link (`F19-6`).
+fn prepare_fresh_attempt_file_in(
+    dir: &cap_std::fs::Dir,
+    name: &std::ffi::OsStr,
+) -> Result<std::fs::File, String> {
+    match crate::contain::entry(dir, name) {
+        Ok(None) => {}
+        Ok(Some(crate::contain::Kind::File)) => {
+            let existing = crate::contain::open_file_in(dir, name).map_err(|e| {
+                format!(
+                    "could not inspect existing `{}` ({e})",
+                    name.to_string_lossy()
+                )
+            })?;
+            let nlink = crate::contain::file_nlink(&existing).map_err(|e| {
+                format!(
+                    "could not inspect link count of `{}` ({e})",
+                    name.to_string_lossy()
+                )
+            })?;
+            drop(existing);
+            if nlink != 1 {
+                return Err(format!(
+                    "refusing existing `{}` with link count {nlink} != 1",
+                    name.to_string_lossy()
+                ));
+            }
+            crate::contain::remove_file_in(dir, name).map_err(|e| {
+                format!(
+                    "could not clear leftover `{}` ({e})",
+                    name.to_string_lossy()
+                )
+            })?;
+        }
+        Ok(Some(_)) => {
+            return Err(format!(
+                "refusing unsafe non-file `{}`",
+                name.to_string_lossy()
+            ));
+        }
+        Err(e) => {
+            return Err(format!("cannot inspect `{}` ({e})", name.to_string_lossy()));
+        }
+    }
+    crate::contain::create_new_file_nofollow_in(dir, name)
+        .map(cap_std::fs::File::into_std)
+        .map_err(|e| format!("could not create `{}` ({e})", name.to_string_lossy()))
+}
+
+/// Append the resume separator line and this attempt's stream to `events.jsonl` by verifying
+/// `nlink == 1` on any existing file and atomically replacing via contained publish (never mutating
+/// a hard-linked inode in place, `F17-3`, `F19-6`).
 fn append_resume(
     rec_root: &crate::contain::Root,
     n: i64,
     attempt_events: &str,
 ) -> Result<(), String> {
-    use std::io::Write;
+    use std::io::Read;
     let events_name = std::ffi::OsStr::new("events.jsonl");
-    let needs_nl = match crate::contain::read_file_in(rec_root.dir(), events_name) {
-        Ok(b) => !b.is_empty() && b.last() != Some(&b'\n'),
-        Err(crate::contain::Step::Missing) => false,
+    let mut combined: Vec<u8> = match crate::contain::open_file_in(rec_root.dir(), events_name) {
+        Ok(mut f) => {
+            let nlink = crate::contain::file_nlink(&f)
+                .map_err(|e| format!("could not inspect events.jsonl link count ({e})"))?;
+            if nlink != 1 {
+                return Err(format!(
+                    "refusing hard-linked events.jsonl (nlink={nlink}) on resume append"
+                ));
+            }
+            let mut b = Vec::new();
+            f.read_to_end(&mut b)
+                .map_err(|e| format!("could not read events.jsonl to append the resume ({e})"))?;
+            b
+        }
+        Err(crate::contain::Step::Missing) => Vec::new(),
         Err(e) => {
             return Err(format!(
-                "could not read events.jsonl to append the resume ({e})"
+                "could not open events.jsonl to append the resume ({e})"
             ));
         }
     };
-    // (0.2.4, F89-3) Every open/write/flush error is propagated — the caller keeps the attempt
-    // files and makes the run `artifact_error` rather than deleting them and reporting `done`.
-    let mut f = crate::contain::append_file_nofollow_in(rec_root.dir(), events_name)
-        .map_err(|e| format!("could not open events.jsonl to append the resume ({e})"))?;
-    let mut write = |bytes: &[u8]| -> Result<(), String> {
-        f.write_all(bytes)
-            .map_err(|e| format!("could not append to events.jsonl ({e})"))
-    };
-    if needs_nl {
-        write(b"\n")?;
+    if !combined.is_empty() && !combined.ends_with(b"\n") {
+        combined.push(b'\n');
     }
     let sep = format!(
         "{{\"type\":\"c3\",\"subtype\":\"resume\",\"n\":{n},\"at\":\"{}\"}}\n",
         Utc::now().to_rfc3339()
     );
-    write(sep.as_bytes())?;
+    combined.extend_from_slice(sep.as_bytes());
     let trimmed = attempt_events.trim_end_matches(['\n', '\r']);
     if !trimmed.is_empty() {
-        write(trimmed.as_bytes())?;
-        write(b"\n")?;
+        combined.extend_from_slice(trimmed.as_bytes());
+        combined.push(b'\n');
     }
-    f.flush()
-        .map_err(|e| format!("could not flush events.jsonl ({e})"))?;
-    f.sync_all()
-        .map_err(|e| format!("could not sync events.jsonl ({e})"))?;
-    Ok(())
+    write_contained_file(rec_root, "events.jsonl", &combined)
 }
 
 /// Resume the child once: relaunch with `--resume`, append the attempt to `events.jsonl`,
@@ -3273,10 +3583,8 @@ fn resume_once(
     let tmp_stderr_os = std::ffi::OsString::from(&tmp_stderr_name);
     let tmp_events = rec_dir.join(&tmp_events_name);
     let tmp_stderr = rec_dir.join(&tmp_stderr_name);
-    let _ = crate::contain::remove_file_in(rec_root.dir(), &tmp_events_os);
-    let _ = crate::contain::remove_file_in(rec_root.dir(), &tmp_stderr_os);
 
-    let rollback_unspawned = |cause: &str| {
+    let rollback_unspawned = |cause: &str, was_launching: bool| {
         if let Err(re) = rollback_failed_claim_and_record(
             &renv.repo_root,
             &renv.collab_root,
@@ -3286,6 +3594,7 @@ fn resume_once(
             &renv.generation,
             owner_pid,
             &owner_start,
+            was_launching,
         ) {
             return format!("{cause}; claim rollback failed ({re})");
         }
@@ -3297,7 +3606,7 @@ fn resume_once(
             Ok(s) => Some(s),
             Err(why) => {
                 let msg = format!("live tamper pre-snapshot failed on resume: {why}");
-                return Err(rollback_unspawned(&msg));
+                return Err(rollback_unspawned(&msg, false));
             }
         }
     } else {
@@ -3313,7 +3622,7 @@ fn resume_once(
                     renv.work_cwd.display(),
                     e.words()
                 );
-                return Err(rollback_unspawned(&msg));
+                return Err(rollback_unspawned(&msg, false));
             }
         };
         if launch_wt.id() != expected_wt.id() {
@@ -3321,29 +3630,65 @@ fn resume_once(
                 "retained worktree `{}` changed identity immediately before launch; refusing resume",
                 renv.work_cwd.display()
             );
-            return Err(rollback_unspawned(&msg));
+            return Err(rollback_unspawned(&msg, false));
         }
     }
-    let stdout_file = match crate::contain::create_file_nofollow_in(rec_root.dir(), &tmp_events_os)
-    {
-        Ok(f) => f.into_std(),
+    let stdout_file = match prepare_fresh_attempt_file_in(rec_root.dir(), &tmp_events_os) {
+        Ok(f) => f,
         Err(e) => {
             let msg = format!("could not open contained resume events file ({e})");
-            return Err(rollback_unspawned(&msg));
+            return Err(rollback_unspawned(&msg, false));
         }
     };
-    let stderr_file = match crate::contain::create_file_nofollow_in(rec_root.dir(), &tmp_stderr_os)
-    {
-        Ok(f) => f.into_std(),
+    let stderr_file = match prepare_fresh_attempt_file_in(rec_root.dir(), &tmp_stderr_os) {
+        Ok(f) => f,
         Err(e) => {
             let msg = format!("could not open contained resume stderr file ({e})");
-            return Err(rollback_unspawned(&msg));
+            return Err(rollback_unspawned(&msg, false));
         }
     };
 
+    let entered_launching = std::sync::atomic::AtomicBool::new(false);
+    let before_spawn_cb = || -> Result<(), String> {
+        let cur_wr =
+            isolate::open_contained_work_root(&renv.repo_root, &renv.collab_root, &renv.task)?;
+        if cur_wr.id() != work_root.id() {
+            return Err(format!(
+                "work directory `{}` changed identity before launch",
+                renv.task
+            ));
+        }
+        let cur_rr = cur_wr
+            .open_child_root(Path::new(&renv.run_id), false)
+            .map_err(|e| {
+                format!(
+                    "work run `{}` became unsafe before launch: {}",
+                    renv.run_id, e.why
+                )
+            })?;
+        if cur_rr.id() != rec_root.id() {
+            return Err(format!(
+                "work run `{}` changed identity before launch",
+                renv.run_id
+            ));
+        }
+        let repo_lock = isolate::repo_mutation_lock(&renv.repo_root)?;
+        isolate::mark_trusted_resume_launching_locked(
+            &renv.repo_root,
+            &repo_lock,
+            &renv.collab_root,
+            &rec.task,
+            &rec.id,
+            &renv.generation,
+            owner_pid,
+            &owner_start,
+        )?;
+        entered_launching.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    };
     let committed = std::sync::atomic::AtomicBool::new(false);
     let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    let on_running_cb = |_child_pid: u32, _child_start: String| {
+    let on_running_cb = |child_pid: u32, child_start: String| {
         let res = (|| -> Result<(), String> {
             let repo_lock = isolate::repo_mutation_lock(&renv.repo_root)?;
             isolate::commit_trusted_resume_claim_locked(
@@ -3355,6 +3700,8 @@ fn resume_once(
                 &renv.generation,
                 owner_pid,
                 &owner_start,
+                child_pid as i64,
+                &child_start,
             )
         })();
         match res {
@@ -3395,6 +3742,7 @@ fn resume_once(
             stdout: stdout_file,
             stderr: stderr_file,
             cwd_root: renv.wt_root.as_ref(),
+            before_spawn: Some(&before_spawn_cb),
         }),
     );
     if !result.started {
@@ -3404,7 +3752,10 @@ fn resume_once(
             renv.engine.as_str(),
             result.error.unwrap_or_else(|| "no reason given".into())
         );
-        return Err(rollback_unspawned(&msg));
+        return Err(rollback_unspawned(
+            &msg,
+            entered_launching.load(std::sync::atomic::Ordering::SeqCst),
+        ));
     }
     if !committed.load(std::sync::atomic::Ordering::SeqCst) {
         let ce = commit_err
@@ -3502,7 +3853,7 @@ fn resume_once(
         rec_root,
         &renv.repo_root,
         &renv.collab_root,
-        renv.isolated.then_some(renv.work_cwd.as_path()),
+        renv.wt_root.as_ref(),
         &before,
         &before_hashes,
         &before_fps,
@@ -3930,7 +4281,21 @@ fn run_alarm(
                 trusted_resumes,
                 max_resumes,
             ) {
-                AlarmAction::Sleep(d) => std::thread::sleep(d),
+                AlarmAction::Sleep(d) => {
+                    let deadline = std::time::Instant::now() + d;
+                    loop {
+                        let now = std::time::Instant::now();
+                        if now >= deadline {
+                            break;
+                        }
+                        let step = (deadline - now).min(Duration::from_millis(250));
+                        std::thread::sleep(step);
+                        match crate::contain::entry(rec_root.dir(), kick_name) {
+                            Ok(None) => {}
+                            Ok(Some(_)) | Err(_) => break,
+                        }
+                    }
+                }
                 AlarmAction::Resume => {
                     if kick_exists {
                         if let Err(e) = crate::contain::remove_file_in(rec_root.dir(), kick_name) {
@@ -4020,6 +4385,15 @@ fn resume_or_kick(o: &Options) -> i32 {
             Ok(x) => x,
             Err(why) => {
                 if !o.id.trim().is_empty() {
+                    if let Ok((wr, rr, r)) = pick_run(&repo_root, &collab_root, task, &o.id, &[]) {
+                        if isolate::find_trusted_run(&repo_root, &collab_root, task, &r.id)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|t| t.outcome == "launching")
+                        {
+                            return do_resume_foreground(o, &wr, &rr, &r);
+                        }
+                    }
                     return refuse(&why);
                 }
                 let Some(wr) =
@@ -4038,7 +4412,9 @@ fn resume_or_kick(o: &Options) -> i32 {
                         isolate::find_trusted_run(&repo_root, &collab_root, task, &r.id)
                             .ok()
                             .flatten()
-                            .is_some_and(|t| is_reader_dead_claiming(r, &t))
+                            .is_some_and(|t| {
+                                is_reader_dead_claiming(r, &t) || t.outcome == "launching"
+                            })
                     })
                     .collect();
                 match dead_claims.len() {
@@ -4109,15 +4485,23 @@ fn do_resume_foreground(
     rec_root: &crate::contain::Root,
     rec: &RunRecord,
 ) -> i32 {
-    let trusted_claiming_recovery = isolate::find_trusted_run(
+    let trusted = isolate::find_trusted_run(
         &prepare_paths(o).map(|(r, _, _)| r).unwrap_or_default(),
         &prepare_paths(o).map(|(_, c, _)| c).unwrap_or_default(),
         o.task.trim(),
         &rec.id,
     )
     .ok()
-    .flatten()
-    .is_some_and(|t| is_reader_dead_claiming(rec, &t));
+    .flatten();
+    if let Some(t) = trusted.as_ref().filter(|t| t.outcome == "launching") {
+        return refuse(&format!(
+            "work run {} died in 'launching' state (uncertain child launch; attempt {} already charged); inspect/wait or --discard instead of resuming",
+            rec.id, t.attempt
+        ));
+    }
+    let trusted_claiming_recovery = trusted
+        .as_ref()
+        .is_some_and(|t| is_reader_dead_claiming(rec, t));
     if rec.status != "quota" && rec.status != "timeout" && !trusted_claiming_recovery {
         return refuse(&format!(
             "work run {} is in state {}, not quota or timeout; nothing to resume.",
@@ -4588,7 +4972,11 @@ fn pick_run_matching(
     }
 }
 
-fn run_check_cmd(cmd: &str, cwd: &Path) -> (bool, Option<i32>, u64, String) {
+fn run_check_cmd(
+    cmd: &str,
+    cwd: &Path,
+    cwd_root: Option<&crate::contain::Root>,
+) -> (bool, Option<i32>, u64, String) {
     const CHECK_ENV_ALLOW: &[&str] = &[
         "PATH",
         "SYSTEMROOT",
@@ -4631,9 +5019,56 @@ fn run_check_cmd(cmd: &str, cwd: &Path) -> (bool, Option<i32>, u64, String) {
         p.args(["-c", cmd]);
         p
     };
-    c.current_dir(cwd)
-        .env_clear()
-        .stdin(std::process::Stdio::null());
+    if let Some(root) = cwd_root {
+        crate::contain::race_point("work-check-pre-spawn");
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::{AsRawFd, BorrowedFd};
+            use std::os::unix::process::CommandExt;
+            let cwd_fd = root.dir().as_raw_fd();
+            // SAFETY: `root` outlives `c.output()`, and `fchdir` is async-signal-safe (`F19-14`).
+            unsafe {
+                c.pre_exec(move || {
+                    let fd = BorrowedFd::borrow_raw(cwd_fd);
+                    rustix::process::fchdir(fd)
+                        .map_err(|e| std::io::Error::from_raw_os_error(e.raw_os_error()))
+                });
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            match crate::contain::Root::open(cwd) {
+                Ok(cur) if cur.id() == root.id() => {}
+                Ok(_) => {
+                    return (
+                        false,
+                        None,
+                        t0.elapsed().as_millis() as u64,
+                        format!(
+                            "worktree `{}` changed identity before --check execution",
+                            cwd.display()
+                        ),
+                    );
+                }
+                Err(e) => {
+                    return (
+                        false,
+                        None,
+                        t0.elapsed().as_millis() as u64,
+                        format!(
+                            "worktree `{}` became unsafe ({}) before --check execution",
+                            cwd.display(),
+                            e.words()
+                        ),
+                    );
+                }
+            }
+            c.current_dir(cwd);
+        }
+    } else {
+        c.current_dir(cwd);
+    }
+    c.env_clear().stdin(std::process::Stdio::null());
     let test_pass = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_CHILD_ENV_PASS")
         .map(|v| c3_core::claude::valid_pass_prefix(&v))
         .unwrap_or_default();
@@ -4777,7 +5212,7 @@ fn run_check_and_self_fix(
     let rec_dir = ctx.rec_root.path();
     let log_rel = "check.log".to_string();
     let (mut passed, mut exit_code, mut duration_ms, mut output) =
-        run_check_cmd(ctx.check_cmd, ctx.work_dir);
+        run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
     write_contained_file(ctx.rec_root, &log_rel, output.as_bytes())?;
 
     let max_fix = ctx.max_self_fix.min(3);
@@ -4885,11 +5320,9 @@ fn run_check_and_self_fix(
                 let tmp_stderr_os = std::ffi::OsString::from(&tmp_stderr_name);
                 let tmp_events = rec_dir.join(&tmp_events_name);
                 let tmp_stderr = rec_dir.join(&tmp_stderr_name);
-                let _ = crate::contain::remove_file_in(ctx.rec_root.dir(), &tmp_events_os);
-                let _ = crate::contain::remove_file_in(ctx.rec_root.dir(), &tmp_stderr_os);
 
-                let rollback_sf = || {
-                    let _ = rollback_failed_claim_and_record(
+                let rollback_sf = |was_launching: bool| -> Result<(), String> {
+                    rollback_failed_claim_and_record(
                         ctx.repo_root,
                         ctx.collab_root,
                         ctx.work_root,
@@ -4898,40 +5331,78 @@ fn run_check_and_self_fix(
                         ctx.generation,
                         owner_pid,
                         &owner_start,
-                    );
+                        was_launching,
+                    )
                 };
 
-                let stdout_file = match crate::contain::create_file_nofollow_in(
-                    ctx.rec_root.dir(),
-                    &tmp_events_os,
-                ) {
-                    Ok(f) => f.into_std(),
-                    Err(e) => {
-                        rollback_sf();
-                        rec.attempt = prev_rec.attempt;
-                        passed = false;
-                        stop_reason = format!("self_fix_open_error: {e}");
-                        break;
-                    }
-                };
-                let stderr_file = match crate::contain::create_file_nofollow_in(
-                    ctx.rec_root.dir(),
-                    &tmp_stderr_os,
-                ) {
-                    Ok(f) => f.into_std(),
-                    Err(e) => {
-                        rollback_sf();
-                        cleanup_temp_files_in(ctx.rec_root, &[tmp_events_os]);
-                        rec.attempt = prev_rec.attempt;
-                        passed = false;
-                        stop_reason = format!("self_fix_open_error: {e}");
-                        break;
-                    }
-                };
+                let stdout_file =
+                    match prepare_fresh_attempt_file_in(ctx.rec_root.dir(), &tmp_events_os) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            rollback_sf(false)?;
+                            rec.attempt = prev_rec.attempt;
+                            passed = false;
+                            stop_reason = format!("self_fix_open_error: {e}");
+                            break;
+                        }
+                    };
+                let stderr_file =
+                    match prepare_fresh_attempt_file_in(ctx.rec_root.dir(), &tmp_stderr_os) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            rollback_sf(false)?;
+                            cleanup_temp_files_in(ctx.rec_root, &[tmp_events_os]);
+                            rec.attempt = prev_rec.attempt;
+                            passed = false;
+                            stop_reason = format!("self_fix_open_error: {e}");
+                            break;
+                        }
+                    };
 
+                let entered_launching = std::sync::atomic::AtomicBool::new(false);
+                let before_spawn_cb = || -> Result<(), String> {
+                    let cur_wr = isolate::open_contained_work_root(
+                        ctx.repo_root,
+                        ctx.collab_root,
+                        &claimed_rec.task,
+                    )?;
+                    if cur_wr.id() != ctx.work_root.id() {
+                        return Err(format!(
+                            "work directory `{}` changed identity before self-fix launch",
+                            claimed_rec.task
+                        ));
+                    }
+                    let cur_rr = cur_wr
+                        .open_child_root(Path::new(&claimed_rec.id), false)
+                        .map_err(|e| {
+                            format!(
+                                "work run `{}` became unsafe before self-fix launch: {}",
+                                claimed_rec.id, e.why
+                            )
+                        })?;
+                    if cur_rr.id() != ctx.rec_root.id() {
+                        return Err(format!(
+                            "work run `{}` changed identity before self-fix launch",
+                            claimed_rec.id
+                        ));
+                    }
+                    let repo_lock = isolate::repo_mutation_lock(ctx.repo_root)?;
+                    isolate::mark_trusted_resume_launching_locked(
+                        ctx.repo_root,
+                        &repo_lock,
+                        ctx.collab_root,
+                        &claimed_rec.task,
+                        &claimed_rec.id,
+                        ctx.generation,
+                        owner_pid,
+                        &owner_start,
+                    )?;
+                    entered_launching.store(true, std::sync::atomic::Ordering::SeqCst);
+                    Ok(())
+                };
                 let committed = std::sync::atomic::AtomicBool::new(false);
                 let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-                let on_running_cb = |_child_pid: u32, _child_start: String| {
+                let on_running_cb = |child_pid: u32, child_start: String| {
                     let res = (|| -> Result<(), String> {
                         let repo_lock = isolate::repo_mutation_lock(ctx.repo_root)?;
                         isolate::commit_trusted_resume_claim_locked(
@@ -4943,6 +5414,8 @@ fn run_check_and_self_fix(
                             ctx.generation,
                             owner_pid,
                             &owner_start,
+                            child_pid as i64,
+                            &child_start,
                         )
                     })();
                     match res {
@@ -4982,13 +5455,14 @@ fn run_check_and_self_fix(
                         stdout: stdout_file,
                         stderr: stderr_file,
                         cwd_root,
+                        before_spawn: Some(&before_spawn_cb),
                     }),
                 );
                 let started_copy = renv.started.clone();
-                drop(renv);
                 if !sf_res.started {
                     cleanup_temp_files_in(ctx.rec_root, &[tmp_events_os, tmp_stderr_os]);
-                    rollback_sf();
+                    rollback_sf(entered_launching.load(std::sync::atomic::Ordering::SeqCst))?;
+                    drop(renv);
                     rec.attempt = prev_rec.attempt;
                     passed = false;
                     stop_reason = format!(
@@ -4998,6 +5472,7 @@ fn run_check_and_self_fix(
                     break;
                 }
                 if !committed.load(std::sync::atomic::Ordering::SeqCst) {
+                    drop(renv);
                     let ce = commit_err
                         .lock()
                         .ok()
@@ -5030,13 +5505,14 @@ fn run_check_and_self_fix(
                     ctx.rec_root,
                     ctx.repo_root,
                     ctx.collab_root,
-                    ctx.isolated.then_some(ctx.work_dir),
+                    cwd_root,
                     ctx.before,
                     ctx.before_hashes,
                     ctx.before_fps,
                     ctx.scope,
                     trusted_arg,
                 )?;
+                drop(renv);
 
                 rec.turns = updated.turns;
                 rec.tool_calls = updated.tool_calls;
@@ -5108,7 +5584,7 @@ fn run_check_and_self_fix(
                     break;
                 }
 
-                let (p, ec, ms, out) = run_check_cmd(ctx.check_cmd, ctx.work_dir);
+                let (p, ec, ms, out) = run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
                 passed = p;
                 exit_code = ec;
                 duration_ms = duration_ms.saturating_add(ms);
@@ -5174,7 +5650,7 @@ fn run_check_and_self_fix(
             ctx.rec_root,
             ctx.repo_root,
             ctx.collab_root,
-            Some(ctx.work_dir),
+            ctx.wt_root,
             ctx.before,
             ctx.before_hashes,
             ctx.before_fps,

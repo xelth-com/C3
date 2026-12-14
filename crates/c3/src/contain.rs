@@ -261,51 +261,50 @@ fn open_checked(dir: &Dir, name: &OsStr) -> Result<File, Step> {
     }
 }
 
-/// Open existing or create new regular file `name` inside `dir` (truncating if it exists)
-/// WITHOUT following symlinks/reparse points, returning a standard `std::fs::File` handle.
-pub(crate) fn create_file_nofollow_in(dir: &Dir, name: &OsStr) -> Result<File, Step> {
-    match entry(dir, name) {
-        Ok(None | Some(Kind::File)) => {}
-        Ok(Some(Kind::Link { symlink, .. })) => return Err(Step::Link { symlink }),
-        Ok(Some(_)) => return Err(Step::NotFile),
-        Err(e) => return Err(Step::Io(e)),
+/// Return the hard-link count of open file handle `f` (`F19-6`).
+pub(crate) fn file_nlink(f: &File) -> io::Result<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsFd;
+        let st = rustix::fs::fstat(f.as_fd())
+            .map_err(|e| io::Error::from_raw_os_error(e.raw_os_error()))?;
+        Ok(st.st_nlink as u64)
     }
-    let mut opts = OpenOptions::new();
-    opts.write(true)
-        .create(true)
-        .truncate(true)
-        .follow(FollowSymlinks::No);
-    let f = dir
-        .open_with(name, &opts)
-        .map_err(|e| classify(dir, name, e, false))?;
-    let m = f.metadata().map_err(Step::Io)?;
-    match kind_of(&m) {
-        Kind::File => Ok(f),
-        Kind::Link { symlink, .. } => Err(Step::Link { symlink }),
-        _ => Err(Step::NotFile),
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        };
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: `f` is a valid open file handle and `info` is properly aligned/writable.
+        let ok = unsafe { GetFileInformationByHandle(f.as_raw_handle(), &raw mut info) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info.nNumberOfLinks as u64)
     }
 }
 
-/// Open existing or create new regular file `name` inside `dir` in append mode WITHOUT following
-/// symlinks/reparse points.
-pub(crate) fn append_file_nofollow_in(dir: &Dir, name: &OsStr) -> Result<File, Step> {
-    match entry(dir, name) {
-        Ok(None | Some(Kind::File)) => {}
-        Ok(Some(Kind::Link { symlink, .. })) => return Err(Step::Link { symlink }),
-        Ok(Some(_)) => return Err(Step::NotFile),
-        Err(e) => return Err(Step::Io(e)),
-    }
+/// Exclusively create a new regular file `name` inside `dir` WITHOUT following symlinks/reparse
+/// points (`O_CREAT | O_EXCL`), never opening or truncating an existing file or hard link (`F19-6`).
+pub(crate) fn create_new_file_nofollow_in(dir: &Dir, name: &OsStr) -> Result<File, Step> {
     let mut opts = OpenOptions::new();
-    opts.write(true)
-        .create(true)
-        .append(true)
-        .follow(FollowSymlinks::No);
+    opts.write(true).create_new(true).follow(FollowSymlinks::No);
     let f = dir
         .open_with(name, &opts)
         .map_err(|e| classify(dir, name, e, false))?;
     let m = f.metadata().map_err(Step::Io)?;
     match kind_of(&m) {
-        Kind::File => Ok(f),
+        Kind::File => {
+            if file_nlink(&f).map_err(Step::Io)? != 1 {
+                return Err(Step::Io(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "refusing newly created file whose link count != 1",
+                )));
+            }
+            Ok(f)
+        }
         Kind::Link { symlink, .. } => Err(Step::Link { symlink }),
         _ => Err(Step::NotFile),
     }
@@ -402,6 +401,11 @@ fn identity(m: &Metadata) -> FileId {
         cap_fs_ext::MetadataExt::dev(m),
         cap_fs_ext::MetadataExt::ino(m),
     )
+}
+
+/// Return the `(dev, ino)` identity of an open `cap_std::fs::Dir` handle (`F19-4`).
+pub(crate) fn dir_id(dir: &Dir) -> io::Result<FileId> {
+    dir.dir_metadata().map(|m| identity(&m))
 }
 
 /// A directory opened ONCE and verified on its handle; everything below it is reached through
@@ -1344,8 +1348,12 @@ pub(crate) fn rename_noreplace_in(
 }
 
 /// Remove regular file `leaf` of `dir` ONLY if its non-followed open handle still has
-/// `expected_id`, `expected_bytes`, and `expected_mode` (`F14-9`). Returns `Ok(false)` when a
-/// competing entry was substituted (leaving it untouched), or `Ok(true)` once deleted.
+/// `expected_id`, `expected_bytes`, and `expected_mode` (`F14-9`, `F17-6`, `F19-2`, `F19-3`).
+/// When `detach_slot` is `Some`, Unix uses that tracked slot name in `dir` instead of a random UUID
+/// so interrupted detachment remains recoverable/reconcilable by durable transaction state. Returns
+/// `Ok(false)` when a competing entry or concurrent mutation is detected (leaving it untouched), or
+/// `Ok(true)` once verified-deleted.
+#[cfg(test)]
 pub(crate) fn remove_file_if_verified_in(
     dir: &Dir,
     leaf: &OsStr,
@@ -1353,8 +1361,28 @@ pub(crate) fn remove_file_if_verified_in(
     expected_bytes: &[u8],
     expected_mode: Option<u32>,
 ) -> io::Result<bool> {
+    remove_file_if_verified_with_slot_in(
+        dir,
+        leaf,
+        expected_id,
+        expected_bytes,
+        expected_mode,
+        None,
+    )
+}
+
+pub(crate) fn remove_file_if_verified_with_slot_in(
+    dir: &Dir,
+    leaf: &OsStr,
+    expected_id: FileId,
+    expected_bytes: &[u8],
+    expected_mode: Option<u32>,
+    detach_slot: Option<&OsStr>,
+) -> io::Result<bool> {
     #[cfg(windows)]
     use std::io::Read;
+    #[cfg(not(windows))]
+    let _ = expected_mode;
     match entry(dir, leaf)? {
         Some(Kind::File) => {}
         _ => return Ok(false),
@@ -1362,6 +1390,7 @@ pub(crate) fn remove_file_if_verified_in(
     race_point("contain-before-verify-unlink");
     #[cfg(windows)]
     {
+        let _ = detach_slot;
         use cap_std::fs::OpenOptionsExt;
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Storage::FileSystem::{
@@ -1422,47 +1451,225 @@ pub(crate) fn remove_file_if_verified_in(
     }
     #[cfg(not(windows))]
     {
-        let _ = expected_mode;
-        // Detach `leaf` atomically to a per-call random secret slot BEFORE verifying and unlinking
-        // (`F17-6`). That way:
-        // - any competing swap before `rename_noreplace_in` is detected on the private slot and
-        //   atomically restored without losing the competing entry;
-        // - any competing entry created at `leaf` after `rename_noreplace_in` is never unlinked.
-        let secret = format!(".c3-vdel-{}", uuid::Uuid::new_v4().simple());
-        let secret_os = OsStr::new(&secret);
-        match rename_noreplace_in(dir, leaf, dir, secret_os) {
+        use std::io::{Read, Seek, SeekFrom, Write};
+        let fallback_slot = match detach_slot {
+            Some(_) => None,
+            None => Some(OsString::from(format!(
+                ".c3-vdel-{}",
+                uuid::Uuid::new_v4().simple()
+            ))),
+        };
+        let slot_os: &OsStr = match (detach_slot, fallback_slot.as_deref()) {
+            (Some(s), _) => s,
+            (None, Some(s)) => s,
+            (None, None) => unreachable!(),
+        };
+        match rename_noreplace_in(dir, leaf, dir, slot_os) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(e),
         }
-        let restore = || -> io::Result<()> {
-            match rename_noreplace_in(dir, secret_os, dir, leaf) {
+        race_point("contain-after-detach-before-verify");
+        let restore_detached = |f_opt: Option<File>| -> io::Result<()> {
+            drop(f_opt);
+            match rename_noreplace_in(dir, slot_os, dir, leaf) {
                 Ok(()) => Ok(()),
                 Err(_) => dir
-                    .hard_link(secret_os, dir, leaf)
-                    .and_then(|()| dir.remove_file(secret_os)),
+                    .hard_link(slot_os, dir, leaf)
+                    .and_then(|()| dir.remove_file(slot_os)),
             }
         };
-        let verified = match open_read_and_id_in(dir, secret_os) {
-            Ok((buf, mode, id)) => {
-                let mode_ok = expected_mode
-                    .is_none_or(|em| mode.is_none_or(|am| (am & 0o7777) == (em & 0o7777)));
-                id == expected_id && buf == expected_bytes && mode_ok
-            }
+        let mut f = match open_file_in(dir, slot_os) {
+            Ok(f) => f,
             Err(Step::Missing) => return Ok(false),
-            Err(Step::Link { .. } | Step::NotFile) => false,
+            Err(Step::Link { .. } | Step::NotFile) => return Ok(false),
             Err(Step::Io(e)) => {
-                let _ = restore();
+                let _ = restore_detached(None);
                 return Err(e);
             }
-            Err(_) => false,
+            Err(_) => {
+                restore_detached(None)?;
+                return Ok(false);
+            }
         };
-        if !verified {
-            restore()?;
+        let check_open_handle = |fh: &mut File| -> io::Result<bool> {
+            use cap_std::fs::MetadataExt;
+            let meta = fh.metadata()?;
+            let id = identity(&meta);
+            let nlink = file_nlink(fh)?;
+            let mode_ok = expected_mode.is_none_or(|em| (meta.mode() & 0o7777) == (em & 0o7777));
+            if kind_of(&meta) != Kind::File || id != expected_id || nlink != 1 || !mode_ok {
+                return Ok(false);
+            }
+            fh.seek(SeekFrom::Start(0))?;
+            let mut buf = Vec::new();
+            fh.read_to_end(&mut buf)?;
+            Ok(buf == expected_bytes)
+        };
+        if !check_open_handle(&mut f)? {
+            restore_detached(Some(f))?;
             return Ok(false);
         }
-        dir.remove_file(secret_os)?;
+        // Hold `f` open across the verification-to-unlink boundary (`F19-3`).
+        race_point("contain-after-verify-before-unlink");
+
+        // 1) Re-open `slot_os` without following links to ensure the directory entry still refers
+        // to the verified inode (not swapped for a competing file at `slot_os`).
+        match open_file_in(dir, slot_os) {
+            Ok(f2) => {
+                let m2 = f2.metadata()?;
+                if identity(&m2) != expected_id {
+                    // Competing replacement occupies `slot_os`; leave it intact.
+                    return Ok(false);
+                }
+            }
+            Err(Step::Missing) => return Ok(false),
+            Err(
+                Step::Link { .. } | Step::NotFile | Step::NotDir | Step::BadPath | Step::Create(_),
+            ) => {
+                return Ok(false);
+            }
+            Err(Step::Io(e)) => return Err(e),
+        }
+        // 2) Re-verify the still-open descriptor `f` in case an existing writable fd mutated it.
+        if !check_open_handle(&mut f)? {
+            restore_detached(Some(f))?;
+            return Ok(false);
+        }
+        dir.remove_file(slot_os)?;
+        // 3) Final check on the unlinked open inode: if an existing writable fd mutated it right
+        // across `unlink`, restore the competing bytes at `leaf` before releasing `f`.
+        let mut post_buf = Vec::new();
+        f.seek(SeekFrom::Start(0))?;
+        f.read_to_end(&mut post_buf)?;
+        if post_buf != expected_bytes {
+            let mut rf = match create_new_file_nofollow_in(dir, leaf) {
+                Ok(rf) => rf,
+                Err(_) => return Ok(false),
+            };
+            let _ = rf.write_all(&post_buf);
+            let _ = rf.sync_all();
+            return Ok(false);
+        }
+        drop(f);
         Ok(true)
+    }
+}
+
+/// Remove a stage duplicate link `leaf` inside `dir` ONLY after its link has already been restored
+/// elsewhere (`nlink >= 2` and matching `expected_id`). Unlike [`remove_file_if_verified_with_slot_in`],
+/// this explicitly refuses `nlink < 2` so the sole copy of any file is never unlinked.
+pub(crate) fn remove_duplicate_link_if_id_matches_in(
+    dir: &Dir,
+    leaf: &OsStr,
+    expected_id: FileId,
+    detach_slot: Option<&OsStr>,
+) -> io::Result<bool> {
+    match entry(dir, leaf)? {
+        Some(Kind::File) => {}
+        _ => return Ok(false),
+    }
+    #[cfg(windows)]
+    {
+        let _ = detach_slot;
+        let f = match open_file_in(dir, leaf) {
+            Ok(f) => f,
+            Err(Step::Missing) => return Ok(false),
+            Err(Step::Link { .. } | Step::NotFile) => return Ok(false),
+            Err(Step::Io(e)) => return Err(e),
+            Err(_) => return Ok(false),
+        };
+        let meta = f.metadata()?;
+        let nlink = file_nlink(&f)?;
+        if kind_of(&meta) != Kind::File || identity(&meta) != expected_id || nlink < 2 {
+            return Ok(false);
+        }
+        drop(f);
+        remove_file_in(dir, leaf)?;
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(slot_os) = detach_slot {
+            match rename_noreplace_in(dir, leaf, dir, slot_os) {
+                Ok(()) => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::AlreadyExists
+                    ) =>
+                {
+                    return Ok(false);
+                }
+                Err(e) => return Err(e),
+            }
+            race_point("contain-after-detach-before-verify");
+            let restore_slot = |f_opt: Option<File>| -> io::Result<()> {
+                drop(f_opt);
+                let _ = rename_noreplace_in(dir, slot_os, dir, leaf);
+                Ok(())
+            };
+            let f = match open_file_in(dir, slot_os) {
+                Ok(f) => f,
+                Err(Step::Missing) => return Ok(false),
+                Err(Step::Link { .. } | Step::NotFile) => {
+                    restore_slot(None)?;
+                    return Ok(false);
+                }
+                Err(Step::Io(e)) => {
+                    restore_slot(None)?;
+                    return Err(e);
+                }
+                Err(_) => {
+                    restore_slot(None)?;
+                    return Ok(false);
+                }
+            };
+            let meta = f.metadata()?;
+            let nlink = file_nlink(&f)?;
+            if kind_of(&meta) != Kind::File || identity(&meta) != expected_id || nlink < 2 {
+                restore_slot(Some(f))?;
+                return Ok(false);
+            }
+            race_point("contain-after-verify-before-unlink");
+            match open_file_in(dir, slot_os) {
+                Ok(f2) => {
+                    let m2 = f2.metadata()?;
+                    let n2 = file_nlink(&f2)?;
+                    if kind_of(&m2) != Kind::File || identity(&m2) != expected_id || n2 < 2 {
+                        return Ok(false);
+                    }
+                }
+                Err(Step::Missing) => return Ok(false),
+                Err(
+                    Step::Link { .. }
+                    | Step::NotFile
+                    | Step::NotDir
+                    | Step::BadPath
+                    | Step::Create(_),
+                ) => return Ok(false),
+                Err(Step::Io(e)) => return Err(e),
+            }
+            drop(f);
+            dir.remove_file(slot_os)?;
+            Ok(true)
+        } else {
+            let f = match open_file_in(dir, leaf) {
+                Ok(f) => f,
+                Err(Step::Missing) => return Ok(false),
+                Err(Step::Link { .. } | Step::NotFile) => return Ok(false),
+                Err(Step::Io(e)) => return Err(e),
+                Err(_) => return Ok(false),
+            };
+            let meta = f.metadata()?;
+            let nlink = file_nlink(&f)?;
+            if kind_of(&meta) != Kind::File || identity(&meta) != expected_id || nlink < 2 {
+                return Ok(false);
+            }
+            drop(f);
+            dir.remove_file(leaf)?;
+            Ok(true)
+        }
     }
 }
 
@@ -1817,6 +2024,12 @@ pub(crate) fn race_point(point: &str) {
         }
         if let Some(file) = dir.strip_prefix("write:") {
             let _ = std::fs::write(file, target);
+        } else if let Some(file) = dir.strip_prefix("write_append:") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(file) {
+                let _ = f.write_all(target.as_bytes());
+                let _ = f.sync_all();
+            }
         } else if let Some(file) = dir.strip_prefix("replace:") {
             let p = Path::new(file);
             if let Some(parent) = p.parent() {
@@ -1825,37 +2038,75 @@ pub(crate) fn race_point(point: &str) {
                     let _ = std::fs::rename(&repl, p);
                 }
             }
+        } else if let Some(dir_path) = dir.strip_prefix("swap_strict:") {
+            swap_for_link(Path::new(dir_path), Path::new(target), true);
+        } else if let Some(dir_path) = dir.strip_prefix("swap_dir:") {
+            let p = Path::new(dir_path);
+            let name = p.file_name().expect("swap_dir filename");
+            let mut aside = name.to_os_string();
+            aside.push(".c3-race-orig");
+            std::fs::rename(p, p.with_file_name(aside)).expect("swap_dir rename orig");
+            std::fs::rename(Path::new(target), p).expect("swap_dir rename replacement");
         } else {
-            swap_for_link(Path::new(dir), Path::new(target));
+            swap_for_link(Path::new(dir), Path::new(target), false);
         }
     }
 }
 
 /// Rename `dir` aside (`<name>.c3-race-orig`) and make a link to `target` in its place: a junction
-/// on Windows (no privilege needed), a symlink elsewhere. Nothing happens when the rename is refused
-/// (on Windows: C3 holds the directory's handle).
-fn swap_for_link(dir: &Path, target: &Path) {
+/// on Windows (no privilege needed), a symlink elsewhere. When `strict` is false, a refused rename
+/// returns quietly (Windows holds the directory handle). When `strict` is true, any failure panics
+/// so a test cannot pass silently on a failed substitution setup (`F19-16`).
+fn swap_for_link(dir: &Path, target: &Path, strict: bool) {
     let Some(name) = dir.file_name() else {
+        if strict {
+            panic!("swap_strict missing filename for {}", dir.display());
+        }
         return;
     };
     let mut aside_name = name.to_os_string();
     aside_name.push(".c3-race-orig");
     let aside = dir.with_file_name(aside_name);
-    if std::fs::rename(dir, &aside).is_err() {
+    if let Err(e) = std::fs::rename(dir, &aside) {
+        if strict {
+            panic!(
+                "swap_strict failed to rename {} -> {} ({e})",
+                dir.display(),
+                aside.display()
+            );
+        }
         return;
     }
     #[cfg(windows)]
     {
         let win = |p: &Path| p.to_string_lossy().replace('/', "\\");
-        let _ = std::process::Command::new("cmd")
+        let out = std::process::Command::new("cmd")
             .args(["/c", "mklink", "/J"])
             .arg(win(dir))
             .arg(win(target))
             .output();
+        if strict {
+            let ok = out.as_ref().is_ok_and(|o| o.status.success());
+            assert!(
+                ok,
+                "swap_strict failed mklink /J {} -> {}",
+                dir.display(),
+                target.display()
+            );
+        }
     }
     #[cfg(not(windows))]
     {
-        let _ = std::os::unix::fs::symlink(target, dir);
+        let r = std::os::unix::fs::symlink(target, dir);
+        if strict {
+            r.unwrap_or_else(|e| {
+                panic!(
+                    "swap_strict failed symlink {} -> {} ({e})",
+                    dir.display(),
+                    target.display()
+                )
+            });
+        }
     }
 }
 
@@ -2905,5 +3156,105 @@ pub(crate) mod tests {
         assert_eq!(left, vec![OsString::from("target.txt")]);
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn create_new_file_nofollow_in_refuses_existing_hardlink() {
+        let base = std::env::temp_dir().join(format!(
+            "c3-contain-hardlink-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let root = Root::open(&base).unwrap();
+        let sentinel = base.join("sentinel.txt");
+        let events = base.join("events.jsonl");
+        std::fs::write(&sentinel, b"DO-NOT-TOUCH\n").unwrap();
+        std::fs::hard_link(&sentinel, &events).unwrap();
+
+        let err = create_new_file_nofollow_in(root.dir(), OsStr::new("events.jsonl")).unwrap_err();
+        assert!(
+            matches!(err, Step::Io(_)),
+            "expected Io(AlreadyExists), got {err:?}"
+        );
+        assert_eq!(std::fs::read(&sentinel).unwrap(), b"DO-NOT-TOUCH\n");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn remove_file_if_verified_in_preserves_writable_fd_mutation_and_detached_slot_swap() {
+        use std::io::Write;
+        // 1) Mutate the still-open inode via a writable fd held across verify-to-unlink (`F19-3`).
+        let base1 = std::env::temp_dir().join(format!(
+            "c3-contain-fdmut-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base1).unwrap();
+        let root1 = Root::open(&base1).unwrap();
+        let fpath1 = base1.join("target.txt");
+        std::fs::write(&fpath1, b"orig").unwrap();
+        let (bytes1, mode1, id1) =
+            open_read_and_id_in(root1.dir(), OsStr::new("target.txt")).unwrap();
+        let slot_path = base1.join(".tracked-slot");
+        let hook1 = format!(
+            "contain-after-verify-before-unlink|write_append:{}|+mutated",
+            slot_path.display()
+        );
+        {
+            let _g = c3_core::test_hooks::set_thread_hook(RACE_HOOK, &hook1);
+            let res = remove_file_if_verified_with_slot_in(
+                root1.dir(),
+                OsStr::new("target.txt"),
+                id1,
+                &bytes1,
+                mode1,
+                Some(OsStr::new(".tracked-slot")),
+            )
+            .unwrap();
+            assert!(
+                !res,
+                "writable mutation between verify and unlink must return false"
+            );
+        }
+        assert_eq!(std::fs::read(&fpath1).unwrap(), b"orig+mutated");
+        assert!(!slot_path.exists());
+        let _ = std::fs::remove_dir_all(&base1);
+
+        // 2) Replace the detached slot entry between verify and unlink (`F19-3`).
+        let base2 = std::env::temp_dir().join(format!(
+            "c3-contain-slotswap-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base2).unwrap();
+        let root2 = Root::open(&base2).unwrap();
+        let fpath2 = base2.join("target.txt");
+        std::fs::write(&fpath2, b"orig2").unwrap();
+        let (bytes2, mode2, id2) =
+            open_read_and_id_in(root2.dir(), OsStr::new("target.txt")).unwrap();
+        let slot_path2 = base2.join(".tracked-slot2");
+        let hook2 = format!(
+            "contain-after-verify-before-unlink|replace:{}|swapped-slot",
+            slot_path2.display()
+        );
+        {
+            let _g = c3_core::test_hooks::set_thread_hook(RACE_HOOK, &hook2);
+            let res = remove_file_if_verified_with_slot_in(
+                root2.dir(),
+                OsStr::new("target.txt"),
+                id2,
+                &bytes2,
+                mode2,
+                Some(OsStr::new(".tracked-slot2")),
+            )
+            .unwrap();
+            assert!(!res, "detached slot swap before unlink must return false");
+        }
+        assert_eq!(std::fs::read(&slot_path2).unwrap(), b"swapped-slot");
+        let _ = std::fs::remove_dir_all(&base2);
+        let _ = std::io::stdout().flush();
     }
 }
