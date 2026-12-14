@@ -396,7 +396,7 @@ fn classify_root(path: &Path, e: io::Error) -> RootError {
 /// open handle.
 pub(crate) type FileId = (u64, u64);
 
-fn identity(m: &Metadata) -> FileId {
+pub(crate) fn identity(m: &Metadata) -> FileId {
     (
         cap_fs_ext::MetadataExt::dev(m),
         cap_fs_ext::MetadataExt::ino(m),
@@ -649,9 +649,10 @@ impl PublishFailure {
 /// a removal that fails is reported in [`PublishFailure::cleanup`].
 pub(crate) fn publish(p: &Publish<'_>) -> Result<(), PublishFailure> {
     let staged_id = stage_temp(p)?;
+    let exp_mode = expected_mode_of(&p.permissions);
     race_point(&format!("{}-publish", p.race));
-    if let Err(e) = verify_staged_temp_in(p.dir, p.tmp, staged_id) {
-        // Staged temporary file was substituted or disappeared; preserve any replacement untouched (`F21-16`).
+    if let Err(e) = verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, exp_mode) {
+        // Staged temporary file was substituted, mutated, or disappeared; preserve any replacement untouched (`F21-16`, `F23-3`).
         return Err(failure(p, PublishError::Rename(e), None));
     }
     p.dir.rename(p.tmp, p.dir, p.leaf).map_err(|e| {
@@ -661,6 +662,20 @@ pub(crate) fn publish(p: &Publish<'_>) -> Result<(), PublishFailure> {
             remove_temp_verified(p, staged_id),
         )
     })
+}
+
+/// Extract Unix permission mode bits from optional `Permissions` (`F23-3`).
+fn expected_mode_of(perm: &Option<cap_std::fs::Permissions>) -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use cap_std::fs::PermissionsExt;
+        perm.as_ref().map(|p| p.mode() & 0o7777)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = perm;
+        None
+    }
 }
 
 /// A [`PublishFailure`] of `p`.
@@ -673,16 +688,42 @@ fn failure(p: &Publish<'_>, error: PublishError, cleanup: Option<io::Error>) -> 
 }
 
 /// Verify that `tmp` in `dir` still refers to the exact unlinked (`nlink == 1`) staged inode
-/// `staged_id` without following links (`F21-16`).
-fn verify_staged_temp_in(dir: &Dir, tmp: &OsStr, staged_id: FileId) -> io::Result<()> {
+/// `staged_id` with exact `expected_bytes` and optional `expected_mode` without following links
+/// (`F21-16`, `F23-3`).
+fn verify_staged_temp_in(
+    dir: &Dir,
+    tmp: &OsStr,
+    staged_id: FileId,
+    expected_bytes: &[u8],
+    expected_mode: Option<u32>,
+) -> io::Result<()> {
+    use std::io::Read;
     match open_file_in(dir, tmp) {
-        Ok(f) => {
+        Ok(mut f) => {
             let m = f.metadata()?;
             let nlink = file_nlink(&f)?;
-            if kind_of(&m) != Kind::File || identity(&m) != staged_id || nlink != 1 {
+            #[cfg(unix)]
+            let mode_ok = {
+                use cap_std::fs::MetadataExt;
+                expected_mode.is_none_or(|em| (m.mode() & 0o7777) == (em & 0o7777))
+            };
+            #[cfg(not(unix))]
+            let mode_ok = {
+                let _ = expected_mode;
+                true
+            };
+            if kind_of(&m) != Kind::File || identity(&m) != staged_id || nlink != 1 || !mode_ok {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
-                    "staged temporary file was replaced concurrently",
+                    "staged temporary file was replaced or altered concurrently",
+                ));
+            }
+            let mut buf = Vec::new();
+            f.read_to_end(&mut buf)?;
+            if buf != expected_bytes {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "staged temporary file bytes were mutated concurrently",
                 ));
             }
             Ok(())
@@ -699,15 +740,47 @@ fn verify_staged_temp_in(dir: &Dir, tmp: &OsStr, staged_id: FileId) -> io::Resul
     }
 }
 
-/// Remove `p.tmp` through the directory's handle ONLY if it still has `staged_id` and `nlink == 1`
-/// (`F21-16`); never deletes a competing replacement occupying `p.tmp`.
+/// Remove `p.tmp` through the directory's handle ONLY if it still has `staged_id`, `nlink == 1`,
+/// `p.bytes`, and `p.permissions` (`F21-16`, `F23-3`); never deletes a competing replacement.
 fn remove_temp_verified(p: &Publish<'_>, staged_id: FileId) -> Option<io::Error> {
-    match verify_staged_temp_in(p.dir, p.tmp, staged_id) {
-        Ok(()) => match p.dir.remove_file(p.tmp) {
-            Ok(()) => None,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => Some(e),
-        },
+    let exp_mode = expected_mode_of(&p.permissions);
+    match remove_file_if_verified_with_slot_in(p.dir, p.tmp, staged_id, p.bytes, exp_mode, None) {
+        Ok(true) => None,
+        Ok(false) => Some(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "staged temporary file changed concurrently and was preserved",
+        )),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => Some(e),
+    }
+}
+
+/// Remove a partially written `p.tmp` after an aborted write ONLY if it still has `staged_id`,
+/// `nlink == 1`, and its contents are a prefix of `p.bytes` (`F23-3`).
+fn remove_partial_temp_verified(p: &Publish<'_>, staged_id: FileId) -> Option<io::Error> {
+    let (b, mode, id) = match open_read_and_id_in(p.dir, p.tmp) {
+        Ok(x) => x,
+        Err(Step::Missing) => return None,
+        Err(Step::Io(e)) => return Some(e),
+        Err(other) => {
+            return Some(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("partial temp became unsafe ({other})"),
+            ))
+        }
+    };
+    if id != staged_id || !p.bytes.starts_with(&b) {
+        return Some(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "partial temporary file changed concurrently and was preserved",
+        ));
+    }
+    match remove_file_if_verified_with_slot_in(p.dir, p.tmp, staged_id, &b, mode, None) {
+        Ok(true) => None,
+        Ok(false) => Some(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "partial temporary file changed concurrently and was preserved",
+        )),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => Some(e),
     }
@@ -743,7 +816,7 @@ fn stage_temp(p: &Publish<'_>) -> Result<FileId, PublishFailure> {
         return Err(failure(
             p,
             PublishError::Write(e),
-            remove_temp_verified(p, staged_id),
+            remove_partial_temp_verified(p, staged_id),
         ));
     }
     if let Err(why) = (p.check)(Stage::BeforeRename) {
@@ -875,13 +948,21 @@ pub(crate) fn publish_exchange_strict(
     expect: ExchangeExpect,
 ) -> Result<Exchanged, PublishFailure> {
     let staged_id = stage_temp(p)?;
+    let staged_mode = expected_mode_of(&p.permissions);
     race_point(&format!("{}-publish", p.race));
-    if let Err(e) = verify_staged_temp_in(p.dir, p.tmp, staged_id) {
+    if let Err(e) = verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, staged_mode) {
         return Err(failure(p, PublishError::Rename(e), None));
     }
-    if expect == ExchangeExpect::MustNotExist {
-        return match p.dir.hard_link(p.tmp, p.dir, p.leaf) {
-            Ok(()) => {
+    let publish_create_noreplace = || -> Result<Exchanged, io::Error> {
+        match rename_noreplace_in(p.dir, p.tmp, p.dir, p.leaf) {
+            Ok(()) => Ok(Exchanged {
+                how: Publication::Created,
+                kept: None,
+                cleanup: None,
+            }),
+            Err(e) if e.kind() == io::ErrorKind::Unsupported => {
+                // Fallback only on platforms without atomic no-replace rename (`F23-6`).
+                p.dir.hard_link(p.tmp, p.dir, p.leaf)?;
                 let cleanup = match remove_duplicate_link_if_id_matches_in(
                     p.dir,
                     p.tmp,
@@ -905,6 +986,12 @@ pub(crate) fn publish_exchange_strict(
                     cleanup,
                 })
             }
+            Err(e) => Err(e),
+        }
+    };
+    if expect == ExchangeExpect::MustNotExist {
+        return match publish_create_noreplace() {
+            Ok(ex) => Ok(ex),
             Err(e) => Err(failure(
                 p,
                 PublishError::Rename(e),
@@ -929,7 +1016,12 @@ pub(crate) fn publish_exchange_strict(
     let mut backup = p.tmp.to_os_string();
     backup.push(".displaced");
     // a file that disappears and reappears between the tries is given three rounds
-    for _ in 0..3 {
+    for attempt in 0..3 {
+        if attempt > 0 {
+            if let Err(e) = verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, staged_mode) {
+                return Err(failure(p, PublishError::Rename(e), None));
+            }
+        }
         let tried = if no_exchange {
             Exchange::Unsupported("the exchange is switched off by a test hook".to_string())
         } else {
@@ -963,35 +1055,12 @@ pub(crate) fn publish_exchange_strict(
                         remove_temp_verified(p, staged_id),
                     ));
                 }
-                match p.dir.hard_link(p.tmp, p.dir, p.leaf) {
-                    Ok(()) => {
-                        let cleanup = match remove_duplicate_link_if_id_matches_in(
-                            p.dir,
-                            p.tmp,
-                            staged_id,
-                            None,
-                            Some((p.dir, p.leaf)),
-                        ) {
-                            Ok(true) => None,
-                            Ok(false) => Some(format!(
-                                "its temporary name {} changed concurrently and was preserved",
-                                p.tmp.to_string_lossy()
-                            )),
-                            Err(e) => Some(format!(
-                                "its temporary name {} could not be removed ({e})",
-                                p.tmp.to_string_lossy()
-                            )),
-                        };
-                        return Ok(Exchanged {
-                            how: Publication::Created,
-                            kept: None,
-                            cleanup,
-                        });
-                    }
+                match publish_create_noreplace() {
+                    Ok(ex) => return Ok(ex),
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                     Err(e) => {
                         return refuse(format!(
-                            "the file was not there and no hard link could be made ({e})"
+                            "the file was not there and no-replace creation failed ({e})"
                         ))
                     }
                 }
@@ -1089,14 +1158,19 @@ fn settle_displaced(
     basis: Option<&[u8]>,
     expected_mode: Option<u32>,
 ) -> Option<Kept> {
-    let unproven = match read_file_and_mode_in(dir, at) {
-        Ok((b, mode))
+    let unproven = match open_read_and_id_in(dir, at) {
+        Ok((b, mode, id))
             if basis == Some(b.as_slice())
                 && expected_mode
                     .is_none_or(|em| mode.is_none_or(|am| (am & 0o7777) == (em & 0o7777))) =>
         {
-            match dir.remove_file(at) {
-                Ok(()) => return None,
+            race_point("contain-settle-displaced-before-unlink");
+            match remove_file_if_verified_with_slot_in(dir, at, id, &b, expected_mode, None) {
+                Ok(true) => return None,
+                Ok(false) => Some(
+                    "it changed concurrently before cleanup and was preserved instead of removed"
+                        .to_string(),
+                ),
                 Err(e) => Some(format!(
                     "it is the version the edit was computed from, but could not be removed ({e})"
                 )),
@@ -1145,17 +1219,34 @@ fn place_displaced(
     links: bool,
 ) -> Result<OsString, (OsString, io::Error)> {
     if links {
+        let orig_id = open_file_in(dir, at)
+            .ok()
+            .and_then(|f| f.metadata().ok())
+            .map(|m| identity(&m));
         for n in 1..=1000 {
             let name = if n == 1 {
                 OsString::from(stem)
             } else {
                 OsString::from(format!("{stem}-{n}"))
             };
+            // Prefer atomic no-replace rename so no duplicate link or post-link cleanup race exists (`F23-15`).
+            match rename_noreplace_in(dir, at, dir, &name) {
+                Ok(()) => return Ok(name),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
+                Err(_) => break,
+            }
             match dir.hard_link(at, dir, &name) {
                 Ok(()) => {
-                    // a second name of the same file: removing the temporary one loses nothing
-                    // (when that fails the version has both names until the stale-temp sweep)
-                    let _ = dir.remove_file(at);
+                    if let Some(id) = orig_id {
+                        let _ = remove_duplicate_link_if_id_matches_in(
+                            dir,
+                            at,
+                            id,
+                            None,
+                            Some((dir, name.as_os_str())),
+                        );
+                    }
                     return Ok(name);
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -1625,6 +1716,12 @@ pub(crate) fn remove_file_if_verified_with_slot_in(
             restore_detached(Some(f))?;
             return Ok(false);
         }
+        // Final link-count sanity right before unlink so a concurrent replacement that already
+        // dropped `f`'s link count cannot yield a false-positive `nlink == 0` success (`F23-1`).
+        if file_nlink(&f)? != 1 || file_nlink(&f2)? != 1 {
+            drop(f2);
+            return Ok(false);
+        }
         dir.remove_file(slot_os)?;
         drop(f2);
         // 3) Verify our open inode `f` was actually the entry unlinked (`nlink == 0`, `F21-1`) and
@@ -1664,6 +1761,7 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
         Some(Kind::File) => {}
         _ => return Ok(false),
     }
+    #[cfg(not(windows))]
     let check_live_target = || -> io::Result<bool> {
         let Some((ldir, lleaf)) = restored_live else {
             return Ok(true);
@@ -1689,6 +1787,30 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
             FileDispositionInfo, SetFileInformationByHandle, DELETE, FILE_DISPOSITION_INFO,
             FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
         };
+        // Hold `restored_live` open WITHOUT `FILE_SHARE_DELETE` across the staged-link deletion so
+        // the Windows kernel guarantees the restored copy cannot be deleted or renamed away before
+        // the duplicate link is retired (`F23-2`).
+        let _live_guard = if let Some((ldir, lleaf)) = restored_live {
+            let mut lopts = OpenOptions::new();
+            lopts
+                .access_mode(FILE_READ_ATTRIBUTES)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+                .follow(FollowSymlinks::No);
+            let lf = match ldir.open_with(lleaf, &lopts) {
+                Ok(lf) => lf,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(false),
+                Err(e) => return Err(e),
+            };
+            let lm = lf.metadata()?;
+            if kind_of(&lm) != Kind::File || identity(&lm) != expected_id {
+                return Ok(false);
+            }
+            Some(lf)
+        } else {
+            None
+        };
+        race_point("contain-dup-after-live-check-before-unlink");
         let mut opts = OpenOptions::new();
         opts.access_mode(FILE_READ_ATTRIBUTES | DELETE)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
@@ -1700,15 +1822,12 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
         };
         let meta = f.metadata()?;
         let nlink = file_nlink(&f)?;
-        if kind_of(&meta) != Kind::File
-            || identity(&meta) != expected_id
-            || nlink < 2
-            || !check_live_target()?
-        {
+        if kind_of(&meta) != Kind::File || identity(&meta) != expected_id || nlink < 2 {
             return Ok(false);
         }
         let info = FILE_DISPOSITION_INFO { DeleteFile: true };
-        // SAFETY: `f` is open with DELETE access; `info` is valid for the duration of the call.
+        // SAFETY: `f` is open with DELETE access; `info` is valid for the duration of the call;
+        // `_live_guard` stays open without `FILE_SHARE_DELETE` until after `f` is dropped.
         let ok = unsafe {
             SetFileInformationByHandle(
                 f.as_raw_handle(),
@@ -1721,10 +1840,13 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
             return Err(io::Error::last_os_error());
         }
         drop(f);
+        drop(_live_guard);
         Ok(true)
     }
     #[cfg(not(windows))]
     {
+        use cap_std::fs::MetadataExt;
+        use std::io::{Read, Seek, SeekFrom, Write};
         let (slot_os, detached) = match detach_slot {
             Some(s) if s != leaf => {
                 match rename_noreplace_in(dir, leaf, dir, s) {
@@ -1751,7 +1873,7 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
             }
             Ok(())
         };
-        let f = match open_file_in(dir, slot_os) {
+        let mut f = match open_file_in(dir, slot_os) {
             Ok(f) => f,
             Err(Step::Missing) => return Ok(false),
             Err(Step::Link { .. } | Step::NotFile) => {
@@ -1768,6 +1890,7 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
             }
         };
         let meta = f.metadata()?;
+        let orig_mode = meta.mode() & 0o7777;
         let nlink = file_nlink(&f)?;
         if kind_of(&meta) != Kind::File
             || identity(&meta) != expected_id
@@ -1798,11 +1921,35 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
             ) => return Ok(false),
             Err(Step::Io(e)) => return Err(e),
         };
+        // Snapshot the open inode's bytes before unlink so if `restored_live` vanishes in the
+        // unlink window (`file_nlink(&f) == 0`), we immediately recreate the sole surviving copy
+        // from the still-open descriptor `f` (`F23-2`).
+        let mut orig_bytes = Vec::new();
+        f.seek(SeekFrom::Start(0))?;
+        f.read_to_end(&mut orig_bytes)?;
+        race_point("contain-dup-after-live-check-before-unlink");
         dir.remove_file(slot_os)?;
         drop(f2);
-        let post_ok = file_nlink(&f)? >= 1;
+        let post_nlink = file_nlink(&f)?;
+        if post_nlink == 0 {
+            // Restored live copy vanished concurrently; immediately recover from open descriptor `f`
+            // so the competing edit bytes are never lost (`F23-2`).
+            let recover_target = create_new_file_nofollow_in(dir, leaf)
+                .or_else(|_| create_new_file_nofollow_in(dir, slot_os));
+            if let Ok(mut rf) = recover_target {
+                let _ = rf.write_all(&orig_bytes);
+                let _ = rf.sync_all();
+                #[cfg(unix)]
+                {
+                    use cap_std::fs::PermissionsExt;
+                    let _ = rf.set_permissions(cap_std::fs::Permissions::from_mode(orig_mode));
+                }
+            }
+            drop(f);
+            return Ok(false);
+        }
         drop(f);
-        Ok(post_ok)
+        Ok(true)
     }
 }
 
@@ -2140,6 +2287,24 @@ pub(crate) fn remove_root(root: Root) -> Result<(), String> {
     }
 }
 
+/// Optional test-only race log file path (`F23-16`): when set, every executed `race_point`
+/// appends `<point>|<outcome>\n` so fixtures can assert positive hook execution and native outcomes.
+pub(crate) const RACE_LOG_HOOK: &str = "CODEX_CONSULT_TEST_CONTAIN_RACE_LOG";
+
+fn record_race_log(point: &str, outcome: &str) {
+    let Some(path) = c3_core::test_hooks::hook(RACE_LOG_HOOK) else {
+        return;
+    };
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{point}|{outcome}");
+    }
+}
+
 /// (0.2.5 D4) A race point: under [`RACE_HOOK`], swap the named directory for a link here (a test
 /// proves that the operation then refuses, or completes strictly inside the directory it had
 /// opened, never outside). Does nothing without the hook.
@@ -2156,25 +2321,49 @@ pub(crate) fn race_point(point: &str) {
             continue;
         }
         if let Some(file) = dir.strip_prefix("write:") {
-            let _ = std::fs::write(file, target);
+            let ok = std::fs::write(file, target).is_ok();
+            record_race_log(point, if ok { "written" } else { "write_err" });
         } else if let Some(file) = dir.strip_prefix("write_append:") {
             use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(file) {
-                let _ = f.write_all(target.as_bytes());
-                let _ = f.sync_all();
-            }
+            let ok = std::fs::OpenOptions::new()
+                .append(true)
+                .open(file)
+                .and_then(|mut f| {
+                    f.write_all(target.as_bytes())?;
+                    f.sync_all()
+                })
+                .is_ok();
+            record_race_log(point, if ok { "appended" } else { "append_err" });
+        } else if let Some(file) = dir.strip_prefix("remove:") {
+            let outcome = match std::fs::remove_file(file) {
+                Ok(()) => "removed".to_string(),
+                Err(e) => format!("remove_err:{}", e.raw_os_error().unwrap_or(-1)),
+            };
+            record_race_log(point, &outcome);
         } else if let Some(file) = dir.strip_prefix("replace:") {
             let p = Path::new(file);
+            let mut outcome = "replace_err".to_string();
             if let Some(parent) = p.parent() {
                 let repl = parent.join(".c3-race-repl.tmp");
-                if std::fs::write(&repl, target).is_ok() {
-                    let _ = std::fs::rename(&repl, p);
+                if std::fs::write(&repl, target).is_ok() && std::fs::rename(&repl, p).is_ok() {
+                    outcome = "replaced".to_string();
                 }
             }
+            record_race_log(point, &outcome);
         } else if let Some(dir_path) = dir.strip_prefix("swap_strict:") {
-            swap_for_link(Path::new(dir_path), Path::new(target), SwapMode::Strict);
+            swap_for_link(
+                point,
+                Path::new(dir_path),
+                Path::new(target),
+                SwapMode::Strict,
+            );
         } else if let Some(dir_path) = dir.strip_prefix("swap_win_checked:") {
-            swap_for_link(Path::new(dir_path), Path::new(target), SwapMode::WinChecked);
+            swap_for_link(
+                point,
+                Path::new(dir_path),
+                Path::new(target),
+                SwapMode::WinChecked,
+            );
         } else if let Some(dir_path) = dir.strip_prefix("swap_dir:") {
             let p = Path::new(dir_path);
             let name = p.file_name().expect("swap_dir filename");
@@ -2182,8 +2371,14 @@ pub(crate) fn race_point(point: &str) {
             aside.push(".c3-race-orig");
             std::fs::rename(p, p.with_file_name(aside)).expect("swap_dir rename orig");
             std::fs::rename(Path::new(target), p).expect("swap_dir rename replacement");
+            record_race_log(point, "swapped_dir");
         } else {
-            swap_for_link(Path::new(dir), Path::new(target), SwapMode::BestEffort);
+            swap_for_link(
+                point,
+                Path::new(dir),
+                Path::new(target),
+                SwapMode::BestEffort,
+            );
         }
     }
 }
@@ -2197,8 +2392,8 @@ enum SwapMode {
 
 /// Rename `dir` aside (`<name>.c3-race-orig`) and make a link to `target` in its place: a junction
 /// on Windows (no privilege needed), a symlink elsewhere. `WinChecked` permits only Windows
-/// sharing/handle-pinning denial (`PermissionDenied`/5/32) and panics on any unexpected error (`F21-18`).
-fn swap_for_link(dir: &Path, target: &Path, mode: SwapMode) {
+/// sharing/handle-pinning denial (`PermissionDenied`/5/32) and panics on any unexpected error (`F21-18`, `F23-16`).
+fn swap_for_link(point: &str, dir: &Path, target: &Path, mode: SwapMode) {
     let strict = mode == SwapMode::Strict;
     let Some(name) = dir.file_name() else {
         if strict || mode == SwapMode::WinChecked {
@@ -2230,8 +2425,10 @@ fn swap_for_link(dir: &Path, target: &Path, mode: SwapMode) {
                 aside.display()
             );
         }
+        record_race_log(point, &format!("denied:{}", e.raw_os_error().unwrap_or(-1)));
         return;
     }
+    record_race_log(point, "swapped");
     #[cfg(windows)]
     {
         let win = |p: &Path| p.to_string_lossy().replace('/', "\\");
@@ -3464,6 +3661,126 @@ pub(crate) mod tests {
             "must not unlink sole copy when restored link is absent"
         );
         assert_eq!(std::fs::read(&staged).unwrap(), b"sole-copy");
+
+        // 3) F23-3 (RC1): In-place mutation of staged temp inode via `write:` hook refuses publish
+        //    and leaves destination untouched.
+        let leaf3 = base.join("dest3.txt");
+        let tmp3 = base.join("dest3.txt.tmp");
+        std::fs::write(&leaf3, b"orig-dest3").unwrap();
+        let hook3 = format!("f23-mut-publish|write:{}|MUTATED-INPLACE", tmp3.display());
+        {
+            let _g = c3_core::test_hooks::set_thread_hook(RACE_HOOK, &hook3);
+            let err = publish(&Publish {
+                dir: root.dir(),
+                leaf: OsStr::new("dest3.txt"),
+                tmp: OsStr::new("dest3.txt.tmp"),
+                bytes: b"expected-dest3",
+                permissions: None,
+                check: &|_| Ok(()),
+                race: "f23-mut",
+            })
+            .unwrap_err();
+            assert!(matches!(err.error, PublishError::Rename(_)));
+        }
+        assert_eq!(std::fs::read(&leaf3).unwrap(), b"orig-dest3");
+        assert_eq!(std::fs::read(&tmp3).unwrap(), b"MUTATED-INPLACE");
+
+        // 4) F23-2 (RC1): Removing restored live target immediately before duplicate-link unlink
+        //    preserves the sole competing bytes (blocked by non-share-delete on Windows; recovered
+        //    from open descriptor on Unix).
+        let live4 = base.join("live4.txt");
+        let staged4 = base.join("staged4.txt");
+        std::fs::write(&staged4, b"sole-competing-bytes").unwrap();
+        std::fs::hard_link(&staged4, &live4).unwrap();
+        let (_, _, sid4) = open_read_and_id_in(root.dir(), OsStr::new("staged4.txt")).unwrap();
+        let hook4 = format!(
+            "contain-dup-after-live-check-before-unlink|remove:{}|x",
+            live4.display()
+        );
+        {
+            let _g = c3_core::test_hooks::set_thread_hook(RACE_HOOK, &hook4);
+            let _ = remove_duplicate_link_if_id_matches_in(
+                root.dir(),
+                OsStr::new("staged4.txt"),
+                sid4,
+                None,
+                Some((root.dir(), OsStr::new("live4.txt"))),
+            )
+            .unwrap();
+        }
+        let surviving = std::fs::read(&live4).or_else(|_| std::fs::read(&staged4));
+        assert_eq!(
+            surviving.unwrap(),
+            b"sole-competing-bytes",
+            "sole competing copy must survive concurrent live-link deletion"
+        );
+
+        // 5) F23-15 (RC1): Substituting the displaced exchange temp before settle_displaced unlink
+        //    preserves the competing sentinel instead of deleting it.
+        let leaf5 = base.join("dest5.txt");
+        #[cfg(windows)]
+        let displaced5 = base.join("dest5.txt.tmp.displaced");
+        #[cfg(not(windows))]
+        let displaced5 = base.join("dest5.txt.tmp");
+        std::fs::write(&leaf5, b"basis5").unwrap();
+        let hook5 = format!(
+            "contain-settle-displaced-before-unlink|replace:{}|SENTINEL-DISPLACED",
+            displaced5.display()
+        );
+        {
+            let _g = c3_core::test_hooks::set_thread_hook(RACE_HOOK, &hook5);
+            let ex = publish_exchange_strict(
+                &Publish {
+                    dir: root.dir(),
+                    leaf: OsStr::new("dest5.txt"),
+                    tmp: OsStr::new("dest5.txt.tmp"),
+                    bytes: b"new5",
+                    permissions: None,
+                    check: &|_| Ok(()),
+                    race: "f23-settle",
+                },
+                b"basis5",
+                None,
+                ExchangeExpect::MustExist,
+            )
+            .unwrap();
+            let kept = ex
+                .kept
+                .expect("substituted displaced temp must be preserved in Kept");
+            assert_eq!(
+                std::fs::read(base.join(&kept.name)).unwrap(),
+                b"SENTINEL-DISPLACED"
+            );
+        }
+
+        // 6) F23-6 (RC2): MustNotExist uses atomic no-replace publication leaving nlink == 1 and
+        //    no temporary link residue.
+        let leaf6 = base.join("new6.txt");
+        let tmp6 = base.join("new6.txt.tmp");
+        let ex6 = publish_exchange_strict(
+            &Publish {
+                dir: root.dir(),
+                leaf: OsStr::new("new6.txt"),
+                tmp: OsStr::new("new6.txt.tmp"),
+                bytes: b"brand-new-6",
+                permissions: None,
+                check: &|_| Ok(()),
+                race: "f23-new6",
+            },
+            b"",
+            None,
+            ExchangeExpect::MustNotExist,
+        )
+        .unwrap();
+        assert_eq!(ex6.how, Publication::Created);
+        assert!(ex6.cleanup.is_none());
+        assert!(
+            !tmp6.exists(),
+            "no temporary link may remain after creation"
+        );
+        assert_eq!(std::fs::read(&leaf6).unwrap(), b"brand-new-6");
+        let f6 = open_file_in(root.dir(), OsStr::new("new6.txt")).unwrap();
+        assert_eq!(file_nlink(&f6).unwrap(), 1);
 
         let _ = std::fs::remove_dir_all(&base);
     }

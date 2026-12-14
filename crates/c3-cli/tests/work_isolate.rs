@@ -5176,6 +5176,10 @@ fn r5_rc4_claim_barrier_swaps_and_linked_kick() {
             l_a2.exists(),
             "unswapped pinned record dir on Windows must continue normal execution"
         );
+        assert!(
+            !st2.success(),
+            "pinned record dir mock launcher exits non-zero as expected (F23-16)"
+        );
     }
     assert_eq!(
         std::fs::read(&ext_run_json).unwrap(),
@@ -5372,6 +5376,8 @@ fn r6_rc1_contained_artifacts_prespawn_cwd_and_error_identity() {
         wt2.display(),
         decoy2.display()
     );
+    let rlog2 = e2.work.join("r6_cwd_race.log");
+    let rlog2_s = rlog2.to_string_lossy().to_string();
     let res2 = e2.run_c3(
         &["work", "--task", "tr6_cwd", "--resume"],
         &[
@@ -5379,9 +5385,15 @@ fn r6_rc1_contained_artifacts_prespawn_cwd_and_error_identity() {
             ("CODEX_CONSULT_TEST_MODE", "1"),
             ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6C_"),
             ("CODEX_CONSULT_TEST_CONTAIN_RACE", hook2.as_str()),
+            ("CODEX_CONSULT_TEST_CONTAIN_RACE_LOG", rlog2_s.as_str()),
             ("TEST_R6C_S1", cs1.as_str()),
             ("TEST_R6C_SEEN", cseen.as_str()),
         ],
+    );
+    let rlog2_txt = std::fs::read_to_string(&rlog2).unwrap_or_default();
+    assert!(
+        rlog2_txt.contains("work-pre-spawn|"),
+        "expected positive hook execution log for work-pre-spawn (F23-16), got: {rlog2_txt:?}"
     );
     assert_eq!(
         std::fs::read_to_string(&marker_seen).unwrap().trim(),
@@ -6330,6 +6342,8 @@ fn r7_rc1_uncertain_launch_rollback_recovery_and_discard_retry() {
         wt_14.display(),
         decoy_chk.display()
     );
+    let rlog14 = e.work.join("r7_f14_race.log");
+    let rlog14_s = rlog14.to_string_lossy().to_string();
     let res_14 = e.run_c3(
         &["work", "--task", "tr7_f14", "--resume"],
         &[
@@ -6337,10 +6351,16 @@ fn r7_rc1_uncertain_launch_rollback_recovery_and_discard_retry() {
             ("CODEX_CONSULT_TEST_MODE", "1"),
             ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R7K_"),
             ("CODEX_CONSULT_TEST_CONTAIN_RACE", chk_hook.as_str()),
+            ("CODEX_CONSULT_TEST_CONTAIN_RACE_LOG", rlog14_s.as_str()),
             ("TEST_R7K_S1", f14_s.as_str()),
             ("TEST_R7K_ARM", f14_arm_s.as_str()),
             ("TEST_R7K_SEEN", f14_seen_s.as_str()),
         ],
+    );
+    let rlog14_txt = std::fs::read_to_string(&rlog14).unwrap_or_default();
+    assert!(
+        rlog14_txt.contains("work-check-pre-spawn|"),
+        "expected positive hook execution log for work-check-pre-spawn (F23-16), got: {rlog14_txt:?}"
     );
     assert_eq!(
         std::fs::read_to_string(&f14_seen).unwrap().trim(),
@@ -6659,5 +6679,195 @@ fn r8_rc1_legacy_claim_alarm_rollback_discard_child_and_mimo_continuity() {
         "mimo turn 2 resume failed (session home not persisted?): stdout={} stderr={}",
         String::from_utf8_lossy(&mr.stdout),
         String::from_utf8_lossy(&mr.stderr)
+    );
+}
+
+#[test]
+fn r9_rc_patch_baselines_tampered_resume_baseline_uncertain_discard_and_mimo_planted() {
+    let e = IsoEnv::new("tr9_rc");
+    let bs = e.brief.to_string_lossy().to_string();
+
+    // 1. RC4 (`F23-7`, `F23-8`): Isolated patch baseline semantics for:
+    //    (a) clean tracked file modification (`a.txt`),
+    //    (b) clean tracked file deletion (`b.txt`),
+    //    (c) recreation of a tracked file deleted in the dirty overlay (`c.txt` -> `<absent>`),
+    //    plus tampering public `run.json` `baseline_hashes` before `--resume` has zero effect.
+    std::fs::write(e.repo.join("a.txt"), "clean-a\n").unwrap();
+    std::fs::write(e.repo.join("b.txt"), "clean-b\n").unwrap();
+    std::fs::write(e.repo.join("c.txt"), "clean-c\n").unwrap();
+    git(&e.repo, &["add", "a.txt", "b.txt", "c.txt"]);
+    git(&e.repo, &["commit", "-q", "-m", "add three tracked files"]);
+    // Dirty overlay deletes `c.txt` before worker launch:
+    std::fs::remove_file(e.repo.join("c.txt")).unwrap();
+
+    let p_s1 = e.work.join("r9_p_s1.flag");
+    let p_s1_s = p_s1.to_string_lossy().to_string();
+    let p_script = write_codex_script(
+        &e.work,
+        "codex-r9-patch",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R9P_S1%\" (\r\n  echo 1>\"%TEST_R9P_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"ccccccc9-1111-4111-8111-111111111111\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho modified-a>a.txt\r\ndel /q b.txt\r\necho recreated-c>c.txt\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":2}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R9P_S1\" ]; then\n  touch \"$TEST_R9P_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"ccccccc9-1111-4111-8111-111111111111\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\nprintf 'modified-a\\n' >a.txt\nrm -f b.txt\nprintf 'recreated-c\\n' >c.txt\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":2}}'\nexit 0\n"
+        },
+    );
+    let p_exe = p_script.to_string_lossy().to_string();
+    let p_env = [
+        ("CODEX_CONSULT_EXE", p_exe.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R9P_"),
+        ("TEST_R9P_S1", p_s1_s.as_str()),
+    ];
+    let q = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr9_patch",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &p_env,
+    );
+    assert_eq!(q.status.code(), Some(3));
+    let rec_p = first_run_dir(&e.repo.join(".collab").join("tr9_patch").join("work"));
+    // Tamper ONLY public `run.json` `baseline_hashes` (`F23-8`) before `--resume`:
+    let mut rj_p: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_p.join("run.json")).unwrap()).unwrap();
+    rj_p["baseline_hashes"] = serde_json::json!({
+        "a.txt": "0000000000000000000000000000000000000000",
+        "c.txt": "0000000000000000000000000000000000000000"
+    });
+    std::fs::write(
+        rec_p.join("run.json"),
+        serde_json::to_string_pretty(&rj_p).unwrap(),
+    )
+    .unwrap();
+    let r = e.run_c3(&["work", "--task", "tr9_patch", "--resume"], &p_env);
+    assert!(
+        r.status.success(),
+        "resume failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&r.stdout),
+        String::from_utf8_lossy(&r.stderr)
+    );
+    let patch = std::fs::read_to_string(rec_p.join("patch.diff")).unwrap();
+    assert!(
+        patch.contains("--- a/a.txt") && patch.contains("+++ b/a.txt"),
+        "clean tracked mod must diff a/a.txt -> b/a.txt: {patch}"
+    );
+    assert!(
+        patch.contains("--- a/b.txt") && patch.contains("+++ /dev/null"),
+        "clean tracked delete must diff a/b.txt -> /dev/null: {patch}"
+    );
+    assert!(
+        patch.contains("--- /dev/null") && patch.contains("+++ b/c.txt"),
+        "recreated pre-deleted overlay file must diff /dev/null -> b/c.txt: {patch}"
+    );
+
+    // 2. RC3 (`F23-5`): `--discard` must refuse when trusted row is in uncertain `launching` state
+    //    even with a dead coordinator and no recorded `active_child_pid`, keeping the worktree intact.
+    let ledger_dir = e.work.join("codexhome").join("c3").join("work-ledger");
+    let ledger_path = std::fs::read_dir(&ledger_dir)
+        .unwrap()
+        .flatten()
+        .map(|x| x.path())
+        .find(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+        .unwrap();
+    let mut led: Value =
+        serde_json::from_str(&std::fs::read_to_string(&ledger_path).unwrap()).unwrap();
+    let mut wt_p = String::new();
+    for row in led["runs"].as_array_mut().unwrap() {
+        if row["task"] == "tr9_patch" {
+            wt_p = row["worktree_path"].as_str().unwrap().to_string();
+            row["outcome"] = serde_json::json!("launching");
+            row["active_child_pid"] = Value::Null;
+            row["pending_claim"] = serde_json::json!({
+                "prev_outcome": "quota",
+                "prev_attempt": 0,
+                "prev_resumes": 0,
+                "owner_pid": 99999999,
+                "owner_start": "2020-01-01T00:00:00Z",
+                "claim_protocol_v2": true
+            });
+        }
+    }
+    std::fs::write(&ledger_path, serde_json::to_vec_pretty(&led).unwrap()).unwrap();
+    let dis_unc = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr9_patch",
+            "--discard",
+            "--discard-reason",
+            "operator",
+        ],
+        &[],
+    );
+    assert!(
+        !dis_unc.status.success(),
+        "--discard must refuse uncertain 'launching' state even when coordinator is dead"
+    );
+    assert!(
+        Path::new(&wt_p).exists(),
+        "worktree must remain intact after uncertain launching discard refusal"
+    );
+
+    // 3. RC5 (`F23-10`): Planted config layer inside coordinator-owned private `mimo-home` must be
+    //    refused before launching Mimo on the next turn.
+    let m_s1 = e.work.join("r9_m_s1.flag");
+    let m_s1_s = m_s1.to_string_lossy().to_string();
+    let m_t2 = e.work.join("r9_m_t2.ran");
+    let m_t2_s = m_t2.to_string_lossy().to_string();
+    let m_script = write_codex_script(
+        &e.work,
+        "mimo-r9-planted",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R9M_S1%\" (\r\n  echo 1>\"%TEST_R9M_S1%\"\r\n  @echo {\"type\":\"text\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"text\":\"quota\"}}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho 1>\"%TEST_R9M_T2%\"\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R9M_S1\" ]; then\n  touch \"$TEST_R9M_S1\"\n  echo '{\"type\":\"text\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"text\":\"quota\"}}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\ntouch \"$TEST_R9M_T2\"\nexit 0\n"
+        },
+    );
+    let m_exe = m_script.to_string_lossy().to_string();
+    let m_env = [
+        ("CODEX_CONSULT_MIMO_EXE", m_exe.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R9M_"),
+        ("TEST_R9M_S1", m_s1_s.as_str()),
+        ("TEST_R9M_T2", m_t2_s.as_str()),
+    ];
+    let mq = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr9_mimo",
+            "--brief",
+            &bs,
+            "--provider",
+            "xiaomi",
+            "--isolate",
+        ],
+        &m_env,
+    );
+    assert_eq!(mq.status.code(), Some(3));
+    // Locate the coordinator-owned generation-bound `mimo-home` and plant a forbidden `managed` dir:
+    let rt_dir = ledger_dir.join("run-rt");
+    let mimo_home = std::fs::read_dir(&rt_dir)
+        .unwrap()
+        .flatten()
+        .map(|x| x.path().join("mimo-home"))
+        .find(|p| p.exists())
+        .expect("coordinator-owned mimo-home must exist under work-ledger/run-rt");
+    std::fs::create_dir_all(mimo_home.join("managed")).unwrap();
+    std::fs::write(mimo_home.join("managed").join("mimo.json"), b"{}").unwrap();
+    let mr = e.run_c3(&["work", "--task", "tr9_mimo", "--resume"], &m_env);
+    assert!(
+        !mr.status.success(),
+        "resume with planted config layer in mimo-home must refuse before launch"
+    );
+    assert!(
+        !m_t2.exists(),
+        "mimo launcher must never execute when mimo-home has a planted config layer"
     );
 }

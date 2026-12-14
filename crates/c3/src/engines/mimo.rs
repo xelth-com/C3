@@ -782,7 +782,7 @@ fn private_data_dir(home: &Path) -> Result<PathBuf, String> {
 /// never makes and never removes -, and the CLI's own global configuration folder `config` absent
 /// or a real folder, never a link. The sign-in link's removal needs only `data`
 /// ([`remove_sign_in_link`]), so a planted layer never keeps a link alive.
-fn private_home_ready(home: &Path) -> Result<PathBuf, String> {
+pub(crate) fn private_home_ready(home: &Path) -> Result<PathBuf, String> {
     let dir = private_data_dir(home)?;
     planted_layer_refusal(home)?;
     Ok(dir)

@@ -665,6 +665,81 @@ fn repo_ledger_paths(repo_root: &Path) -> Result<(PathBuf, PathBuf), String> {
     ))
 }
 
+/// Open or create a generation-bound private (`0o700`) runtime subdirectory under coordinator-owned
+/// private state (`<work-ledger>/run-rt/<repo_key>-<generation>/<sub>`) outside both the mutable
+/// worktree and public `.collab/` (`F23-9`, `F23-10`).
+pub(crate) fn open_private_run_runtime_root(
+    repo_root: &Path,
+    generation: &str,
+    sub: &str,
+) -> Result<Root, String> {
+    if generation.trim().is_empty()
+        || !generation
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("invalid run generation for private runtime directory".into());
+    }
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let base = ledger_path
+        .parent()
+        .ok_or_else(|| "private ledger directory has no parent".to_string())?;
+    let key = ledger_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("repo");
+    let rt_parent = base.join("run-rt");
+    crate::state_dir::ensure_private_dir(&rt_parent)?;
+    let rt_parent_root = Root::open(&rt_parent)
+        .map_err(|e| format!("failed to open private runtime parent: {}", e.words()))?;
+    let gen_name = format!("{key}-{generation}");
+    let _gen_dir = open_or_create_private_child(rt_parent_root.dir(), OsStr::new(&gen_name))?;
+    let gen_root = rt_parent_root
+        .open_child_root(Path::new(&gen_name), false)
+        .map_err(|e| format!("failed to open private runtime root: {}", e.why))?;
+    let _sub_dir = open_or_create_private_child(gen_root.dir(), OsStr::new(sub))?;
+    gen_root
+        .open_child_root(Path::new(sub), false)
+        .map_err(|e| format!("failed to open private runtime subdir `{sub}`: {}", e.why))
+}
+
+/// Safely remove the generation-bound coordinator-owned runtime directory tree on terminal cleanup
+/// using descriptor-pinned `contain::remove_contents` + `contain::remove_root` (`F23-10`).
+pub(crate) fn cleanup_private_run_runtime_roots(
+    repo_root: &Path,
+    generation: &str,
+) -> Result<(), String> {
+    if generation.trim().is_empty()
+        || !generation
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Ok(());
+    }
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let Some(base) = ledger_path.parent() else {
+        return Ok(());
+    };
+    let key = ledger_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("repo");
+    let rt_parent = base.join("run-rt");
+    if !rt_parent.exists() {
+        return Ok(());
+    }
+    let Ok(rt_parent_root) = Root::open(&rt_parent) else {
+        return Ok(());
+    };
+    let gen_name = format!("{key}-{generation}");
+    let Ok(gen_root) = rt_parent_root.open_child_root(Path::new(&gen_name), false) else {
+        return Ok(());
+    };
+    let _ = contain::remove_contents(&gen_root, contain::remove_link, None);
+    let _ = contain::remove_root(gen_root);
+    Ok(())
+}
+
 /// Repo-wide exclusive mutation lock shared across `--apply`, `--revert`, `--discard`, and
 /// trusted ledger updates of all tasks in a repository.
 pub struct RepoMutationLock {
@@ -1150,6 +1225,78 @@ pub(crate) fn abort_unlaunched_trusted_run(
         row.lifecycle = "live_terminal".to_string();
         row.cleanup_complete = true;
     }
+    let _ = cleanup_private_run_runtime_roots(repo_root, generation);
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+/// Transition a newly registered run into durable `"launching"` right before spawning its initial
+/// worker child so coordinator crash before `on_running` never permits unsafe `--discard` (`F23-5`).
+pub(crate) fn mark_trusted_initial_launching(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    owner_pid: i64,
+    owner_start: &str,
+) -> Result<(), String> {
+    let _repo_lock = repo_mutation_lock(repo_root)?;
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    ledger.version = LEDGER_VERSION;
+    let cid = collab_identity(repo_root, collab_root);
+    let Some(row) = ledger.runs.iter_mut().find(|r| {
+        !r.collab_id.is_empty()
+            && r.collab_id == cid
+            && r.task == task
+            && r.run_id == run_id
+            && r.generation == generation
+    }) else {
+        return Err(format!(
+            "trusted work ledger entry for `{run_id}` disappeared before initial launch"
+        ));
+    };
+    row.outcome = "launching".to_string();
+    row.pending_claim = Some(TrustedPendingClaim {
+        prev_outcome: "refused".to_string(),
+        prev_attempt: 0,
+        prev_resumes: 0,
+        owner_pid,
+        owner_start: owner_start.to_string(),
+        claim_protocol_v2: true,
+    });
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+/// Record the spawned initial worker child PID/start-time and transition `"launching"` -> `"running"`
+/// inside the `on_running` callback (`F23-5`).
+pub(crate) fn set_trusted_initial_active_child(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    child_pid: i64,
+    child_start: &str,
+) -> Result<(), String> {
+    let _repo_lock = repo_mutation_lock(repo_root)?;
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    ledger.version = LEDGER_VERSION;
+    let cid = collab_identity(repo_root, collab_root);
+    let Some(row) = ledger.runs.iter_mut().find(|r| {
+        !r.collab_id.is_empty()
+            && r.collab_id == cid
+            && r.task == task
+            && r.run_id == run_id
+            && r.generation == generation
+    }) else {
+        return Ok(());
+    };
+    row.outcome = "running".to_string();
+    row.pending_claim = None;
+    row.active_child_pid = Some(child_pid);
+    row.active_child_start = child_start.to_string();
     write_trusted_ledger(&ledger_path, &ledger)
 }
 
@@ -2083,6 +2230,11 @@ fn publish_live_exchange(
             }
         }
     }
+    if let Some(cleanup_msg) = exchanged.cleanup {
+        return Err(format!(
+            "publication of `{rel}` left temporary cleanup incomplete: {cleanup_msg}"
+        ));
+    }
     Ok(())
 }
 
@@ -2820,17 +2972,25 @@ fn is_valid_or_prefix_journal_for_plan(
         return false;
     };
 
-    // Derive exact phase-valid journal candidates independently from BOTH the authenticated plan
-    // (including populated postimage hashes/fingerprints) AND any prior published journal (`F21-4`,
-    // `F21-15`), rejecting impossible lifecycle states or altered postimage fields.
-    let mut entry_sets: Vec<Vec<ApplyEntry>> = Vec::new();
-    let mut push_unique = |es: Vec<ApplyEntry>| {
-        if !entry_sets.contains(&es) {
-            entry_sets.push(es);
+    // Build exact phase-valid `(state, entries)` candidates (`F21-4`, `F21-15`, `F23-11`):
+    // - Never take a Cartesian product of states and entry variants.
+    // - `"applied"` requires populated postimages matching the trusted plan.
+    // - `"preparing"` permits no published/terminal journal candidates.
+    // - A `sample` journal is only admitted when its entries and postimages match the trusted plan.
+    let mut candidates: Vec<(&str, Vec<ApplyEntry>)> = Vec::new();
+    let mut push_cand = |state: &'static str, entries: Vec<ApplyEntry>| {
+        if !candidates.iter().any(|(s, e)| *s == state && e == &entries) {
+            candidates.push((state, entries));
         }
     };
+
+    let entries_all_post_populated = |es: &[ApplyEntry]| -> bool {
+        es.iter()
+            .all(|e| !e.post_live_hash.is_empty() && !e.post_live_fp.is_empty())
+    };
+
     if let Some(p) = plan_opt {
-        let plan_entries: Vec<ApplyEntry> = p
+        let plan_with_post: Vec<ApplyEntry> = p
             .entries
             .iter()
             .map(|pe| ApplyEntry {
@@ -2849,7 +3009,7 @@ fn is_valid_or_prefix_journal_for_plan(
                 delete_stage_name: pe.delete_stage_name.clone(),
             })
             .collect();
-        let plan_without_post: Vec<ApplyEntry> = plan_entries
+        let plan_without_post: Vec<ApplyEntry> = plan_with_post
             .iter()
             .cloned()
             .map(|mut e| {
@@ -2858,90 +3018,157 @@ fn is_valid_or_prefix_journal_for_plan(
                 e
             })
             .collect();
-        push_unique(plan_entries);
-        push_unique(plan_without_post);
-    }
-    if let Some(s) = sample {
-        let s_entries = s.entries.clone();
-        let s_without_post: Vec<ApplyEntry> = s_entries
-            .iter()
-            .cloned()
-            .map(|mut e| {
-                e.post_live_hash.clear();
-                e.post_live_fp.clear();
-                e
-            })
-            .collect();
-        push_unique(s_entries);
-        push_unique(s_without_post);
-    }
-    if entry_sets.is_empty() {
-        return false;
-    }
-
-    let mut allowed_states: Vec<&str> = match plan_opt.map(|p| p.phase.as_str()) {
-        Some("prepared") => vec!["applying"],
-        Some("cancelling") => vec!["applying"],
-        Some("applying") => vec!["applying", "applied", "reverting", "rolled_back"],
-        Some("applied") => vec!["applied", "reverting", "reverted"],
-        Some("reverting") => vec![
-            "applying",
-            "applied",
-            "reverting",
-            "reverted",
-            "rolled_back",
-        ],
-        Some("reverted") => vec!["reverted"],
-        Some("rolled_back") => vec!["rolled_back"],
-        _ => vec![
-            "applying",
-            "applied",
-            "reverting",
-            "reverted",
-            "rolled_back",
-        ],
-    };
-    if let Some(s) = sample {
-        if !allowed_states.contains(&s.state.as_str()) {
-            allowed_states.push(s.state.as_str());
+        let has_complete_post = entries_all_post_populated(&plan_with_post);
+        match p.phase.as_str() {
+            "preparing" => {
+                // No apply.json is published during `preparing` (`F23-11`).
+            }
+            "prepared" | "cancelling" => {
+                push_cand("applying", plan_without_post);
+            }
+            "applying" => {
+                push_cand("applying", plan_without_post.clone());
+                push_cand("reverting", plan_without_post.clone());
+                push_cand("rolled_back", plan_without_post);
+                if has_complete_post {
+                    push_cand("applied", plan_with_post.clone());
+                    push_cand("reverting", plan_with_post.clone());
+                    push_cand("rolled_back", plan_with_post);
+                }
+            }
+            "applied" => {
+                if has_complete_post {
+                    push_cand("applied", plan_with_post.clone());
+                    push_cand("reverting", plan_with_post.clone());
+                    push_cand("reverted", plan_with_post);
+                }
+            }
+            "reverting" => {
+                push_cand("applying", plan_without_post.clone());
+                push_cand("reverting", plan_without_post.clone());
+                push_cand("reverted", plan_without_post.clone());
+                push_cand("rolled_back", plan_without_post);
+                if has_complete_post {
+                    push_cand("applied", plan_with_post.clone());
+                    push_cand("reverting", plan_with_post.clone());
+                    push_cand("reverted", plan_with_post.clone());
+                    push_cand("rolled_back", plan_with_post);
+                }
+            }
+            "reverted" => {
+                push_cand("reverted", plan_without_post);
+                if has_complete_post {
+                    push_cand("reverted", plan_with_post);
+                }
+            }
+            "rolled_back" => {
+                push_cand("rolled_back", plan_without_post);
+                if has_complete_post {
+                    push_cand("rolled_back", plan_with_post);
+                }
+            }
+            _ => {}
+        }
+        // Authenticate `sample` strictly against `p` (rejecting divergent postimages, `F23-11`).
+        if let Some(s) = sample {
+            let sample_matches_plan = s.version == JOURNAL_VERSION
+                && s.task == p.task
+                && s.run_id == p.run_id
+                && s.generation == p.generation
+                && s.base_head == p.base_head
+                && s.entries.len() == p.entries.len()
+                && s.entries.iter().zip(p.entries.iter()).all(|(se, pe)| {
+                    let post_ok = (se.post_live_hash.is_empty() && se.post_live_fp.is_empty())
+                        || (se.post_live_hash == pe.post_live_hash
+                            && se.post_live_fp == pe.post_live_fp);
+                    se.path == pe.path
+                        && se.kind == pe.kind
+                        && se.pre_live_hash == pe.pre_live_hash
+                        && se.pre_live_fp == pe.pre_live_fp
+                        && se.intended_post_hash == pe.intended_post_hash
+                        && se.intended_post_fp == pe.intended_post_fp
+                        && se.backup_rel == pe.backup_rel
+                        && se.backup_sha256 == pe.backup_sha256
+                        && se.pre_mode == pe.pre_mode
+                        && se.post_mode == pe.post_mode
+                        && se.delete_stage_name == pe.delete_stage_name
+                        && post_ok
+                });
+            let state_ok = match s.state.as_str() {
+                "applying" => s
+                    .entries
+                    .iter()
+                    .all(|e| e.post_live_hash.is_empty() && e.post_live_fp.is_empty()),
+                "applied" => {
+                    !matches!(p.phase.as_str(), "preparing" | "prepared" | "cancelling")
+                        && entries_all_post_populated(&s.entries)
+                }
+                "reverting" | "reverted" | "rolled_back" => p.phase != "preparing",
+                _ => false,
+            };
+            if sample_matches_plan && state_ok {
+                let st: &'static str = match s.state.as_str() {
+                    "applying" => "applying",
+                    "applied" => "applied",
+                    "reverting" => "reverting",
+                    "reverted" => "reverted",
+                    "rolled_back" => "rolled_back",
+                    _ => "",
+                };
+                if !st.is_empty() {
+                    push_cand(st, s.entries.clone());
+                }
+            }
+        }
+    } else if let Some(s) = sample {
+        let state_ok = match s.state.as_str() {
+            "applying" => s
+                .entries
+                .iter()
+                .all(|e| e.post_live_hash.is_empty() && e.post_live_fp.is_empty()),
+            "applied" => entries_all_post_populated(&s.entries),
+            "reverting" | "reverted" | "rolled_back" => true,
+            _ => false,
+        };
+        if s.version == JOURNAL_VERSION && state_ok {
+            let st: &'static str = match s.state.as_str() {
+                "applying" => "applying",
+                "applied" => "applied",
+                "reverting" => "reverting",
+                "reverted" => "reverted",
+                "rolled_back" => "rolled_back",
+                _ => "",
+            };
+            if !st.is_empty() {
+                push_cand(st, s.entries.clone());
+            }
         }
     }
 
+    if candidates.is_empty() {
+        return false;
+    }
+
     let parsed_opt = serde_json::from_slice::<ApplyJournal>(bytes).ok();
-    for entries in &entry_sets {
-        let has_post = entries
-            .iter()
-            .any(|e| !e.post_live_hash.is_empty() || !e.post_live_fp.is_empty());
-        for &state in &allowed_states {
-            // In `prepared` / `cancelling` / `applying`, an `"applying"` journal never has
-            // populated postimage fields; likewise `"applied"` requires matching plan postimages.
-            if state == "applying" && has_post {
-                continue;
-            }
-            if state == "applied"
-                && plan_opt.is_some_and(|p| matches!(p.phase.as_str(), "prepared" | "cancelling"))
-            {
-                continue;
-            }
-            let cand = ApplyJournal {
-                version: JOURNAL_VERSION,
-                task: task.to_string(),
-                run_id: run_id.to_string(),
-                generation: generation.to_string(),
-                state: state.to_string(),
-                base_head: base_head.to_string(),
-                entries: entries.clone(),
-            };
-            if let Some(ref parsed) = parsed_opt {
-                if parsed == &cand {
-                    return true;
-                }
-            }
-            if serde_json::to_vec_pretty(&cand).is_ok_and(|v| v.starts_with(bytes))
-                || serde_json::to_vec(&cand).is_ok_and(|v| v.starts_with(bytes))
-            {
+    for (state, entries) in candidates {
+        let cand = ApplyJournal {
+            version: JOURNAL_VERSION,
+            task: task.to_string(),
+            run_id: run_id.to_string(),
+            generation: generation.to_string(),
+            state: state.to_string(),
+            base_head: base_head.to_string(),
+            entries,
+        };
+        if let Some(ref parsed) = parsed_opt {
+            if parsed == &cand {
                 return true;
             }
+        }
+        if serde_json::to_vec_pretty(&cand).is_ok_and(|v| v.starts_with(bytes))
+            || serde_json::to_vec(&cand).is_ok_and(|v| v.starts_with(bytes))
+        {
+            return true;
         }
     }
     false
@@ -4115,10 +4342,12 @@ fn store_blob_bytes_in(root: &Root, rel: Option<&str>, bytes: &[u8]) -> Result<S
 }
 
 /// Generate a unified patch strictly through the retained worktree [`Root`] descriptor (descriptor-
-/// pinned `read_bytes_and_mode_under_root` + `build_git_cmd_in_root`) and verify every file's raw
-/// fingerprint matches `expected_end_fps` before promotion (`F21-12`).
+/// pinned `read_bytes_and_mode_under_root` + `build_git_cmd_in_root`), preserving overlay/absent/
+/// base-commit baseline semantics (`F21-12`, `F23-7`) and verifying every file's raw fingerprint
+/// matches `expected_end_fps` before promotion.
 pub(crate) fn run_patch_in_root(
     wt_root: &Root,
+    base_head: &str,
     before_hashes: &BTreeMap<String, String>,
     changed: &[String],
     expected_end_fps: &BTreeMap<String, String>,
@@ -4129,7 +4358,37 @@ pub(crate) fn run_patch_in_root(
     let empty = store_blob_bytes_in(wt_root, None, b"")?;
     let mut out = String::new();
     for path in changed {
-        let before = before_hashes.get(path).map(|s| s.as_str());
+        let before: Option<String> = match before_hashes.get(path).map(|s| s.as_str()) {
+            Some("<absent>") => None,
+            Some(h) if !h.is_empty() => Some(h.to_string()),
+            _ => {
+                if base_head.trim().is_empty() {
+                    None
+                } else {
+                    let spec = format!("{base_head}:{path}");
+                    let rev =
+                        run_git_in_root(wt_root, &["rev-parse", "--verify", "--quiet", &spec])?;
+                    if rev.status.success() {
+                        let h = String::from_utf8_lossy(&rev.stdout).trim().to_string();
+                        if h.is_empty() {
+                            None
+                        } else {
+                            Some(h)
+                        }
+                    } else if rev.status.code() == Some(1)
+                        && String::from_utf8_lossy(&rev.stderr).trim().is_empty()
+                    {
+                        None
+                    } else {
+                        return Err(format!(
+                            "git rev-parse {spec} failed ({}): {}",
+                            rev.status,
+                            String::from_utf8_lossy(&rev.stderr).trim()
+                        ));
+                    }
+                }
+            }
+        };
         let (after, actual_fp) = match read_bytes_and_mode_under_root(wt_root, path)? {
             Some((bytes, mode)) => {
                 let fp = format_raw_fingerprint(&bytes, mode);
@@ -4145,10 +4404,10 @@ pub(crate) fn run_patch_in_root(
                 ));
             }
         }
-        if (before.is_none() && after.is_none()) || before == after.as_deref() {
+        if (before.is_none() && after.is_none()) || before.as_deref() == after.as_deref() {
             continue;
         }
-        let a = before.unwrap_or(&empty);
+        let a = before.as_deref().unwrap_or(&empty);
         let b = after.as_deref().unwrap_or(&empty);
         let diff_out = run_git_in_root(wt_root, &["diff", "--no-color", "--no-ext-diff", a, b])?;
         if !diff_out.status.success() {
@@ -5580,6 +5839,7 @@ pub fn revert_run(
                 Path::new(&trusted.worktree_path),
             )?;
         }
+        let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
         if !trusted.cleanup_complete {
             mark_trusted_run_cleanup_complete(
                 repo_root,
@@ -5939,6 +6199,7 @@ pub fn revert_run(
     if !trusted.worktree_path.is_empty() {
         safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
     }
+    let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
     mark_trusted_run_cleanup_complete(
         repo_root,
         collab_root,
@@ -5969,9 +6230,66 @@ pub fn discard_run(
         .open_child_root(Path::new(expected_run_id), false)
         .map_err(|e| format!("refusing unsafe work record `{expected_run_id}`: {}", e.why))?;
     let _lock = admission_lock_in(&work_root_handle)?;
-    let mut rec = read_record_for_root(&rec_root, expected_task, expected_run_id)?
-        .ok_or_else(|| format!("no work record in {}", rec_root.path().display()))?;
     let mut trusted = load_trusted_run(repo_root, collab_root, expected_task, expected_run_id)?;
+    if let Some(cpid) = trusted.active_child_pid {
+        if is_owner_alive(cpid, &trusted.active_child_start) {
+            return Err(format!(
+                "work run {expected_run_id} still has a live trusted worker child (pid {cpid}); wait or terminate it before --discard"
+            ));
+        }
+    }
+    if trusted.outcome == "launching" {
+        return Err(format!(
+            "work run {expected_run_id} is in uncertain 'launching' state (child liveness unverified); wait or reconcile before --discard"
+        ));
+    }
+    if !trusted.isolated {
+        return Err(format!(
+            "work run {expected_run_id} was not started with --isolate"
+        ));
+    }
+    // Trusted-only reconciliation when a prelaunch failure retired the trusted row before initial
+    // `run.json` publication established generation/isolated metadata (`F23-13`).
+    let rec_opt = read_record_for_root(&rec_root, expected_task, expected_run_id)?;
+    let trusted_only_reconcile = trusted.lifecycle == "discarded"
+        && !trusted.cleanup_complete
+        && rec_opt
+            .as_ref()
+            .is_none_or(|r| r.generation.is_empty() || !r.isolated);
+    if trusted_only_reconcile {
+        if !trusted.worktree_path.is_empty() {
+            safely_cleanup_verified_worktree(
+                repo_root,
+                &trusted,
+                Path::new(&trusted.worktree_path),
+            )?;
+        }
+        let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
+        mark_trusted_run_cleanup_complete(
+            repo_root,
+            collab_root,
+            expected_task,
+            expected_run_id,
+            &trusted.generation,
+        )?;
+        let mut synth = rec_opt.unwrap_or_else(|| RunRecord {
+            id: expected_run_id.to_string(),
+            task: expected_task.to_string(),
+            engine: trusted.engine.clone(),
+            provider: trusted.provider.clone(),
+            model: trusted.model.clone(),
+            status: "refused".to_string(),
+            worktree_path: trusted.worktree_path.clone(),
+            base_head: trusted.base_head.clone(),
+            ..RunRecord::default()
+        });
+        synth.isolated = true;
+        synth.generation = trusted.generation.clone();
+        synth.apply_state = "discarded".to_string();
+        return Ok(synth);
+    }
+    let mut rec =
+        rec_opt.ok_or_else(|| format!("no work record in {}", rec_root.path().display()))?;
     verify_rec_matches_trusted(&rec, &trusted, expected_task, expected_run_id, "--discard")?;
     if other_live_runs_in(&work_root_handle, None)?
         .iter()
@@ -5979,31 +6297,6 @@ pub fn discard_run(
     {
         return Err(format!(
             "work run {} is still live; wait for it first",
-            rec.id
-        ));
-    }
-    if let Some(cpid) = trusted.active_child_pid {
-        if is_owner_alive(cpid, &trusted.active_child_start) {
-            return Err(format!(
-                "work run {} still has a live trusted worker child (pid {cpid}); wait or terminate it before --discard",
-                rec.id
-            ));
-        }
-    }
-    if trusted.outcome == "launching"
-        && trusted
-            .pending_claim
-            .as_ref()
-            .is_some_and(|pc| is_owner_alive(pc.owner_pid, &pc.owner_start))
-    {
-        return Err(format!(
-            "work run {} is currently launching under a live coordinator; wait for it before --discard",
-            rec.id
-        ));
-    }
-    if !trusted.isolated {
-        return Err(format!(
-            "work run {} was not started with --isolate",
             rec.id
         ));
     }
@@ -6031,6 +6324,7 @@ pub fn discard_run(
                 Path::new(&trusted.worktree_path),
             )?;
         }
+        let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
         if trusted.lifecycle != "discarded" {
             update_trusted_tx_phase_and_lifecycle(
                 repo_root,
@@ -6128,6 +6422,7 @@ pub fn discard_run(
     if !trusted.worktree_path.is_empty() {
         safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
     }
+    let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
     update_trusted_tx_phase_and_lifecycle(
         repo_root,
         collab_root,
@@ -7142,6 +7437,33 @@ mod tests {
             Some(&prepared_plan),
             None,
             &bogus_bytes
+        ));
+
+        // F23-11: Reject impossible `applied` journal with empty postimages on an `applied` plan,
+        // terminal journals on `preparing`, and `reverting` sample with divergent postimages:
+        let mut applied_empty_post = applying_j.clone();
+        applied_empty_post.state = "applied".into();
+        let applied_empty_bytes = serde_json::to_vec_pretty(&applied_empty_post).unwrap();
+        assert!(!is_valid_or_prefix_journal_for_plan(
+            Some(&applied_plan),
+            None,
+            &applied_empty_bytes
+        ));
+        let mut preparing_plan = applied_plan.clone();
+        preparing_plan.phase = "preparing".into();
+        assert!(!is_valid_or_prefix_journal_for_plan(
+            Some(&preparing_plan),
+            None,
+            &applied_bytes
+        ));
+        let mut div_sample = applied_j.clone();
+        div_sample.state = "reverting".into();
+        div_sample.entries[0].post_live_hash = "DIVERGENT_SAMPLE_HASH".into();
+        let div_sample_bytes = serde_json::to_vec_pretty(&div_sample).unwrap();
+        assert!(!is_valid_or_prefix_journal_for_plan(
+            Some(&applied_plan),
+            Some(&div_sample),
+            &div_sample_bytes
         ));
 
         // F21-2: Pre-seeded `.vdel2` backup and journal entries cancel cleanly with zero UUID residue:
