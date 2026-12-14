@@ -4953,24 +4953,48 @@ fn r5_rc4_claim_barrier_swaps_and_linked_kick() {
     let wt_aside = e.work.join("wt_aside");
     let decoy_wt = e.work.join("decoy_wt");
     std::fs::create_dir_all(&decoy_wt).unwrap();
-    let swapped = if std::fs::rename(&wt_bar, &wt_aside).is_ok() {
-        #[cfg(windows)]
-        let _ = Command::new("cmd")
-            .args([
-                "/C",
-                "mklink",
-                "/J",
-                &wt_bar.to_string_lossy(),
-                &decoy_wt.to_string_lossy(),
-            ])
-            .status();
-        #[cfg(unix)]
-        let _ = std::os::unix::fs::symlink(&decoy_wt, &wt_bar);
-        true
-    } else {
-        // On Windows, ResumeEnv holds an open non-share-delete Dir handle to `wt_root`, so the OS
-        // itself prevents renaming/swapping `wt_bar` while authorized!
-        false
+    let swapped = match std::fs::rename(&wt_bar, &wt_aside) {
+        Ok(()) => {
+            #[cfg(windows)]
+            {
+                let mk = Command::new("cmd")
+                    .args([
+                        "/C",
+                        "mklink",
+                        "/J",
+                        &wt_bar.to_string_lossy(),
+                        &decoy_wt.to_string_lossy(),
+                    ])
+                    .status()
+                    .unwrap();
+                assert!(mk.success(), "junction creation must succeed");
+                assert_eq!(
+                    std::fs::canonicalize(&wt_bar).unwrap(),
+                    std::fs::canonicalize(&decoy_wt).unwrap()
+                );
+            }
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(&decoy_wt, &wt_bar).unwrap();
+                assert_eq!(std::fs::read_link(&wt_bar).unwrap(), decoy_wt);
+            }
+            true
+        }
+        Err(err) => {
+            // On Windows, ResumeEnv holds an open non-share-delete Dir handle to `wt_root`, so
+            // the OS itself prevents renaming/swapping `wt_bar` while authorized (`F17-16`).
+            assert!(
+                err.kind() == std::io::ErrorKind::PermissionDenied
+                    || matches!(err.raw_os_error(), Some(5) | Some(32)),
+                "unexpected rename error on pinned worktree: {err}"
+            );
+            let unpinned = e.work.join("unpinned_wt_sibling");
+            let unpinned_aside = e.work.join("unpinned_wt_sibling_aside");
+            std::fs::create_dir_all(&unpinned).unwrap();
+            std::fs::rename(&unpinned, &unpinned_aside).unwrap();
+            let _ = std::fs::remove_dir_all(&unpinned_aside);
+            false
+        }
     };
     std::fs::write(&gate, b"go").unwrap();
     let st = child.wait().unwrap();
@@ -5070,23 +5094,42 @@ fn r5_rc4_claim_barrier_swaps_and_linked_kick() {
     assert!(entered2.exists(), "live resume must reach claim barrier");
 
     let rec_aside = e.work.join("rec_live_aside");
-    let rec_swapped = if std::fs::rename(&rec_live, &rec_aside).is_ok() {
-        #[cfg(windows)]
-        let _ = Command::new("cmd")
-            .args([
-                "/C",
-                "mklink",
-                "/J",
-                &rec_live.to_string_lossy(),
-                &ext_rec_copy.to_string_lossy(),
-            ])
-            .status();
-        #[cfg(unix)]
-        let _ = std::os::unix::fs::symlink(&ext_rec_copy, &rec_live);
-        true
-    } else {
-        // On Windows, `pick_run` keeps an open non-share-delete Root handle on `rec_root`, so the OS blocks renaming it.
-        false
+    let rec_swapped = match std::fs::rename(&rec_live, &rec_aside) {
+        Ok(()) => {
+            #[cfg(windows)]
+            {
+                let mk = Command::new("cmd")
+                    .args([
+                        "/C",
+                        "mklink",
+                        "/J",
+                        &rec_live.to_string_lossy(),
+                        &ext_rec_copy.to_string_lossy(),
+                    ])
+                    .status()
+                    .unwrap();
+                assert!(mk.success(), "junction creation must succeed");
+                assert_eq!(
+                    std::fs::canonicalize(&rec_live).unwrap(),
+                    std::fs::canonicalize(&ext_rec_copy).unwrap()
+                );
+            }
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(&ext_rec_copy, &rec_live).unwrap();
+                assert_eq!(std::fs::read_link(&rec_live).unwrap(), ext_rec_copy);
+            }
+            true
+        }
+        Err(err) => {
+            // On Windows, `pick_run` keeps an open non-share-delete Root handle on `rec_root`, so the OS blocks renaming it (`F17-16`).
+            assert!(
+                err.kind() == std::io::ErrorKind::PermissionDenied
+                    || matches!(err.raw_os_error(), Some(5) | Some(32)),
+                "unexpected rename error on pinned rec dir: {err}"
+            );
+            false
+        }
     };
     std::fs::write(&gate2, b"go").unwrap();
     let st2 = child2.wait().unwrap();
@@ -5100,4 +5143,552 @@ fn r5_rc4_claim_barrier_swaps_and_linked_kick() {
         ext_before,
         "external copied run.json must remain byte-identical"
     );
+}
+
+#[test]
+fn r6_rc1_contained_artifacts_prespawn_cwd_and_error_identity() {
+    let e = IsoEnv::new("tr6_art");
+    let brief = e.work.join("brief.md");
+    std::fs::write(&brief, "Round-6 artifact and error identity test.").unwrap();
+    let bs = brief.to_string_lossy().to_string();
+
+    // Quota first, then resume with tampered report.md (junction/dir or symlink) + unreadable run.json
+    // so finalize_attempt_error preserves verified identity & worktree for --discard (`F17-3`, `F17-11`).
+    let flag_s1 = e.work.join("r6_s1.flag");
+    let script = write_codex_script(
+        &e.work,
+        "codex-r6-art",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R6A_S1%\" (\r\n  echo 1>\"%TEST_R6A_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"aaaaaaa1-1111-4111-8111-111111111111\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":2}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R6A_S1\" ]; then\n  touch \"$TEST_R6A_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"aaaaaaa1-1111-4111-8111-111111111111\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":2}}'\nexit 0\n"
+        },
+    );
+    let exe = script.to_string_lossy().to_string();
+    let f1_s = flag_s1.to_string_lossy().to_string();
+    assert_eq!(
+        e.run_c3(
+            &[
+                "work",
+                "--task",
+                "tr6_art",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--scope",
+                "src/**"
+            ],
+            &[
+                ("CODEX_CONSULT_EXE", exe.as_str()),
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6A_"),
+                ("TEST_R6A_S1", f1_s.as_str()),
+            ]
+        )
+        .status
+        .code(),
+        Some(3)
+    );
+    let rec_dir = first_run_dir(&e.repo.join(".collab").join("tr6_art").join("work"));
+    let rec_before: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_dir.join("run.json")).unwrap()).unwrap();
+    let wt_path = PathBuf::from(rec_before["worktree_path"].as_str().unwrap());
+    let run_id = rec_before["id"].as_str().unwrap().to_string();
+    assert!(wt_path.is_dir());
+
+    // Replace `report.md` with a non-file/link BEFORE spawning resume (e.g. a directory / symlink on Unix),
+    // AND corrupt `run.json`? First verify `--resume` fails artifact_error when `report.md` is a link/dir,
+    // without touching an outside target.
+    let outside_dir = e.work.join("outside_target");
+    std::fs::create_dir_all(&outside_dir).unwrap();
+    let _ = std::fs::remove_file(rec_dir.join("report.md"));
+    #[cfg(unix)]
+    {
+        let out_file = outside_dir.join("secret.md");
+        std::fs::write(&out_file, b"OUTSIDE").unwrap();
+        std::os::unix::fs::symlink(&out_file, rec_dir.join("report.md")).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        let mk = Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                &rec_dir.join("report.md").to_string_lossy(),
+                &outside_dir.to_string_lossy(),
+            ])
+            .status()
+            .unwrap();
+        assert!(mk.success());
+    }
+    let st_err = e.run_c3(
+        &["work", "--task", "tr6_art", "--resume", "--id", &run_id],
+        &[
+            ("CODEX_CONSULT_EXE", exe.as_str()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6A_"),
+            ("TEST_R6A_S1", f1_s.as_str()),
+        ],
+    );
+    assert!(!st_err.status.success());
+    let rec_after_err: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rec_after_err["status"], "artifact_error");
+    assert_eq!(rec_after_err["isolated"], true);
+    assert_eq!(rec_after_err["worktree_path"], rec_before["worktree_path"]);
+
+    // Now remove link & discard cleanly to confirm verified identity remained intact (`F17-11`):
+    #[cfg(windows)]
+    let _ = std::fs::remove_dir(rec_dir.join("report.md"));
+    #[cfg(not(windows))]
+    let _ = std::fs::remove_file(rec_dir.join("report.md"));
+    let dis = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr6_art",
+            "--discard",
+            "--id",
+            &run_id,
+            "--discard-reason",
+            "operator",
+        ],
+        &[],
+    );
+    assert!(
+        dis.status.success(),
+        "--discard after artifact_error failed: {}",
+        String::from_utf8_lossy(&dis.stderr)
+    );
+    assert!(
+        !wt_path.exists(),
+        "--discard must clean up verified worktree"
+    );
+
+    // Pre-spawn `work-pre-spawn` cwd identity test (`F17-4`): on Unix, `fchdir` enters original inode
+    // even when path is swapped; on Windows, open non-share-delete `wt_root` prevents rename.
+    let e2 = IsoEnv::new("tr6_cwd");
+    let brief2 = e2.work.join("brief2.md");
+    std::fs::write(&brief2, "Pre-spawn cwd descriptor binding.").unwrap();
+    let bs2 = brief2.to_string_lossy().to_string();
+    let cwd_flag = e2.work.join("r6c_s1.flag");
+    let marker_seen = e2.work.join("r6c_seen.txt");
+    let pwd_script = write_codex_script(
+        &e2.work,
+        "codex-r6-cwd",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R6C_S1%\" (\r\n  echo 1>\"%TEST_R6C_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"bbbbbbb2-2222-4222-8222-222222222222\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":2}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R6C_S1\" ]; then\n  touch \"$TEST_R6C_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"bbbbbbb2-2222-4222-8222-222222222222\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\nif [ -f .orig_marker ]; then echo orig >\"$TEST_R6C_SEEN\"; else echo swapped >\"$TEST_R6C_SEEN\"; fi\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":3,\"output_tokens\":2}}'\nexit 0\n"
+        },
+    );
+    let pexe = pwd_script.to_string_lossy().to_string();
+    let cs1 = cwd_flag.to_string_lossy().to_string();
+    let cseen = marker_seen.to_string_lossy().to_string();
+    assert_eq!(
+        e2.run_c3(
+            &[
+                "work",
+                "--task",
+                "tr6_cwd",
+                "--brief",
+                &bs2,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--scope",
+                ".orig_marker"
+            ],
+            &[
+                ("CODEX_CONSULT_EXE", pexe.as_str()),
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6C_"),
+                ("TEST_R6C_S1", cs1.as_str()),
+                ("TEST_R6C_SEEN", cseen.as_str()),
+            ]
+        )
+        .status
+        .code(),
+        Some(3)
+    );
+    let rec2_dir = first_run_dir(&e2.repo.join(".collab").join("tr6_cwd").join("work"));
+    let rec2: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rec2_dir.join("run.json")).unwrap()).unwrap();
+    let wt2 = PathBuf::from(rec2["worktree_path"].as_str().unwrap());
+    std::fs::write(wt2.join(".orig_marker"), b"orig").unwrap();
+    let decoy2 = e2.work.join("decoy2");
+    std::fs::create_dir_all(&decoy2).unwrap();
+    let hook2 = format!("work-pre-spawn|{}|{}", wt2.display(), decoy2.display());
+    let res2 = e2.run_c3(
+        &["work", "--task", "tr6_cwd", "--resume"],
+        &[
+            ("CODEX_CONSULT_EXE", pexe.as_str()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6C_"),
+            ("CODEX_CONSULT_TEST_CONTAIN_RACE", hook2.as_str()),
+            ("TEST_R6C_S1", cs1.as_str()),
+            ("TEST_R6C_SEEN", cseen.as_str()),
+        ],
+    );
+    #[cfg(unix)]
+    {
+        assert_eq!(
+            std::fs::read_to_string(&marker_seen).unwrap().trim(),
+            "orig",
+            "fchdir on Unix must bind worker cwd to original wt_root descriptor even after path swap"
+        );
+        assert!(
+            !res2.status.success(),
+            "post-spawn artifact refresh must still fail closed when wt_path became a symlink"
+        );
+    }
+    #[cfg(not(unix))]
+    assert!(
+        res2.status.success(),
+        "res2 failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&res2.stdout),
+        String::from_utf8_lossy(&res2.stderr)
+    );
+
+    // Corrupt `run.json` right at `work-pre-spawn` so `refresh_artifacts_for_run` fails and
+    // `finalize_attempt_error` must preserve `fallback_rec` identity so `--discard` works (`F17-11`).
+    let e3 = IsoEnv::new("tr6_corrupt");
+    let brief3 = e3.work.join("brief3.md");
+    std::fs::write(&brief3, "Corrupt run.json fallback_rec preservation.").unwrap();
+    let bs3 = brief3.to_string_lossy().to_string();
+    let f3 = e3.work.join("r6cr_s1.flag");
+    let s3 = write_codex_script(
+        &e3.work,
+        "codex-r6-cr",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R6CR_S1%\" (\r\n  echo 1>\"%TEST_R6CR_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"eeeeeee5-5555-4555-8555-555555555555\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho {corrupt>\"%TEST_R6CR_RJ%\"\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":2}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R6CR_S1\" ]; then\n  touch \"$TEST_R6CR_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"eeeeeee5-5555-4555-8555-555555555555\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\nprintf '{corrupt' >\"$TEST_R6CR_RJ\"\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":2}}'\nexit 0\n"
+        },
+    );
+    let exe3 = s3.to_string_lossy().to_string();
+    let f3_s = f3.to_string_lossy().to_string();
+    assert_eq!(
+        e3.run_c3(
+            &[
+                "work",
+                "--task",
+                "tr6_corrupt",
+                "--brief",
+                &bs3,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--scope",
+                "src/**"
+            ],
+            &[
+                ("CODEX_CONSULT_EXE", exe3.as_str()),
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6CR_"),
+                ("TEST_R6CR_S1", f3_s.as_str()),
+            ]
+        )
+        .status
+        .code(),
+        Some(3)
+    );
+    let rec3_dir = first_run_dir(&e3.repo.join(".collab").join("tr6_corrupt").join("work"));
+    let rj3_path = rec3_dir.join("run.json");
+    let rj3_before: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&rj3_path).unwrap()).unwrap();
+    let id3 = rj3_before["id"].as_str().unwrap().to_string();
+    let wt3 = PathBuf::from(rj3_before["worktree_path"].as_str().unwrap());
+    let rj3_s = rj3_path.to_string_lossy().to_string();
+    let res3 = e3.run_c3(
+        &["work", "--task", "tr6_corrupt", "--resume", "--id", &id3],
+        &[
+            ("CODEX_CONSULT_EXE", exe3.as_str()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6CR_"),
+            ("TEST_R6CR_S1", f3_s.as_str()),
+            ("TEST_R6CR_RJ", rj3_s.as_str()),
+        ],
+    );
+    assert!(!res3.status.success());
+    let rj3_after: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&rj3_path).unwrap()).unwrap();
+    assert_eq!(rj3_after["status"], "artifact_error");
+    assert_eq!(rj3_after["id"], id3);
+    assert_eq!(rj3_after["isolated"], true);
+    assert_eq!(rj3_after["worktree_path"], rj3_before["worktree_path"]);
+    assert!(rj3_after["error"].as_str().unwrap().contains("unreadable"));
+    let dis3 = e3.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr6_corrupt",
+            "--discard",
+            "--id",
+            &id3,
+            "--discard-reason",
+            "operator",
+        ],
+        &[],
+    );
+    assert!(
+        dis3.status.success(),
+        "--discard after corrupted run.json must succeed: {}",
+        String::from_utf8_lossy(&dis3.stderr)
+    );
+    assert!(!wt3.exists());
+}
+
+fn find_ledger_json(work_dir: &Path) -> PathBuf {
+    let dir = work_dir.join("codexhome").join("c3").join("work-ledger");
+    std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|x| x.ok())
+        .map(|x| x.path())
+        .find(|p| p.extension().is_some_and(|ext| ext == "json"))
+        .expect("work ledger json file exists")
+}
+
+#[test]
+fn r6_rc2_dead_claiming_status_recovery_and_prespawn_rollback() {
+    let e = IsoEnv::new("tr6_claim");
+    let brief = e.work.join("brief.md");
+    std::fs::write(
+        &brief,
+        "Dead claiming after --status and pre-spawn rollback.",
+    )
+    .unwrap();
+    let bs = brief.to_string_lossy().to_string();
+
+    let flag = e.work.join("r6cl_s1.flag");
+    let script = write_codex_script(
+        &e.work,
+        "codex-r6-claim",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R6CL_S1%\" (\r\n  echo 1>\"%TEST_R6CL_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"ccccccc3-3333-4333-8333-333333333333\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":2}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R6CL_S1\" ]; then\n  touch \"$TEST_R6CL_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"ccccccc3-3333-4333-8333-333333333333\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":2}}'\nexit 0\n"
+        },
+    );
+    let exe = script.to_string_lossy().to_string();
+    let fl_s = flag.to_string_lossy().to_string();
+    assert_eq!(
+        e.run_c3(
+            &[
+                "work",
+                "--task",
+                "tr6_claim",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--max-resumes",
+                "1"
+            ],
+            &[
+                ("CODEX_CONSULT_EXE", exe.as_str()),
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6CL_"),
+                ("TEST_R6CL_S1", fl_s.as_str()),
+            ]
+        )
+        .status
+        .code(),
+        Some(3)
+    );
+    let rec_dir = first_run_dir(&e.repo.join(".collab").join("tr6_claim").join("work"));
+    let rec0: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_dir.join("run.json")).unwrap()).unwrap();
+    let run_id = rec0["id"].as_str().unwrap().to_string();
+
+    // 1. Failing pre-spawn launcher must roll back `"claiming"` without consuming the single resume (`F17-9`):
+    let missing_exe = e
+        .work
+        .join("definitely_missing_launcher_bin")
+        .to_string_lossy()
+        .to_string();
+    let fail_res = e.run_c3(
+        &["work", "--task", "tr6_claim", "--resume", "--id", &run_id],
+        &[("CODEX_CONSULT_EXE", missing_exe.as_str())],
+    );
+    assert!(!fail_res.status.success());
+    let ledger_path = find_ledger_json(&e.work);
+    let led_mid: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&ledger_path).unwrap()).unwrap();
+    let row_mid = led_mid["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["run_id"] == run_id)
+        .unwrap();
+    assert_eq!(row_mid["outcome"], "quota");
+    assert_eq!(row_mid["resumes"], 0);
+
+    // 2. Simulate crash in `"claiming"` under dead pid, then run `--status` (which writes
+    // `status = "died"` with `recorded_by = "reader"`), then `--resume` without `--id` (`F17-8`):
+    let mut led_val: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&ledger_path).unwrap()).unwrap();
+    for r in led_val["runs"].as_array_mut().unwrap() {
+        if r["run_id"] == run_id {
+            r["outcome"] = serde_json::json!("claiming");
+            r["attempt"] = serde_json::json!(1);
+            r["resumes"] = serde_json::json!(1);
+            r["pending_claim"] = serde_json::json!({
+                "prev_outcome": "quota",
+                "prev_attempt": 0,
+                "prev_resumes": 0,
+                "owner_pid": 99999999,
+                "owner_start": "2020-01-01T00:00:00Z"
+            });
+        }
+    }
+    std::fs::write(&ledger_path, serde_json::to_vec_pretty(&led_val).unwrap()).unwrap();
+    let mut rj: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_dir.join("run.json")).unwrap()).unwrap();
+    rj["status"] = serde_json::json!("running");
+    rj["pid"] = serde_json::json!(99999999);
+    rj["pid_start"] = serde_json::json!("2020-01-01T00:00:00Z");
+    std::fs::write(
+        rec_dir.join("run.json"),
+        serde_json::to_vec_pretty(&rj).unwrap(),
+    )
+    .unwrap();
+
+    let st = e.run_c3(&["work", "--task", "tr6_claim", "--status"], &[]);
+    assert_eq!(
+        st.status.code(),
+        Some(1),
+        "--status reports exit 1 on died run"
+    );
+    let rj_after_status: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rj_after_status["status"], "died");
+    assert_eq!(rj_after_status["death"]["recorded_by"], "reader");
+
+    // Plain `c3 work --task tr6_claim --resume` (no `--id`) still recovers & finishes `done` (`F17-8`):
+    let res_ok = e.run_c3(
+        &["work", "--task", "tr6_claim", "--resume"],
+        &[
+            ("CODEX_CONSULT_EXE", exe.as_str()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6CL_"),
+            ("TEST_R6CL_S1", fl_s.as_str()),
+        ],
+    );
+    assert!(
+        res_ok.status.success(),
+        "resume after --status on dead claiming failed: {}",
+        String::from_utf8_lossy(&res_ok.stderr)
+    );
+    let rj_done: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rj_done["status"], "done");
+}
+
+#[test]
+fn r6_rc3_selffix_failed_turn_blocks_apply_and_advances_attempt() {
+    let e = IsoEnv::new("tr6_sf");
+    let brief = e.work.join("brief.md");
+    std::fs::write(
+        &brief,
+        "Self-fix non-done classification & attempt accounting.",
+    )
+    .unwrap();
+    let bs = brief.to_string_lossy().to_string();
+
+    // First attempt emits session + exits 0; --check uses a flag file that initially fails,
+    // and self-fix turn flips that flag file (making --check pass!) YET exits 1 / errors so
+    // `classify_attempt` != `"done"` MUST keep check `passed = false` & `apply_eligible = false` (`F17-14`).
+    let s1 = e.work.join("r6sf_s1.flag");
+    let chk_gate = e.work.join("r6sf_chk.ok");
+    let script = write_codex_script(
+        &e.work,
+        "codex-r6-sf",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R6S_S1%\" (\r\n  echo 1>\"%TEST_R6S_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"ddddddd4-4444-4444-8444-444444444444\"}\r\n  @echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":2}}\r\n  @exit /b 0\r\n)\r\necho ok>\"%TEST_R6S_CHK%\"\r\n>&2 echo You've hit your usage limit. Resets Jan 1.\r\n@exit /b 1\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R6S_S1\" ]; then\n  touch \"$TEST_R6S_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"ddddddd4-4444-4444-8444-444444444444\"}'\n  echo '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":2}}'\n  exit 0\nfi\necho ok >\"$TEST_R6S_CHK\"\necho \"You've hit your usage limit. Resets Jan 1.\" >&2\nexit 1\n"
+        },
+    );
+    let exe = script.to_string_lossy().to_string();
+    let s1_s = s1.to_string_lossy().to_string();
+    let chk_s = chk_gate.to_string_lossy().to_string();
+    let chk_script = write_codex_script(
+        &e.work,
+        "chk-r6-sf",
+        &if cfg!(windows) {
+            format!(
+                "@echo off\r\nif exist \"{chk_s}\" exit /b 0\r\nif not exist \"{s1_s}\" exit /b 0\r\nexit /b 1\r\n"
+            )
+        } else {
+            format!(
+                "#!/bin/sh\nif [ -f \"{chk_s}\" ] || [ ! -f \"{s1_s}\" ]; then exit 0; fi\nexit 1\n"
+            )
+        },
+    );
+    let chk_cmd = chk_script.to_string_lossy().to_string();
+    let out = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr6_sf",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--scope",
+            "src/**",
+            "--check",
+            &chk_cmd,
+            "--max-self-fix",
+            "1",
+        ],
+        &[
+            ("CODEX_CONSULT_EXE", exe.as_str()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R6S_"),
+            ("TEST_R6S_S1", s1_s.as_str()),
+            ("TEST_R6S_CHK", chk_s.as_str()),
+        ],
+    );
+    assert!(
+        !out.status.success(),
+        "quota/failed self-fix must not succeed"
+    );
+    let rec_dir = first_run_dir(&e.repo.join(".collab").join("tr6_sf").join("work"));
+    let rj: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rj["status"], "check_failed");
+    assert_eq!(
+        rj["attempt"], 1,
+        "self-fix must advance attempt counter (`F17-10`)"
+    );
+    assert_eq!(rj["check"]["passed"], false);
+    assert!(
+        rj["check"]["stop_reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("self_fix_"),
+        "expected self_fix_* stop_reason, got {:?}",
+        rj["check"]["stop_reason"]
+    );
+    let led_path = find_ledger_json(&e.work);
+    let led: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&led_path).unwrap()).unwrap();
+    let row = led["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["run_id"] == rj["id"])
+        .unwrap();
+    assert_eq!(row["apply_eligible"], false);
+    assert_eq!(row["attempt"], 1);
+    assert_eq!(row["resumes"], 0);
+
+    let ap = e.run_c3(&["work", "--task", "tr6_sf", "--apply"], &[]);
+    assert!(!ap.status.success(), "--apply must be refused");
 }

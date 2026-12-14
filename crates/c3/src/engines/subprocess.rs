@@ -626,6 +626,15 @@ pub fn extra_env_allowed(name: &str) -> bool {
             .any(|n| n.eq_ignore_ascii_case(name))
 }
 
+/// Pre-opened contained handles for [`run_turn_as_with_handles`]: stdout/stderr files opened
+/// without following links inside the contained run directory, plus an optional pinned working
+/// directory [`crate::contain::Root`] descriptor (`F17-3`, `F17-4`).
+pub(crate) struct ContainedSpawnHandles<'a> {
+    pub(crate) stdout: File,
+    pub(crate) stderr: File,
+    pub(crate) cwd_root: Option<&'a crate::contain::Root>,
+}
+
 /// Run one subprocess turn (spawn, feed stdin, capture streams, wait with a timeout kill). The
 /// child is marked a `reviewer` ([`run_turn_as`] names another role).
 pub fn run_turn(req: &SpawnRequest) -> TurnResult {
@@ -635,22 +644,84 @@ pub fn run_turn(req: &SpawnRequest) -> TurnResult {
 /// (0.2.16) [`run_turn`] for a child of the given role (`C3_CHILD_ROLE`): `c3 work` starts its
 /// worker as [`super::ChildRole::Worker`].
 pub fn run_turn_as(req: &SpawnRequest, role: super::ChildRole) -> TurnResult {
-    let stdout_file = match File::create(req.events_path) {
-        Ok(f) => f,
-        Err(e) => return TurnResult::not_started(format!("could not open the events file: {e}")),
-    };
-    let stderr_file = match File::create(req.stderr_path) {
-        Ok(f) => f,
-        Err(e) => return TurnResult::not_started(format!("could not open the stderr file: {e}")),
+    run_turn_as_with_handles(req, role, None)
+}
+
+/// Run a subprocess turn using pre-opened contained stdout/stderr files and an optional pinned
+/// working-directory descriptor (`F17-3`, `F17-4`).
+pub(crate) fn run_turn_as_with_handles(
+    req: &SpawnRequest,
+    role: super::ChildRole,
+    handles: Option<ContainedSpawnHandles<'_>>,
+) -> TurnResult {
+    let (stdout_file, stderr_file, cwd_root) = match handles {
+        Some(h) => (h.stdout, h.stderr, h.cwd_root),
+        None => {
+            let stdout_file = match File::create(req.events_path) {
+                Ok(f) => f,
+                Err(e) => {
+                    return TurnResult::not_started(format!("could not open the events file: {e}"))
+                }
+            };
+            let stderr_file = match File::create(req.stderr_path) {
+                Ok(f) => f,
+                Err(e) => {
+                    return TurnResult::not_started(format!("could not open the stderr file: {e}"))
+                }
+            };
+            (stdout_file, stderr_file, None)
+        }
     };
 
     let program = req.launcher.to_string();
     let mut cmd = Command::new(&program);
     apply_launcher_args_quoted(&mut cmd, req.launcher, req.argv, req.crt_quote);
-    cmd.current_dir(req.cwd)
-        .stdin(Stdio::piped())
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::from(stdout_file))
         .stderr(Stdio::from(stderr_file));
+
+    if let Some(root) = cwd_root {
+        crate::contain::race_point("work-pre-spawn");
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::{AsRawFd, BorrowedFd};
+            use std::os::unix::process::CommandExt;
+            let cwd_fd = root.dir().as_raw_fd();
+            // Do NOT set `cmd.current_dir(req.cwd)` on Unix when a contained `Root` is supplied:
+            // `fchdir(cwd_fd)` binds the child directly to the validated directory descriptor
+            // without resolving `req.cwd` pathname again (`F17-4`).
+            // SAFETY: `root` outlives `cmd.spawn()`, and `fchdir` is async-signal-safe.
+            unsafe {
+                cmd.pre_exec(move || {
+                    let fd = BorrowedFd::borrow_raw(cwd_fd);
+                    rustix::process::fchdir(fd)
+                        .map_err(|e| std::io::Error::from_raw_os_error(e.raw_os_error()))
+                });
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            match crate::contain::Root::open(req.cwd) {
+                Ok(current) if current.id() == root.id() => {}
+                Ok(_) => {
+                    return TurnResult::not_started(format!(
+                        "retained worktree `{}` changed identity immediately before launch; refusing spawn",
+                        req.cwd.display()
+                    ));
+                }
+                Err(e) => {
+                    return TurnResult::not_started(format!(
+                        "retained worktree `{}` became unsafe ({}) before launch; refusing spawn",
+                        req.cwd.display(),
+                        e.words()
+                    ));
+                }
+            }
+            cmd.current_dir(req.cwd);
+        }
+    } else {
+        cmd.current_dir(req.cwd);
+    }
     // (wave 29, D2) an allow-listed environment replaces the inherited one
     if let Some(env) = req.env {
         cmd.env_clear();

@@ -261,6 +261,56 @@ fn open_checked(dir: &Dir, name: &OsStr) -> Result<File, Step> {
     }
 }
 
+/// Open existing or create new regular file `name` inside `dir` (truncating if it exists)
+/// WITHOUT following symlinks/reparse points, returning a standard `std::fs::File` handle.
+pub(crate) fn create_file_nofollow_in(dir: &Dir, name: &OsStr) -> Result<File, Step> {
+    match entry(dir, name) {
+        Ok(None | Some(Kind::File)) => {}
+        Ok(Some(Kind::Link { symlink, .. })) => return Err(Step::Link { symlink }),
+        Ok(Some(_)) => return Err(Step::NotFile),
+        Err(e) => return Err(Step::Io(e)),
+    }
+    let mut opts = OpenOptions::new();
+    opts.write(true)
+        .create(true)
+        .truncate(true)
+        .follow(FollowSymlinks::No);
+    let f = dir
+        .open_with(name, &opts)
+        .map_err(|e| classify(dir, name, e, false))?;
+    let m = f.metadata().map_err(Step::Io)?;
+    match kind_of(&m) {
+        Kind::File => Ok(f),
+        Kind::Link { symlink, .. } => Err(Step::Link { symlink }),
+        _ => Err(Step::NotFile),
+    }
+}
+
+/// Open existing or create new regular file `name` inside `dir` in append mode WITHOUT following
+/// symlinks/reparse points.
+pub(crate) fn append_file_nofollow_in(dir: &Dir, name: &OsStr) -> Result<File, Step> {
+    match entry(dir, name) {
+        Ok(None | Some(Kind::File)) => {}
+        Ok(Some(Kind::Link { symlink, .. })) => return Err(Step::Link { symlink }),
+        Ok(Some(_)) => return Err(Step::NotFile),
+        Err(e) => return Err(Step::Io(e)),
+    }
+    let mut opts = OpenOptions::new();
+    opts.write(true)
+        .create(true)
+        .append(true)
+        .follow(FollowSymlinks::No);
+    let f = dir
+        .open_with(name, &opts)
+        .map_err(|e| classify(dir, name, e, false))?;
+    let m = f.metadata().map_err(Step::Io)?;
+    match kind_of(&m) {
+        Kind::File => Ok(f),
+        Kind::Link { symlink, .. } => Err(Step::Link { symlink }),
+        _ => Err(Step::NotFile),
+    }
+}
+
 /// The bytes of the regular file `name` of `dir` ([`open_file_in`]).
 pub(crate) fn read_file_in(dir: &Dir, name: &OsStr) -> Result<Vec<u8>, Step> {
     use std::io::Read;
@@ -1266,8 +1316,9 @@ pub(crate) fn rename_noreplace_in(
         }
         Ok(())
     }
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
     {
+        // On Apple, `rustix::fs::RenameFlags::NOREPLACE` maps to `RENAME_EXCL` (`F17-2`).
         rustix::fs::renameat_with(
             src_dir,
             src,
@@ -1276,11 +1327,6 @@ pub(crate) fn rename_noreplace_in(
             rustix::fs::RenameFlags::NOREPLACE,
         )
         .map_err(|e| io::Error::from_raw_os_error(e.raw_os_error()))
-    }
-    #[cfg(target_vendor = "apple")]
-    {
-        rustix::fs::renameat_with(src_dir, src, dst_dir, dst, rustix::fs::RenameFlags::EXCL)
-            .map_err(|e| io::Error::from_raw_os_error(e.raw_os_error()))
     }
     #[cfg(not(any(
         windows,
@@ -1307,11 +1353,13 @@ pub(crate) fn remove_file_if_verified_in(
     expected_bytes: &[u8],
     expected_mode: Option<u32>,
 ) -> io::Result<bool> {
+    #[cfg(windows)]
     use std::io::Read;
     match entry(dir, leaf)? {
         Some(Kind::File) => {}
         _ => return Ok(false),
     }
+    race_point("contain-before-verify-unlink");
     #[cfg(windows)]
     {
         use cap_std::fs::OpenOptionsExt;
@@ -1374,40 +1422,46 @@ pub(crate) fn remove_file_if_verified_in(
     }
     #[cfg(not(windows))]
     {
-        let mut f = match open_file_in(dir, leaf) {
-            Ok(f) => f,
-            Err(Step::Missing) => return Ok(false),
-            Err(Step::Io(e)) => return Err(e),
-            Err(other) => {
-                let _ = other;
-                return Ok(false);
+        let _ = expected_mode;
+        // Detach `leaf` atomically to a per-call random secret slot BEFORE verifying and unlinking
+        // (`F17-6`). That way:
+        // - any competing swap before `rename_noreplace_in` is detected on the private slot and
+        //   atomically restored without losing the competing entry;
+        // - any competing entry created at `leaf` after `rename_noreplace_in` is never unlinked.
+        let secret = format!(".c3-vdel-{}", uuid::Uuid::new_v4().simple());
+        let secret_os = OsStr::new(&secret);
+        match rename_noreplace_in(dir, leaf, dir, secret_os) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e),
+        }
+        let restore = || -> io::Result<()> {
+            match rename_noreplace_in(dir, secret_os, dir, leaf) {
+                Ok(()) => Ok(()),
+                Err(_) => dir
+                    .hard_link(secret_os, dir, leaf)
+                    .and_then(|()| dir.remove_file(secret_os)),
             }
         };
-        let meta = f.metadata()?;
-        if kind_of(&meta) != Kind::File || identity(&meta) != expected_id {
-            return Ok(false);
-        }
-        #[cfg(unix)]
-        let mode = {
-            use cap_std::fs::MetadataExt;
-            Some(meta.mode() & 0o7777)
+        let verified = match open_read_and_id_in(dir, secret_os) {
+            Ok((buf, mode, id)) => {
+                let mode_ok = expected_mode
+                    .is_none_or(|em| mode.is_none_or(|am| (am & 0o7777) == (em & 0o7777)));
+                id == expected_id && buf == expected_bytes && mode_ok
+            }
+            Err(Step::Missing) => return Ok(false),
+            Err(Step::Link { .. } | Step::NotFile) => false,
+            Err(Step::Io(e)) => {
+                let _ = restore();
+                return Err(e);
+            }
+            Err(_) => false,
         };
-        #[cfg(not(unix))]
-        let mode: Option<u32> = None;
-        if expected_mode.is_some_and(|em| mode.is_some_and(|am| (am & 0o7777) != (em & 0o7777))) {
+        if !verified {
+            restore()?;
             return Ok(false);
         }
-        let mut buf = Vec::new();
-        f.read_to_end(&mut buf)?;
-        if buf != expected_bytes {
-            return Ok(false);
-        }
-        drop(f);
-        let lmeta = dir.symlink_metadata(leaf)?;
-        if kind_of(&lmeta) != Kind::File || identity(&lmeta) != expected_id {
-            return Ok(false);
-        }
-        dir.remove_file(leaf)?;
+        dir.remove_file(secret_os)?;
         Ok(true)
     }
 }
@@ -1761,11 +1815,18 @@ pub(crate) fn race_point(point: &str) {
         if p != point {
             continue;
         }
-        match dir.strip_prefix("write:") {
-            Some(file) => {
-                let _ = std::fs::write(file, target);
+        if let Some(file) = dir.strip_prefix("write:") {
+            let _ = std::fs::write(file, target);
+        } else if let Some(file) = dir.strip_prefix("replace:") {
+            let p = Path::new(file);
+            if let Some(parent) = p.parent() {
+                let repl = parent.join(".c3-race-repl.tmp");
+                if std::fs::write(&repl, target).is_ok() {
+                    let _ = std::fs::rename(&repl, p);
+                }
             }
-            None => swap_for_link(Path::new(dir), Path::new(target)),
+        } else {
+            swap_for_link(Path::new(dir), Path::new(target));
         }
     }
 }
@@ -2806,6 +2867,42 @@ pub(crate) mod tests {
         )
         .unwrap());
         assert!(!inner.join("b.txt").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn remove_file_if_verified_in_swap_race_preserves_replacement() {
+        let base = std::env::temp_dir().join(format!(
+            "c3-contain-swaprace-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let root = Root::open(&base).unwrap();
+        let fpath = base.join("target.txt");
+        std::fs::write(&fpath, b"original\n").unwrap();
+        let (bytes, mode, id) = open_read_and_id_in(root.dir(), OsStr::new("target.txt")).unwrap();
+
+        let hook_spec = format!(
+            "contain-before-verify-unlink|replace:{}|competing",
+            fpath.display()
+        );
+        {
+            let _g = c3_core::test_hooks::set_thread_hook(RACE_HOOK, &hook_spec);
+            let res =
+                remove_file_if_verified_in(root.dir(), OsStr::new("target.txt"), id, &bytes, mode)
+                    .unwrap();
+            assert!(!res, "competing swap right before unlink must return false");
+        }
+        assert_eq!(
+            std::fs::read(&fpath).unwrap(),
+            b"competing",
+            "competing replacement file must be preserved intact"
+        );
+        // Clean directory should contain no dangling `.c3-vdel-*` temp slot.
+        let left = list(root.dir()).unwrap();
+        assert_eq!(left, vec![OsString::from("target.txt")]);
 
         let _ = std::fs::remove_dir_all(&base);
     }
