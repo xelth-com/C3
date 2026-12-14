@@ -196,9 +196,12 @@ pub struct RunRecord {
     /// Persisted `--max-self-fix` budget.
     #[serde(default)]
     pub max_self_fix: u32,
-    /// Whether the pre-run baseline `--check` already failed.
+    /// Persisted `--baseline_red` flag for the initial `--check`.
     #[serde(default)]
     pub baseline_red: bool,
+    /// Cumulative worker execution wall time across initial + quota/self-fix attempts (ms).
+    #[serde(default)]
+    pub elapsed_wall_ms: u64,
     /// Persisted `--task-kind` category hint across detached/resumed runs.
     #[serde(default)]
     pub task_kind: String,
@@ -298,6 +301,30 @@ pub fn read_record(dir: &Path) -> Result<Option<RunRecord>, String> {
     };
     let rec: RunRecord = serde_json::from_slice(&bytes)
         .map_err(|e| format!("{} does not parse: {e}", p.display()))?;
+    Ok(Some(rec))
+}
+
+/// Read `run.json` from `rec_dir` and verify that deserialized `rec.task` and `rec.id` match
+/// `expected_task` and the record directory's basename (`F10-2`).
+pub fn read_record_for_dir(
+    rec_dir: &Path,
+    expected_task: &str,
+) -> Result<Option<RunRecord>, String> {
+    let Some(rec) = read_record(rec_dir)? else {
+        return Ok(None);
+    };
+    let dir_name = rec_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| format!("work directory {} has invalid name", rec_dir.display()))?;
+    if rec.task != expected_task || rec.id != dir_name {
+        return Err(format!(
+            "work record in {} claims identity {}/{} (expected {expected_task}/{dir_name})",
+            rec_dir.display(),
+            rec.task,
+            rec.id
+        ));
+    }
     Ok(Some(rec))
 }
 

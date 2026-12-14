@@ -1047,6 +1047,11 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
 
     let task_slug = o.task.trim().to_string();
     let generation = uuid::Uuid::new_v4().simple().to_string();
+    let rec_started = read_record(rec_dir)
+        .ok()
+        .flatten()
+        .map(|r| r.started)
+        .unwrap_or_else(iso_now);
     let (work_dir, base_head, overlay_hashes, overlay_fps, live_before, prompt_file_for_muse) = if o
         .isolate
     {
@@ -1059,6 +1064,8 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             &pre.scope,
             &o.check,
             o.max_self_fix,
+            &rec_started,
+            false,
         ) {
             Ok(i) => i,
             Err(why) => return refuse_record(rec_dir, &why),
@@ -1192,6 +1199,20 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     } else {
         false
     };
+    if o.isolate {
+        if let Err(why) = isolate::set_trusted_run_baseline_red(
+            &pre.repo_root,
+            &pre.collab_root,
+            &task_slug,
+            id,
+            &generation,
+            baseline_red,
+        ) {
+            crate::setup::branches::clear_worker_keep(&work_dir);
+            let _ = crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
+            return refuse_record(rec_dir, &why);
+        }
+    }
 
     if let Ok(Some(mut rec)) = read_record(rec_dir) {
         rec.argv = sanitize_argv(&raw_argv);
@@ -1210,7 +1231,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         } else {
             String::new()
         };
-        rec.base_head = base_head;
+        rec.base_head = base_head.clone();
         rec.apply_state = if o.isolate {
             "pending".into()
         } else {
@@ -1295,6 +1316,15 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         result.exit_code,
     );
     let window = eff_window(&o, pre.entry.quota_window_sec);
+    let trusted_exec = TrustedExecMeta {
+        task: &task_slug,
+        id,
+        generation: &generation,
+        isolated: o.isolate,
+        base_head: &base_head,
+        baseline_red,
+        started: &rec_started,
+    };
     let mut rec = match refresh_artifacts_for_run(
         pre.engine,
         rec_dir,
@@ -1305,22 +1335,42 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         &before_hashes,
         &overlay_fps,
         &pre.scope,
-        Some((&task_slug, id, &generation)),
+        Some(trusted_exec),
     ) {
         Ok(r) => r,
-        Err(e) => return finish_artifact_error(rec_dir, result.exit_code, &e),
+        Err(e) => {
+            if o.isolate {
+                let _ = isolate::update_trusted_run_verification(
+                    &pre.repo_root,
+                    &pre.collab_root,
+                    &task_slug,
+                    id,
+                    &generation,
+                    "artifact_error",
+                    false,
+                    live_before.as_ref().map(|s| &s.live_modes),
+                    Vec::new(),
+                    std::collections::BTreeMap::new(),
+                    Some(false),
+                    false,
+                    Vec::new(),
+                );
+            }
+            return finish_artifact_error(rec_dir, result.exit_code, &e);
+        }
     };
     if let Some(snap_before) = live_before.as_ref() {
         match isolate::capture_live_snapshot(&pre.repo_root, &pre.collab_root) {
             Ok(snap_after) => {
                 let hits = isolate::detect_live_tamper(
                     &pre.work_root,
+                    &pre.collab_root,
                     &pre.repo_root,
                     snap_before,
                     &snap_after,
                     &rec.task,
                     &rec.id,
-                    &rec.started,
+                    &rec_started,
                     &pre.scope,
                 );
                 if !hits.is_empty() {
@@ -1350,14 +1400,21 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         rec.quota = Some(build_quota(&quota_text, reset_at, window, 0, false));
     }
     if !result.started {
-        rec.status = status;
+        rec.status = status.clone();
         rec.ended = Some(iso_now());
+        rec.elapsed_wall_ms = rec
+            .elapsed_wall_ms
+            .saturating_add(run_start.elapsed().as_millis().max(1) as u64);
         if o.isolate {
             let _ = isolate::update_trusted_run_verification(
                 &pre.repo_root,
+                &pre.collab_root,
                 &rec.task,
                 &rec.id,
                 &generation,
+                &rec.status,
+                false,
+                live_before.as_ref().map(|s| &s.live_modes),
                 rec.files_changed.clone(),
                 rec.worker_end_fingerprints.clone(),
                 None,
@@ -1397,6 +1454,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             work_dir: &work_dir,
             isolated: o.isolate,
             generation: &generation,
+            base_head: &base_head,
             collab_dir: &o.collab_dir,
             timeout_sec: o.timeout_sec,
             effort: eff_str,
@@ -1415,9 +1473,13 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             if o.isolate {
                 let _ = isolate::update_trusted_run_verification(
                     &pre.repo_root,
+                    &pre.collab_root,
                     &rec.task,
                     &rec.id,
                     &generation,
+                    "artifact_error",
+                    false,
+                    live_before.as_ref().map(|s| &s.live_modes),
                     rec.files_changed.clone(),
                     rec.worker_end_fingerprints.clone(),
                     Some(false),
@@ -1437,23 +1499,37 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         rec.status = status;
     }
     rec.ended = Some(iso_now());
-    if rec.status != "quota" {
-        if o.isolate {
-            if let Err(e) = isolate::update_trusted_run_verification(
-                &pre.repo_root,
-                &rec.task,
-                &rec.id,
-                &generation,
-                rec.files_changed.clone(),
-                rec.worker_end_fingerprints.clone(),
-                rec.check.as_ref().map(|c| c.passed),
-                rec.tampered,
-                rec.scope_violations.clone(),
-            ) {
-                let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
-                return 1;
-            }
+    rec.elapsed_wall_ms = rec
+        .elapsed_wall_ms
+        .saturating_add(run_start.elapsed().as_millis().max(1) as u64);
+    let check_ok = if o.check.trim().is_empty() {
+        true
+    } else {
+        rec.check.as_ref().is_some_and(|c| c.passed)
+    };
+    let apply_eligible =
+        rec.status == "done" && !rec.tampered && rec.scope_violations.is_empty() && check_ok;
+    if o.isolate {
+        if let Err(e) = isolate::update_trusted_run_verification(
+            &pre.repo_root,
+            &pre.collab_root,
+            &rec.task,
+            &rec.id,
+            &generation,
+            &rec.status,
+            apply_eligible,
+            live_before.as_ref().map(|s| &s.live_modes),
+            rec.files_changed.clone(),
+            rec.worker_end_fingerprints.clone(),
+            rec.check.as_ref().map(|c| c.passed),
+            rec.tampered,
+            rec.scope_violations.clone(),
+        ) {
+            let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
+            return 1;
         }
+    }
+    if rec.status != "quota" {
         if !rec.tampered {
             if let Ok(report) = std::fs::read_to_string(rec_dir.join("report.md")) {
                 let _ = board::harvest_worker_directives(
@@ -1467,12 +1543,8 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 );
             }
         }
-        populate_arena_record(
-            &mut rec,
-            rec_dir,
-            &o,
-            run_start.elapsed().as_millis() as u64,
-        );
+        let total_wall_ms = rec.elapsed_wall_ms;
+        populate_arena_record(&mut rec, rec_dir, &o, total_wall_ms);
     }
     {
         let _lock = match record::admission_lock(&pre.work_root) {
@@ -1846,6 +1918,16 @@ fn refresh_artifacts(
     )
 }
 
+struct TrustedExecMeta<'a> {
+    task: &'a str,
+    id: &'a str,
+    generation: &'a str,
+    isolated: bool,
+    base_head: &'a str,
+    baseline_red: bool,
+    started: &'a str,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn refresh_artifacts_for_run(
     engine: WorkerEngine,
@@ -1857,7 +1939,7 @@ fn refresh_artifacts_for_run(
     before_hashes: &std::collections::BTreeMap<String, String>,
     before_fps: &std::collections::BTreeMap<String, String>,
     authoritative_scope: &[String],
-    trusted_meta: Option<(&str, &str, &str)>,
+    trusted_meta: Option<TrustedExecMeta<'_>>,
 ) -> Result<RunRecord, String> {
     let events_text = read_events_strict(&rec_dir.join("events.jsonl"))?;
     let sum = engines::summarize(engine, &events_text);
@@ -1879,10 +1961,16 @@ fn refresh_artifacts_for_run(
             rec_dir.display()
         )
     })?;
-    if let Some((exp_task, exp_id, exp_gen)) = trusted_meta {
-        if rec.task != exp_task
-            || rec.id != exp_id
-            || (!rec.generation.is_empty() && !exp_gen.is_empty() && rec.generation != exp_gen)
+    let expected_base_head = trusted_meta.as_ref().map(|tm| tm.base_head).unwrap_or("");
+    if let Some(tm) = trusted_meta.as_ref() {
+        if rec.task != tm.task
+            || rec.id != tm.id
+            || rec.isolated != tm.isolated
+            || rec.generation.is_empty()
+            || rec.generation != tm.generation
+            || rec.base_head != tm.base_head
+            || rec.baseline_red != tm.baseline_red
+            || (!tm.started.is_empty() && rec.started != tm.started)
             || rec.scope != authoritative_scope
         {
             return Err(format!(
@@ -1912,6 +2000,7 @@ fn refresh_artifacts_for_run(
         isolate::compute_isolated_changed(
             &wt_root,
             wt_path,
+            expected_base_head,
             before_hashes,
             before_fps,
             collab_root,
@@ -2218,6 +2307,8 @@ struct ResumeEnv {
     work_cwd: PathBuf,
     isolated: bool,
     generation: String,
+    base_head: String,
+    started: String,
     scope: Vec<String>,
     check_cmd: String,
     max_self_fix: u32,
@@ -2252,35 +2343,94 @@ fn resume_env_with_prompt(
         )
     })?;
     let (repo_root, collab_root, _task_dir) = prepare_paths(o)?;
-    let (work_cwd, generation, scope, check_cmd, max_self_fix, overlay_fingerprints) = if rec
-        .isolated
-    {
-        let trusted = isolate::load_trusted_run(&repo_root, &rec.task, &rec.id)?;
-        let wt = PathBuf::from(&trusted.worktree_path);
-        isolate::validate_worker_worktree_dir_for_run(&repo_root, &trusted, &wt)?;
-        if rec.scope != trusted.scope || rec.check_cmd != trusted.check_cmd {
+    let dir_id = rec_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| format!("invalid work record dir {}", rec_dir.display()))?;
+    let expected_task = o.task.trim();
+    if rec.task != expected_task || rec.id != dir_id {
+        return Err(format!(
+            "work record identity {}/{} does not match directory {expected_task}/{dir_id}; refusing resume",
+            rec.task, rec.id
+        ));
+    }
+    let trusted_opt = isolate::find_trusted_run(&repo_root, &collab_root, expected_task, dir_id)?;
+    let (
+        effective_isolated,
+        work_cwd,
+        generation,
+        base_head,
+        started,
+        scope,
+        check_cmd,
+        max_self_fix,
+        baseline_red,
+        overlay_fingerprints,
+    ) = match trusted_opt {
+        Some(trusted) => {
+            if rec.isolated != trusted.isolated
+                || rec.generation.is_empty()
+                || rec.generation != trusted.generation
+                || rec.base_head != trusted.base_head
+                || rec.scope != trusted.scope
+                || rec.check_cmd != trusted.check_cmd
+                || rec.baseline_red != trusted.baseline_red
+                || (!trusted.started.is_empty() && rec.started != trusted.started)
+            {
+                return Err(format!(
+                    "work record metadata for {} diverges from coordinator trusted run state; refusing resume",
+                    rec.id
+                ));
+            }
+            if trusted.tampered {
+                return Err(format!(
+                    "isolated work run {} previously recorded live-tree tampering; refusing resume",
+                    rec.id
+                ));
+            }
+            if !trusted.isolated {
+                return Err(format!(
+                    "trusted record for {} has isolated=false; refusing isolated resume",
+                    rec.id
+                ));
+            }
+            let wt = PathBuf::from(&trusted.worktree_path);
+            let _wt_root =
+                isolate::validate_worker_worktree_dir_for_run(&repo_root, &trusted, &wt)?;
+            (
+                true,
+                wt,
+                trusted.generation,
+                trusted.base_head,
+                if trusted.started.is_empty() {
+                    rec.started.clone()
+                } else {
+                    trusted.started
+                },
+                trusted.scope,
+                trusted.check_cmd,
+                trusted.max_self_fix,
+                trusted.baseline_red,
+                trusted.overlay_fingerprints,
+            )
+        }
+        None if rec.isolated => {
             return Err(format!(
-                "work record metadata for {} diverges from coordinator trusted run state; refusing resume",
-                rec.id
+                "missing coordinator trusted run record for {expected_task}/{dir_id}; refusing isolated resume"
             ));
         }
-        (
-            wt,
-            trusted.generation,
-            trusted.scope,
-            trusted.check_cmd,
-            trusted.max_self_fix,
-            trusted.overlay_fingerprints,
-        )
-    } else {
-        (
+        None => (
+            false,
             repo_root.clone(),
             rec.generation.clone(),
+            rec.base_head.clone(),
+            rec.started.clone(),
             rec.scope.clone(),
             rec.check_cmd.clone(),
             rec.max_self_fix,
+            rec.baseline_red,
             rec.overlay_fingerprints.clone(),
-        )
+        ),
     };
     let roster = providers::read_reviewer_roster()?;
     let entry = select_worker(&roster, &rec.provider)?;
@@ -2295,7 +2445,7 @@ fn resume_env_with_prompt(
         engine.prompt_delivery(),
         c3_core::engine::PromptDelivery::PromptFile
     );
-    let resume_prompt_file = if rec.isolated {
+    let resume_prompt_file = if effective_isolated {
         isolate::stage_prompt_file(&work_cwd, ".resume-prompt.md", prompt_text)?
     } else {
         let p = rec_dir.join(".resume-prompt.md");
@@ -2338,12 +2488,14 @@ fn resume_env_with_prompt(
         collab_root,
         collab_dir: o.collab_dir.clone(),
         work_cwd,
-        isolated: rec.isolated,
+        isolated: effective_isolated,
         generation,
+        base_head,
+        started,
         scope,
         check_cmd,
         max_self_fix,
-        baseline_red: rec.baseline_red,
+        baseline_red,
         task_kind: rec.task_kind.clone(),
         effort: o.effort.trim().to_string(),
         overlay_fingerprints,
@@ -2489,15 +2641,19 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
         let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
         return Ok("artifact_error".to_string());
     }
-    let _ = std::fs::remove_file(&tmp_events);
-    let _ = std::fs::remove_file(&tmp_stderr);
 
     let before = rec.baseline.clone();
     let before_hashes = rec.baseline_hashes.clone();
     let before_fps = renv.overlay_fingerprints.clone();
-    let trusted_arg =
-        renv.isolated
-            .then_some((rec.task.as_str(), rec.id.as_str(), renv.generation.as_str()));
+    let trusted_arg = renv.isolated.then_some(TrustedExecMeta {
+        task: rec.task.as_str(),
+        id: rec.id.as_str(),
+        generation: renv.generation.as_str(),
+        isolated: renv.isolated,
+        base_head: renv.base_head.as_str(),
+        baseline_red: renv.baseline_red,
+        started: renv.started.as_str(),
+    });
     let mut nrec = match refresh_artifacts_for_run(
         renv.engine,
         rec_dir,
@@ -2512,21 +2668,42 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
     ) {
         Ok(r) => r,
         Err(e) => {
+            if renv.isolated {
+                let _ = isolate::update_trusted_run_verification(
+                    &renv.repo_root,
+                    &renv.collab_root,
+                    &rec.task,
+                    &rec.id,
+                    &renv.generation,
+                    "artifact_error",
+                    false,
+                    live_before.as_ref().map(|s| &s.live_modes),
+                    Vec::new(),
+                    std::collections::BTreeMap::new(),
+                    Some(false),
+                    false,
+                    Vec::new(),
+                );
+            }
             let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
             return Ok("artifact_error".to_string());
         }
     };
+    let _ = std::fs::remove_file(&tmp_events);
+    let _ = std::fs::remove_file(&tmp_stderr);
+
     if let Some(snap_before) = live_before.as_ref() {
         match isolate::capture_live_snapshot(&renv.repo_root, &renv.collab_root) {
             Ok(snap_after) => {
                 let hits = isolate::detect_live_tamper(
                     &work_root,
+                    &renv.collab_root,
                     &renv.repo_root,
                     snap_before,
                     &snap_after,
                     &nrec.task,
                     &nrec.id,
-                    &nrec.started,
+                    &renv.started,
                     &renv.scope,
                 );
                 if !hits.is_empty() {
@@ -2560,6 +2737,7 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
             work_dir: &renv.work_cwd,
             isolated: renv.isolated,
             generation: &renv.generation,
+            base_head: &renv.base_head,
             collab_dir: &renv.collab_dir,
             timeout_sec: renv.timeout_sec,
             effort: &renv.effort,
@@ -2576,9 +2754,13 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
             if renv.isolated {
                 let _ = isolate::update_trusted_run_verification(
                     &renv.repo_root,
+                    &renv.collab_root,
                     &nrec.task,
                     &nrec.id,
                     &renv.generation,
+                    "artifact_error",
+                    false,
+                    live_before.as_ref().map(|s| &s.live_modes),
                     nrec.files_changed.clone(),
                     nrec.worker_end_fingerprints.clone(),
                     Some(false),
@@ -2595,6 +2777,9 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
     }
     nrec.ended = Some(iso_now());
     nrec.status = final_status.clone();
+    nrec.elapsed_wall_ms = nrec
+        .elapsed_wall_ms
+        .saturating_add(resume_t0.elapsed().as_millis().max(1) as u64);
     if final_status == "quota" {
         let exhausted = n >= renv.max_resumes;
         nrec.quota = Some(build_quota(
@@ -2608,23 +2793,34 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
         // success/death after a quota: keep the last evidence, record how many resumes it took
         q.resumes = n;
     }
-    if final_status != "quota" && final_status != "artifact_error" {
-        if renv.isolated {
-            if let Err(e) = isolate::update_trusted_run_verification(
-                &renv.repo_root,
-                &nrec.task,
-                &nrec.id,
-                &renv.generation,
-                nrec.files_changed.clone(),
-                nrec.worker_end_fingerprints.clone(),
-                nrec.check.as_ref().map(|c| c.passed),
-                nrec.tampered,
-                nrec.scope_violations.clone(),
-            ) {
-                let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
-                return Ok("artifact_error".to_string());
-            }
+    let check_ok = if renv.check_cmd.trim().is_empty() {
+        true
+    } else {
+        nrec.check.as_ref().is_some_and(|c| c.passed)
+    };
+    let apply_eligible =
+        final_status == "done" && !nrec.tampered && nrec.scope_violations.is_empty() && check_ok;
+    if renv.isolated {
+        if let Err(e) = isolate::update_trusted_run_verification(
+            &renv.repo_root,
+            &renv.collab_root,
+            &nrec.task,
+            &nrec.id,
+            &renv.generation,
+            &final_status,
+            apply_eligible,
+            live_before.as_ref().map(|s| &s.live_modes),
+            nrec.files_changed.clone(),
+            nrec.worker_end_fingerprints.clone(),
+            nrec.check.as_ref().map(|c| c.passed),
+            nrec.tampered,
+            nrec.scope_violations.clone(),
+        ) {
+            let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
+            return Ok("artifact_error".to_string());
         }
+    }
+    if final_status != "quota" && final_status != "artifact_error" {
         if !nrec.tampered {
             if let Ok(report) = std::fs::read_to_string(rec_dir.join("report.md")) {
                 let _ = board::harvest_worker_directives(
@@ -2642,9 +2838,8 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
             task_kind: renv.task_kind.clone(),
             ..Default::default()
         };
-        let prev_wall = nrec.arena.as_ref().map(|a| a.wall_ms).unwrap_or(0);
-        let wall_ms = prev_wall.saturating_add(resume_t0.elapsed().as_millis().max(1) as u64);
-        populate_arena_record(&mut nrec, rec_dir, &fake_opts, wall_ms);
+        let total_wall_ms = nrec.elapsed_wall_ms;
+        populate_arena_record(&mut nrec, rec_dir, &fake_opts, total_wall_ms);
     }
     {
         let _lock = record::admission_lock(&work_root)?;
@@ -2875,7 +3070,14 @@ fn pick_run(work_root: &Path, id: &str, want: &[&str]) -> Result<(PathBuf, RunRe
     if !id.is_empty() {
         let hits: Vec<_> = all
             .into_iter()
-            .filter(|(_, r)| r.id.to_lowercase().starts_with(&id))
+            .filter(|(dir, r)| {
+                let dir_id = dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&r.id)
+                    .to_lowercase();
+                dir_id.starts_with(&id)
+            })
             .collect();
         return match hits.len() {
             0 => Err(format!("no work run has an id starting with '{id}'")),
@@ -2910,6 +3112,10 @@ fn run_isolation_tx(o: &Options) -> i32 {
         Ok(p) => p,
         Err(why) => return refuse(&why),
     };
+    let task = o.task.trim();
+    if let Err(why) = isolate::open_contained_work_root(&repo_root, &collab_root, task) {
+        return refuse(&why);
+    }
     let work_root = task_dir.join("work");
     if o.discard {
         if o.discard_reason.trim().is_empty() {
@@ -2920,14 +3126,30 @@ fn run_isolation_tx(o: &Options) -> i32 {
         }
         let reason = o.discard_reason.trim();
         let (rec_dir, _) =
-            match pick_run_matching(&work_root, &o.id, "unapplied isolated", |_, r| {
-                r.isolated
-                    && !matches!(r.apply_state.as_str(), "applied" | "reverted" | "discarded")
+            match pick_run_matching(&work_root, &o.id, "unapplied isolated", |dir, r| {
+                let dir_id = dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                let trusted = isolate::find_trusted_run(&repo_root, &collab_root, task, dir_id)
+                    .ok()
+                    .flatten();
+                let is_iso = trusted.as_ref().map(|t| t.isolated).unwrap_or(r.isolated);
+                is_iso && !matches!(r.apply_state.as_str(), "applied" | "reverted" | "discarded")
             }) {
                 Ok(x) => x,
                 Err(why) => return refuse(&why),
             };
-        return match isolate::discard_run(&repo_root, &work_root, &rec_dir, reason) {
+        let run_id = rec_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        return match isolate::discard_run(
+            &repo_root,
+            &collab_root,
+            &work_root,
+            task,
+            &run_id,
+            reason,
+        ) {
             Ok(rec) => {
                 println!(
                     "{TOOL}: discarded isolated work run {} (reason: {reason})",
@@ -2945,7 +3167,12 @@ fn run_isolation_tx(o: &Options) -> i32 {
             Ok(x) => x,
             Err(why) => return refuse(&why),
         };
-        return match isolate::apply_run(&repo_root, &collab_root, &work_root, &rec_dir) {
+        let run_id = rec_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        return match isolate::apply_run(&repo_root, &collab_root, &work_root, task, &run_id) {
             Ok(rec) => {
                 println!(
                     "{TOOL}: applied isolated work run {} ({} file(s))",
@@ -2963,13 +3190,25 @@ fn run_isolation_tx(o: &Options) -> i32 {
         "applied or interrupted isolated",
         |dir, r| {
             r.isolated
-                && (r.apply_state == "applied" || isolate::has_recoverable_apply_journal(dir))
+                && (r.apply_state == "applied"
+                    || isolate::has_recoverable_apply_journal(
+                        &repo_root,
+                        &collab_root,
+                        task,
+                        dir,
+                        &r.apply_state,
+                    ))
         },
     ) {
         Ok(x) => x,
         Err(why) => return refuse(&why),
     };
-    match isolate::revert_run(&repo_root, &collab_root, &work_root, &rec_dir) {
+    let run_id = rec_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
+    match isolate::revert_run(&repo_root, &collab_root, &work_root, task, &run_id) {
         Ok(rec) => {
             println!(
                 "{TOOL}: reverted isolated work run {} ({} file(s))",
@@ -3201,7 +3440,14 @@ fn pick_run_matching(
     if !id.is_empty() {
         let hits: Vec<_> = all
             .into_iter()
-            .filter(|(_, r)| r.id.to_lowercase().starts_with(&id))
+            .filter(|(dir, r)| {
+                let dir_id = dir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&r.id)
+                    .to_lowercase();
+                dir_id.starts_with(&id)
+            })
             .collect();
         return match hits.len() {
             0 => Err(format!("no work run has an id starting with '{id}'")),
@@ -3390,6 +3636,7 @@ struct CheckCtx<'a> {
     work_dir: &'a Path,
     isolated: bool,
     generation: &'a str,
+    base_head: &'a str,
     collab_dir: &'a str,
     timeout_sec: i64,
     effort: &'a str,
@@ -3424,6 +3671,7 @@ fn run_check_and_self_fix(
             Ok(snap_after) => {
                 let hits = isolate::detect_live_tamper(
                     ctx.work_root,
+                    ctx.collab_root,
                     ctx.repo_root,
                     snap_before,
                     &snap_after,
@@ -3514,16 +3762,21 @@ fn run_check_and_self_fix(
                     budget: None,
                 };
                 let _res = run_turn_as(&spawn, ChildRole::Worker);
+                let started_copy = renv.started.clone();
                 drop(renv);
-                // Strictly read and append events BEFORE removing attempt temp files (`F07-14`).
+                // Strictly read, append, AND refresh artifacts BEFORE removing attempt temp files (`F10-18`).
                 let att_ev = read_events_strict(&tmp_events)?;
                 append_resume(rec_dir, n, &att_ev)?;
-                let _ = std::fs::remove_file(&tmp_events);
-                let _ = std::fs::remove_file(&tmp_stderr);
 
-                let trusted_arg =
-                    ctx.isolated
-                        .then_some((rec.task.as_str(), rec.id.as_str(), ctx.generation));
+                let trusted_arg = ctx.isolated.then_some(TrustedExecMeta {
+                    task: rec.task.as_str(),
+                    id: rec.id.as_str(),
+                    generation: ctx.generation,
+                    isolated: ctx.isolated,
+                    base_head: ctx.base_head,
+                    baseline_red: ctx.baseline_red,
+                    started: started_copy.as_str(),
+                });
                 let updated = refresh_artifacts_for_run(
                     ctx.engine,
                     rec_dir,
@@ -3536,6 +3789,9 @@ fn run_check_and_self_fix(
                     ctx.scope,
                     trusted_arg,
                 )?;
+                let _ = std::fs::remove_file(&tmp_events);
+                let _ = std::fs::remove_file(&tmp_stderr);
+
                 rec.turns = updated.turns;
                 rec.tool_calls = updated.tool_calls;
                 rec.files_changed = updated.files_changed;
@@ -3549,12 +3805,13 @@ fn run_check_and_self_fix(
                         Ok(snap_after) => {
                             let hits = isolate::detect_live_tamper(
                                 ctx.work_root,
+                                ctx.collab_root,
                                 ctx.repo_root,
                                 snap_before,
                                 &snap_after,
                                 &rec.task,
                                 &rec.id,
-                                &rec.started,
+                                &started_copy,
                                 ctx.scope,
                             );
                             if !hits.is_empty() {
@@ -3597,12 +3854,13 @@ fn run_check_and_self_fix(
                         Ok(snap_after) => {
                             let hits = isolate::detect_live_tamper(
                                 ctx.work_root,
+                                ctx.collab_root,
                                 ctx.repo_root,
                                 snap_before,
                                 &snap_after,
                                 &rec.task,
                                 &rec.id,
-                                &rec.started,
+                                &started_copy,
                                 ctx.scope,
                             );
                             if !hits.is_empty() {
@@ -3637,7 +3895,15 @@ fn run_check_and_self_fix(
     }
     // Re-snapshot worktree hashes & fingerprints strictly after final check (`F07-14`).
     if ctx.isolated && !rec.tampered {
-        let trusted_arg = Some((rec.task.as_str(), rec.id.as_str(), ctx.generation));
+        let trusted_arg = Some(TrustedExecMeta {
+            task: rec.task.as_str(),
+            id: rec.id.as_str(),
+            generation: ctx.generation,
+            isolated: ctx.isolated,
+            base_head: ctx.base_head,
+            baseline_red: ctx.baseline_red,
+            started: rec.started.as_str(),
+        });
         let updated = refresh_artifacts_for_run(
             ctx.engine,
             rec_dir,

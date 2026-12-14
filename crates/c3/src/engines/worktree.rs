@@ -1023,6 +1023,13 @@ pub(crate) fn remove_throwaway_worktree(repo: &Path, path: &Path) -> bool {
     wt.remove().is_ok()
 }
 
+/// Remove a worktree using an ALREADY-OPENED and verified [`Root`] handle (`F10-8`), never
+/// dropping and reopening by pathname.
+pub(crate) fn remove_throwaway_worktree_root(repo: &Path, root: Root) -> Result<(), String> {
+    let path = root.path().to_path_buf();
+    remove_worktree_dir(repo, &path, Some(root), &REAL_REMOVAL)
+}
+
 /// (R7 / A1) Whether a repo-relative reference can be staged into the throwaway worktree at the
 /// SAME path: a non-empty relative path with no `..` component (it then lies inside the worktree
 /// root). An absolute reference resolves against the real tree from anywhere and needs no staging.

@@ -18,14 +18,14 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::contain::{self, Kind, Root};
+use crate::contain::{self, ExchangeExpect, Kind, Root};
 use crate::engines::worktree::{
-    is_link, remove_throwaway_worktree, resolve_commit, ThrowawayWorktree,
+    is_link, remove_throwaway_worktree_root, resolve_commit, ThrowawayWorktree,
 };
 use crate::setup::branches::{clear_worker_keep, is_worker_worktree_name, set_worker_keep};
 
 use super::record::{
-    admission_lock, git_lines, hash_of, other_live_runs, read_record, status_porcelain_z,
+    admission_lock, git_lines, hash_of, other_live_runs, read_record_for_dir, status_porcelain_z,
     store_blob, write_record, RunRecord,
 };
 
@@ -126,10 +126,10 @@ const BACKUP_DIR_NAME: &str = ".apply-backup";
 const PRE_BACKUP_SUBDIR: &str = "pre";
 const JOURNAL_FILE_NAME: &str = "journal.json";
 const JOURNAL_VERSION: u32 = 2;
-const LEDGER_VERSION: u32 = 2;
+const LEDGER_VERSION: u32 = 3;
 const WORKTREE_OWNER_FILE: &str = "c3-work-owner";
-/// Non-empty sentinel basis passed to `contain::publish_exchange` when expecting target absence,
-/// so even an existing 0-byte file produces `kept: Some(_)` rather than quietly matching empty.
+/// Non-empty sentinel basis passed to `contain::publish_exchange_strict` when expecting target
+/// absence, so an existing empty file cannot match.
 const ABSENT_SENTINEL_BASIS: &[u8] = b"__c3_absent_exchange_sentinel_v2_9f3a__";
 
 /// Live-tree + git-admin + Unix-mode snapshot captured before and after a worker attempt.
@@ -138,6 +138,112 @@ pub struct WorkerLiveSnapshot {
     pub tree: crate::consult::revision::RevisionInfo,
     pub git_admin: BTreeMap<String, String>,
     pub live_modes: BTreeMap<String, u32>,
+}
+
+/// Canonical collaboration-root identity for keying the private `work-ledger` (`F10-2`, `F10-10`).
+pub fn collab_identity(repo_root: &Path, collab_root: &Path) -> String {
+    let lex_repo = crate::state_dir::lexical(repo_root);
+    let lex_collab = crate::state_dir::lexical(collab_root);
+    if let Some(rel) = c3_core::paths::repo_relative(&lex_repo, &lex_collab) {
+        let norm = rel.replace('\\', "/").trim_matches('/').to_string();
+        return if norm.is_empty() {
+            "repo:.".to_string()
+        } else {
+            format!("repo:{norm}")
+        };
+    }
+    let abs = std::fs::canonicalize(collab_root)
+        .map(crate::providers::dunce_simplify)
+        .unwrap_or(lex_collab);
+    format!("abs:{}", abs.to_string_lossy().replace('\\', "/"))
+}
+
+fn verify_external_collab_anchor(collab_root: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(collab_root) {
+        Ok(m) if is_link(&m) => Err(format!(
+            "refusing symlinked or junction collab root {}",
+            collab_root.display()
+        )),
+        Ok(m) if m.is_dir() => Ok(()),
+        Ok(_) => Err(format!(
+            "collab root {} is not a directory",
+            collab_root.display()
+        )),
+        Err(e) => Err(format!(
+            "collab root {} cannot be inspected ({e})",
+            collab_root.display()
+        )),
+    }
+}
+
+/// Open `<collab>/<task>/work` strictly through non-following handles anchored at `repo_root`
+/// (when `collab_root` is repo-local) or verified external `collab_root` (`F10-9`).
+pub(crate) fn open_contained_work_root(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+) -> Result<Root, String> {
+    if !c3_core::task_slug::is_slug(task) {
+        return Err(format!("invalid task slug `{task}`"));
+    }
+    let work_path = collab_root.join(task).join("work");
+    let lex_repo = crate::state_dir::lexical(repo_root);
+    let lex_collab = crate::state_dir::lexical(collab_root);
+    if let Some(rel) = c3_core::paths::repo_relative(&lex_repo, &lex_collab) {
+        let trimmed = rel.replace('\\', "/");
+        let trimmed = trimmed.trim_matches('/');
+        let anchor = Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
+        let work_rel = if trimmed.is_empty() {
+            format!("{task}/work")
+        } else {
+            format!("{trimmed}/{task}/work")
+        };
+        let _dir = anchor.open_dir(Path::new(&work_rel), false).map_err(|e| {
+            let shown = if e.at.as_os_str().is_empty() {
+                work_rel.clone()
+            } else {
+                e.at.to_string_lossy().replace('\\', "/")
+            };
+            format!("refusing unsafe work path `{shown}`: {}", e.why)
+        })?;
+    } else {
+        verify_external_collab_anchor(collab_root)?;
+        let anchor = Root::open(collab_root).map_err(|e| format!("collab root {}", e.words()))?;
+        let work_rel = format!("{task}/work");
+        let _dir = anchor.open_dir(Path::new(&work_rel), false).map_err(|e| {
+            let shown = if e.at.as_os_str().is_empty() {
+                work_rel.clone()
+            } else {
+                e.at.to_string_lossy().replace('\\', "/")
+            };
+            format!("refusing unsafe work path `{shown}`: {}", e.why)
+        })?;
+    }
+    Root::open(&work_path).map_err(|e| format!("work root {} {}", work_path.display(), e.words()))
+}
+
+/// Open `<collab>/<task>/work/<run_id>` strictly through contained handles without following links
+/// along any ancestor directory (`F10-9`).
+pub(crate) fn open_contained_rec_root(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+) -> Result<Root, String> {
+    let work_root = open_contained_work_root(repo_root, collab_root, task)?;
+    if run_id.is_empty()
+        || run_id.contains('/')
+        || run_id.contains('\\')
+        || run_id == ".."
+        || run_id == "."
+    {
+        return Err(format!("invalid work run id `{run_id}`"));
+    }
+    let _rec_dir = work_root
+        .open_dir(Path::new(run_id), false)
+        .map_err(|e| format!("refusing unsafe work record `{run_id}`: {}", e.why))?;
+    let rec_path = collab_root.join(task).join("work").join(run_id);
+    Root::open(&rec_path).map_err(|e| format!("record dir {} {}", rec_path.display(), e.words()))
 }
 
 fn git_dir_for(repo_root: &Path, flag: &str) -> Result<PathBuf, String> {
@@ -161,6 +267,23 @@ fn git_common_dir(repo_root: &Path) -> Option<PathBuf> {
     git_dir_for(repo_root, "--git-common-dir").ok()
 }
 
+fn fingerprint_git_admin_entry(path: &Path, meta: &std::fs::Metadata) -> Result<String, String> {
+    if is_link(meta) {
+        let target = std::fs::read_link(path)
+            .map_err(|e| format!("cannot read git admin link target {}: {e}", path.display()))?;
+        return Ok(format!("<symlink:{}>", target.to_string_lossy()));
+    }
+    if meta.is_file() {
+        let bytes = std::fs::read(path)
+            .map_err(|e| format!("cannot read git admin file {}: {e}", path.display()))?;
+        return Ok(format_raw_fingerprint(&bytes, read_unix_mode(path)));
+    }
+    Err(format!(
+        "unexpected non-file git admin entry {}",
+        path.display()
+    ))
+}
+
 fn walk_git_admin_dir(
     cur: &Path,
     prefix: &str,
@@ -181,21 +304,10 @@ fn walk_git_admin_dir(
         };
         let meta = std::fs::symlink_metadata(&path)
             .map_err(|e| format!("cannot inspect git admin entry {}: {e}", path.display()))?;
-        if is_link(&meta) {
-            out.insert(rel, "<symlink>".to_string());
-            continue;
-        }
-        if meta.is_dir() {
+        if meta.is_dir() && !is_link(&meta) {
             walk_git_admin_dir(&path, &rel, out)?;
-        } else if meta.is_file() {
-            let bytes = std::fs::read(&path)
-                .map_err(|e| format!("cannot read git admin file {}: {e}", path.display()))?;
-            out.insert(rel, c3_core::sha256_hex(&bytes));
         } else {
-            return Err(format!(
-                "unexpected non-file git admin entry {}",
-                path.display()
-            ));
+            out.insert(rel, fingerprint_git_admin_entry(&path, &meta)?);
         }
     }
     Ok(())
@@ -209,15 +321,7 @@ fn fingerprint_git_admin(repo_root: &Path) -> Result<BTreeMap<String, String>, S
         let p = common.join(file);
         match std::fs::symlink_metadata(&p) {
             Ok(meta) => {
-                if is_link(&meta) {
-                    out.insert(file.to_string(), "<symlink>".to_string());
-                } else if meta.is_file() {
-                    let bytes = std::fs::read(&p)
-                        .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
-                    out.insert(file.to_string(), c3_core::sha256_hex(&bytes));
-                } else {
-                    return Err(format!("unexpected file type at {}", p.display()));
-                }
+                out.insert(file.to_string(), fingerprint_git_admin_entry(&p, &meta)?);
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("cannot inspect {}: {e}", p.display())),
@@ -228,7 +332,7 @@ fn fingerprint_git_admin(repo_root: &Path) -> Result<BTreeMap<String, String>, S
         match std::fs::symlink_metadata(&d) {
             Ok(meta) => {
                 if is_link(&meta) {
-                    out.insert(dir.to_string(), "<symlink>".to_string());
+                    out.insert(dir.to_string(), fingerprint_git_admin_entry(&d, &meta)?);
                 } else if meta.is_dir() {
                     walk_git_admin_dir(&d, dir, &mut out)?;
                 } else {
@@ -247,13 +351,10 @@ fn fingerprint_git_admin(repo_root: &Path) -> Result<BTreeMap<String, String>, S
             let p = git_dir.join(file);
             match std::fs::symlink_metadata(&p) {
                 Ok(meta) => {
-                    if is_link(&meta) {
-                        out.insert(format!("wt-admin/{file}"), "<symlink>".to_string());
-                    } else if meta.is_file() {
-                        let bytes = std::fs::read(&p)
-                            .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
-                        out.insert(format!("wt-admin/{file}"), c3_core::sha256_hex(&bytes));
-                    }
+                    out.insert(
+                        format!("wt-admin/{file}"),
+                        fingerprint_git_admin_entry(&p, &meta)?,
+                    );
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(format!("cannot inspect {}: {e}", p.display())),
@@ -274,7 +375,7 @@ fn capture_live_modes(
         let p = repo_root.join(rel);
         match std::fs::symlink_metadata(&p) {
             Ok(meta) => {
-                modes.insert(rel.clone(), meta.permissions().mode() & 0o777);
+                modes.insert(rel.clone(), meta.permissions().mode() & 0o7777);
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("cannot inspect live mode of `{rel}` ({e})")),
@@ -297,8 +398,8 @@ pub fn capture_live_snapshot(
     collab_root: &Path,
 ) -> Result<WorkerLiveSnapshot, String> {
     let tree = crate::consult::revision::revision_info_with_ignored(repo_root, Some(collab_root));
-    if tree.tree_sha256.is_empty() {
-        return Err("incomplete live tree snapshot (empty tree digest)".into());
+    if tree.tree_sha256.is_empty() || tree.content_sha256.is_empty() {
+        return Err("incomplete live tree snapshot (empty tree or tracked content digest)".into());
     }
     if tree.fingerprint_note.contains("unreadable")
         || tree.content.values().any(|v| v == "unreadable")
@@ -321,10 +422,50 @@ pub fn capture_live_snapshot(
     })
 }
 
+/// One coordinator-authenticated transaction plan entry stored in the private `work-ledger`
+/// (`F10-3`, `F10-7`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TrustedTxEntry {
+    pub path: String,
+    pub kind: String,
+    pub pre_live_hash: String,
+    pub pre_live_fp: String,
+    pub intended_post_hash: String,
+    pub intended_post_fp: String,
+    #[serde(default)]
+    pub post_live_hash: String,
+    #[serde(default)]
+    pub post_live_fp: String,
+    #[serde(default)]
+    pub backup_rel: Option<String>,
+    #[serde(default)]
+    pub backup_sha256: String,
+    #[serde(default)]
+    pub pre_mode: Option<u32>,
+    #[serde(default)]
+    pub post_mode: Option<u32>,
+    #[serde(default)]
+    pub delete_stage_name: Option<String>,
+}
+
+/// Coordinator-owned transaction plan persisted before any live file mutation (`F10-3`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TrustedTxPlan {
+    pub collab_id: String,
+    pub task: String,
+    pub run_id: String,
+    pub generation: String,
+    pub base_head: String,
+    pub phase: String,
+    pub entries: Vec<TrustedTxEntry>,
+}
+
 /// Coordinator-owned immutable run metadata stored in `<codex home>/c3/work-ledger/<repo>.json`
-/// outside worker `.collab/` write access (`F07-1`, `F07-2`, `F07-11`).
+/// outside worker `.collab/` write access (`F10-1..F10-15`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TrustedRunRecord {
+    #[serde(default)]
+    pub collab_id: String,
     pub task: String,
     pub run_id: String,
     pub generation: String,
@@ -339,9 +480,21 @@ pub struct TrustedRunRecord {
     #[serde(default)]
     pub max_self_fix: u32,
     #[serde(default)]
+    pub started: String,
+    #[serde(default)]
+    pub baseline_red: bool,
+    #[serde(default)]
+    pub outcome: String,
+    #[serde(default)]
+    pub apply_eligible: bool,
+    #[serde(default)]
+    pub lifecycle: String,
+    #[serde(default)]
     pub overlay_hashes: BTreeMap<String, String>,
     #[serde(default)]
     pub overlay_fingerprints: BTreeMap<String, String>,
+    #[serde(default)]
+    pub pre_live_modes: BTreeMap<String, u32>,
     #[serde(default)]
     pub verified_files: Vec<String>,
     #[serde(default)]
@@ -352,10 +505,14 @@ pub struct TrustedRunRecord {
     pub tampered: bool,
     #[serde(default)]
     pub scope_violations: Vec<String>,
+    #[serde(default)]
+    pub tx_plan: Option<TrustedTxPlan>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TrustedApplyRecord {
+    #[serde(default)]
+    collab_id: String,
     run_id: String,
     task: String,
     #[serde(default)]
@@ -462,6 +619,61 @@ fn read_trusted_ledger(ledger_path: &Path) -> Result<WorkLedger, String> {
     }
     let raw = std::fs::read_to_string(ledger_path)
         .map_err(|e| format!("cannot read work-ledger {}: {e}", ledger_path.display()))?;
+    // Support explicit migration from pre-v2 legacy Vec<ApplyRecord> array format (`F10-10`).
+    if let Ok(legacy_arr) = serde_json::from_str::<Vec<serde_json::Value>>(&raw) {
+        let mut applies = Vec::with_capacity(legacy_arr.len());
+        for item in legacy_arr {
+            let run_id = item
+                .get("run_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let task = item
+                .get("task")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let applied_at = item
+                .get("applied_at")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let base_head = item
+                .get("base_head")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let mut entries = Vec::new();
+            if let Some(arr) = item.get("entries").and_then(|v| v.as_array()) {
+                for ent in arr {
+                    if let Some(tup) = ent.as_array() {
+                        let p = tup.first().and_then(|v| v.as_str()).unwrap_or_default();
+                        let h = tup.get(1).and_then(|v| v.as_str()).unwrap_or_default();
+                        let fp = tup.get(2).and_then(|v| v.as_str()).unwrap_or_default();
+                        if !p.is_empty() {
+                            entries.push((p.to_string(), h.to_string(), fp.to_string()));
+                        }
+                    }
+                }
+            }
+            if !run_id.is_empty() {
+                applies.push(TrustedApplyRecord {
+                    collab_id: String::new(),
+                    run_id,
+                    task,
+                    generation: String::new(),
+                    applied_at,
+                    base_head,
+                    entries,
+                });
+            }
+        }
+        return Ok(WorkLedger {
+            version: LEDGER_VERSION,
+            runs: Vec::new(),
+            applies,
+        });
+    }
     let mut ledger: WorkLedger = serde_json::from_str(&raw)
         .map_err(|e| format!("corrupt work-ledger {}: {e}", ledger_path.display()))?;
     if ledger.version == 0 {
@@ -483,28 +695,90 @@ fn write_trusted_ledger(ledger_path: &Path, ledger: &WorkLedger) -> Result<(), S
     publish_under_root(&root, leaf, &json)
 }
 
-pub fn register_trusted_run(repo_root: &Path, rec: TrustedRunRecord) -> Result<(), String> {
+fn is_terminal_evictable_run(r: &TrustedRunRecord) -> bool {
+    matches!(r.lifecycle.as_str(), "reverted" | "discarded")
+        && !r
+            .tx_plan
+            .as_ref()
+            .is_some_and(|p| matches!(p.phase.as_str(), "applying" | "applied" | "reverting"))
+}
+
+pub fn register_trusted_run(repo_root: &Path, mut rec: TrustedRunRecord) -> Result<(), String> {
     let _repo_lock = repo_mutation_lock(repo_root)?;
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
     let mut ledger = read_trusted_ledger(&ledger_path)?;
     ledger.version = LEDGER_VERSION;
-    ledger
-        .runs
-        .retain(|r| !(r.task == rec.task && r.run_id == rec.run_id));
-    ledger.runs.push(rec);
-    if ledger.runs.len() > 512 {
-        let drop_n = ledger.runs.len() - 512;
-        ledger.runs.drain(..drop_n);
+    if rec.lifecycle.is_empty() {
+        rec.lifecycle = "active".to_string();
     }
+    if let Some(existing) = ledger.runs.iter().find(|r| {
+        r.collab_id == rec.collab_id
+            && r.task == rec.task
+            && r.run_id == rec.run_id
+            && !is_terminal_evictable_run(r)
+            && r.generation != rec.generation
+    }) {
+        return Err(format!(
+            "trusted run record for {}/{} already exists under active generation '{}'",
+            rec.task, rec.run_id, existing.generation
+        ));
+    }
+    ledger.runs.retain(|r| {
+        !(r.collab_id == rec.collab_id
+            && r.task == rec.task
+            && r.run_id == rec.run_id
+            && r.generation == rec.generation)
+    });
+    ledger.runs.push(rec);
+    // Prune only terminal (reverted/discarded) rows without active tx_plans (`F10-10`).
+    while ledger.runs.len() > 512 {
+        if let Some(pos) = ledger.runs.iter().position(is_terminal_evictable_run) {
+            ledger.runs.remove(pos);
+        } else {
+            break;
+        }
+    }
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+pub fn set_trusted_run_baseline_red(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    baseline_red: bool,
+) -> Result<(), String> {
+    let _repo_lock = repo_mutation_lock(repo_root)?;
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| {
+            r.task == task
+                && r.run_id == run_id
+                && r.generation == generation
+                && (r.collab_id == cid || r.collab_id.is_empty())
+        })
+        .ok_or_else(|| {
+            format!("trusted run record missing for {task}/{run_id} while setting baseline")
+        })?;
+    row.baseline_red = baseline_red;
     write_trusted_ledger(&ledger_path, &ledger)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn update_trusted_run_verification(
     repo_root: &Path,
+    collab_root: &Path,
     task: &str,
     run_id: &str,
     generation: &str,
+    outcome: &str,
+    apply_eligible: bool,
+    pre_live_modes: Option<&BTreeMap<String, u32>>,
     verified_files: Vec<String>,
     verified_fingerprints: BTreeMap<String, String>,
     check_passed: Option<bool>,
@@ -514,61 +788,171 @@ pub fn update_trusted_run_verification(
     let _repo_lock = repo_mutation_lock(repo_root)?;
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
     let mut ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(repo_root, collab_root);
     let row = ledger
         .runs
         .iter_mut()
-        .find(|r| r.task == task && r.run_id == run_id && r.generation == generation)
+        .find(|r| {
+            r.task == task
+                && r.run_id == run_id
+                && r.generation == generation
+                && (r.collab_id == cid || r.collab_id.is_empty())
+        })
         .ok_or_else(|| {
             format!("trusted run record missing for {task}/{run_id} (generation mismatch or unregistered)")
         })?;
-    row.verified_files = verified_files;
-    row.verified_fingerprints = verified_fingerprints;
-    row.check_passed = check_passed;
+    if row.collab_id.is_empty() {
+        row.collab_id = cid;
+    }
+    row.outcome = outcome.to_string();
     row.tampered = row.tampered || tampered;
-    row.scope_violations = scope_violations;
+    if let Some(modes) = pre_live_modes {
+        if row.pre_live_modes.is_empty() {
+            row.pre_live_modes = modes.clone();
+        }
+    }
+    if outcome != "quota" {
+        row.verified_files = verified_files;
+        row.verified_fingerprints = verified_fingerprints;
+        row.check_passed = check_passed;
+        row.scope_violations = scope_violations;
+        row.apply_eligible = apply_eligible && !row.tampered && row.scope_violations.is_empty();
+    } else {
+        row.apply_eligible = false;
+    }
     write_trusted_ledger(&ledger_path, &ledger)
+}
+
+pub fn find_trusted_run(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+) -> Result<Option<TrustedRunRecord>, String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(repo_root, collab_root);
+    Ok(ledger.runs.into_iter().rfind(|r| {
+        r.task == task && r.run_id == run_id && (r.collab_id == cid || r.collab_id.is_empty())
+    }))
 }
 
 pub fn load_trusted_run(
     repo_root: &Path,
+    collab_root: &Path,
     task: &str,
     run_id: &str,
 ) -> Result<TrustedRunRecord, String> {
-    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
-    let ledger = read_trusted_ledger(&ledger_path)?;
-    ledger
-        .runs
-        .into_iter()
-        .find(|r| r.task == task && r.run_id == run_id)
-        .ok_or_else(|| {
-            format!(
-                "missing coordinator trusted run record for {task}/{run_id}; cannot authorize mutation or resume"
-            )
-        })
+    find_trusted_run(repo_root, collab_root, task, run_id)?.ok_or_else(|| {
+        format!(
+            "missing coordinator trusted run record for {task}/{run_id}; cannot authorize mutation or resume"
+        )
+    })
 }
 
-fn append_trusted_apply(
+fn set_trusted_tx_plan(
     repo_root: &Path,
+    collab_root: &Path,
+    plan: &TrustedTxPlan,
+) -> Result<(), String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    ledger.version = LEDGER_VERSION;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| {
+            r.task == plan.task
+                && r.run_id == plan.run_id
+                && r.generation == plan.generation
+                && (r.collab_id == cid || r.collab_id.is_empty())
+        })
+        .ok_or_else(|| {
+            format!(
+                "trusted run record missing for {}/{} while saving tx plan",
+                plan.task, plan.run_id
+            )
+        })?;
+    row.tx_plan = Some(plan.clone());
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+fn update_trusted_tx_phase_and_lifecycle(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    new_phase: &str,
+    new_lifecycle: Option<&str>,
+) -> Result<(), String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| {
+            r.task == task
+                && r.run_id == run_id
+                && r.generation == generation
+                && (r.collab_id == cid || r.collab_id.is_empty())
+        })
+        .ok_or_else(|| {
+            format!("trusted run record missing for {task}/{run_id} (generation {generation})")
+        })?;
+    if let Some(plan) = row.tx_plan.as_mut() {
+        plan.phase = new_phase.to_string();
+    }
+    if let Some(lc) = new_lifecycle {
+        row.lifecycle = lc.to_string();
+        if matches!(lc, "reverted" | "discarded") {
+            row.apply_eligible = false;
+        }
+    }
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mark_tx_applied_and_append_apply(
+    repo_root: &Path,
+    collab_root: &Path,
     task: &str,
     run_id: &str,
     generation: &str,
     applied_at: &str,
     base_head: &str,
-    entries: &[(String, String, String)],
+    ledger_entries: &[(String, String, String)],
+    completed_tx_entries: &[TrustedTxEntry],
 ) -> Result<(), String> {
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
     let mut ledger = read_trusted_ledger(&ledger_path)?;
     ledger.version = LEDGER_VERSION;
-    ledger
-        .applies
-        .retain(|r| !(r.task == task && r.run_id == run_id));
+    let cid = collab_identity(repo_root, collab_root);
+    if let Some(row) = ledger.runs.iter_mut().find(|r| {
+        r.task == task
+            && r.run_id == run_id
+            && r.generation == generation
+            && (r.collab_id == cid || r.collab_id.is_empty())
+    }) {
+        row.lifecycle = "applied".to_string();
+        if let Some(plan) = row.tx_plan.as_mut() {
+            plan.phase = "applied".to_string();
+            plan.entries = completed_tx_entries.to_vec();
+        }
+    }
+    ledger.applies.retain(|r| {
+        !(r.collab_id == cid && r.task == task && r.run_id == run_id && r.generation == generation)
+    });
     ledger.applies.push(TrustedApplyRecord {
+        collab_id: cid,
         run_id: run_id.to_string(),
         task: task.to_string(),
         generation: generation.to_string(),
         applied_at: applied_at.to_string(),
         base_head: base_head.to_string(),
-        entries: entries.to_vec(),
+        entries: ledger_entries.to_vec(),
     });
     if ledger.applies.len() > 256 {
         let drop_n = ledger.applies.len() - 256;
@@ -578,11 +962,13 @@ fn append_trusted_apply(
 }
 
 /// Filter out live-tree paths legitimately written by C3 `--apply` for a sibling isolated run
-/// authenticated by the private `work-ledger` (keyed by `(task, run_id, generation)`), its
-/// verified `journal.json` (keyed by task), disjoint from `self_scope`, and matching live bytes
-/// AND Unix mode.
+/// authenticated by the private `work-ledger` (keyed by `(collab_id, task, run_id, generation)`),
+/// its verified `journal.json` loaded through contained handles, disjoint from `self_scope`, and
+/// matching live bytes AND Unix mode.
+#[allow(clippy::too_many_arguments)]
 pub fn filter_sibling_applied_paths(
     work_root: &Path,
+    collab_root: &Path,
     repo_root: &Path,
     self_task: &str,
     self_id: &str,
@@ -605,41 +991,21 @@ pub fn filter_sibling_applied_paths(
     if ledger.applies.is_empty() {
         return paths;
     }
-    let collab_root = work_root.parent().and_then(|p| p.parent());
+    let cid = collab_identity(repo_root, collab_root);
+    let _ = work_root;
     let Ok(live_root) = Root::open(repo_root) else {
         return paths;
     };
-    let mut journals: BTreeMap<(String, String), ApplyJournal> = BTreeMap::new();
-    let mut load_task_dirs = |task_name: &str| {
-        let wdir = if task_name == self_task {
-            Some(work_root.to_path_buf())
-        } else {
-            collab_root.map(|c| c.join(task_name).join("work"))
-        };
-        if let Some(wr) = wdir {
-            if let Ok(dirs) = super::record::run_dirs(&wr) {
-                for (_, dir) in dirs {
-                    let jpath = dir.join(BACKUP_DIR_NAME).join(JOURNAL_FILE_NAME);
-                    if let Ok(raw) = std::fs::read(&jpath) {
-                        if let Ok(j) = serde_json::from_slice::<ApplyJournal>(&raw) {
-                            journals.insert((task_name.to_string(), j.run_id.clone()), j);
-                        }
-                    }
-                }
-            }
-        }
-    };
-    load_task_dirs(self_task);
-    let mut seen_tasks: BTreeSet<String> = [self_task.to_string()].into_iter().collect();
-    for rec in &ledger.applies {
-        if seen_tasks.insert(rec.task.clone()) {
-            load_task_dirs(&rec.task);
-        }
-    }
 
     let mut legitimate: BTreeSet<String> = BTreeSet::new();
     for rec in &ledger.applies {
+        if !rec.collab_id.is_empty() && rec.collab_id != cid {
+            continue;
+        }
         if rec.task == self_task && rec.run_id == self_id {
+            continue;
+        }
+        if rec.generation.is_empty() {
             continue;
         }
         let Ok(ap) = chrono::DateTime::parse_from_rfc3339(&rec.applied_at) else {
@@ -648,12 +1014,18 @@ pub fn filter_sibling_applied_paths(
         if ap < self_start_ts {
             continue;
         }
-        let Some(journal) = journals.get(&(rec.task.clone(), rec.run_id.clone())) else {
+        let Ok(sib_root) = open_contained_rec_root(repo_root, collab_root, &rec.task, &rec.run_id)
+        else {
+            continue;
+        };
+        let Ok(Some(journal)) = read_journal_under_root(&sib_root) else {
             continue;
         };
         if journal.version != JOURNAL_VERSION
             || journal.state != "applied"
+            || journal.task != rec.task
             || journal.run_id != rec.run_id
+            || journal.generation != rec.generation
             || journal.base_head != rec.base_head
         {
             continue;
@@ -691,6 +1063,7 @@ pub fn filter_sibling_applied_paths(
 #[allow(clippy::too_many_arguments)]
 pub fn detect_live_tamper(
     work_root: &Path,
+    collab_root: &Path,
     repo_root: &Path,
     before: &WorkerLiveSnapshot,
     after: &WorkerLiveSnapshot,
@@ -700,7 +1073,11 @@ pub fn detect_live_tamper(
     self_scope: &[String],
 ) -> Vec<String> {
     let mut hits: Vec<String> = Vec::new();
-    if before.tree.tree_sha256.is_empty() || after.tree.tree_sha256.is_empty() {
+    if before.tree.tree_sha256.is_empty()
+        || after.tree.tree_sha256.is_empty()
+        || before.tree.content_sha256.is_empty()
+        || after.tree.content_sha256.is_empty()
+    {
         hits.push("<incomplete-live-snapshot>".to_string());
     }
     for (k, v) in &before.git_admin {
@@ -734,6 +1111,7 @@ pub fn detect_live_tamper(
     } else if !candidate_paths.is_empty() {
         let kept = filter_sibling_applied_paths(
             work_root,
+            collab_root,
             repo_root,
             self_task,
             self_id,
@@ -792,13 +1170,21 @@ pub struct ApplyEntry {
     /// Optional Unix permission mode (`0o...`) preserved on worker file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post_mode: Option<u32>,
+    /// Deterministic staging filename in the file's parent directory for recoverable deletion
+    /// (`F10-7`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_stage_name: Option<String>,
 }
 
 /// Persistent transaction journal for `--apply` and `--revert`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ApplyJournal {
     pub version: u32,
+    #[serde(default)]
+    pub task: String,
     pub run_id: String,
+    #[serde(default)]
+    pub generation: String,
     pub state: String,
     pub base_head: String,
     pub entries: Vec<ApplyEntry>,
@@ -870,7 +1256,7 @@ fn read_unix_mode(path: &Path) -> Option<u32> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::symlink_metadata(path)
         .ok()
-        .map(|m| m.permissions().mode())
+        .map(|m| m.permissions().mode() & 0o7777)
 }
 
 #[cfg(not(unix))]
@@ -881,7 +1267,7 @@ fn read_unix_mode(_path: &Path) -> Option<u32> {
 #[cfg(unix)]
 fn mode_to_cap_perm(mode: Option<u32>) -> Option<cap_std::fs::Permissions> {
     use std::os::unix::fs::PermissionsExt;
-    mode.map(|m| cap_std::fs::Permissions::from_std(std::fs::Permissions::from_mode(m)))
+    mode.map(|m| cap_std::fs::Permissions::from_std(std::fs::Permissions::from_mode(m & 0o0777)))
 }
 
 #[cfg(not(unix))]
@@ -891,61 +1277,77 @@ fn mode_to_cap_perm(_mode: Option<u32>) -> Option<cap_std::fs::Permissions> {
 
 fn format_raw_fingerprint(bytes: &[u8], mode: Option<u32>) -> String {
     let hex = c3_core::sha256_hex(bytes);
-    let m = mode.map(|v| v & 0o777).unwrap_or(0);
+    let m = mode.map(|v| v & 0o7777).unwrap_or(0);
     format!("sha256:{hex}:mode:{m:04o}")
 }
 
-fn raw_file_fingerprint(root: &Root, base_path: &Path, rel: &str) -> Result<String, String> {
+type BytesAndMode = (Vec<u8>, Option<u32>);
+
+/// Read exact bytes and Unix mode (`mode & 0o7777`) from a single open non-link file handle
+/// (`F10-6`, `F10-12`). Returns `Ok(None)` if parent or leaf is absent.
+fn read_bytes_and_mode_under_root(root: &Root, rel: &str) -> Result<Option<BytesAndMode>, String> {
     let (dir, leaf) = match root.open_parent(Path::new(rel), false) {
         Ok(pair) => pair,
-        Err(e) if matches!(e.why, crate::contain::Step::Missing) => {
-            return Ok("<absent>".to_string());
-        }
+        Err(e) if matches!(e.why, crate::contain::Step::Missing) => return Ok(None),
         Err(e) => return Err(format!("cannot open parent of `{rel}`: {}", e.why)),
     };
-    match contain::entry(&dir, &leaf) {
-        Ok(None) => Ok("<absent>".to_string()),
-        Ok(Some(Kind::Link { .. })) => Err(format!(
-            "`{rel}` is a link or reparse point; refusing fingerprint"
+    match contain::read_file_and_mode_in(&dir, &leaf) {
+        Ok(pair) => Ok(Some(pair)),
+        Err(crate::contain::Step::Missing) => Ok(None),
+        Err(crate::contain::Step::Link { .. }) => Err(format!(
+            "`{rel}` is a link or reparse point; refusing access"
         )),
-        Ok(Some(Kind::File)) => {
-            let bytes = contain::read_file_in(&dir, &leaf)
-                .map_err(|e| format!("`{rel}` could not be read ({e})"))?;
-            let mode = read_unix_mode(&base_path.join(rel));
-            Ok(format_raw_fingerprint(&bytes, mode))
-        }
-        Ok(Some(_)) => Err(format!("`{rel}` is not a regular file")),
-        Err(e) => Err(format!("`{rel}` cannot be inspected ({e})")),
+        Err(e) => Err(format!("`{rel}` could not be read ({e})")),
     }
 }
 
-/// Publish raw `bytes` (and optional Unix mode) using `contain::publish_exchange` against
+fn raw_file_fingerprint(root: &Root, _base_path: &Path, rel: &str) -> Result<String, String> {
+    match read_bytes_and_mode_under_root(root, rel)? {
+        None => Ok("<absent>".to_string()),
+        Some((bytes, mode)) => Ok(format_raw_fingerprint(&bytes, mode)),
+    }
+}
+
+/// Publish raw `bytes` (and optional Unix mode) using `contain::publish_exchange_strict` against
 /// `expected_live_bytes` (`Some(basis)` when replacing an existing file, `None` when creating a new
-/// file). Any competing concurrent edit is restored in place before returning an error.
+/// file). Any competing concurrent edit is swapped back without unconditional overwrite (`F10-5`,
+/// `F10-6`).
 fn publish_live_exchange(
     root: &Root,
     rel: &str,
     bytes: &[u8],
     mode: Option<u32>,
     expected_live_bytes: Option<&[u8]>,
+    expected_live_mode: Option<u32>,
     race_tag: &str,
 ) -> Result<(), String> {
     let (dir, leaf) = root
-        .open_parent(Path::new(rel), true)
+        .open_parent(Path::new(rel), expected_live_bytes.is_none())
         .map_err(|e| format!("cannot open parent of `{rel}`: {}", e.why))?;
-    let expect_absent = expected_live_bytes.is_none();
+    let expect = if expected_live_bytes.is_none() {
+        ExchangeExpect::MustNotExist
+    } else {
+        ExchangeExpect::MustExist
+    };
     let check = |_: contain::Stage| -> Result<(), String> {
         check_replaceable_file(&dir, &leaf, rel)?;
-        if expect_absent && !matches!(contain::entry(&dir, &leaf), Ok(None)) {
+        if expect == ExchangeExpect::MustNotExist
+            && !matches!(contain::entry(&dir, &leaf), Ok(None))
+        {
             return Err(format!(
                 "concurrent file appeared at `{rel}`; refusing overwrite"
             ));
+        }
+        if expect == ExchangeExpect::MustExist
+            && !matches!(contain::entry(&dir, &leaf), Ok(Some(Kind::File)))
+        {
+            return Err(format!("concurrent deletion on `{rel}`; refusing recreate"));
         }
         Ok(())
     };
     let tmp = format!(".c3-apply-{}.tmp", uuid::Uuid::new_v4().simple());
     let basis = expected_live_bytes.unwrap_or(ABSENT_SENTINEL_BASIS);
-    let exchanged = contain::publish_exchange(
+    let exchanged = contain::publish_exchange_strict(
         &contain::Publish {
             dir: &dir,
             leaf: &leaf,
@@ -956,6 +1358,8 @@ fn publish_live_exchange(
             race: race_tag,
         },
         basis,
+        expected_live_mode,
+        expect,
     )
     .map_err(|f| {
         let msg = match &f.error {
@@ -969,33 +1373,16 @@ fn publish_live_exchange(
         };
         f.with_cleanup(msg)
     })?;
-    if expect_absent && exchanged.how == contain::Publication::Exchange {
-        if let Some(k) = exchanged.kept {
-            match dir.rename(&k.name, &dir, &leaf) {
-                Ok(()) => {}
-                Err(e) => {
-                    return Err(format!(
-                        "concurrent file appeared at `{rel}` (displaced version kept at {} because restore failed: {e})",
-                        k.name.to_string_lossy()
-                    ));
-                }
-            }
-        }
-        return Err(format!(
-            "concurrent file appeared at `{rel}`; competing version preserved"
-        ));
-    }
     if let Some(k) = exchanged.kept {
-        match dir.rename(&k.name, &dir, &leaf) {
-            Ok(()) => {
+        match contain::restore_displaced_if_matching(&dir, &k.name, &leaf, bytes) {
+            Ok(_) => {
                 return Err(format!(
                     "concurrent external edit detected on `{rel}`; competing version restored"
                 ));
             }
-            Err(e) => {
+            Err(why) => {
                 return Err(format!(
-                    "concurrent external edit detected on `{rel}` (displaced version kept at {} because restore failed: {e})",
-                    k.name.to_string_lossy()
+                    "concurrent external edit detected on `{rel}` ({why})"
                 ));
             }
         }
@@ -1003,14 +1390,19 @@ fn publish_live_exchange(
     Ok(())
 }
 
-/// Remove regular file `rel` using `contain::publish_exchange` against `expected_live_bytes` so a
-/// concurrent edit is never silently unlinked.
-fn remove_live_checked(
+/// Remove regular file `rel` atomically via rename-to-staged-trash (`stage_name`) followed by
+/// preimage verification on the staged inode (`F10-6`, `F10-7`). Never publishes foreign marker
+/// content into `rel`, and restores the original inode atomically if a competing edit landed.
+fn delete_live_staged(
     root: &Root,
     rel: &str,
+    stage_name: &str,
     expected_live_bytes: &[u8],
-    race_tag: &str,
+    expected_live_mode: Option<u32>,
 ) -> Result<(), String> {
+    if stage_name.is_empty() || stage_name.contains('/') || stage_name.contains('\\') {
+        return Err(format!("invalid delete staging name '{stage_name}'"));
+    }
     let (dir, leaf) = match root.open_parent(Path::new(rel), false) {
         Ok(pair) => pair,
         Err(e) if matches!(e.why, crate::contain::Step::Missing) => {
@@ -1018,68 +1410,104 @@ fn remove_live_checked(
         }
         Err(e) => return Err(format!("cannot open parent of `{rel}`: {}", e.why)),
     };
-    let check = |_: contain::Stage| match contain::entry(&dir, &leaf) {
-        Ok(Some(Kind::File)) => Ok(()),
-        Ok(Some(Kind::Link { .. })) => Err(format!(
-            "`{rel}` is a link or reparse point; refusing to delete"
-        )),
-        Ok(None) => Err(format!("concurrent deletion on `{rel}`")),
-        Ok(Some(_)) => Err(format!("`{rel}` is not a regular file")),
-        Err(e) => Err(format!("`{rel}` cannot be inspected ({e})")),
+    match contain::entry(&dir, &leaf) {
+        Ok(Some(Kind::File)) => {}
+        Ok(Some(Kind::Link { .. })) => {
+            return Err(format!(
+                "`{rel}` is a link or reparse point; refusing to delete"
+            ));
+        }
+        Ok(None) => return Err(format!("concurrent deletion on `{rel}`")),
+        Ok(Some(_)) => return Err(format!("`{rel}` is not a regular file")),
+        Err(e) => return Err(format!("`{rel}` cannot be inspected ({e})")),
+    }
+    let stage_os = OsStr::new(stage_name);
+    match contain::entry(&dir, stage_os) {
+        Ok(None) => {}
+        Ok(Some(_)) => {
+            return Err(format!(
+                "delete staging name `{stage_name}` already exists beside `{rel}`"
+            ));
+        }
+        Err(e) => return Err(format!("cannot inspect delete stage `{stage_name}` ({e})")),
+    }
+    dir.rename(&leaf, &dir, stage_os)
+        .map_err(|e| format!("concurrent change prevented staging deletion of `{rel}` ({e})"))?;
+
+    let (staged_bytes, staged_mode) = match contain::read_file_and_mode_in(&dir, stage_os) {
+        Ok(v) => v,
+        Err(e) => {
+            return Err(format!(
+                "staged deletion `{stage_name}` for `{rel}` could not be read back ({e})"
+            ));
+        }
     };
-    let marker_str = format!("__c3_del_marker_{}__", uuid::Uuid::new_v4().simple());
-    let tmp = format!(".c3-del-{}.tmp", uuid::Uuid::new_v4().simple());
-    let exchanged = contain::publish_exchange(
-        &contain::Publish {
-            dir: &dir,
-            leaf: &leaf,
-            tmp: OsStr::new(&tmp),
-            bytes: marker_str.as_bytes(),
-            permissions: None,
-            check: &check,
-            race: race_tag,
-        },
-        expected_live_bytes,
-    )
-    .map_err(|f| {
-        let msg = match &f.error {
-            contain::PublishError::Check(why) => why.clone(),
-            contain::PublishError::Create(e) | contain::PublishError::Write(e) => {
-                format!("`{rel}` deletion staging failed ({e})")
-            }
-            contain::PublishError::Rename(e) => {
-                format!("`{rel}` deletion exchange failed ({e})")
-            }
-        };
-        f.with_cleanup(msg)
-    })?;
-    if let Some(k) = exchanged.kept {
-        match dir.rename(&k.name, &dir, &leaf) {
+    let mode_matches = expected_live_mode
+        .is_none_or(|em| staged_mode.is_none_or(|am| (am & 0o7777) == (em & 0o7777)));
+    if staged_bytes != expected_live_bytes || !mode_matches {
+        match dir.hard_link(stage_os, &dir, &leaf) {
             Ok(()) => {
+                let _ = contain::remove_file_in(&dir, stage_os);
                 return Err(format!(
-                    "concurrent external edit on `{rel}` blocked deletion; competing version preserved"
+                    "concurrent external edit on `{rel}` blocked deletion; competing version restored"
                 ));
             }
-            Err(e) => {
+            Err(_) => {
+                let kept = contain::preserve_file_next_to(&dir, stage_os, &leaf)
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|_| stage_name.to_string());
                 return Err(format!(
-                    "concurrent external edit on `{rel}` blocked deletion (displaced version kept at {} because restore failed: {e})",
-                    k.name.to_string_lossy()
+                    "concurrent external edit on `{rel}` blocked deletion (competing version kept at `{kept}`)"
                 ));
             }
         }
     }
-    if exchanged.how == contain::Publication::Created {
-        let _ = contain::remove_file_in(&dir, &leaf);
-        return Err(format!("concurrent deletion observed on `{rel}`"));
+    contain::remove_file_in(&dir, stage_os)
+        .map_err(|e| format!("`{rel}` staged copy `{stage_name}` could not be deleted ({e})"))
+}
+
+/// Attempt to restore a staged-delete file if a crash occurred between rename and unlink (`F10-7`).
+fn recover_staged_delete_if_matching(
+    root: &Root,
+    rel: &str,
+    stage_name: Option<&str>,
+    expected_fp: &str,
+) -> Result<bool, String> {
+    let Some(st) = stage_name.filter(|s| !s.is_empty()) else {
+        return Ok(false);
+    };
+    let (dir, leaf) = match root.open_parent(Path::new(rel), false) {
+        Ok(pair) => pair,
+        Err(e) if matches!(e.why, crate::contain::Step::Missing) => return Ok(false),
+        Err(e) => return Err(format!("cannot open parent of `{rel}`: {}", e.why)),
+    };
+    let stage_os = OsStr::new(st);
+    match contain::entry(&dir, stage_os) {
+        Ok(Some(Kind::File)) => {}
+        Ok(None) => return Ok(false),
+        Ok(Some(_)) => {
+            return Err(format!(
+                "staged delete `{st}` for `{rel}` is not a regular file"
+            ));
+        }
+        Err(e) => return Err(format!("cannot inspect `{st}` ({e})")),
     }
-    let cur = contain::read_file_in(&dir, &leaf)
-        .map_err(|e| format!("could not verify deletion marker at `{rel}` ({e})"))?;
-    if cur != marker_str.as_bytes() {
+    let (bytes, mode) = contain::read_file_and_mode_in(&dir, stage_os)
+        .map_err(|e| format!("cannot read staged delete `{st}` ({e})"))?;
+    if format_raw_fingerprint(&bytes, mode) != expected_fp {
+        let kept = contain::preserve_file_next_to(&dir, stage_os, &leaf).ok();
         return Err(format!(
-            "concurrent write replaced deletion marker at `{rel}`; preserving new file"
+            "staged file `{st}` for `{rel}` changed externally (preserved at {:?})",
+            kept.map(|n| n.to_string_lossy().into_owned())
         ));
     }
-    contain::remove_file_in(&dir, &leaf).map_err(|e| format!("`{rel}` could not be deleted ({e})"))
+    if matches!(contain::entry(&dir, &leaf), Ok(None)) {
+        dir.hard_link(stage_os, &dir, &leaf)
+            .map_err(|e| format!("could not restore `{rel}` from staged delete `{st}` ({e})"))?;
+        let _ = contain::remove_file_in(&dir, stage_os);
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// Publish raw `bytes` (and optional Unix mode) to `rel` inside `root` atomically without following links.
@@ -1184,6 +1612,8 @@ pub fn create_worker_worktree(
     scope: &[String],
     check_cmd: &str,
     max_self_fix: u32,
+    started: &str,
+    baseline_red: bool,
 ) -> Result<IsolatedWorktree, String> {
     let base_head = resolve_commit(repo_root, "HEAD")?;
     let mut wt =
@@ -1240,8 +1670,9 @@ pub fn create_worker_worktree(
                 if h.is_empty() {
                     return Err(format!("cannot compute git hash-object for `{rel}`"));
                 }
-                let mode = read_unix_mode(&live_path);
-                let bytes = read_bytes_under_root(&live_root, &rel)?;
+                let Some((bytes, mode)) = read_bytes_and_mode_under_root(&live_root, &rel)? else {
+                    return Err(format!("dirty path `{rel}` vanished during overlay"));
+                };
                 let fp = format_raw_fingerprint(&bytes, mode);
                 publish_under_root_with_mode(wt_root, &rel, &bytes, mode)?;
                 overlay_hashes.insert(rel.clone(), h);
@@ -1270,6 +1701,7 @@ pub fn create_worker_worktree(
     register_trusted_run(
         repo_root,
         TrustedRunRecord {
+            collab_id: collab_identity(repo_root, collab_root),
             task: task.to_string(),
             run_id: run_id.to_string(),
             generation: generation.to_string(),
@@ -1280,13 +1712,20 @@ pub fn create_worker_worktree(
             scope: scope.to_vec(),
             check_cmd: check_cmd.to_string(),
             max_self_fix,
+            started: started.to_string(),
+            baseline_red,
+            outcome: "running".to_string(),
+            apply_eligible: false,
+            lifecycle: "active".to_string(),
             overlay_hashes: overlay_hashes.clone(),
             overlay_fingerprints: overlay_fingerprints.clone(),
+            pre_live_modes: BTreeMap::new(),
             verified_files: Vec::new(),
             verified_fingerprints: BTreeMap::new(),
             check_passed: None,
             tampered: false,
             scope_violations: Vec::new(),
+            tx_plan: None,
         },
     )?;
 
@@ -1345,27 +1784,22 @@ pub(crate) fn validate_worker_worktree_shape(worktree_path: &Path) -> Result<Str
     Ok(name.to_string())
 }
 
-/// Verify that `worktree_path` is a real (non-link) C3 worker worktree under temp, registered
-/// under `repo_root`, AND owned strictly by `trusted` (`(task, run_id, generation)` via
-/// `c3-work-owner` + canonical `worktree_path` / `worktree_git_admin`).
+/// Open and validate `worktree_path` ONCE, verifying shape, canonical identity, `.git` pointer,
+/// `c3-work-owner`, AND `HEAD == trusted.base_head` (`F10-8`, `F10-11`). Returns the verified
+/// [`Root`] handle so callers never reopen by pathname.
 pub(crate) fn validate_worker_worktree_dir_for_run(
     repo_root: &Path,
     trusted: &TrustedRunRecord,
     worktree_path: &Path,
-) -> Result<(), String> {
+) -> Result<Root, String> {
     let name = validate_worker_worktree_shape(worktree_path)?;
-    let meta = std::fs::symlink_metadata(worktree_path).map_err(|e| {
+    let wt_root = Root::open(worktree_path).map_err(|e| {
         format!(
-            "worker worktree `{}` is missing or unreadable ({e})",
-            worktree_path.display()
+            "worker worktree `{}` {}",
+            worktree_path.display(),
+            e.words()
         )
     })?;
-    if is_link(&meta) || !meta.is_dir() {
-        return Err(format!(
-            "worker worktree `{}` is not a real directory",
-            worktree_path.display()
-        ));
-    }
     let canon_wt = std::fs::canonicalize(worktree_path).map_err(|e| {
         format!(
             "worker worktree `{}` cannot be canonicalized ({e})",
@@ -1381,25 +1815,13 @@ pub(crate) fn validate_worker_worktree_dir_for_run(
             trusted.run_id
         ));
     }
-    let dot_git = worktree_path.join(".git");
-    let git_meta = std::fs::symlink_metadata(&dot_git).map_err(|e| {
+    let git_bytes = contain::read_file_in(wt_root.dir(), OsStr::new(".git")).map_err(|e| {
         format!(
-            "worker worktree `{}` has no `.git` worktree link file ({e})",
+            "worker worktree `{}` `.git` cannot be read without following links ({e})",
             worktree_path.display()
         )
     })?;
-    if is_link(&git_meta) || !git_meta.is_file() {
-        return Err(format!(
-            "worker worktree `{}` `.git` entry is not a regular file",
-            worktree_path.display()
-        ));
-    }
-    let git_text = std::fs::read_to_string(&dot_git).map_err(|e| {
-        format!(
-            "cannot read `.git` inside `{}` ({e})",
-            worktree_path.display()
-        )
-    })?;
+    let git_text = String::from_utf8_lossy(&git_bytes);
     let gitdir_raw = git_text
         .lines()
         .find_map(|l| l.trim().strip_prefix("gitdir:"))
@@ -1438,23 +1860,22 @@ pub(crate) fn validate_worker_worktree_dir_for_run(
             worktree_path.display()
         ));
     }
-    let owner_path = wt_admin_dir.join(WORKTREE_OWNER_FILE);
-    let owner_meta = std::fs::symlink_metadata(&owner_path).map_err(|e| {
+    let admin_root = Root::open(&wt_admin_dir).map_err(|e| {
         format!(
-            "worktree `{}` missing ownership file {} ({e})",
+            "worktree `{}` admin dir {}",
             worktree_path.display(),
-            WORKTREE_OWNER_FILE
+            e.words()
         )
     })?;
-    if is_link(&owner_meta) || !owner_meta.is_file() {
-        return Err(format!(
-            "worktree `{}` ownership file {} is invalid",
-            worktree_path.display(),
-            WORKTREE_OWNER_FILE
-        ));
-    }
-    let owner_txt = std::fs::read_to_string(&owner_path)
-        .map_err(|e| format!("cannot read worktree ownership ({e})"))?;
+    let owner_bytes = contain::read_file_in(admin_root.dir(), OsStr::new(WORKTREE_OWNER_FILE))
+        .map_err(|e| {
+            format!(
+                "worktree `{}` ownership file {} invalid ({e})",
+                worktree_path.display(),
+                WORKTREE_OWNER_FILE
+            )
+        })?;
+    let owner_txt = String::from_utf8_lossy(&owner_bytes);
     let expected = format!(
         "{}\n{}\n{}\n",
         trusted.task, trusted.run_id, trusted.generation
@@ -1465,7 +1886,23 @@ pub(crate) fn validate_worker_worktree_dir_for_run(
             worktree_path.display()
         ));
     }
-    Ok(())
+    if !trusted.base_head.is_empty() {
+        let wt_head = resolve_commit(worktree_path, "HEAD")?;
+        if wt_head != trusted.base_head {
+            return Err(format!(
+                "worker worktree `{}` HEAD drifted to '{}' (expected trusted base '{}')",
+                worktree_path.display(),
+                wt_head,
+                trusted.base_head
+            ));
+        }
+    }
+    Ok(wt_root)
+}
+
+fn safely_cleanup_verified_worktree_root(repo_root: &Path, wt_root: Root) -> Result<(), String> {
+    clear_worker_keep(wt_root.path());
+    remove_throwaway_worktree_root(repo_root, wt_root)
 }
 
 fn safely_cleanup_verified_worktree(
@@ -1499,15 +1936,8 @@ fn safely_cleanup_verified_worktree(
             wt_path.display()
         )),
         Ok(_) => {
-            validate_worker_worktree_dir_for_run(repo_root, trusted, wt_path)?;
-            clear_worker_keep(wt_path);
-            if !remove_throwaway_worktree(repo_root, wt_path) {
-                return Err(format!(
-                    "failed to remove verified worker worktree `{}`",
-                    wt_path.display()
-                ));
-            }
-            Ok(())
+            let wt_root = validate_worker_worktree_dir_for_run(repo_root, trusted, wt_path)?;
+            safely_cleanup_verified_worktree_root(repo_root, wt_root)
         }
     }
 }
@@ -1520,16 +1950,25 @@ pub(crate) type IsolatedChanges = (
 );
 
 /// Compute changed files, git blob hashes, AND raw-byte+mode fingerprints inside `wt_path`.
-/// Inspects BOTH `git status --porcelain=v1 -z -uall` AND every overlaid key so dirty-to-clean
-/// resets, deletions, and Unix mode-only changes on overlaid files are all detected.
+/// Verifies `HEAD == expected_base_head` (when supplied) before and after scanning (`F10-11`),
+/// and inspects BOTH `git status --porcelain=v1 -z -uall` AND every overlaid key.
 pub(crate) fn compute_isolated_changed(
     wt_root: &Root,
     wt_path: &Path,
+    expected_base_head: &str,
     overlay_hashes: &BTreeMap<String, String>,
     overlay_fps: &BTreeMap<String, String>,
     collab_root: &Path,
     repo_root: &Path,
 ) -> Result<IsolatedChanges, String> {
+    if !expected_base_head.is_empty() {
+        let head_now = resolve_commit(wt_path, "HEAD")?;
+        if head_now != expected_base_head {
+            return Err(format!(
+                "retained worktree HEAD drifted from '{expected_base_head}' to '{head_now}'"
+            ));
+        }
+    }
     let collab_rel = collab_rel_prefix(repo_root, collab_root);
     let entries = status_porcelain_z(wt_path)?;
     let mut candidates: BTreeSet<String> = BTreeSet::new();
@@ -1572,6 +2011,14 @@ pub(crate) fn compute_isolated_changed(
             end_fps.insert(rel, fp);
         }
     }
+    if !expected_base_head.is_empty() {
+        let head_after = resolve_commit(wt_path, "HEAD")?;
+        if head_after != expected_base_head {
+            return Err(format!(
+                "retained worktree HEAD drifted during scan from '{expected_base_head}' to '{head_after}'"
+            ));
+        }
+    }
     Ok((changed, end_hashes, end_fps))
 }
 
@@ -1579,14 +2026,14 @@ fn expected_pre_live_identity(
     repo_root: &Path,
     trusted: &TrustedRunRecord,
     rel: &str,
-) -> (String, String) {
+) -> (String, String, Option<u32>) {
     if let Some(fp) = trusted.overlay_fingerprints.get(rel) {
         let h = trusted.overlay_hashes.get(rel).cloned().unwrap_or_default();
-        return (h, fp.clone());
+        return (h, fp.clone(), trusted.pre_live_modes.get(rel).copied());
     }
     match blob_at_rev(repo_root, &trusted.base_head, rel) {
-        Some(h) => (h, String::new()),
-        None => ("<absent>".to_string(), "<absent>".to_string()),
+        Some(h) => (h, String::new(), trusted.pre_live_modes.get(rel).copied()),
+        None => ("<absent>".to_string(), "<absent>".to_string(), None),
     }
 }
 
@@ -1614,9 +2061,12 @@ fn read_journal_under_root(rec_root: &Root) -> Result<Option<ApplyJournal>, Stri
     }
 }
 
-fn validate_journal_v2(
+fn validate_journal_against_plan(
     j: &ApplyJournal,
+    plan: Option<&TrustedTxPlan>,
+    rec_task: &str,
     rec_id: &str,
+    rec_generation: &str,
     expected_base_head: &str,
 ) -> Result<(), String> {
     if j.version != JOURNAL_VERSION {
@@ -1625,10 +2075,13 @@ fn validate_journal_v2(
             j.version
         ));
     }
-    if j.run_id != rec_id {
+    if (!j.task.is_empty() && j.task != rec_task)
+        || (!j.generation.is_empty() && j.generation != rec_generation)
+        || j.run_id != rec_id
+    {
         return Err(format!(
-            "apply journal run_id '{}' does not match '{}'",
-            j.run_id, rec_id
+            "apply journal identity '{}/{}/{}' does not match '{rec_task}/{rec_id}/{rec_generation}'",
+            j.task, j.run_id, j.generation
         ));
     }
     if !expected_base_head.is_empty() && j.base_head != expected_base_head {
@@ -1643,7 +2096,14 @@ fn validate_journal_v2(
     ) {
         return Err(format!("unknown apply journal state '{}'", j.state));
     }
+    if j.entries.is_empty() {
+        return Err("apply journal has zero entries".into());
+    }
+    let mut seen_paths = BTreeSet::new();
     for e in &j.entries {
+        if !seen_paths.insert(e.path.as_str()) {
+            return Err(format!("duplicate path `{}` in apply journal", e.path));
+        }
         if e.pre_live_hash.is_empty()
             || e.pre_live_fp.is_empty()
             || e.intended_post_hash.is_empty()
@@ -1660,6 +2120,66 @@ fn validate_journal_v2(
             return Err(format!(
                 "apply journal entry for `{}` missing mandatory backup path or checksum",
                 e.path
+            ));
+        }
+        if j.state == "applied"
+            && (e.post_live_hash.is_empty()
+                || e.post_live_fp.is_empty()
+                || e.post_live_hash != e.intended_post_hash
+                || e.post_live_fp != e.intended_post_fp)
+        {
+            return Err(format!(
+                "applied journal entry for `{}` missing or mismatched post-apply hashes",
+                e.path
+            ));
+        }
+    }
+    let p = plan.ok_or_else(|| {
+        format!(
+            "apply journal in state '{}' for {rec_task}/{rec_id} has no coordinator TrustedTxPlan; refusing unauthenticated journal",
+            j.state
+        )
+    })?;
+    if p.task != rec_task || p.run_id != rec_id || p.generation != rec_generation {
+        return Err("coordinator transaction plan identity mismatch".into());
+    }
+    if matches!(p.phase.as_str(), "rolled_back" | "reverted")
+        && matches!(j.state.as_str(), "applying" | "applied" | "reverting")
+    {
+        return Err(format!(
+            "apply journal state '{}' conflicts with finalized coordinator plan phase '{}'",
+            j.state, p.phase
+        ));
+    }
+    if j.state == "applied" && p.phase == "applying" {
+        return Err(
+            "apply journal claims 'applied' before coordinator completed post-write verification"
+                .into(),
+        );
+    }
+    if j.entries.len() != p.entries.len() {
+        return Err(format!(
+            "apply journal entry count ({}) differs from coordinator plan ({})",
+            j.entries.len(),
+            p.entries.len()
+        ));
+    }
+    for (je, pe) in j.entries.iter().zip(p.entries.iter()) {
+        if je.path != pe.path
+            || je.kind != pe.kind
+            || je.pre_live_hash != pe.pre_live_hash
+            || je.pre_live_fp != pe.pre_live_fp
+            || je.intended_post_hash != pe.intended_post_hash
+            || je.intended_post_fp != pe.intended_post_fp
+            || je.backup_rel != pe.backup_rel
+            || je.backup_sha256 != pe.backup_sha256
+            || je.pre_mode != pe.pre_mode
+            || je.post_mode != pe.post_mode
+            || je.delete_stage_name != pe.delete_stage_name
+        {
+            return Err(format!(
+                "apply journal entry `{}` diverges from coordinator transaction plan",
+                je.path
             ));
         }
     }
@@ -1693,51 +2213,68 @@ fn check_no_symlink_along(root: &Path, rel: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn ensure_clean_backup_storage_for_apply(rec_dir: &Path, rec_root: &Root) -> Result<(), String> {
-    check_no_symlink_along(rec_dir, BACKUP_DIR_NAME)?;
-    check_no_symlink_along(rec_dir, &format!("{BACKUP_DIR_NAME}/{PRE_BACKUP_SUBDIR}"))?;
-    let pre_dir = rec_dir.join(BACKUP_DIR_NAME).join(PRE_BACKUP_SUBDIR);
-    if pre_dir.exists() {
-        let mut rd = std::fs::read_dir(&pre_dir)
-            .map_err(|e| format!("cannot inspect backup dir {}: {e}", pre_dir.display()))?;
-        if rd.next().is_some() {
-            return Err(format!(
-                "unexpected pre-existing entries inside `{}` before --apply; refusing overwrite",
-                pre_dir.display()
-            ));
-        }
-    }
-    let _ = rec_root
-        .open_parent(
-            Path::new(&format!("{BACKUP_DIR_NAME}/{PRE_BACKUP_SUBDIR}/__init")),
+fn ensure_clean_backup_storage_for_apply(rec_root: &Root) -> Result<(), String> {
+    let pre_dir = rec_root
+        .open_dir(
+            Path::new(&format!("{BACKUP_DIR_NAME}/{PRE_BACKUP_SUBDIR}")),
             true,
         )
         .map_err(|e| format!("cannot open contained backup storage: {}", e.why))?;
+    let mut rd = pre_dir
+        .entries()
+        .map_err(|e| format!("cannot enumerate contained backup storage ({e})"))?;
+    if rd.next().is_some() {
+        return Err(
+            "unexpected pre-existing entries inside `.apply-backup/pre` before --apply; refusing overwrite"
+                .into(),
+        );
+    }
     Ok(())
 }
 
 /// Return `true` when `rec_dir` holds an interrupted or unreconciled v2 apply journal
-/// (`applying`, `applied`, `reverting`, `reverted`).
-pub(crate) fn has_recoverable_apply_journal(rec_dir: &Path) -> bool {
-    let Ok(rec_root) = Root::open(rec_dir) else {
+/// (`applying`, `applied`, `reverting`, or `reverted` ONLY if `rec_apply_state != "reverted"`)
+/// (`F10-14`).
+pub(crate) fn has_recoverable_apply_journal(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    rec_dir: &Path,
+    rec_apply_state: &str,
+) -> bool {
+    let Some(run_id) = rec_dir.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let Ok(rec_root) = open_contained_rec_root(repo_root, collab_root, task, run_id) else {
         return false;
     };
     let Ok(Some(j)) = read_journal_under_root(&rec_root) else {
         return false;
     };
-    j.version == JOURNAL_VERSION
-        && matches!(
-            j.state.as_str(),
-            "applying" | "applied" | "reverting" | "reverted"
-        )
+    if j.version != JOURNAL_VERSION {
+        return false;
+    }
+    match j.state.as_str() {
+        "applying" | "applied" | "reverting" => true,
+        "reverted" => rec_apply_state != "reverted",
+        _ => false,
+    }
 }
 
 fn verify_rec_matches_trusted(
     rec: &RunRecord,
     trusted: &TrustedRunRecord,
+    expected_task: &str,
+    expected_run_id: &str,
     op_name: &str,
 ) -> Result<(), String> {
-    if !rec.generation.is_empty() && rec.generation != trusted.generation {
+    if rec.task != expected_task || rec.id != expected_run_id {
+        return Err(format!(
+            "{op_name} refused: work record identity '{}/{}' does not match directory '{expected_task}/{expected_run_id}'",
+            rec.task, rec.id
+        ));
+    }
+    if rec.generation.is_empty() || rec.generation != trusted.generation {
         return Err(format!(
             "{op_name} refused: work run {} generation '{}' does not match trusted '{}'",
             rec.id, rec.generation, trusted.generation
@@ -1747,6 +2284,8 @@ fn verify_rec_matches_trusted(
         || rec.base_head != trusted.base_head
         || rec.scope != trusted.scope
         || rec.check_cmd != trusted.check_cmd
+        || rec.baseline_red != trusted.baseline_red
+        || (!trusted.started.is_empty() && rec.started != trusted.started)
     {
         return Err(format!(
             "{op_name} refused: mutable run.json for {} diverges from coordinator trusted metadata",
@@ -1793,19 +2332,23 @@ pub fn apply_run(
     repo_root: &Path,
     collab_root: &Path,
     work_root: &Path,
-    rec_dir: &Path,
+    expected_task: &str,
+    expected_run_id: &str,
 ) -> Result<RunRecord, String> {
     let _repo_lock = repo_mutation_lock(repo_root)?;
+    let _contained_work = open_contained_work_root(repo_root, collab_root, expected_task)?;
+    let rec_root = open_contained_rec_root(repo_root, collab_root, expected_task, expected_run_id)?;
     let _lock = admission_lock(work_root)?;
-    let mut rec =
-        read_record(rec_dir)?.ok_or_else(|| format!("no work record in {}", rec_dir.display()))?;
-    let trusted = load_trusted_run(repo_root, &rec.task, &rec.id)?;
-    verify_rec_matches_trusted(&rec, &trusted, "--apply")?;
+    let rec_dir = rec_root.path().to_path_buf();
+    let mut rec = read_record_for_dir(&rec_dir, expected_task)?
+        .ok_or_else(|| format!("no work record in {}", rec_dir.display()))?;
+    let trusted = load_trusted_run(repo_root, collab_root, expected_task, expected_run_id)?;
+    verify_rec_matches_trusted(&rec, &trusted, expected_task, expected_run_id, "--apply")?;
 
     ensure_no_conflicting_live_runs_for_mutation(
         work_root,
-        rec_dir,
-        &rec.id,
+        &rec_dir,
+        expected_run_id,
         &trusted.verified_files,
         "--apply",
     )?;
@@ -1854,6 +2397,18 @@ pub fn apply_run(
             rec.id, rec.apply_state
         ));
     }
+    if matches!(trusted.lifecycle.as_str(), "discarded" | "reverted") {
+        return Err(format!(
+            "work run {} has coordinator lifecycle '{}' and cannot be applied",
+            rec.id, trusted.lifecycle
+        ));
+    }
+    if trusted.outcome != "done" || !trusted.apply_eligible {
+        return Err(format!(
+            "work run {} is not eligible for --apply in coordinator ledger (outcome='{}', eligible={})",
+            rec.id, trusted.outcome, trusted.apply_eligible
+        ));
+    }
     if rec.status != "done" {
         return Err(format!(
             "work run {} has status '{}'; only 'done' isolated runs can be applied",
@@ -1861,10 +2416,15 @@ pub fn apply_run(
         ));
     }
 
-    let rec_root = Root::open(rec_dir)
-        .map_err(|e| format!("record dir {} {}", rec_dir.display(), e.words()))?;
     if let Some(existing) = read_journal_under_root(&rec_root)? {
-        validate_journal_v2(&existing, &rec.id, &trusted.base_head)?;
+        validate_journal_against_plan(
+            &existing,
+            trusted.tx_plan.as_ref(),
+            expected_task,
+            expected_run_id,
+            &trusted.generation,
+            &trusted.base_head,
+        )?;
         match existing.state.as_str() {
             "applying" | "reverting" => {
                 return Err(format!(
@@ -1901,26 +2461,47 @@ pub fn apply_run(
                         )
                     })
                     .collect();
-                append_trusted_apply(
+                let completed_entries: Vec<TrustedTxEntry> = existing
+                    .entries
+                    .iter()
+                    .map(|e| TrustedTxEntry {
+                        path: e.path.clone(),
+                        kind: e.kind.clone(),
+                        pre_live_hash: e.pre_live_hash.clone(),
+                        pre_live_fp: e.pre_live_fp.clone(),
+                        intended_post_hash: e.intended_post_hash.clone(),
+                        intended_post_fp: e.intended_post_fp.clone(),
+                        post_live_hash: e.post_live_hash.clone(),
+                        post_live_fp: e.post_live_fp.clone(),
+                        backup_rel: e.backup_rel.clone(),
+                        backup_sha256: e.backup_sha256.clone(),
+                        pre_mode: e.pre_mode,
+                        post_mode: e.post_mode,
+                        delete_stage_name: e.delete_stage_name.clone(),
+                    })
+                    .collect();
+                mark_tx_applied_and_append_apply(
                     repo_root,
-                    &rec.task,
-                    &rec.id,
+                    collab_root,
+                    expected_task,
+                    expected_run_id,
                     &trusted.generation,
                     &applied_at,
                     &trusted.base_head,
                     &ledger_entries,
+                    &completed_entries,
                 )?;
                 rec.apply_state = "applied".to_string();
                 rec.applied_at = applied_at;
                 if let Some(arena) = rec.arena.as_mut() {
                     arena.apply_state = "applied".to_string();
                 }
-                write_record(rec_dir, &rec)?;
-                if !rec.worktree_path.is_empty() {
+                write_record(&rec_dir, &rec)?;
+                if !trusted.worktree_path.is_empty() {
                     safely_cleanup_verified_worktree(
                         repo_root,
                         &trusted,
-                        Path::new(&rec.worktree_path),
+                        Path::new(&trusted.worktree_path),
                     )?;
                 }
                 return Ok(rec);
@@ -1935,18 +2516,16 @@ pub fn apply_run(
     }
 
     let wt_path = PathBuf::from(&trusted.worktree_path);
-    validate_worker_worktree_dir_for_run(repo_root, &trusted, &wt_path)?;
+    let wt_root = validate_worker_worktree_dir_for_run(repo_root, &trusted, &wt_path)?;
     let collab_rel = collab_rel_prefix(repo_root, collab_root);
-
     let live_root = Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
-    let wt_root = Root::open(&wt_path)
-        .map_err(|e| format!("worktree {} {}", wt_path.display(), e.words()))?;
 
     // Re-compute FULL changed set & raw byte+mode fingerprints in retained worktree and compare
-    // strictly against trusted coordinator verification manifest (`F07-8`, `F07-9`).
+    // strictly against trusted coordinator verification manifest (`F07-8`, `F07-9`, `F10-11`).
     let (actual_changed, actual_hashes, actual_fps) = compute_isolated_changed(
         &wt_root,
         &wt_path,
+        &trusted.base_head,
         &trusted.overlay_hashes,
         &trusted.overlay_fingerprints,
         collab_root,
@@ -1960,6 +2539,12 @@ pub fn apply_run(
         return Err(format!(
             "--apply refused: retained worktree changed file set {:?} differs from verified {:?}",
             actual_sorted, expected_sorted
+        ));
+    }
+    if actual_changed.is_empty() {
+        return Err(format!(
+            "--apply refused: work run {} has no verified changes to apply",
+            rec.id
         ));
     }
     let scope_viols =
@@ -1983,21 +2568,30 @@ pub fn apply_run(
         worker_bytes: Option<Vec<u8>>,
         pre_mode: Option<u32>,
         post_mode: Option<u32>,
+        delete_stage_name: Option<String>,
     }
+    let gen_prefix = &trusted.generation[..trusted.generation.len().min(8)];
     let mut ops: Vec<PlannedOp> = Vec::with_capacity(actual_changed.len());
     let mut conflicts: Vec<String> = Vec::new();
-    for rel in &actual_changed {
+    for (idx, rel) in actual_changed.iter().enumerate() {
         validate_safe_rel_path(rel, &collab_rel)?;
         check_no_symlink_along(repo_root, rel)?;
         check_no_symlink_along(&wt_path, rel)?;
 
-        let (expected_live_h, expected_overlay_fp) =
+        let (expected_live_h, expected_overlay_fp, expected_pre_mode) =
             expected_pre_live_identity(repo_root, &trusted, rel);
         let actual_live_h = hash_of(repo_root, rel);
-        let actual_live_fp = raw_file_fingerprint(&live_root, repo_root, rel)?;
+        let live_read = read_bytes_and_mode_under_root(&live_root, rel)?;
+        let (actual_live_fp, live_bytes, pre_mode) = match live_read {
+            None => ("<absent>".to_string(), None, None),
+            Some((b, m)) => (format_raw_fingerprint(&b, m), Some(b), m),
+        };
+        let mode_drift =
+            expected_pre_mode.is_some_and(|em| pre_mode.map(|pm| pm & 0o7777) != Some(em & 0o7777));
         if actual_live_h.is_empty()
             || actual_live_h != expected_live_h
             || (!expected_overlay_fp.is_empty() && actual_live_fp != expected_overlay_fp)
+            || mode_drift
         {
             conflicts.push(format!(
                 "{rel} (expected live {expected_live_h}, found {})",
@@ -2028,22 +2622,19 @@ pub fn apply_run(
         }
 
         let pre_exists = actual_live_fp != "<absent>";
-        let live_bytes = if pre_exists {
-            Some(read_bytes_under_root(&live_root, rel)?)
-        } else {
-            None
-        };
-        let pre_mode = if pre_exists {
-            read_unix_mode(&repo_root.join(rel))
-        } else {
-            None
-        };
-
         let (kind, worker_bytes, post_mode) = if actual_worker_fp == "<absent>" {
             ("deleted".to_string(), None, None)
         } else {
-            let bytes = read_bytes_under_root(&wt_root, rel)?;
-            let pm = read_unix_mode(&wt_path.join(rel));
+            let Some((bytes, pm)) = read_bytes_and_mode_under_root(&wt_root, rel)? else {
+                return Err(format!(
+                    "--apply aborted: retained worker file `{rel}` vanished during preflight"
+                ));
+            };
+            if pm.is_some_and(|m| m & 0o7000 != 0) {
+                return Err(format!(
+                    "--apply refused: special permission bits on `{rel}` are forbidden"
+                ));
+            }
             if format_raw_fingerprint(&bytes, pm) != *expected_worker_fp {
                 return Err(format!(
                     "--apply aborted: concurrent modification in retained worktree on `{rel}` during preflight"
@@ -2051,6 +2642,11 @@ pub fn apply_run(
             }
             let kind = if pre_exists { "modified" } else { "added" };
             (kind.to_string(), Some(bytes), pm)
+        };
+        let delete_stage_name = if worker_bytes.is_none() || !pre_exists {
+            Some(format!(".c3-del-{gen_prefix}-{idx}.stage"))
+        } else {
+            None
         };
         ops.push(PlannedOp {
             rel: rel.clone(),
@@ -2063,6 +2659,7 @@ pub fn apply_run(
             worker_bytes,
             pre_mode,
             post_mode,
+            delete_stage_name,
         });
     }
     if !conflicts.is_empty() {
@@ -2072,16 +2669,19 @@ pub fn apply_run(
         ));
     }
 
-    // Phase 2: write backup bytes & journal v2 (state="applying") purely via contained Root handle.
-    ensure_clean_backup_storage_for_apply(rec_dir, &rec_root)?;
+    // Phase 2: write backup bytes & persist coordinator TrustedTxPlan BEFORE journal & live mutations.
+    ensure_clean_backup_storage_for_apply(&rec_root)?;
 
     let mut journal = ApplyJournal {
         version: JOURNAL_VERSION,
-        run_id: rec.id.clone(),
+        task: expected_task.to_string(),
+        run_id: expected_run_id.to_string(),
+        generation: trusted.generation.clone(),
         state: "applying".to_string(),
         base_head: trusted.base_head.clone(),
         entries: Vec::with_capacity(ops.len()),
     };
+    let mut plan_entries: Vec<TrustedTxEntry> = Vec::with_capacity(ops.len());
     for (idx, op) in ops.iter().enumerate() {
         let (backup_rel, backup_sha256) = if let Some(bytes) = &op.live_bytes {
             let rel_in_backup = format!("{PRE_BACKUP_SUBDIR}/{idx}.bin");
@@ -2098,6 +2698,21 @@ pub fn apply_run(
         } else {
             (None, String::new())
         };
+        plan_entries.push(TrustedTxEntry {
+            path: op.rel.clone(),
+            kind: op.kind.clone(),
+            pre_live_hash: op.pre_live_hash.clone(),
+            pre_live_fp: op.pre_live_fp.clone(),
+            intended_post_hash: op.intended_post_hash.clone(),
+            intended_post_fp: op.intended_post_fp.clone(),
+            post_live_hash: String::new(),
+            post_live_fp: String::new(),
+            backup_rel: backup_rel.clone(),
+            backup_sha256: backup_sha256.clone(),
+            pre_mode: op.pre_mode,
+            post_mode: op.post_mode,
+            delete_stage_name: op.delete_stage_name.clone(),
+        });
         journal.entries.push(ApplyEntry {
             path: op.rel.clone(),
             kind: op.kind.clone(),
@@ -2111,12 +2726,22 @@ pub fn apply_run(
             backup_sha256,
             pre_mode: op.pre_mode,
             post_mode: op.post_mode,
+            delete_stage_name: op.delete_stage_name.clone(),
         });
     }
+    let tx_plan = TrustedTxPlan {
+        collab_id: collab_identity(repo_root, collab_root),
+        task: expected_task.to_string(),
+        run_id: expected_run_id.to_string(),
+        generation: trusted.generation.clone(),
+        base_head: trusted.base_head.clone(),
+        phase: "applying".to_string(),
+        entries: plan_entries.clone(),
+    };
+    set_trusted_tx_plan(repo_root, collab_root, &tx_plan)?;
     write_journal_under_root(&rec_root, &journal)?;
 
-    // Phase 3: apply via `contain::publish_exchange` / `remove_live_checked` so concurrent external
-    // edits are never silently overwritten; roll back in reverse order on any error.
+    // Phase 3: apply via strict `publish_live_exchange` / `delete_live_staged`.
     let mut applied_indices: Vec<usize> = Vec::with_capacity(ops.len());
     for (idx, op) in ops.iter().enumerate() {
         let step_res = match &op.worker_bytes {
@@ -2126,6 +2751,7 @@ pub fn apply_run(
                 bytes,
                 op.post_mode,
                 op.live_bytes.as_deref(),
+                op.pre_mode,
                 "work-apply",
             ),
             None => {
@@ -2135,14 +2761,26 @@ pub fn apply_run(
                         op.rel
                     )
                 });
+                let st_name = op.delete_stage_name.as_deref().unwrap_or("");
                 match basis {
-                    Ok(b) => remove_live_checked(&live_root, &op.rel, b, "work-apply"),
+                    Ok(b) => delete_live_staged(&live_root, &op.rel, st_name, b, op.pre_mode),
                     Err(e) => Err(e),
                 }
             }
         };
         if let Err(err) = step_res {
             let mut rb_errs: Vec<String> = Vec::new();
+            // Reconcile current failed step first if staged deletion left a file in staging (`F10-7`).
+            if op.worker_bytes.is_none() {
+                if let Err(e) = recover_staged_delete_if_matching(
+                    &live_root,
+                    &op.rel,
+                    op.delete_stage_name.as_deref(),
+                    &op.pre_live_fp,
+                ) {
+                    rb_errs.push(format!("{}: {e}", op.rel));
+                }
+            }
             for &prev in applied_indices.iter().rev() {
                 let rollback_op = &ops[prev];
                 let rb = match &rollback_op.live_bytes {
@@ -2152,11 +2790,19 @@ pub fn apply_run(
                         b,
                         rollback_op.pre_mode,
                         rollback_op.worker_bytes.as_deref(),
+                        rollback_op.post_mode,
                         "work-apply-rollback",
                     ),
                     None => {
                         let wb = rollback_op.worker_bytes.as_deref().unwrap_or(&[]);
-                        remove_live_checked(&live_root, &rollback_op.rel, wb, "work-apply-rollback")
+                        let st_name = rollback_op.delete_stage_name.as_deref().unwrap_or("");
+                        delete_live_staged(
+                            &live_root,
+                            &rollback_op.rel,
+                            st_name,
+                            wb,
+                            rollback_op.post_mode,
+                        )
                     }
                 };
                 if let Err(e) = rb {
@@ -2164,6 +2810,27 @@ pub fn apply_run(
                 }
             }
             if rb_errs.is_empty() {
+                for check_op in ops.iter().take(idx + 1) {
+                    let cur_fp = raw_file_fingerprint(&live_root, repo_root, &check_op.rel)
+                        .unwrap_or_else(|_| "<err>".into());
+                    if cur_fp != check_op.pre_live_fp {
+                        rb_errs.push(format!(
+                            "{} post-rollback mismatch (expected {}, found {})",
+                            check_op.rel, check_op.pre_live_fp, cur_fp
+                        ));
+                    }
+                }
+            }
+            if rb_errs.is_empty() {
+                let _ = update_trusted_tx_phase_and_lifecycle(
+                    repo_root,
+                    collab_root,
+                    expected_task,
+                    expected_run_id,
+                    &trusted.generation,
+                    "rolled_back",
+                    None,
+                );
                 journal.state = "rolled_back".to_string();
                 let _ = write_journal_under_root(&rec_root, &journal);
                 return Err(format!(
@@ -2191,12 +2858,12 @@ pub fn apply_run(
                 op.rel, op.intended_post_fp, post_fp, rec.id
             ));
         }
-        journal.entries[idx].post_live_hash = post_h;
-        journal.entries[idx].post_live_fp = post_fp;
+        journal.entries[idx].post_live_hash = post_h.clone();
+        journal.entries[idx].post_live_fp = post_fp.clone();
+        plan_entries[idx].post_live_hash = post_h;
+        plan_entries[idx].post_live_fp = post_fp;
     }
 
-    // Record trusted apply attribution BEFORE marking journal "applied" (`F07-4`), and reconcile
-    // pending+applied records safely under `revert_run` / `apply_run` if record write fails.
     let applied_at = super::iso_now();
     let ledger_entries: Vec<(String, String, String)> = journal
         .entries
@@ -2209,14 +2876,16 @@ pub fn apply_run(
             )
         })
         .collect();
-    append_trusted_apply(
+    mark_tx_applied_and_append_apply(
         repo_root,
-        &rec.task,
-        &rec.id,
+        collab_root,
+        expected_task,
+        expected_run_id,
         &trusted.generation,
         &applied_at,
         &trusted.base_head,
         &ledger_entries,
+        &plan_entries,
     )?;
 
     journal.state = "applied".to_string();
@@ -2227,27 +2896,30 @@ pub fn apply_run(
     if let Some(arena) = rec.arena.as_mut() {
         arena.apply_state = "applied".to_string();
     }
-    write_record(rec_dir, &rec)?;
+    write_record(&rec_dir, &rec)?;
 
-    drop(wt_root);
-    safely_cleanup_verified_worktree(repo_root, &trusted, &wt_path)?;
+    safely_cleanup_verified_worktree_root(repo_root, wt_root)?;
     Ok(rec)
 }
 
-/// Verify backups and fingerprints first, publish a durable `"reverting"` journal, and restore
-/// an applied, interrupted (`applying` / `reverting`), or unreconciled (`applied`) isolated run.
+/// Verify coordinator transaction plan + backups + fingerprints first, persist durable `"reverting"`,
+/// and restore an applied, interrupted (`applying` / `reverting`), or unreconciled (`applied`) run.
 pub fn revert_run(
     repo_root: &Path,
     collab_root: &Path,
     work_root: &Path,
-    rec_dir: &Path,
+    expected_task: &str,
+    expected_run_id: &str,
 ) -> Result<RunRecord, String> {
     let _repo_lock = repo_mutation_lock(repo_root)?;
+    let _contained_work = open_contained_work_root(repo_root, collab_root, expected_task)?;
+    let rec_root = open_contained_rec_root(repo_root, collab_root, expected_task, expected_run_id)?;
     let _lock = admission_lock(work_root)?;
-    let mut rec =
-        read_record(rec_dir)?.ok_or_else(|| format!("no work record in {}", rec_dir.display()))?;
-    let trusted = load_trusted_run(repo_root, &rec.task, &rec.id)?;
-    verify_rec_matches_trusted(&rec, &trusted, "--revert")?;
+    let rec_dir = rec_root.path().to_path_buf();
+    let mut rec = read_record_for_dir(&rec_dir, expected_task)?
+        .ok_or_else(|| format!("no work record in {}", rec_dir.display()))?;
+    let trusted = load_trusted_run(repo_root, collab_root, expected_task, expected_run_id)?;
+    verify_rec_matches_trusted(&rec, &trusted, expected_task, expected_run_id, "--revert")?;
     if !trusted.isolated {
         return Err(format!(
             "work run {} was not started with --isolate",
@@ -2255,20 +2927,29 @@ pub fn revert_run(
         ));
     }
 
-    let rec_root = Root::open(rec_dir)
-        .map_err(|e| format!("record dir {} {}", rec_dir.display(), e.words()))?;
     let mut journal = read_journal_under_root(&rec_root)?
         .ok_or_else(|| format!("cannot find apply journal under {}", rec_dir.display()))?;
-    validate_journal_v2(&journal, &rec.id, &trusted.base_head)?;
+    validate_journal_against_plan(
+        &journal,
+        trusted.tx_plan.as_ref(),
+        expected_task,
+        expected_run_id,
+        &trusted.generation,
+        &trusted.base_head,
+    )?;
+    let auth_plan = trusted
+        .tx_plan
+        .as_ref()
+        .ok_or_else(|| "missing coordinator transaction plan".to_string())?;
 
     let live_root = Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
 
-    // If a previous revert already persisted state="reverted" before record update completed:
+    // Reconcile terminal state="reverted" before record/worktree finalization (`F07-5`).
     if journal.state == "reverted" {
         if rec.apply_state == "reverted" {
             return Err(format!("work run {} is already reverted", rec.id));
         }
-        for entry in &journal.entries {
+        for entry in &auth_plan.entries {
             let actual_h = hash_of(repo_root, &entry.path);
             let actual_fp = raw_file_fingerprint(&live_root, repo_root, &entry.path)?;
             if actual_h != entry.pre_live_hash || actual_fp != entry.pre_live_fp {
@@ -2278,6 +2959,15 @@ pub fn revert_run(
                 ));
             }
         }
+        update_trusted_tx_phase_and_lifecycle(
+            repo_root,
+            collab_root,
+            expected_task,
+            expected_run_id,
+            &trusted.generation,
+            "reverted",
+            Some("reverted"),
+        )?;
         rec.apply_state = "reverted".to_string();
         if let Some(arena) = rec.arena.as_mut() {
             arena.apply_state = "reverted".to_string();
@@ -2285,16 +2975,18 @@ pub fn revert_run(
             arena.survived_to_finish = Some(false);
             arena.survival_ratio = Some(0.0);
         }
-        write_record(rec_dir, &rec)?;
-        if !rec.worktree_path.is_empty() {
-            safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&rec.worktree_path))?;
+        write_record(&rec_dir, &rec)?;
+        if !trusted.worktree_path.is_empty() {
+            safely_cleanup_verified_worktree(
+                repo_root,
+                &trusted,
+                Path::new(&trusted.worktree_path),
+            )?;
         }
         return Ok(rec);
     }
 
     let is_recovery = matches!(journal.state.as_str(), "applying" | "reverting");
-    // Note: if `journal.state == "applied"` while `rec.apply_state == "pending"` (`F07-4`), allow
-    // direct revert to unwind the landed apply cleanly!
     let eligible_applied = journal.state == "applied"
         && (rec.apply_state == "applied" || rec.apply_state == "pending");
     if !is_recovery && !eligible_applied {
@@ -2304,34 +2996,39 @@ pub fn revert_run(
         ));
     }
 
-    let changed: Vec<String> = journal.entries.iter().map(|e| e.path.clone()).collect();
+    let changed: Vec<String> = auth_plan.entries.iter().map(|e| e.path.clone()).collect();
     ensure_no_conflicting_live_runs_for_mutation(
-        work_root, rec_dir, &rec.id, &changed, "--revert",
+        work_root,
+        &rec_dir,
+        expected_run_id,
+        &changed,
+        "--revert",
     )?;
 
     let collab_rel = collab_rel_prefix(repo_root, collab_root);
-    let backup_dir = rec_dir.join(BACKUP_DIR_NAME);
-    let backup_root = Root::open(&backup_dir).map_err(|e| {
+    let _bkp_dir = rec_root
+        .open_dir(Path::new(BACKUP_DIR_NAME), false)
+        .map_err(|e| format!("cannot open contained backup dir: {}", e.why))?;
+    let backup_root = Root::open(&rec_dir.join(BACKUP_DIR_NAME)).map_err(|e| {
         format!(
             "cannot open backup dir {} ({})",
-            backup_dir.display(),
+            rec_dir.join(BACKUP_DIR_NAME).display(),
             e.words()
         )
     })?;
 
     struct PlannedRevert {
         path: String,
-        pre_live_hash: String,
-        pre_live_fp: String,
         restore_bytes: Option<Vec<u8>>,
         restore_mode: Option<u32>,
         rollback_bytes: Option<Vec<u8>>,
         rollback_mode: Option<u32>,
+        delete_stage_name: Option<String>,
     }
 
-    let mut plan: Vec<PlannedRevert> = Vec::with_capacity(journal.entries.len());
+    let mut plan: Vec<PlannedRevert> = Vec::with_capacity(auth_plan.entries.len());
     let mut conflicts: Vec<String> = Vec::new();
-    for entry in &journal.entries {
+    for entry in &auth_plan.entries {
         validate_safe_rel_path(&entry.path, &collab_rel)?;
         check_no_symlink_along(repo_root, &entry.path)?;
 
@@ -2341,7 +3038,7 @@ pub fn revert_run(
             let rel = entry
                 .backup_rel
                 .as_deref()
-                .ok_or_else(|| format!("journal entry for `{}` missing backup_rel", entry.path))?;
+                .ok_or_else(|| format!("plan entry for `{}` missing backup_rel", entry.path))?;
             validate_safe_rel_path(rel, "")?;
             let bytes = read_bytes_under_root(&backup_root, rel)?;
             if entry.backup_sha256.is_empty() || c3_core::sha256_hex(&bytes) != entry.backup_sha256
@@ -2354,15 +3051,46 @@ pub fn revert_run(
             Some(bytes)
         };
 
+        // Reconcile any interrupted staged-delete file before checking live state (`F10-7`).
+        if is_recovery {
+            if let Some(st) = entry.delete_stage_name.as_deref() {
+                if entry.pre_live_fp != "<absent>"
+                    && matches!(journal.state.as_str(), "applying" | "reverting")
+                {
+                    recover_staged_delete_if_matching(
+                        &live_root,
+                        &entry.path,
+                        Some(st),
+                        &entry.pre_live_fp,
+                    )?;
+                }
+                if journal.state == "reverting"
+                    && !entry.intended_post_fp.is_empty()
+                    && entry.intended_post_fp != "<absent>"
+                {
+                    let rev_st = format!("{st}.rev");
+                    recover_staged_delete_if_matching(
+                        &live_root,
+                        &entry.path,
+                        Some(&rev_st),
+                        &entry.intended_post_fp,
+                    )?;
+                }
+            }
+        }
+
         let actual_h = hash_of(repo_root, &entry.path);
-        let actual_fp = raw_file_fingerprint(&live_root, repo_root, &entry.path)?;
+        let live_read = read_bytes_and_mode_under_root(&live_root, &entry.path)?;
+        let (actual_fp, rollback_bytes, rollback_mode) = match live_read {
+            None => ("<absent>".to_string(), None, None),
+            Some((b, m)) => (format_raw_fingerprint(&b, m), Some(b), m),
+        };
         if actual_h.is_empty() {
             conflicts.push(format!("{} (hash check failed)", entry.path));
             continue;
         }
         if is_recovery {
             if actual_h == entry.pre_live_hash && actual_fp == entry.pre_live_fp {
-                // Already at pre-apply state (either unmutated before crash or already restored).
                 continue;
             }
             let matches_intended =
@@ -2390,24 +3118,14 @@ pub fn revert_run(
             continue;
         }
 
-        let rollback_bytes = if actual_fp == "<absent>" {
-            None
-        } else {
-            Some(read_bytes_under_root(&live_root, &entry.path)?)
-        };
-        let rollback_mode = if actual_fp == "<absent>" {
-            None
-        } else {
-            read_unix_mode(&repo_root.join(&entry.path))
-        };
+        let revert_stage = entry.delete_stage_name.as_ref().map(|s| format!("{s}.rev"));
         plan.push(PlannedRevert {
             path: entry.path.clone(),
-            pre_live_hash: entry.pre_live_hash.clone(),
-            pre_live_fp: entry.pre_live_fp.clone(),
             restore_bytes,
             restore_mode: entry.pre_mode,
             rollback_bytes,
             rollback_mode,
+            delete_stage_name: revert_stage,
         });
     }
     if !conflicts.is_empty() {
@@ -2417,7 +3135,16 @@ pub fn revert_run(
         ));
     }
 
-    // Persist durable `state = "reverting"` BEFORE mutating any live file (`F07-5`).
+    // Persist durable `"reverting"` in BOTH TrustedTxPlan and journal BEFORE mutating any file (`F07-5`).
+    update_trusted_tx_phase_and_lifecycle(
+        repo_root,
+        collab_root,
+        expected_task,
+        expected_run_id,
+        &trusted.generation,
+        "reverting",
+        None,
+    )?;
     if journal.state != "reverting" {
         journal.state = "reverting".to_string();
         write_journal_under_root(&rec_root, &journal)?;
@@ -2432,6 +3159,7 @@ pub fn revert_run(
                 bytes,
                 item.restore_mode,
                 item.rollback_bytes.as_deref(),
+                item.rollback_mode,
                 "work-revert",
             ),
             None => {
@@ -2441,8 +3169,11 @@ pub fn revert_run(
                         item.path
                     )
                 });
+                let st_name = item.delete_stage_name.as_deref().unwrap_or("");
                 match basis {
-                    Ok(b) => remove_live_checked(&live_root, &item.path, b, "work-revert"),
+                    Ok(b) => {
+                        delete_live_staged(&live_root, &item.path, st_name, b, item.rollback_mode)
+                    }
                     Err(e) => Err(e),
                 }
             }
@@ -2458,11 +3189,13 @@ pub fn revert_run(
                         b,
                         prev.rollback_mode,
                         prev.restore_bytes.as_deref(),
+                        prev.restore_mode,
                         "work-revert-rollback",
                     ),
                     None => {
                         let rb_b = prev.restore_bytes.as_deref().unwrap_or(&[]);
-                        remove_live_checked(&live_root, &prev.path, rb_b, "work-revert-rollback")
+                        let st_name = prev.delete_stage_name.as_deref().unwrap_or("");
+                        delete_live_staged(&live_root, &prev.path, st_name, rb_b, prev.restore_mode)
                     }
                 };
                 if let Err(e) = rb {
@@ -2470,8 +3203,6 @@ pub fn revert_run(
                 }
             }
             return if rb_errs.is_empty() {
-                // Rollback succeeded; keep journal.state="reverting" (or "applied" if non-recovery)
-                // Notice: reverting retries are idempotent against both pre & post!
                 Err(format!(
                     "--revert failed on `{}` and restored pre-revert state: {err}",
                     item.path
@@ -2488,17 +3219,26 @@ pub fn revert_run(
         reverted_indices.push(idx);
     }
 
-    for item in &plan {
-        let actual_h = hash_of(repo_root, &item.path);
-        let actual_fp = raw_file_fingerprint(&live_root, repo_root, &item.path)?;
-        if actual_h != item.pre_live_hash || actual_fp != item.pre_live_fp {
+    for entry in &auth_plan.entries {
+        let actual_h = hash_of(repo_root, &entry.path);
+        let actual_fp = raw_file_fingerprint(&live_root, repo_root, &entry.path)?;
+        if actual_h != entry.pre_live_hash || actual_fp != entry.pre_live_fp {
             return Err(format!(
                 "--revert post-restore mismatch on `{}` (expected {}, found {})",
-                item.path, item.pre_live_fp, actual_fp
+                entry.path, entry.pre_live_fp, actual_fp
             ));
         }
     }
 
+    update_trusted_tx_phase_and_lifecycle(
+        repo_root,
+        collab_root,
+        expected_task,
+        expected_run_id,
+        &trusted.generation,
+        "reverted",
+        Some("reverted"),
+    )?;
     journal.state = "reverted".to_string();
     write_journal_under_root(&rec_root, &journal)?;
 
@@ -2509,10 +3249,10 @@ pub fn revert_run(
         arena.survived_to_finish = Some(false);
         arena.survival_ratio = Some(0.0);
     }
-    write_record(rec_dir, &rec)?;
+    write_record(&rec_dir, &rec)?;
 
-    if !rec.worktree_path.is_empty() {
-        safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&rec.worktree_path))?;
+    if !trusted.worktree_path.is_empty() {
+        safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
     }
     Ok(rec)
 }
@@ -2520,8 +3260,10 @@ pub fn revert_run(
 /// Discard an unapplied isolated work run, remove its verified retained worktree, and record reason.
 pub fn discard_run(
     repo_root: &Path,
+    collab_root: &Path,
     work_root: &Path,
-    rec_dir: &Path,
+    expected_task: &str,
+    expected_run_id: &str,
     reason: &str,
 ) -> Result<RunRecord, String> {
     if !DISCARD_REASONS.contains(&reason) {
@@ -2531,11 +3273,14 @@ pub fn discard_run(
         ));
     }
     let _repo_lock = repo_mutation_lock(repo_root)?;
+    let _contained_work = open_contained_work_root(repo_root, collab_root, expected_task)?;
+    let rec_root = open_contained_rec_root(repo_root, collab_root, expected_task, expected_run_id)?;
     let _lock = admission_lock(work_root)?;
-    let mut rec =
-        read_record(rec_dir)?.ok_or_else(|| format!("no work record in {}", rec_dir.display()))?;
-    let trusted = load_trusted_run(repo_root, &rec.task, &rec.id)?;
-    verify_rec_matches_trusted(&rec, &trusted, "--discard")?;
+    let rec_dir = rec_root.path().to_path_buf();
+    let mut rec = read_record_for_dir(&rec_dir, expected_task)?
+        .ok_or_else(|| format!("no work record in {}", rec_dir.display()))?;
+    let trusted = load_trusted_run(repo_root, collab_root, expected_task, expected_run_id)?;
+    verify_rec_matches_trusted(&rec, &trusted, expected_task, expected_run_id, "--discard")?;
     if other_live_runs(work_root, None)?
         .iter()
         .any(|r| r.id == rec.id)
@@ -2560,10 +3305,32 @@ pub fn discard_run(
             rec.id, rec.apply_state
         ));
     }
-    let rec_root = Root::open(rec_dir)
-        .map_err(|e| format!("record dir {} {}", rec_dir.display(), e.words()))?;
+    if matches!(
+        trusted.lifecycle.as_str(),
+        "applied" | "reverted" | "discarded"
+    ) {
+        return Err(format!(
+            "work run {} has coordinator lifecycle '{}'; nothing to discard",
+            rec.id, trusted.lifecycle
+        ));
+    }
+    if let Some(plan) = trusted.tx_plan.as_ref() {
+        if matches!(plan.phase.as_str(), "applying" | "applied" | "reverting") {
+            return Err(format!(
+                "work run {} has active coordinator tx plan in phase '{}'; run --revert --id {} before discarding",
+                rec.id, plan.phase, rec.id
+            ));
+        }
+    }
     if let Some(j) = read_journal_under_root(&rec_root)? {
-        validate_journal_v2(&j, &rec.id, &trusted.base_head)?;
+        validate_journal_against_plan(
+            &j,
+            trusted.tx_plan.as_ref(),
+            expected_task,
+            expected_run_id,
+            &trusted.generation,
+            &trusted.base_head,
+        )?;
         if matches!(j.state.as_str(), "applying" | "applied" | "reverting") {
             return Err(format!(
                 "work run {} has apply journal in state '{}'; run --revert --id {} before discarding",
@@ -2571,15 +3338,28 @@ pub fn discard_run(
             ));
         }
     }
-    if !rec.worktree_path.is_empty() {
-        safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&rec.worktree_path))?;
+    if !trusted.worktree_path.is_empty() {
+        safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
     }
+    update_trusted_tx_phase_and_lifecycle(
+        repo_root,
+        collab_root,
+        expected_task,
+        expected_run_id,
+        &trusted.generation,
+        trusted
+            .tx_plan
+            .as_ref()
+            .map(|p| p.phase.as_str())
+            .unwrap_or("none"),
+        Some("discarded"),
+    )?;
     rec.apply_state = "discarded".to_string();
     if let Some(arena) = rec.arena.as_mut() {
         arena.apply_state = "discarded".to_string();
         arena.discard_reason = reason.to_string();
     }
-    write_record(rec_dir, &rec)?;
+    write_record(&rec_dir, &rec)?;
     Ok(rec)
 }
 
@@ -2604,7 +3384,7 @@ mod tests {
             uuid::Uuid::new_v4().simple()
         ));
         std::fs::create_dir_all(&tmp).unwrap();
-        let err = discard_run(&tmp, &tmp, &tmp, "bogus").unwrap_err();
+        let err = discard_run(&tmp, &tmp, &tmp, "t", "01-r", "bogus").unwrap_err();
         assert!(err.contains("invalid --discard-reason"), "{err}");
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -2640,26 +3420,61 @@ mod tests {
             backup_sha256: "cc".into(),
             pre_mode: None,
             post_mode: None,
+            delete_stage_name: None,
+        };
+        let plan = TrustedTxPlan {
+            collab_id: "repo:.collab".into(),
+            task: "t".into(),
+            run_id: "01-r".into(),
+            generation: "g1".into(),
+            base_head: "abc".into(),
+            phase: "applied".into(),
+            entries: vec![TrustedTxEntry {
+                path: "a.txt".into(),
+                kind: "modified".into(),
+                pre_live_hash: "h1".into(),
+                pre_live_fp: "sha256:aa:mode:0644".into(),
+                intended_post_hash: "h2".into(),
+                intended_post_fp: "sha256:bb:mode:0644".into(),
+                post_live_hash: "h2".into(),
+                post_live_fp: "sha256:bb:mode:0644".into(),
+                backup_rel: Some("pre/0.bin".into()),
+                backup_sha256: "cc".into(),
+                pre_mode: None,
+                post_mode: None,
+                delete_stage_name: None,
+            }],
         };
         let mut legacy = ApplyJournal {
             version: 1,
+            task: "t".into(),
             run_id: "01-r".into(),
+            generation: "g1".into(),
             state: "applying".into(),
             base_head: "abc".into(),
             entries: vec![valid_entry.clone()],
         };
-        assert!(validate_journal_v2(&legacy, "01-r", "abc").is_err());
+        assert!(
+            validate_journal_against_plan(&legacy, Some(&plan), "t", "01-r", "g1", "abc").is_err()
+        );
 
         legacy.version = JOURNAL_VERSION;
-        assert!(validate_journal_v2(&legacy, "01-r", "abc").is_ok());
+        assert!(
+            validate_journal_against_plan(&legacy, Some(&plan), "t", "01-r", "g1", "abc").is_ok()
+        );
+        assert!(validate_journal_against_plan(&legacy, None, "t", "01-r", "g1", "abc").is_err());
 
         let mut no_fp = legacy.clone();
         no_fp.entries[0].intended_post_fp.clear();
-        assert!(validate_journal_v2(&no_fp, "01-r", "abc").is_err());
+        assert!(
+            validate_journal_against_plan(&no_fp, Some(&plan), "t", "01-r", "g1", "abc").is_err()
+        );
 
         let mut no_sum = legacy;
         no_sum.entries[0].backup_sha256.clear();
-        assert!(validate_journal_v2(&no_sum, "01-r", "abc").is_err());
+        assert!(
+            validate_journal_against_plan(&no_sum, Some(&plan), "t", "01-r", "g1", "abc").is_err()
+        );
     }
 
     #[test]
@@ -2679,6 +3494,7 @@ mod tests {
             b"worker-new\n",
             None,
             Some(b"old-basis\n"),
+            None,
             "test-exch",
         )
         .unwrap_err();
@@ -2690,21 +3506,70 @@ mod tests {
 
         // 2. Delete with stale expected basis preserves competing contents
         let err_del =
-            remove_live_checked(&root, "f.txt", b"old-basis\n", "test-exch-del").unwrap_err();
+            delete_live_staged(&root, "f.txt", ".c3-del-test.stage", b"old-basis\n", None)
+                .unwrap_err();
         assert!(err_del.contains("concurrent"), "{err_del}");
         assert_eq!(
             std::fs::read(tmp.join("f.txt")).unwrap(),
             b"competing-edit\n"
         );
+        assert!(!tmp.join(".c3-del-test.stage").exists());
 
-        // 3. Creating when an empty file already exists refuses without overwriting
+        // 3. Delete with matching basis removes cleanly and leaves no stage file
+        delete_live_staged(
+            &root,
+            "f.txt",
+            ".c3-del-ok.stage",
+            b"competing-edit\n",
+            None,
+        )
+        .unwrap();
+        assert!(!tmp.join("f.txt").exists());
+        assert!(!tmp.join(".c3-del-ok.stage").exists());
+
+        // 4. Creating when an empty file already exists refuses without overwriting
         std::fs::write(tmp.join("new.txt"), b"").unwrap();
-        let err_new =
-            publish_live_exchange(&root, "new.txt", b"worker\n", None, None, "test-exch-new")
-                .unwrap_err();
-        assert!(err_new.contains("concurrent"), "{err_new}");
+        let err_new = publish_live_exchange(
+            &root,
+            "new.txt",
+            b"worker\n",
+            None,
+            None,
+            None,
+            "test-exch-new",
+        )
+        .unwrap_err();
+        assert!(
+            err_new.contains("already")
+                || err_new.contains("concurrent")
+                || err_new.contains("exchanged")
+                || err_new.contains("exists"),
+            "{err_new}"
+        );
         assert!(std::fs::read(tmp.join("new.txt")).unwrap().is_empty());
 
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn legacy_array_work_ledger_migrates_and_preserves_entries() {
+        let tmp =
+            std::env::temp_dir().join(format!("c3-iso-leg-test-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let p = tmp.join("ledger.json");
+        let legacy = serde_json::json!([{
+            "run_id": "01-r",
+            "task": "t0",
+            "applied_at": "2026-12-01T00:00:00Z",
+            "base_head": "abc",
+            "entries": [["a.txt", "h1", "sha256:1:mode:0644"]]
+        }]);
+        std::fs::write(&p, legacy.to_string()).unwrap();
+        let loaded = read_trusted_ledger(&p).unwrap();
+        assert_eq!(loaded.version, LEDGER_VERSION);
+        assert_eq!(loaded.applies.len(), 1);
+        assert_eq!(loaded.applies[0].task, "t0");
+        assert_eq!(loaded.applies[0].entries[0].0, "a.txt");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

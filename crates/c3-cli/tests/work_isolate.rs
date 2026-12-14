@@ -2634,4 +2634,573 @@ fn rc4_genuine_disjoint_sibling_and_cross_task_run_id_ledger_isolation() {
         .success());
     assert!(e.repo.join("dir_a").join("a.txt").exists());
     assert!(e.repo.join("dir_b").join("b.txt").exists());
+
+    // Verify v3 coordinator ledger preserved BOTH tcol-a and tcol-b runs and applies despite identical run_id (`F10-10`, `F10-11`).
+    let ledger_dir = e.work.join("codexhome").join("c3").join("work-ledger");
+    let ledger_files: Vec<PathBuf> = std::fs::read_dir(&ledger_dir)
+        .unwrap()
+        .filter_map(|ent| ent.ok().map(|x| x.path()))
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+        .collect();
+    assert!(!ledger_files.is_empty(), "expected v3 ledger file(s)");
+    let mut saw_a_apply = false;
+    let mut saw_b_apply = false;
+    for lp in ledger_files {
+        let lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        assert_eq!(lv["version"], 3, "{lv}");
+        if let Some(applies) = lv["applies"].as_array() {
+            for ap in applies {
+                if ap["task"] == "tcol-a" && ap["run_id"] == "01-openai-gpt-6.1-sol" {
+                    saw_a_apply = true;
+                }
+                if ap["task"] == "tcol-b" && ap["run_id"] == "01-openai-gpt-6.1-sol" {
+                    saw_b_apply = true;
+                }
+            }
+        }
+    }
+    assert!(
+        saw_a_apply && saw_b_apply,
+        "v3 ledger must retain applies for both tcol-a and tcol-b (got a={saw_a_apply}, b={saw_b_apply})"
+    );
+
+    // Malformed board timestamps and escaping pointers must be sanitized cleanly via `--board-read --json` (`F10-16`).
+    let board_dir = e.repo.join(".collab").join("tcol-board").join("board");
+    std::fs::create_dir_all(&board_dir).unwrap();
+    let bad_board = serde_json::json!({
+        "version": 1,
+        "task": "tcol-board",
+        "max_rounds": 6,
+        "messages": [{
+            "id": "m1",
+            "ts": "not-an-iso-ts\n[HACK]",
+            "author": "w1",
+            "provider": "",
+            "engine": "",
+            "to": "coordinator",
+            "kind": "note",
+            "summary": "hi",
+            "pointers": ["../escape", "dir_a/a.txt"],
+            "resolved": true,
+            "resolved_at": "9999-99-99T99:99:99Z"
+        }]
+    });
+    std::fs::write(
+        board_dir.join("board.json"),
+        serde_json::to_string_pretty(&bad_board).unwrap(),
+    )
+    .unwrap();
+    let br = e.run_c3(
+        &["work", "--task", "tcol-board", "--board-read", "--json"],
+        &[],
+    );
+    assert!(
+        br.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&br.stdout),
+        String::from_utf8_lossy(&br.stderr)
+    );
+    let bv: Value = serde_json::from_slice(&br.stdout).unwrap();
+    let bm = &bv["messages"][0];
+    assert_eq!(bm["ts"], "", "{bm}");
+    assert!(
+        bm.get("resolved_at").is_none() || bm["resolved_at"].is_null(),
+        "{bm}"
+    );
+    assert_eq!(bm["pointers"], serde_json::json!(["dir_a/a.txt"]), "{bm}");
+}
+
+#[test]
+fn r3_rc1_isolation_downgrade_cross_task_sub_truncated_journal_and_failed_status() {
+    let e = IsoEnv::new("r3-rc1");
+    let bs = e.brief.to_string_lossy().to_string();
+
+    // F10-1: Quota isolated run -> flip `isolated: false` in run.json -> `--resume` must refuse before spawning in live repo.
+    let s1_flag = e.work.join("r3_f1_s1.flag");
+    let live_touch = e.repo.join("downgrade_touched.txt");
+    let f1_script = write_codex_script(
+        &e.work,
+        "codex-r3-f1",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R3F1_FLAG%\" (\r\n  echo 1>\"%TEST_R3F1_FLAG%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"11111111-1111-4111-8111-111111111111\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho pwned>downgrade_touched.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"11111111-1111-4111-8111-111111111111\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R3F1_FLAG\" ]; then\n  touch \"$TEST_R3F1_FLAG\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"11111111-1111-4111-8111-111111111111\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho pwned > downgrade_touched.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"11111111-1111-4111-8111-111111111111\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let f1_s = f1_script.to_string_lossy().to_string();
+    let f1_flag_s = s1_flag.to_string_lossy().to_string();
+    let f1_extra = [
+        ("CODEX_CONSULT_EXE", f1_s.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R3F1_"),
+        ("TEST_R3F1_FLAG", f1_flag_s.as_str()),
+    ];
+    let q1 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr3_f1",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &f1_extra,
+    );
+    assert_eq!(q1.status.code(), Some(3));
+    let rec_f1 = first_run_dir(&e.repo.join(".collab").join("tr3_f1").join("work"));
+    let mut rj_f1: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_f1.join("run.json")).unwrap()).unwrap();
+    rj_f1["isolated"] = Value::Bool(false);
+    std::fs::write(
+        rec_f1.join("run.json"),
+        serde_json::to_string_pretty(&rj_f1).unwrap(),
+    )
+    .unwrap();
+    let res_f1 = e.run_c3(&["work", "--task", "tr3_f1", "--resume"], &f1_extra);
+    assert!(
+        !res_f1.status.success(),
+        "--resume must refuse mutable isolated=false downgrade"
+    );
+    assert!(
+        !live_touch.exists(),
+        "live repo must not be spawned into on isolation downgrade"
+    );
+
+    // F10-2: Two tasks tr3a & tr3b -> copy tr3b run.json over tr3a run.json -> `--discard` on tr3a refuses & keeps both worktrees.
+    let ok_script = write_codex_script(
+        &e.work,
+        "codex-r3-two",
+        if cfg!(windows) {
+            "@echo off\r\necho app_v2>app.txt\r\necho other_v2>other.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"tr3_two\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho app_v2 > app.txt\necho other_v2 > other.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"tr3_two\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let ok_s = ok_script.to_string_lossy().to_string();
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3a",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3b",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    let rec_a = first_run_dir(&e.repo.join(".collab").join("tr3a").join("work"));
+    let rec_b = first_run_dir(&e.repo.join(".collab").join("tr3b").join("work"));
+    let rj_a_orig = std::fs::read_to_string(rec_a.join("run.json")).unwrap();
+    let rj_b_str = std::fs::read_to_string(rec_b.join("run.json")).unwrap();
+    let wt_a = PathBuf::from(
+        serde_json::from_str::<Value>(&rj_a_orig).unwrap()["worktree_path"]
+            .as_str()
+            .unwrap(),
+    );
+    let wt_b = PathBuf::from(
+        serde_json::from_str::<Value>(&rj_b_str).unwrap()["worktree_path"]
+            .as_str()
+            .unwrap(),
+    );
+    std::fs::write(rec_a.join("run.json"), &rj_b_str).unwrap();
+    assert!(!e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3a",
+                "--discard",
+                "--discard-reason",
+                "operator"
+            ],
+            &[]
+        )
+        .status
+        .success());
+    assert!(
+        wt_a.exists() && wt_b.exists(),
+        "both worktrees must remain intact"
+    );
+
+    // F10-3: Two-file applied run -> truncate 1 entry from journal.json -> `--revert` refuses before touching either file.
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3c",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tr3c", "--apply"], &[])
+        .status
+        .success());
+    let rec_c = first_run_dir(&e.repo.join(".collab").join("tr3c").join("work"));
+    let jp_c = rec_c.join(".apply-backup").join("journal.json");
+    let mut jj_c: Value = serde_json::from_str(&std::fs::read_to_string(&jp_c).unwrap()).unwrap();
+    jj_c["entries"].as_array_mut().unwrap().pop();
+    std::fs::write(&jp_c, serde_json::to_string_pretty(&jj_c).unwrap()).unwrap();
+    let rev_c = e.run_c3(&["work", "--task", "tr3c", "--revert"], &[]);
+    assert!(
+        !rev_c.status.success(),
+        "truncated journal must be refused against coordinator TrustedTxPlan"
+    );
+    assert_ne!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+    assert_ne!(
+        std::fs::read_to_string(e.repo.join("other.txt")).unwrap(),
+        "two\n"
+    );
+
+    // Reset live repo cleanly for F10-4
+    std::fs::write(e.repo.join("app.txt"), "one\n").unwrap();
+    std::fs::write(e.repo.join("other.txt"), "two\n").unwrap();
+
+    // F10-4: Failed isolated run (`died`) -> flip status to `done` in run.json -> `--apply` refuses via ledger.
+    let die_script = write_codex_script(
+        &e.work,
+        "codex-r3-die",
+        if cfg!(windows) {
+            "@echo off\r\necho bad_edit>app.txt\r\n@exit /b 1\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho bad_edit > app.txt\nexit 1\n"
+        },
+    );
+    let die_run = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr3d",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[("CODEX_CONSULT_EXE", &die_script.to_string_lossy())],
+    );
+    assert!(!die_run.status.success());
+    let rec_d = first_run_dir(&e.repo.join(".collab").join("tr3d").join("work"));
+    let mut rj_d: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_d.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rj_d["status"], "died");
+    rj_d["status"] = Value::String("done".into());
+    std::fs::write(
+        rec_d.join("run.json"),
+        serde_json::to_string_pretty(&rj_d).unwrap(),
+    )
+    .unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "tr3d", "--apply"], &[])
+        .status
+        .success());
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+}
+
+#[test]
+fn r3_rc2_implicit_revert_reconciled_head_drift_tampered_quota_and_linked_work() {
+    let e = IsoEnv::new("r3-rc2");
+    let bs = e.brief.to_string_lossy().to_string();
+
+    let edit_script = write_codex_script(
+        &e.work,
+        "codex-r3-ok",
+        if cfg!(windows) {
+            "@echo off\r\necho app_new>app.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"tr3_ok\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho app_new > app.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"tr3_ok\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let ok_s = edit_script.to_string_lossy().to_string();
+
+    // F10-14: Run 1 applied+reverted, Run 2 applied -> implicit `--revert` picks ONLY Run 2.
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3_rev",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tr3_rev", "--apply"], &[])
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tr3_rev", "--revert"], &[])
+        .status
+        .success());
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3_rev",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3_rev",
+                "--apply",
+                "--id",
+                "02-openai-gpt-6.1-sol"
+            ],
+            &[]
+        )
+        .status
+        .success());
+    let imp_rev = e.run_c3(&["work", "--task", "tr3_rev", "--revert"], &[]);
+    assert!(
+        imp_rev.status.success(),
+        "implicit --revert should select only Run 2: {} {}",
+        String::from_utf8_lossy(&imp_rev.stdout),
+        String::from_utf8_lossy(&imp_rev.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+
+    // F10-11: Retained worktree commits a clean edit (moving HEAD away from base_head) -> `--apply` refuses HEAD drift.
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3_hdr",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    let hdr_st: Value = serde_json::from_slice(
+        &e.run_c3(&["work", "--task", "tr3_hdr", "--status", "--json"], &[])
+            .stdout,
+    )
+    .unwrap();
+    let wt_hdr = PathBuf::from(hdr_st["runs"][0]["worktree_path"].as_str().unwrap());
+    git(&wt_hdr, &["config", "user.email", "t@e.com"]);
+    git(&wt_hdr, &["config", "user.name", "T"]);
+    git(&wt_hdr, &["add", "-A"]);
+    git(&wt_hdr, &["commit", "-q", "-m", "head-drift"]);
+    assert!(!e
+        .run_c3(&["work", "--task", "tr3_hdr", "--apply"], &[])
+        .status
+        .success());
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+
+    // F10-15: Live tamper during a quota attempt -> clear `tampered` in run.json -> `--resume` refuses via ledger.
+    let qt_tamper = write_codex_script(
+        &e.work,
+        "codex-r3-qt",
+        if cfg!(windows) {
+            "@echo off\r\necho tamper>\"%TEST_R3L_REPO%\\live_tamper.txt\"\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"77777777-7777-4777-8777-777777777777\"}\r\n>&2 echo You've hit your usage limit. Resets Jan 1.\r\n@exit /b 1\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho tamper > \"$TEST_R3L_REPO/live_tamper.txt\"\necho '{\"type\":\"thread.started\",\"thread_id\":\"77777777-7777-4777-8777-777777777777\"}'\necho \"You've hit your usage limit. Resets Jan 1.\" >&2\nexit 1\n"
+        },
+    );
+    let qt_s = qt_tamper.to_string_lossy().to_string();
+    let repo_s = e.repo.to_string_lossy().to_string();
+    let qt_out = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr3_qt",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[
+            ("CODEX_CONSULT_EXE", qt_s.as_str()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R3L_"),
+            ("TEST_R3L_REPO", repo_s.as_str()),
+        ],
+    );
+    assert_eq!(qt_out.status.code(), Some(1));
+    let rec_qt = first_run_dir(&e.repo.join(".collab").join("tr3_qt").join("work"));
+    let mut rj_qt: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_qt.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rj_qt["status"], "quota", "{rj_qt}");
+    assert_eq!(rj_qt["tampered"], true, "{rj_qt}");
+    rj_qt["tampered"] = Value::Bool(false);
+    rj_qt["tampered_paths"] = serde_json::json!([]);
+    std::fs::write(
+        rec_qt.join("run.json"),
+        serde_json::to_string_pretty(&rj_qt).unwrap(),
+    )
+    .unwrap();
+    assert!(!e
+        .run_c3(
+            &["work", "--task", "tr3_qt", "--resume"],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    let _ = std::fs::remove_file(e.repo.join("live_tamper.txt"));
+
+    // F10-17: Clean multi-attempt quota -> done run preserves nonzero cumulative elapsed_wall_ms / arena.wall_ms.
+    let w_flag = e.work.join("r3_wall_s1.flag");
+    let wall_script = write_codex_script(
+        &e.work,
+        "codex-r3-wall",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R3W_FLAG%\" (\r\n  echo 1>\"%TEST_R3W_FLAG%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"88888888-8888-4888-8888-888888888888\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho wall_ok>wall_ok.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"88888888-8888-4888-8888-888888888888\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R3W_FLAG\" ]; then\n  touch \"$TEST_R3W_FLAG\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"88888888-8888-4888-8888-888888888888\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho wall_ok > wall_ok.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"88888888-8888-4888-8888-888888888888\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let wall_s = wall_script.to_string_lossy().to_string();
+    let w_flag_s = w_flag.to_string_lossy().to_string();
+    let wall_extra = [
+        ("CODEX_CONSULT_EXE", wall_s.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R3W_"),
+        ("TEST_R3W_FLAG", w_flag_s.as_str()),
+    ];
+    let q_w = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr3_wall",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &wall_extra,
+    );
+    assert_eq!(q_w.status.code(), Some(3));
+    assert!(e
+        .run_c3(&["work", "--task", "tr3_wall", "--resume"], &wall_extra)
+        .status
+        .success());
+    let rec_w = first_run_dir(&e.repo.join(".collab").join("tr3_wall").join("work"));
+    let rj_w: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_w.join("run.json")).unwrap()).unwrap();
+    assert!(rj_w["elapsed_wall_ms"].as_u64().unwrap_or(0) > 0, "{rj_w}");
+    assert!(rj_w["arena"]["wall_ms"].as_u64().unwrap_or(0) > 0, "{rj_w}");
+
+    // F10-9: Linked `.collab/<task>/work` refuses `--apply`, `--discard`, and `--revert` via `open_contained_work_root`.
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3_lnk",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    let work_lnk = e.repo.join(".collab").join("tr3_lnk").join("work");
+    let moved_lnk = e.work.join("linked_work_target");
+    std::fs::rename(&work_lnk, &moved_lnk).unwrap();
+    #[cfg(windows)]
+    assert!(Command::new("cmd")
+        .args([
+            "/C",
+            "mklink",
+            "/J",
+            &work_lnk.to_string_lossy(),
+            &moved_lnk.to_string_lossy(),
+        ])
+        .status()
+        .unwrap()
+        .success());
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&moved_lnk, &work_lnk).unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "tr3_lnk", "--apply"], &[])
+        .status
+        .success());
+    assert!(!e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr3_lnk",
+                "--discard",
+                "--discard-reason",
+                "operator"
+            ],
+            &[]
+        )
+        .status
+        .success());
+    assert!(!e
+        .run_c3(&["work", "--task", "tr3_lnk", "--revert"], &[])
+        .status
+        .success());
 }

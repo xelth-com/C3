@@ -694,34 +694,74 @@ impl Exchanged {
     }
 }
 
-/// (F57-10, F02-2) [`publish`] for a file a person may edit by hand at the same time (the roster,
-/// a repository's agent and rule files): the version the write DISPLACES is never lost. The new
-/// bytes go to the NEW temporary file `p.tmp` and the caller's check (the comparison with the basis
-/// the edit was computed from) runs as in [`publish`]; then the temporary file and `p.leaf` are
-/// ATOMICALLY EXCHANGED ([`Publication::Exchange`]) - there is no moment between a comparison and
-/// the publication in which a save could be overwritten unseen. The displaced version is read back
-/// through the directory's handle: when it is byte for byte `basis` it is removed; otherwise - an
-/// edit saved after the last comparison - it is KEPT next to the file under
-/// `<file>.displaced-<UTC time>` ([`displaced_name`]) and returned ([`Exchanged::kept`]) for the
-/// caller to report. Not there at all: published without replacing anything
-/// ([`Publication::Created`]). No exchange on this system or file system (other Unix targets,
-/// `EINVAL` / `ENOSYS` / `ENOTSUP`, `ReplaceFileW` unsupported): (acceptance review 62, answer 3)
-/// the write is REFUSED - the temporary file is removed and the file stays as it was. Until then
-/// it fell back to [`publish`]'s compare-then-rename and said so afterwards; but a rename cannot
-/// keep an edit saved between the last comparison and the rename, and these files are the ones a
-/// person edits by hand - "the displaced version is never lost" must not depend on the file
-/// system. The caller reports the refusal; the operator makes the edit by hand there.
-///
-/// On Windows the exchange is `ReplaceFileW` on the paths of the directory the handle holds
-/// (`GetFinalPathNameByHandleW`; while the handle is open the directory cannot be renamed, the same
-/// ground the module's other Windows operations stand on), the displaced version landing at
-/// `<tmp>.displaced`; a sharing violation (an editor holding the file) is retried up to 8 times,
-/// 250 ms apart, as `c3_core::store::write_text_atomic` does. On Linux and macOS it is
-/// `renameat_with(RENAME_EXCHANGE)` relative to the directory's descriptor, the displaced version
-/// landing at `p.tmp`.
+/// Read regular file `name` of `dir` without following links, returning both its exact bytes
+/// and (on Unix) its permission mode (`mode & 0o7777`) from the SAME open file handle.
+pub(crate) fn read_file_and_mode_in(
+    dir: &Dir,
+    name: &OsStr,
+) -> Result<(Vec<u8>, Option<u32>), Step> {
+    use std::io::Read;
+    let mut f = open_checked(dir, name)?;
+    let meta = f.metadata().map_err(Step::Io)?;
+    #[cfg(unix)]
+    let mode = {
+        use cap_std::fs::MetadataExt;
+        Some(meta.mode() & 0o7777)
+    };
+    #[cfg(not(unix))]
+    let mode: Option<u32> = {
+        let _ = meta;
+        None
+    };
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).map_err(Step::Io)?;
+    Ok((buf, mode))
+}
+
+/// Existence precondition for [`publish_exchange_strict`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExchangeExpect {
+    Any,
+    MustExist,
+    MustNotExist,
+}
+
+/// [`publish`] for a file that may be edited concurrently: see [`publish_exchange_strict`].
 pub(crate) fn publish_exchange(p: &Publish<'_>, basis: &[u8]) -> Result<Exchanged, PublishFailure> {
+    publish_exchange_strict(p, basis, None, ExchangeExpect::Any)
+}
+
+/// Strict compare-and-exchange publication (`F10-5`, `F10-6`):
+/// - `ExchangeExpect::MustNotExist`: creates `p.leaf` only via exclusive hard link (never swaps).
+/// - `ExchangeExpect::MustExist`: refuses `Exchange::Missing` (never falls back to creation).
+/// - Compares both `basis` bytes and optional `expected_mode` against the displaced inode on the
+///   same handle before deciding whether it was modified concurrently.
+pub(crate) fn publish_exchange_strict(
+    p: &Publish<'_>,
+    basis: &[u8],
+    expected_mode: Option<u32>,
+    expect: ExchangeExpect,
+) -> Result<Exchanged, PublishFailure> {
     stage_temp(p)?;
     race_point(&format!("{}-publish", p.race));
+    if expect == ExchangeExpect::MustNotExist {
+        return match p.dir.hard_link(p.tmp, p.dir, p.leaf) {
+            Ok(()) => {
+                let cleanup = remove_temp(p).map(|e| {
+                    format!(
+                        "its temporary name {} could not be removed ({e})",
+                        p.tmp.to_string_lossy()
+                    )
+                });
+                Ok(Exchanged {
+                    how: Publication::Created,
+                    kept: None,
+                    cleanup,
+                })
+            }
+            Err(e) => Err(failure(p, PublishError::Rename(e), remove_temp(p))),
+        };
+    }
     // no atomic exchange: never a rename - it could lose an edit saved during the write
     let refuse = |why: String| -> Result<Exchanged, PublishFailure> {
         Err(failure(
@@ -745,11 +785,11 @@ pub(crate) fn publish_exchange(p: &Publish<'_>, basis: &[u8]) -> Result<Exchange
         } else {
             exchange(p.dir, p.tmp, p.leaf, &backup)
         };
-        // (acceptance review 67, F67-3) a file that is NOT THERE needs no exchange - nothing can
-        // be displaced: it is created without replacing anything, also where no exchange exists
-        // (a system without one answers "unsupported" before it looks at the file)
         let tried = match tried {
-            Exchange::Unsupported(_) if matches!(entry(p.dir, p.leaf), Ok(None)) => {
+            Exchange::Unsupported(_)
+                if expect != ExchangeExpect::MustExist
+                    && matches!(entry(p.dir, p.leaf), Ok(None)) =>
+            {
                 Exchange::Missing
             }
             other => other,
@@ -758,34 +798,46 @@ pub(crate) fn publish_exchange(p: &Publish<'_>, basis: &[u8]) -> Result<Exchange
             Exchange::Swapped(at) => {
                 return Ok(Exchanged {
                     how: Publication::Exchange,
-                    kept: settle_displaced(p.dir, &at, p.leaf, Some(basis)),
+                    kept: settle_displaced(p.dir, &at, p.leaf, Some(basis), expected_mode),
                     cleanup: None,
                 })
             }
-            Exchange::Missing => match p.dir.hard_link(p.tmp, p.dir, p.leaf) {
-                Ok(()) => {
-                    let cleanup = remove_temp(p).map(|e| {
-                        format!(
-                            "its temporary name {} could not be removed ({e})",
-                            p.tmp.to_string_lossy()
-                        )
-                    });
-                    return Ok(Exchanged {
-                        how: Publication::Created,
-                        kept: None,
-                        cleanup,
-                    });
+            Exchange::Missing => {
+                if expect == ExchangeExpect::MustExist {
+                    return Err(failure(
+                        p,
+                        PublishError::Rename(io::Error::new(
+                            io::ErrorKind::NotFound,
+                            format!("`{}` was deleted concurrently", p.leaf.to_string_lossy()),
+                        )),
+                        remove_temp(p),
+                    ));
                 }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => {
-                    return refuse(format!(
-                        "the file was not there and no hard link could be made ({e})"
-                    ))
+                match p.dir.hard_link(p.tmp, p.dir, p.leaf) {
+                    Ok(()) => {
+                        let cleanup = remove_temp(p).map(|e| {
+                            format!(
+                                "its temporary name {} could not be removed ({e})",
+                                p.tmp.to_string_lossy()
+                            )
+                        });
+                        return Ok(Exchanged {
+                            how: Publication::Created,
+                            kept: None,
+                            cleanup,
+                        });
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => {
+                        return refuse(format!(
+                            "the file was not there and no hard link could be made ({e})"
+                        ))
+                    }
                 }
-            },
+            }
             Exchange::Unsupported(why) => return refuse(why),
             Exchange::Failed(e, left) => {
-                let kept = left.and_then(|at| settle_displaced(p.dir, &at, p.leaf, None));
+                let kept = left.and_then(|at| settle_displaced(p.dir, &at, p.leaf, None, None));
                 let e = match kept.map(|k| k.name) {
                     Some(name) => io::Error::new(
                         e.kind(),
@@ -809,18 +861,94 @@ pub(crate) fn publish_exchange(p: &Publish<'_>, basis: &[u8]) -> Result<Exchange
     ))
 }
 
-/// The displaced version at `at` after an exchange: removed when it reads back (through the
-/// directory's handle, not followed) as exactly `basis`; otherwise renamed to
-/// `<leaf>.displaced-<UTC time>` ([`displaced_name`]) and returned. (A failed publication passes no
-/// basis: whatever it left is kept.)
-fn settle_displaced(dir: &Dir, at: &OsStr, leaf: &OsStr, basis: Option<&[u8]>) -> Option<Kept> {
-    let unproven = match read_file_in(dir, at) {
-        Ok(b) if basis == Some(b.as_slice()) => match dir.remove_file(at) {
-            Ok(()) => return None,
-            Err(e) => Some(format!(
-                "it is the version the edit was computed from, but could not be removed ({e})"
+/// Restore `displaced` back into `leaf` using atomic exchange when `leaf` still contains
+/// `our_written`, never unconditionally overwriting a second concurrent save (`F10-6`).
+pub(crate) fn restore_displaced_if_matching(
+    dir: &Dir,
+    displaced: &OsStr,
+    leaf: &OsStr,
+    our_written: &[u8],
+) -> Result<bool, String> {
+    let mut backup = displaced.to_os_string();
+    backup.push(".restore-swap");
+    let no_exchange = c3_core::test_hooks::hook(NO_EXCHANGE_HOOK).is_some();
+    let tried = if no_exchange {
+        Exchange::Unsupported("atomic exchange disabled by hook".to_string())
+    } else {
+        exchange(dir, displaced, leaf, &backup)
+    };
+    match tried {
+        Exchange::Swapped(at) => match settle_displaced(dir, &at, leaf, Some(our_written), None) {
+            None => Ok(true),
+            Some(kept) => Err(format!(
+                "displaced edit restored at `{}` and second concurrent edit preserved as `{}`",
+                leaf.to_string_lossy(),
+                kept.name.to_string_lossy()
             )),
         },
+        Exchange::Missing => match dir.hard_link(displaced, dir, leaf) {
+            Ok(()) => {
+                let _ = dir.remove_file(displaced);
+                Ok(true)
+            }
+            Err(e) => Err(format!(
+                "concurrent deletion during restore (`{}` kept at {}): {e}",
+                leaf.to_string_lossy(),
+                displaced.to_string_lossy()
+            )),
+        },
+        Exchange::Unsupported(why) => Err(format!(
+            "cannot safely restore `{}` without clobbering (`{}` kept at {}): {why}",
+            leaf.to_string_lossy(),
+            leaf.to_string_lossy(),
+            displaced.to_string_lossy()
+        )),
+        Exchange::Failed(e, left) => {
+            if let Some(at) = left {
+                let _ = settle_displaced(dir, &at, leaf, None, None);
+            }
+            Err(format!(
+                "failed to swap back displaced edit (`{}` kept at {}): {e}",
+                leaf.to_string_lossy(),
+                displaced.to_string_lossy()
+            ))
+        }
+    }
+}
+
+/// Preserve `at` next to `leaf` without overwriting anything, returning the preserved filename.
+pub(crate) fn preserve_file_next_to(
+    dir: &Dir,
+    at: &OsStr,
+    leaf: &OsStr,
+) -> Result<OsString, String> {
+    place_displaced(dir, at, &displaced_name(leaf), true)
+        .map_err(|(n, e)| format!("could not preserve `{}` ({e})", n.to_string_lossy()))
+}
+
+/// The displaced version at `at` after an exchange: removed when it reads back (through the
+/// directory's handle, not followed) as exactly `basis` (and optional `expected_mode`); otherwise
+/// renamed to `<leaf>.displaced-<UTC time>` ([`displaced_name`]) and returned.
+fn settle_displaced(
+    dir: &Dir,
+    at: &OsStr,
+    leaf: &OsStr,
+    basis: Option<&[u8]>,
+    expected_mode: Option<u32>,
+) -> Option<Kept> {
+    let unproven = match read_file_and_mode_in(dir, at) {
+        Ok((b, mode))
+            if basis == Some(b.as_slice())
+                && expected_mode
+                    .is_none_or(|em| mode.is_none_or(|am| (am & 0o7777) == (em & 0o7777))) =>
+        {
+            match dir.remove_file(at) {
+                Ok(()) => return None,
+                Err(e) => Some(format!(
+                    "it is the version the edit was computed from, but could not be removed ({e})"
+                )),
+            }
+        }
         Ok(_) => None,
         Err(why) => Some(format!("it could not be read back: it {why}")),
     };
@@ -2260,6 +2388,95 @@ pub(crate) mod tests {
                 ..
             })
         ));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn strict_exchange_must_exist_must_not_exist_and_restore_preserve_edits() {
+        let (base, root_p, _outside) = scratch("strict-ex");
+        let root = Root::open(&root_p).unwrap();
+        let dir = root.open_dir(Path::new("inner"), false).unwrap();
+
+        // MustExist refuses when target does not exist
+        let missing_err = publish_exchange_strict(
+            &Publish {
+                dir: &dir,
+                leaf: OsStr::new("absent.txt"),
+                tmp: OsStr::new(".tmp-me"),
+                bytes: b"new\n",
+                permissions: None,
+                check: &|_| Ok(()),
+                race: "test-me",
+            },
+            b"old\n",
+            None,
+            ExchangeExpect::MustExist,
+        )
+        .unwrap_err();
+        let _ = missing_err.with_cleanup("missing".into());
+        assert!(entry(&dir, OsStr::new("absent.txt")).unwrap().is_none());
+
+        // MustNotExist creates new file and refuses if already present
+        std::fs::remove_file(root_p.join("inner").join("absent.txt")).ok();
+        let ok = publish_exchange_strict(
+            &Publish {
+                dir: &dir,
+                leaf: OsStr::new("fresh.txt"),
+                tmp: OsStr::new(".tmp-mne1"),
+                bytes: b"v1\n",
+                permissions: None,
+                check: &|_| Ok(()),
+                race: "test-mne1",
+            },
+            b"",
+            None,
+            ExchangeExpect::MustNotExist,
+        )
+        .unwrap();
+        assert_eq!(ok.how, Publication::Created);
+
+        let err_exists = publish_exchange_strict(
+            &Publish {
+                dir: &dir,
+                leaf: OsStr::new("fresh.txt"),
+                tmp: OsStr::new(".tmp-mne2"),
+                bytes: b"v2\n",
+                permissions: None,
+                check: &|_| Ok(()),
+                race: "test-mne2",
+            },
+            b"",
+            None,
+            ExchangeExpect::MustNotExist,
+        )
+        .unwrap_err();
+        let _ = err_exists.with_cleanup("exists".into());
+        assert_eq!(
+            std::fs::read(root_p.join("inner").join("fresh.txt")).unwrap(),
+            b"v1\n"
+        );
+
+        // restore_displaced_if_matching preserves a second competing edit without overwriting
+        std::fs::write(root_p.join("inner").join("r.txt"), b"second_edit\n").unwrap();
+        std::fs::write(root_p.join("inner").join("r.disp"), b"first_edit\n").unwrap();
+        let err = restore_displaced_if_matching(
+            &dir,
+            OsStr::new("r.disp"),
+            OsStr::new("r.txt"),
+            b"our_written\n",
+        )
+        .unwrap_err();
+        assert!(err.contains("second concurrent edit preserved"), "{err}");
+        assert_eq!(
+            std::fs::read(root_p.join("inner").join("r.txt")).unwrap(),
+            b"first_edit\n"
+        );
+        let disp_count = names(&root_p.join("inner"))
+            .into_iter()
+            .filter(|n| n.starts_with("r.txt.displaced-"))
+            .count();
+        assert_eq!(disp_count, 1);
+
         let _ = std::fs::remove_dir_all(&base);
     }
 }
