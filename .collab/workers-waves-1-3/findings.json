@@ -7442,6 +7442,2150 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F14-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1828
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1843
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2528
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2706
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2962
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  870
+                                           }
+                                       ],
+                         "claim":  "The coordinator resume cap can be bypassed because the trusted counter is overwritten with a number derived from mutable quota metadata. Repeated timeouts without a quota block continually claim resume number one.",
+                         "trigger":  "Start a resumable timeout run with max_resumes greater than one and let each resume time out again. Alternatively, rewind quota.resumes before a subsequent claim.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1828-1853,2705-2706,2962-2974",
+                                              "observation":  "Both counter reads default a missing quota block to zero. A timeout only updates an existing quota block, so a timeout-only run never acquires one."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:842-874",
+                                              "observation":  "The locked ledger mutation assigns the supplied attempt and resumes without checking the previous trusted counters, authorized outcome or maximum."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/work/mod.rs:2528-2535",
+                                              "observation":  "With a cap of two, repeated timeout claims keep trusted.resumes at one, so the trusted cap check continues to allow launches."
+                                          }
+                                      ],
+                         "verification":  "Use a session-bearing mock that times out on every attempt with --max-resumes 2 and assert that a third resume is refused before spawn.",
+                         "remedy":  "Compute the next attempt and resume count from the locked trusted row. Compare its generation, previous counters, permitted outcome, lifecycle and cap atomically. Persist the count independently of quota evidence and align initial attempt numbering for live and isolated runs.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  513
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2471
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2559
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2594
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  519
+                                           }
+                                       ],
+                         "claim":  "A registered resumable run still obtains its execution engine, provider, model, session and launcher arguments from mutable run.json. The trusted row does not bind those launch parameters.",
+                         "trigger":  "An otherwise valid quota record has its stored launcher arguments or session identity changed while its trusted generation, scope, isolation and check fields remain intact.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:510-554",
+                                              "observation":  "TrustedRunRecord contains execution policy and filesystem identity but lacks the launch engine, provider, model, session and authenticated argument template."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2471-2504,2558-2566,2594-2607",
+                                              "observation":  "Resume parses the mutable engine, selects the mutable provider and passes mutable argv, session and model into runtime preparation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:525-559",
+                                              "observation":  "Claude and Codex resume argument construction preserves most supplied arguments."
+                                          }
+                                      ],
+                         "verification":  "Change an innocuous model or recording argument in a genuine quota fixture and check whether the mock launcher receives it despite unchanged trusted policy.",
+                         "remedy":  "Bind the original engine, approved provider configuration, model, session and validated launch template in coordinator-owned metadata. Reconstruct the resume invocation from that metadata and refuse divergent mutable launch fields.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-3",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2539
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2711
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2762
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3176
+                                           }
+                                       ],
+                         "claim":  "Isolated resume validates a retained worktree handle and then drops it before the claim and spawn. A subsequent directory substitution can redirect the child away from the verified worktree.",
+                         "trigger":  "The retained worktree pathname changes after resume_env_with_prompt validates it and before the subprocess establishes its working directory.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2537-2543",
+                                              "observation":  "The validated Root is local to the isolated branch. Only a PathBuf survives in ResumeEnv."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2703-2769",
+                                              "observation":  "A test barrier, the claim and live snapshot intervene before SpawnRequest uses the ambient work_cwd path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3176-3186",
+                                              "observation":  "Detached reauthorization also passes through the same resume_once path."
+                                          }
+                                      ],
+                         "verification":  "Pause at CODEX_CONSULT_TEST_WORK_CLAIM_BARRIER after validation, replace the retained path with a disposable different directory, release the barrier and require refusal before the mock runs.",
+                         "remedy":  "Retain the verified worktree identity through launch. Bind child working-directory setup to that handle where supported and fail closed if the launch path no longer resolves to the verified object.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-4",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1803
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1861
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2705
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3186
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3216
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  283
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  834
+                                           }
+                                       ],
+                         "claim":  "Resume discards the protection of the contained record selection and performs the locked reread, admission lock, record publication and artifact operations through ambient paths.",
+                         "trigger":  "A work or run directory is replaced between the contained foreground/alarm selection and the later claim or artifact write.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3186,3216",
+                                              "observation":  "Both callers convert the contained record root to a pathname before resuming."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1803-1808,1843-1861,2705-2722",
+                                              "observation":  "The locked claim uses the pathname admission lock and record reader. It does not repeat the full trusted metadata comparison on the locked record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:283-305,834-843",
+                                              "observation":  "These helpers use ambient filesystem opens and writes, unlike the new handle-bound variants."
+                                          }
+                                      ],
+                         "verification":  "Use the claim barrier to replace the selected directory with a link to a disposable copied record and verify that the external record and artifacts remain byte-identical.",
+                         "remedy":  "Carry the verified work and record roots through the claim and finalization paths, use admission_lock_in and contained record I/O, and bind the locked record identity and policy to the authorized snapshot.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-5",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3232
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3098
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3145
+                                           }
+                                       ],
+                         "claim":  "The kick path writes through an ambient .kick pathname that can be a link to an unrelated file. A successful kick can truncate that file.",
+                         "trigger":  "A selected waiting_quota directory contains a linked .kick entry pointing at a disposable existing file.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3229-3236",
+                                              "observation":  "The waiting branch directly calls std::fs::write on rec_root.path().join(\".kick\") without validating the leaf."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3098-3101,3145-3149",
+                                              "observation":  "The alarm also handles the marker through ambient pathname existence and removal operations."
+                                          }
+                                      ],
+                         "verification":  "Place a .kick symlink to a disposable sentinel in a waiting fixture, invoke --kick and require refusal with unchanged sentinel contents.",
+                         "remedy":  "Create or publish the wake marker through the verified record directory with non-following, non-truncating semantics. Inspect and consume the marker through the same handle.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-6",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2418
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2714
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3074
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3086
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3311
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3434
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3817
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3861
+                                           }
+                                       ],
+                         "claim":  "A prepared coordinator plan paired with an applying journal is reachable and validates successfully, but apply, revert and discard all refuse to resolve it.",
+                         "trigger":  "The first journal publication succeeds and the process stops, or the second trusted-plan write fails, before the coordinator phase advances to applying.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3073-3086",
+                                              "observation":  "The write order is prepared plan, applying journal, then applying plan."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2416-2428,3310-3337,3434-3444",
+                                              "observation":  "The pair is accepted by validation. Prepared cancellation requires a missing journal, and recovery eligibility excludes prepared."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2712-2759,2837-2842,3815-3866",
+                                              "observation":  "Apply rejects the existing unfinished journal and discard rejects its applying state."
+                                          }
+                                      ],
+                         "verification":  "Persist a genuine prepared plan and matching applying journal before any live mutation, then exercise all three transaction commands against copies of that fixture.",
+                         "remedy":  "Support authenticated cancellation or promotion of prepared plans with a matching first journal. Verify untouched preimages and owned backups before cleanup, and make the operation repeatable after interruption.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-7",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2416
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3434
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3593
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3604
+                                           }
+                                       ],
+                         "claim":  "Recovery of an interrupted apply can produce the legitimate phase pair reverting/applying, which the transition table rejects on the next recovery attempt.",
+                         "trigger":  "Begin --revert from an applying plan and applying journal, or an applied plan whose journal is still applying. Stop after persisting the reverting plan and before publishing the reverting journal.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3434-3444,3592-3605",
+                                              "observation":  "Both starting states enter recovery and the coordinator phase changes to reverting before the journal changes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2416-2433",
+                                              "observation":  "The reverting phase accepts only applied or reverting journals."
+                                          }
+                                      ],
+                         "verification":  "Interrupt recovery immediately after the reverting ledger write with an applying journal still on disk, then retry --revert and require complete restoration.",
+                         "remedy":  "Represent every adjacent pair produced by the actual durable write ordering, including reverting/applying, with recovery authority derived solely from the trusted plan and authenticated entries.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-8",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1587
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1672
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1705
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3122
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3642
+                                           }
+                                       ],
+                         "claim":  "A failed staging-directory reservation can still cause rollback to delete an unrelated pre-existing directory or its contents.",
+                         "trigger":  "The planned stage directory already exists. It is empty, or contains an item whose fingerprint happens to equal the expected live file while the live file is still present.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1585-1591,3120-3135,3639-3652",
+                                              "observation":  "Reservation fails on an existing directory, but callers invoke stage recovery for every deletion error without distinguishing whether they acquired the stage."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1672-1678,1705-1712",
+                                              "observation":  "Recovery removes an empty directory or removes a matching item and directory when the live file matches."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:4059-4095",
+                                              "observation":  "The collision test calls the deletion helper directly with a pre-existing regular file, bypassing caller rollback and directory collision cases."
+                                          }
+                                      ],
+                         "verification":  "Pre-create the expected forward stage directory with a matching sentinel item and invoke a full apply that deletes the corresponding live file. Verify the sentinel and directory survive refusal.",
+                         "remedy":  "Return an explicit stage-acquisition result and never reconcile an unacquired reservation. Persist sufficient ownership information to distinguish transaction-created stages from unrelated directories during crash recovery.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-9",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1592
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1602
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1610
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1638
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1686
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1720
+                                           }
+                                       ],
+                         "claim":  "Staging protects the directory name at creation but does not retain exclusive ownership of item through verification and removal. A competing item can be overwritten by rename or removed after a different item was verified.",
+                         "trigger":  "A concurrent writer creates item after mkdir and before rename on a replacement-rename filesystem, or replaces item after the fingerprint read and before unlink.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1585-1612,1638-1643",
+                                              "observation":  "The code opens the directory separately after creation, uses ordinary rename into item, reads item, then unlinks it by name."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1686-1723",
+                                              "observation":  "Crash recovery likewise separates fingerprint verification from removal by name."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1234-1247",
+                                              "observation":  "remove_file_in operates on the current named directory entry."
+                                          }
+                                      ],
+                         "verification":  "Use deterministic barriers before rename and after the staged fingerprint read, introduce a competing item in each case and assert its bytes remain recoverable.",
+                         "remedy":  "Use an exclusively controlled staging namespace with atomic no-replace placement and retained object identity through settlement. Refuse ambiguous ownership and preserve competing objects for recovery.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-10",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1737
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1748
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2733
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3075
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3328
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3836
+                                           }
+                                       ],
+                         "claim":  "Prepared cancellation deletes every removable entry under .apply-backup/pre without authenticating it against the coordinator plan, and the first-journal error branch ignores cleanup failures before clearing the plan.",
+                         "trigger":  "An additional sentinel or modified backup appears in prepared storage, or a cleanup operation fails after the initial journal publication error.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1737-1759",
+                                              "observation":  "The cleanup helper enumerates all names and removes them without receiving the trusted plan or verifying backup digests. Several removal errors are ignored."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3074-3084",
+                                              "observation":  "The error path independently ignores backup cleanup and trusted-plan clearing results."
+                                          }
+                                      ],
+                         "verification":  "Add an unplanned sentinel to a genuine prepared backup directory and retry cancellation. Require the sentinel to survive and ambiguous storage to remain recoverable.",
+                         "remedy":  "Validate the exact expected backup set and digests, clean only authenticated files, propagate cleanup errors, and clear the trusted plan after successful cleanup.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-11",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2491
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3017
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3021
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3073
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3296
+                                           }
+                                       ],
+                         "claim":  "A crash or failure during backup publication can leave nonempty backup storage without a trusted transaction plan, preventing retry of the original apply.",
+                         "trigger":  "At least one existing-file backup has been written and a later backup, its verification or the first trusted-plan publication fails.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3017-3032,3064-3073",
+                                              "observation":  "Backup writes and verification precede the first durable prepared plan."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2491-2507,3295-3299",
+                                              "observation":  "A fresh apply refuses populated backup storage, and revert requires a coordinator plan."
+                                          }
+                                      ],
+                         "verification":  "Interrupt a two-file modification after publishing the first backup and retry --apply and --revert. Verify that recovery can safely reclaim the unfinished backup and preserve the worker result.",
+                         "remedy":  "Persist authenticated preparation intent before publishing backup files, or use a uniquely owned preparation area with a recoverable publication protocol and explicit partial-backup reconciliation.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-12",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1803
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1844
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  842
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2631
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2636
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3279
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3772
+                                           }
+                                       ],
+                         "claim":  "The new trusted resume claim acquires repository and task locks in the opposite order from apply, revert and discard, creating a circular wait until a lock timeout.",
+                         "trigger":  "A resume holds the task admission lock while a same-task transaction holds the repository mutation lock, and both attempt to acquire their second lock.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1803,1844 and crates/c3/src/work/isolate.rs:842",
+                                              "observation":  "Resume takes the task lock before entering the trusted mutation that takes the repository lock."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2631-2636,3279-3284,3772-3777",
+                                              "observation":  "All three transaction commands take the repository lock first."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:635-644 and crates/c3/src/work/record.rs:844-855",
+                                              "observation":  "Both lock implementations use bounded ten-second waits."
+                                          }
+                                      ],
+                         "verification":  "Synchronize a resume and a transaction after their first lock acquisitions and observe whether either reports a lock timeout.",
+                         "remedy":  "Establish one repository-before-task lock order and provide a trusted claim mutation that accepts the already-held repository guard.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-13",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1844
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1861
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2517
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  870
+                                           }
+                                       ],
+                         "claim":  "A resume claim can permanently strand a run in trusted running state before any worker was launched.",
+                         "trigger":  "The ledger claim succeeds and run.json publication fails, or the process stops between those two writes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1843-1862",
+                                              "observation":  "The trusted claim is committed before the record write, which propagates failure without reconciliation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2517-2527",
+                                              "observation":  "Foreground and alarm authorization exclude the trusted running outcome, even if the mutable record remains quota or timeout."
+                                          }
+                                      ],
+                         "verification":  "Inject a run.json write failure immediately after a successful trusted claim, restore record writability and retry the resume without editing the ledger.",
+                         "remedy":  "Represent the pre-spawn claim as a recoverable coordinator state with owner and attempt identity. Reconcile or compensate failed publication before permitting another launch.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-14",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1477
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1592
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1596
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1941
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3037
+                                           }
+                                       ],
+                         "claim":  "The unified attempt finalizer still does not cover verification-record and terminal-record persistence failures. A successful trusted outcome can remain apply-eligible while the final public record was never published.",
+                         "trigger":  "The post-worker verification-record write fails, or the admission lock or terminal run.json publication fails after trusted verification was updated.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1477-1481,1543-1573,1591-1600",
+                                              "observation":  "The initial run returns directly on those record or lock failures. Trusted verification precedes final publication."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2985-3016,3036-3039",
+                                              "observation":  "The resumed attempt also publishes trusted eligibility before fallible lock acquisition and record writing."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1941",
+                                              "observation":  "The common error finalizer itself ignores failure to persist the terminal record."
+                                          }
+                                      ],
+                         "verification":  "Inject a final record write failure after a successful isolated check and inspect the private row, public record, elapsed duration and subsequent recovery behavior.",
+                         "remedy":  "Include every post-spawn publication failure in a recoverable finalization protocol. Keep eligibility disabled until durable completion and surface failures of both coordinator and record persistence.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-15",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2874
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2935
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3000
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4043
+                                           }
+                                       ],
+                         "claim":  "Temporary attempt evidence is deleted before all of the operations advertised as covered by artifact-error finalization have succeeded.",
+                         "trigger":  "A resumed attempt successfully appends and refreshes artifacts but a later check, self-fix refresh or ledger publication fails.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2874-2875,2935-2951,2985-3016",
+                                              "observation":  "The resume event and stderr files are removed before verification and trusted outcome persistence, both of which can subsequently enter finalize_attempt_error."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4043-4044,4148-4169",
+                                              "observation":  "Self-fix temporary files are also removed before the final isolated refresh."
+                                          }
+                                      ],
+                         "verification":  "Inject a ledger failure after a successful resumed artifact refresh and check that both per-attempt event and stderr files remain available.",
+                         "remedy":  "Defer temporary-file removal until all verification, ledger and final record publications succeed, or retain an equivalent durable per-attempt archive.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-16",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1110
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  755
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  771
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  791
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  910
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  891
+                                           }
+                                       ],
+                         "claim":  "Registering every live run creates permanently active ledger rows for completed live runs. These rows cannot be pruned or replaced when a task\u0027s visible run numbering is reused.",
+                         "trigger":  "Complete a live run, archive or remove its visible work records, then start the same provider/model under the same collaboration root and task. Repeated live runs also accumulate beyond the nominal retention bound.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1109-1135",
+                                              "observation":  "The new live registration initializes lifecycle to active."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:755-797,910-930",
+                                              "observation":  "Verification changes outcome without retiring lifecycle. Eviction requires reverted or discarded, and registration refuses a different generation for a non-evictable identity."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:891-900",
+                                              "observation":  "Visible allocation derives its next number from the current work-directory contents."
+                                          }
+                                      ],
+                         "verification":  "Complete a live fixture, archive its visible work directory, then launch the same task/provider again and inspect both registration and ledger retention.",
+                         "remedy":  "Define a terminal lifecycle for non-resumable live outcomes and make those rows safely evictable or replaceable. Preserve active authorization only for genuinely resumable or pending runs.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-17",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1919
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1927
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1933
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  1127
+                                           }
+                                       ],
+                         "claim":  "Dirty-overlay capture still derives its Git hash from a separate ambient file read in the normal success path, allowing the recorded hash and copied raw preimage to describe different versions.",
+                         "trigger":  "A dirty live file changes after the contained bytes-and-mode read and before git hash-object -w reads the pathname.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1919-1936",
+                                              "observation":  "The code tries store_blob first and hashes the captured byte slice only as a fallback. The overlay and raw fingerprint use the earlier captured bytes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:1127-1130",
+                                              "observation":  "store_blob invokes git hash-object -w with a pathname."
+                                          }
+                                      ],
+                         "verification":  "Introduce a deterministic same-mode save between overlay capture and blob storage, then compare the stored blob with the exact bytes copied into the retained worktree.",
+                         "remedy":  "Store and hash the captured bytes using git hash-object -w --stdin --path=\u003crel\u003e so the blob, fingerprint and overlay all derive from the same read.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-18",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3381
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3750
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3753
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2535
+                                           }
+                                       ],
+                         "claim":  "A revert that reaches terminal ledger, journal and record state before worktree cleanup can leave an orphaned retained worktree with no retry through --revert.",
+                         "trigger":  "Recover an interrupted apply with a retained worktree, then stop after the reverted run.json write or encounter a cleanup failure.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3731-3754",
+                                              "observation":  "The terminal ledger, journal and record writes all precede fallible worktree cleanup."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3380-3383,2535-2538",
+                                              "observation":  "An explicit retry refuses when both record and journal are reverted. Implicit recovery selection also treats that state as complete."
+                                          }
+                                      ],
+                         "verification":  "Force cleanup failure after an interrupted-apply recovery has persisted reverted state, restore cleanup availability and retry --revert.",
+                         "remedy":  "Track cleanup completion durably or make terminal reconciliation idempotently finish verified worktree cleanup before reporting an already-reverted result.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-19",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  3369
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  3428
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  3433
+                                           }
+                                       ],
+                         "claim":  "The detached tamper regression can pass when the second launch never occurs, leaving the central alarm behavior untested.",
+                         "trigger":  "Alarm authorization, claim or launch fails after the kick and before the second mock invocation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/work_isolate.rs:3374-3376,3424-3437",
+                                              "observation":  "The mock creates an a2 marker and tamper sentinel, but assertions require only a nonzero wait result and absence of the third-launch marker."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:381-399",
+                                              "observation":  "Several unrelated terminal failures also produce a nonzero status."
+                                          }
+                                      ],
+                         "verification":  "Make the second mock invocation fail before creating a2 and confirm whether the existing assertions still pass.",
+                         "remedy":  "Require the second-launch marker, the expected tamper sentinel, tampered=true in both record and trusted ledger, the expected resume count, and absence of the third launch after the alarm has terminated.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-codex-reply-openai.md",
+                                        "thread":  "01a272e9-ba61-72e1-ab4c-acce5cc56430",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:03:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3086
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3074
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3861
+                                           }
+                                       ],
+                         "claim":  "If the second `set_trusted_tx_plan` (prepared to applying) fails, or the process crashes after the journal is written but before that call, the plan is left as `prepared` and the journal as `applying`. `validate_journal_against_plan` accepts this pair, but no command recovers from it. `revert_run` only cancels `prepared` when there is no journal, and `is_recovery` only covers applying/reverting, so it returns \"cannot revert\". `apply_run` returns \"interrupted ... run --revert\". `discard_run` refuses because the journal is `applying`. No live file has been touched in this window, so a safe cancel exists but is not implemented.",
+                         "trigger":  "The ledger write fails at isolate.rs:3086 (lock busy for more than 10 s, disk or permission error), or the process is killed between the journal write and the phase update.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3064-3086",
+                                              "observation":  "The plan is saved as prepared, then the journal is written with cleanup on failure, then `set_trusted_tx_plan(...applying)?` runs with no cleanup."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch isolate.rs revert_run hunk (patch lines 2352-2500)",
+                                              "observation":  "Cancel only happens when phase is prepared AND there is no journal. `is_recovery` matches applying|reverting only. `eligible_applied` requires phase applied. Otherwise it returns Err(\"cannot revert\")."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3852-3866",
+                                              "observation":  "discard_run refuses a journal in state applying|applied|reverting."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch validate_journal_against_plan valid_pair (patch lines 1762-1774)",
+                                              "observation":  "The pair (\"prepared\",\"applying\") is explicitly accepted."
+                                          }
+                                      ],
+                         "verification":  "Run RC1: put the ledger in tx_plan.phase=prepared with a matching v2 journal in state applying, then run --revert, --apply and --discard; all three exit non-zero.",
+                         "remedy":  "Handle (prepared, journal=applying) as a cancel in revert_run, apply_run and discard_run: check that the live state matches pre_live for every entry, then remove the journal and backups, then clear tx_plan. Or treat `prepared` as `is_recovery`. Also run the same cleanup when the call at line 3086 fails. Add a regression test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-agy-reply-anthropic-agy.md",
+                                        "thread":  "1ce23860-eae2-45cc-b0dc-45e9896aed18",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:06:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1828
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1843
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1192
+                                           }
+                                       ],
+                         "claim":  "The coordinator resume counter is not owned by the coordinator. `claim_resume` computes `n = run.json quota.resumes + 1`, and `record_trusted_resume_claim` overwrites the ledger\u0027s `attempt` and `resumes` with `n`. It does not check that `n == row.resumes + 1`, and it does not re-check `resumes \u003c max_resumes` or the allowed outcome while holding the repo lock. Resetting `quota.resumes` (and `exhausted`) in `run.json` therefore resets the ledger counter, and the cap check (`trusted.resumes \u003e= trusted.max_resumes`) never trips. F12-2\u0027s cap is bypassable.",
+                         "trigger":  "A worker or any other writer to `.collab/\u003ctask\u003e/work/\u003cid\u003e/run.json` sets `quota.resumes` to 0 between resumes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1822-1853",
+                                              "observation":  "`resumes` comes from rec.quota (run.json); n = resumes + 1 is passed as both new_attempt and new_resumes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch isolate.rs record_trusted_resume_claim (patch lines 1190-1235)",
+                                              "observation":  "Checks tampered, lifecycle and tx_plan only, then assigns row.attempt, row.resumes and row.outcome directly."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch mod.rs resume_env_with_prompt (patch lines 3514-3522)",
+                                              "observation":  "The cap check reads trusted.resumes, which is the value derived from run.json."
+                                          }
+                                      ],
+                         "verification":  "Run RC2, then read the ledger row: it shows resumes==1 after more than one real resume.",
+                         "remedy":  "Inside `record_trusted_resume_claim`, under the repo lock, require `row.resumes == expected` and set `row.resumes += 1`. Re-check the mode outcome and `row.max_resumes` there too. Compute `n` from the ledger, not from run.json.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-agy-reply-anthropic-agy.md",
+                                        "thread":  "1ce23860-eae2-45cc-b0dc-45e9896aed18",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:06:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2640
+                                           }
+                                       ],
+                         "claim":  "The coordinator cap is skipped when `trusted.max_resumes == 0`: the check is gated on `trusted.max_resumes \u003e 0`, and `ResumeEnv.max_resumes` then falls back to `eff_max_resumes_rec(o, rec)`, which comes from options and the mutable record. v2 ledger rows registered before this change get serde default 0, so those runs have no coordinator cap.",
+                         "trigger":  "A v2 ledger row written before LEDGER_VERSION 3, or a run whose effective max_resumes is 0.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch mod.rs lines 3514-3522 and 3552-3560",
+                                              "observation":  "`trusted.max_resumes \u003e 0 \u0026\u0026` gates the refusal; with 0 it uses eff_max_resumes_rec."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "eff_max_resumes",
+                                              "observation":  "I did not read whether 0 means \u0027no resumes\u0027 or \u0027default\u0027."
+                                          }
+                                      ],
+                         "verification":  "RC3: rg -n \"fn eff_max_resumes\" crates/c3/src/work/mod.rs and read its 0 handling.",
+                         "remedy":  "Treat 0 or a missing value as an explicit policy (either refuse, or a fixed default stored at registration). When migrating v2 rows, fill in max_resumes from the trusted config instead of trusting run.json.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-agy-reply-anthropic-agy.md",
+                                        "thread":  "1ce23860-eae2-45cc-b0dc-45e9896aed18",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:06:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3267
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1803
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3037
+                                           }
+                                       ],
+                         "claim":  "For resume, alarm and kick, handle-based containment (F12-6) only covers selection. `pick_run` returns a verified `Root`, but `do_resume_foreground`, `resume_once`, `claim_resume` (`admission_lock(work_root)`, `read_record(rec_dir)`, `write_record`) and `do_kick` (`std::fs::write(rec_root.path().join(\".kick\"))`) then reopen by pathname. Swapping the run directory for a link after selection, or making `.kick` a link, is followed.",
+                         "trigger":  "The run dir or `.kick` is replaced with a symlink or junction between pick_run and the resume or kick operations.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch mod.rs lines 3992-4025, mod.rs:1795-1862, 3249-3278",
+                                              "observation":  "`rec_root.path()` is passed on; claim_resume uses path-based admission_lock, read_record and write_record; kick uses std::fs::write."
+                                          }
+                                      ],
+                         "verification":  "Make `.kick` inside a waiting_quota run dir a symlink to an outside file, run `c3 work --kick`, and check whether the outside file becomes \u00271\u0027.",
+                         "remedy":  "Pass the `Root` through resume and claim, and use `admission_lock_in`, `read_record_for_root` and `write_record_in`. Write `.kick` with contain::publish through the handle.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-agy-reply-anthropic-agy.md",
+                                        "thread":  "1ce23860-eae2-45cc-b0dc-45e9896aed18",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:06:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1689
+                                           }
+                                       ],
+                         "claim":  "F12-7\u0027s single-read hashing is not applied to the overlay. `create_worker_worktree` reads the bytes through the handle, but takes the overlay hash from path-based `store_blob` (a second read). A concurrent edit makes overlay_hashes and overlay_fps describe different versions. This fails closed (a spurious conflict or changed-file report) but is inconsistent with the stated fix.",
+                         "trigger":  "The dirty live file changes between read_bytes_and_mode_under_root and store_blob during overlay.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch lines 1681-1697",
+                                              "observation":  "`h = store_blob(repo_root, \u0026rel).or_else(|| hash_bytes_for_path(...))`, and fp comes from the earlier handle read."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "record.rs hash_of / store_blob",
+                                              "observation":  "store_blob is assumed to run `git hash-object -w \u003cpath\u003e` (body not read)."
+                                          }
+                                      ],
+                         "verification":  "RC4: read store_blob in record.rs to confirm it hashes by path.",
+                         "remedy":  "Store the blob from the captured bytes (`git hash-object -w --stdin --path=\u003crel\u003e`) and use that hash.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-agy-reply-anthropic-agy.md",
+                                        "thread":  "1ce23860-eae2-45cc-b0dc-45e9896aed18",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:06:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-6",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1844
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1202
+                                           }
+                                       ],
+                         "claim":  "Lock order is reversed between two paths. `claim_resume` holds the task admission lock and then takes `repo_mutation_lock` (inside `record_trusted_resume_claim`). `apply_run`, `revert_run` and `discard_run` take repo then admission. Both locks give up after 10 s, so contention produces spurious \u0027lock stayed busy\u0027 failures rather than a deadlock.",
+                         "trigger":  "A resume claim runs at the same time as an apply, revert or discard on the same task.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:621-648; mod.rs:1803,1844",
+                                              "observation":  "Both locks use a 10 s try_lock loop; the acquisition orders are opposite."
+                                          }
+                                      ],
+                         "verification":  "Hold the admission lock in a test while an --apply holds the repo lock; observe one side fail after 10 s.",
+                         "remedy":  "Use one global order (repo, then admission) everywhere, or update the ledger after releasing the admission lock using a compare-and-swap.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-agy-reply-anthropic-agy.md",
+                                        "thread":  "1ce23860-eae2-45cc-b0dc-45e9896aed18",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:06:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-7",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "`revert_run` on a run whose plan and journal are both `rolled_back` returns Ok, and the CLI prints \u0027reverted isolated work run ...\u0027 without doing anything. Re-apply still refuses, and discard is the only way forward.",
+                         "trigger":  "`c3 work --revert --id \u003crun\u003e` after an apply that rolled back cleanly.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch lines 2402-2425 and 4268-4273",
+                                              "observation":  "The rolled_back branch returns Ok(rec), and the caller prints \u0027reverted\u0027."
+                                          }
+                                      ],
+                         "verification":  "Force an apply rollback, then run --revert --id; check the exit code and message.",
+                         "remedy":  "Return a clear \u0027already rolled back; use --discard\u0027 error, or a distinct message.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-agy-reply-anthropic-agy.md",
+                                        "thread":  "1ce23860-eae2-45cc-b0dc-45e9896aed18",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:06:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-8",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1163
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3006
+                                           }
+                                       ],
+                         "claim":  "Upgrade compatibility changes:\u000a- object ledgers with no `version` (0) or version 1 now hard-fail every work command;\u000a- v2 rows with an empty `collab_id` no longer match, so their runs cannot be resumed, applied or reverted;\u000a- live runs started before this change have no ledger row and cannot be resumed.\u000aThis is acceptable for an unreleased branch but needs an operations note.",
+                         "trigger":  "Upgrading on a machine with an existing work-ledger or older parked runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch lines 1158-1170, 1176-1183",
+                                              "observation":  "Version \u003c 2 is an error; the empty-collab_id wildcard was removed."
+                                          }
+                                      ],
+                         "verification":  "Run --status, --resume and --revert against a copy of a pre-upgrade ledger.",
+                         "remedy":  "Document the change in OPERATIONS. Optionally add a one-shot migration that binds empty collab_id rows when the repo identity is unambiguous.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-agy-reply-anthropic-agy.md",
+                                        "thread":  "1ce23860-eae2-45cc-b0dc-45e9896aed18",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:06:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:42+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Upgrade compatibility note documented in Handoff 16; .c3/OPERATIONS.md remains untracked template stub",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-9",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "`hash_bytes_for_path` writes all of stdin before reading stdout and stderr. A clean filter that writes a lot to stderr before reading all of its input could deadlock on the pipe. It also starts one git process per path, which slows down large applies while the repo lock is held.",
+                         "trigger":  "Repositories with chatty clean/smudge filters, or many changed files.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch lines 4639-4668",
+                                              "observation":  "Calls stdin.write_all(bytes) and only then wait_with_output."
+                                          }
+                                      ],
+                         "verification":  "Hash a 1 MB file with a clean filter that writes 128 KB to stderr before reading.",
+                         "remedy":  "Write stdin from a separate thread, or use `git cat-file --batch`-style batching.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-agy-reply-anthropic-agy.md",
+                                        "thread":  "1ce23860-eae2-45cc-b0dc-45e9896aed18",
+                                        "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                        "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T06:06:25+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "85c5c33df4ec7fa037e3bc1fa767b2ae280589ad3969de7ddf7faccf7d314544"
+                                         },
+                                         {
+                                             "when":  "2026-12-14T07:19:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "Fixed and verified across 1622 workspace tests (fmt, clippy -D warnings, contain, record, work 32/32, work_isolate 27/27 including r5_rc1..r5_rc4)",
+                                             "base_commit":  "128aa8b4154b7357ad00cafed854f7692d7bb780",
+                                             "tree_sha256":  "ecdc20ba66a9fd04a158b12dd0e9edae7747119ac108460160655dc68ba466dd"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -7582,6 +9726,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797223978
+                    },
+                    {
+                        "n":  9,
+                        "consult_id":  "a54d6ea9-8877-4281-9eb3-b17282010315",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-14T05:57:27+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-14T07:19:43+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "google",
+                                      "model":  "gemini-4-hydrogen-high",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797229183
+                    },
+                    {
+                        "n":  10,
+                        "consult_id":  "3752bcbb-99b8-4a14-ad74-73ca8d6c2082",
+                        "lineage":  "anthropic-agy :: claude-opus-5-5-high [agy]",
+                        "provider":  "anthropic-agy",
+                        "model":  "claude-opus-5-5-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-14T05:58:48+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-14T07:19:43+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "google",
+                                      "model":  "gemini-4-hydrogen-high",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797229183
                     }
                 ]
 }

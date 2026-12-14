@@ -3431,6 +3431,50 @@ fn r4_rc1_unregistered_resume_terminal_resume_and_tampered_alarm() {
         "detached alarm must exit non-zero after attempt 2 tampers live tree"
     );
     assert!(
+        alm_dir.join("a2").exists(),
+        "attempt 2 must have actually executed under alarm before stopping"
+    );
+    assert!(
+        e.repo.join("alm_tamper.txt").exists(),
+        "attempt 2 tamper marker must exist on live tree"
+    );
+    let rec_alm = first_run_dir(&e.repo.join(".collab").join("tr4_alm").join("work"));
+    let rj_alm: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_alm.join("run.json")).unwrap()).unwrap();
+    assert_eq!(
+        rj_alm["tampered"], true,
+        "run.json must record tampered=true: {rj_alm}"
+    );
+    assert_eq!(
+        rj_alm["quota"]["resumes"], 1,
+        "run.json must record resumes=1: {rj_alm}"
+    );
+    let alm_ledger_dir = e.work.join("codexhome").join("c3").join("work-ledger");
+    let mut alm_ledger_tampered = false;
+    for ent in std::fs::read_dir(&alm_ledger_dir).unwrap().flatten() {
+        let lp = ent.path();
+        if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        if let Some(runs) = lv["runs"].as_array() {
+            for r in runs {
+                if r["task"] == "tr4_alm" {
+                    assert_eq!(
+                        r["tampered"], true,
+                        "trusted ledger must record tampered=true: {r}"
+                    );
+                    assert_eq!(r["resumes"], 1, "trusted ledger must record resumes=1: {r}");
+                    alm_ledger_tampered = true;
+                }
+            }
+        }
+    }
+    assert!(
+        alm_ledger_tampered,
+        "trusted ledger row for tr4_alm missing"
+    );
+    assert!(
         !alm_a3_flag.exists(),
         "attempt 3 must never spawn after attempt 2 triggered tampering"
     );
@@ -3854,5 +3898,1206 @@ fn r4_rc2_phase_recovery_prepared_rollback_and_linked_run_selection() {
     assert_eq!(
         woj["runs"][0]["tampered"], true,
         "reverted sibling replay must NOT exempt tamper: {woj}"
+    );
+}
+
+#[test]
+fn r5_rc1_timeout_cap_rewind_launch_binding_and_live_eviction() {
+    let e = IsoEnv::new("r5-rc1");
+    let bs = e.brief.to_string_lossy().to_string();
+    let ledger_dir = e.work.join("codexhome").join("c3").join("work-ledger");
+    let read_ledger_row = |task: &str| -> Value {
+        for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+            let lp = ent.path();
+            if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+            if let Some(runs) = lv["runs"].as_array() {
+                if let Some(r) = runs.iter().rfind(|r| r["task"] == task) {
+                    return r.clone();
+                }
+            }
+        }
+        panic!("missing ledger row for task {task}");
+    };
+    let mutate_ledger_row = |task: &str, f: &dyn Fn(&mut Value)| {
+        for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+            let lp = ent.path();
+            if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let mut lv: Value =
+                serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+            if let Some(runs) = lv["runs"].as_array_mut() {
+                for r in runs {
+                    if r["task"] == task {
+                        f(r);
+                    }
+                }
+            }
+            std::fs::write(&lp, serde_json::to_string_pretty(&lv).unwrap()).unwrap();
+        }
+    };
+
+    // 1. Timeout cap bypass prevention (RC1, F14-1): 3 timeouts under --max-resumes 2 => 2 resumes, 3rd refused.
+    let to_dir = e.work.join("to_markers");
+    std::fs::create_dir_all(&to_dir).unwrap();
+    let to_s = to_dir.to_string_lossy().to_string();
+    let to_script = write_codex_script(
+        &e.work,
+        "codex-r5-to",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R5T_DIR%\\t0\" (\r\n  echo 1>\"%TEST_R5T_DIR%\\t0\"\r\n) else if not exist \"%TEST_R5T_DIR%\\t1\" (\r\n  echo 1>\"%TEST_R5T_DIR%\\t1\"\r\n) else if not exist \"%TEST_R5T_DIR%\\t2\" (\r\n  echo 1>\"%TEST_R5T_DIR%\\t2\"\r\n) else (\r\n  echo 1>\"%TEST_R5T_DIR%\\t3_extra\"\r\n)\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"11111111-1111-4111-8111-111111111111\"}\r\nping -n 5 127.0.0.1 >nul\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R5T_DIR/t0\" ]; then touch \"$TEST_R5T_DIR/t0\"\nelif [ ! -f \"$TEST_R5T_DIR/t1\" ]; then touch \"$TEST_R5T_DIR/t1\"\nelif [ ! -f \"$TEST_R5T_DIR/t2\" ]; then touch \"$TEST_R5T_DIR/t2\"\nelse touch \"$TEST_R5T_DIR/t3_extra\"; fi\necho '{\"type\":\"thread.started\",\"thread_id\":\"11111111-1111-4111-8111-111111111111\"}'\nsleep 5\nexit 0\n"
+        },
+    );
+    let to_exe = to_script.to_string_lossy().to_string();
+    let to_env = [
+        ("CODEX_CONSULT_EXE", to_exe.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R5T_"),
+        ("TEST_R5T_DIR", to_s.as_str()),
+    ];
+    let r0 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr5_to",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--timeout-sec",
+            "1",
+            "--max-resumes",
+            "2",
+        ],
+        &to_env,
+    );
+    assert!(!r0.status.success());
+    assert_eq!(read_ledger_row("tr5_to")["outcome"], "timeout");
+    assert_eq!(read_ledger_row("tr5_to")["resumes"], 0);
+
+    let r1 = e.run_c3(&["work", "--task", "tr5_to", "--resume"], &to_env);
+    assert!(!r1.status.success());
+    assert_eq!(read_ledger_row("tr5_to")["resumes"], 1);
+    assert_eq!(read_ledger_row("tr5_to")["attempt"], 1);
+
+    let r2 = e.run_c3(&["work", "--task", "tr5_to", "--resume"], &to_env);
+    assert!(!r2.status.success());
+    assert_eq!(read_ledger_row("tr5_to")["resumes"], 2);
+    assert_eq!(read_ledger_row("tr5_to")["attempt"], 2);
+
+    let r3 = e.run_c3(&["work", "--task", "tr5_to", "--resume"], &to_env);
+    assert!(!r3.status.success());
+    let r3_txt = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&r3.stdout),
+        String::from_utf8_lossy(&r3.stderr)
+    );
+    assert!(r3_txt.contains("spent its resume cap"), "{r3_txt}");
+    assert!(
+        !to_dir.join("t3_extra").exists(),
+        "3rd resume must be refused BEFORE spawning"
+    );
+
+    // 2. Quota rewind & launch parameter tampering (F14-1, F14-2, F15-2, Claude RC2):
+    let qr_dir = e.work.join("qr_markers");
+    std::fs::create_dir_all(&qr_dir).unwrap();
+    let qr_s = qr_dir.to_string_lossy().to_string();
+    let qr_script = write_codex_script(
+        &e.work,
+        "codex-r5-qr",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R5Q_DIR%\\a0\" (\r\n  echo 1>\"%TEST_R5Q_DIR%\\a0\"\r\n) else if not exist \"%TEST_R5Q_DIR%\\a1\" (\r\n  echo 1>\"%TEST_R5Q_DIR%\\a1\"\r\n) else (\r\n  echo 1>\"%TEST_R5Q_DIR%\\a_mut\"\r\n)\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"22222222-2222-4222-8222-222222222222\"}\r\n>&2 echo You've hit your usage limit. Resets Jan 1.\r\n@exit /b 1\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R5Q_DIR/a0\" ]; then touch \"$TEST_R5Q_DIR/a0\"\nelif [ ! -f \"$TEST_R5Q_DIR/a1\" ]; then touch \"$TEST_R5Q_DIR/a1\"\nelse touch \"$TEST_R5Q_DIR/a_mut\"; fi\necho '{\"type\":\"thread.started\",\"thread_id\":\"22222222-2222-4222-8222-222222222222\"}'\necho \"You've hit your usage limit. Resets Jan 1.\" >&2\nexit 1\n"
+        },
+    );
+    let qr_exe = qr_script.to_string_lossy().to_string();
+    let qr_env = [
+        ("CODEX_CONSULT_EXE", qr_exe.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R5Q_"),
+        ("TEST_R5Q_DIR", qr_s.as_str()),
+    ];
+    let q0 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr5_qr",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--max-resumes",
+            "1",
+        ],
+        &qr_env,
+    );
+    assert_eq!(q0.status.code(), Some(3));
+    let rec_qr = first_run_dir(&e.repo.join(".collab").join("tr5_qr").join("work"));
+    let orig_qr_bytes = std::fs::read(rec_qr.join("run.json")).unwrap();
+
+    // Mutate model, argv, session_id before resume #1 -> all must refuse before spawn!
+    for (field, val) in [
+        ("model", Value::String("evil-model".into())),
+        ("session_id", Value::String("evil-session".into())),
+        ("argv", serde_json::json!(["exec", "--bogus"])),
+    ] {
+        let mut mv: Value = serde_json::from_slice(&orig_qr_bytes).unwrap();
+        mv[field] = val;
+        std::fs::write(
+            rec_qr.join("run.json"),
+            serde_json::to_string_pretty(&mv).unwrap(),
+        )
+        .unwrap();
+        let blocked = e.run_c3(&["work", "--task", "tr5_qr", "--resume"], &qr_env);
+        assert!(
+            !blocked.status.success(),
+            "mutated {field} must refuse resume"
+        );
+        assert!(
+            !qr_dir.join("a1").exists(),
+            "mutated {field} must not spawn launcher"
+        );
+    }
+    std::fs::write(rec_qr.join("run.json"), &orig_qr_bytes).unwrap();
+
+    // Perform genuine resume #1 -> hits quota and exhausts cap 1/1.
+    let q1 = e.run_c3(&["work", "--task", "tr5_qr", "--resume"], &qr_env);
+    assert_eq!(q1.status.code(), Some(1));
+    assert_eq!(read_ledger_row("tr5_qr")["resumes"], 1);
+
+    // Rewind mutable run.json quota.resumes=0 & exhausted=false -> must still refuse via ledger!
+    let mut rw: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_qr.join("run.json")).unwrap()).unwrap();
+    rw["quota"]["resumes"] = Value::Number(0.into());
+    rw["quota"]["exhausted"] = Value::Bool(false);
+    std::fs::write(
+        rec_qr.join("run.json"),
+        serde_json::to_string_pretty(&rw).unwrap(),
+    )
+    .unwrap();
+    let rewound = e.run_c3(&["work", "--task", "tr5_qr", "--resume"], &qr_env);
+    assert!(!rewound.status.success());
+    assert!(
+        !qr_dir.join("a_mut").exists(),
+        "rewound quota must not spawn launcher"
+    );
+    assert_eq!(read_ledger_row("tr5_qr")["resumes"], 1);
+
+    // 3. Dead pre-spawn claiming reconciliation + post-refresh finalization failure (F14-13, F14-14, F14-15):
+    let ok_rec = write_codex_script(
+        &e.work,
+        "codex-r5-rec",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R5C_FLAG%\" (\r\n  echo 1>\"%TEST_R5C_FLAG%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"33333333-3333-4333-8333-333333333333\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho fixed_claim>claim.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"33333333-3333-4333-8333-333333333333\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R5C_FLAG\" ]; then\n  touch \"$TEST_R5C_FLAG\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"33333333-3333-4333-8333-333333333333\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho fixed_claim > claim.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"33333333-3333-4333-8333-333333333333\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let rc_flag = e.work.join("r5c.flag");
+    let rc_flag_s = rc_flag.to_string_lossy().to_string();
+    let rc_exe = ok_rec.to_string_lossy().to_string();
+    let rc_env = [
+        ("CODEX_CONSULT_EXE", rc_exe.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R5C_"),
+        ("TEST_R5C_FLAG", rc_flag_s.as_str()),
+    ];
+    assert_eq!(
+        e.run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_claim",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--check",
+                "exit 0"
+            ],
+            &rc_env
+        )
+        .status
+        .code(),
+        Some(3)
+    );
+    let rec_claim = first_run_dir(&e.repo.join(".collab").join("tr5_claim").join("work"));
+    // Simulate a dead pre-spawn claim in both ledger and run.json:
+    mutate_ledger_row("tr5_claim", &|r| {
+        r["outcome"] = Value::String("claiming".into());
+        r["attempt"] = Value::Number(1.into());
+        r["resumes"] = Value::Number(1.into());
+        r["pending_claim"] = serde_json::json!({
+            "prev_outcome": "quota",
+            "prev_attempt": 0,
+            "prev_resumes": 0,
+            "owner_pid": 999999,
+            "owner_start": ""
+        });
+    });
+    let mut cj: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_claim.join("run.json")).unwrap())
+            .unwrap();
+    cj["status"] = Value::String("running".into());
+    cj["pid"] = Value::Number(999999.into());
+    std::fs::write(
+        rec_claim.join("run.json"),
+        serde_json::to_string_pretty(&cj).unwrap(),
+    )
+    .unwrap();
+    // Inject post-refresh failure by placing a directory at `check.log` so `run_check_and_self_fix`
+    // fails AFTER `refresh_artifacts_for_run`, testing F14-14 + F14-15 (eligible=false & temps kept).
+    std::fs::create_dir_all(rec_claim.join("check.log")).unwrap();
+    let art = e.run_c3(&["work", "--task", "tr5_claim", "--resume", "01"], &rc_env);
+    assert!(!art.status.success());
+    let row_art = read_ledger_row("tr5_claim");
+    assert_eq!(row_art["outcome"], "artifact_error");
+    assert_eq!(row_art["apply_eligible"], false);
+    assert!(
+        rec_claim.join(".events-resume-1.jsonl").exists(),
+        "deferred attempt temp events must survive finalization error: {row_art}"
+    );
+    assert!(
+        rec_claim.join(".stderr-resume-1").exists(),
+        "deferred attempt temp stderr must survive finalization error"
+    );
+
+    // 4. Live-run terminal eviction (F14-16): live run completes -> live_terminal; remove visible work dir;
+    // second live run with same task/provider/model reuses 01-... without active generation collision.
+    let live_ok = write_codex_script(
+        &e.work,
+        "codex-r5-live",
+        if cfg!(windows) {
+            "@echo off\r\necho live_evict>live_evict.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"44444444-4444-4444-8444-444444444444\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho live_evict > live_evict.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"44444444-4444-4444-8444-444444444444\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let live_exe = live_ok.to_string_lossy().to_string();
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_live",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai"
+            ],
+            &[("CODEX_CONSULT_EXE", live_exe.as_str())]
+        )
+        .status
+        .success());
+    assert_eq!(read_ledger_row("tr5_live")["lifecycle"], "live_terminal");
+    std::fs::remove_dir_all(e.repo.join(".collab").join("tr5_live").join("work")).unwrap();
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_live",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai"
+            ],
+            &[("CODEX_CONSULT_EXE", live_exe.as_str())]
+        )
+        .status
+        .success());
+}
+
+#[test]
+fn r5_rc2_tx_crash_matrix_and_reconciliation() {
+    let e = IsoEnv::new("r5-rc2");
+    let bs = e.brief.to_string_lossy().to_string();
+    let ledger_dir = e.work.join("codexhome").join("c3").join("work-ledger");
+    let two_ok = write_codex_script(
+        &e.work,
+        "codex-r5-two",
+        if cfg!(windows) {
+            "@echo off\r\necho app_v2>app.txt\r\necho other_v2>other.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho app_v2 > app.txt\necho other_v2 > other.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let two_s = two_ok.to_string_lossy().to_string();
+    let git_hash = |rel: &str| -> String {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&e.repo)
+            .args(["hash-object", rel])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let mode_of = |p: &Path| -> u32 {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(p).unwrap().permissions().mode() & 0o7777
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = p;
+            0
+        }
+    };
+    let fp_of =
+        |bytes: &[u8], m: u32| format!("sha256:{}:mode:{m:04o}", c3_core::sha256_hex(bytes));
+    let app_b = std::fs::read(e.repo.join("app.txt")).unwrap();
+    let app_h = git_hash("app.txt");
+    let app_m = mode_of(&e.repo.join("app.txt"));
+    let app_fp = fp_of(&app_b, app_m);
+
+    // 1. Pair ("prepared", "applying") resolves cleanly across --revert, --apply, and --discard (F14-6, F15-1).
+    let setup_prepared_applying = |task: &str| {
+        assert!(e
+            .run_c3(
+                &[
+                    "work",
+                    "--task",
+                    task,
+                    "--brief",
+                    &bs,
+                    "--provider",
+                    "openai",
+                    "--isolate"
+                ],
+                &[("CODEX_CONSULT_EXE", two_s.as_str())]
+            )
+            .status
+            .success());
+        let rec_dir = first_run_dir(&e.repo.join(".collab").join(task).join("work"));
+        std::fs::create_dir_all(rec_dir.join(".apply-backup").join("pre")).unwrap();
+        std::fs::write(
+            rec_dir.join(".apply-backup").join("pre").join("0.bin"),
+            &app_b,
+        )
+        .unwrap();
+        for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+            let lp = ent.path();
+            if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let mut lv: Value =
+                serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+            if let Some(runs) = lv["runs"].as_array_mut() {
+                for r in runs {
+                    if r["task"] == task {
+                        let cid = r["collab_id"].clone();
+                        let gen = r["generation"].clone();
+                        let bh = r["base_head"].clone();
+                        let plan_entries = serde_json::json!([{
+                            "path": "app.txt",
+                            "kind": "modified",
+                            "pre_live_hash": app_h,
+                            "pre_live_fp": app_fp,
+                            "intended_post_hash": "h2",
+                            "intended_post_fp": fp_of(b"app_v2\n", app_m),
+                            "post_live_hash": "",
+                            "post_live_fp": "",
+                            "backup_rel": "pre/0.bin",
+                            "backup_sha256": c3_core::sha256_hex(&app_b),
+                            "pre_mode": if cfg!(unix) { Some(app_m) } else { None::<u32> },
+                            "post_mode": if cfg!(unix) { Some(app_m) } else { None::<u32> }
+                        }]);
+                        r["tx_plan"] = serde_json::json!({
+                            "collab_id": cid,
+                            "task": task,
+                            "run_id": r["run_id"],
+                            "generation": gen,
+                            "base_head": bh,
+                            "phase": "prepared",
+                            "entries": plan_entries.clone()
+                        });
+                        let j = serde_json::json!({
+                            "version": 2,
+                            "task": task,
+                            "run_id": r["run_id"],
+                            "generation": gen,
+                            "state": "applying",
+                            "base_head": bh,
+                            "entries": plan_entries
+                        });
+                        std::fs::write(
+                            rec_dir.join(".apply-backup").join("journal.json"),
+                            serde_json::to_string_pretty(&j).unwrap(),
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+            std::fs::write(&lp, serde_json::to_string_pretty(&lv).unwrap()).unwrap();
+        }
+        rec_dir
+    };
+
+    let rec_pa_rev = setup_prepared_applying("tr5_pa_rev");
+    assert!(e
+        .run_c3(&["work", "--task", "tr5_pa_rev", "--revert"], &[])
+        .status
+        .success());
+    assert!(!rec_pa_rev.join(".apply-backup").exists());
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_pa_rev",
+                "--discard",
+                "--discard-reason",
+                "operator"
+            ],
+            &[]
+        )
+        .status
+        .success());
+
+    let rec_pa_app = setup_prepared_applying("tr5_pa_app");
+    // Also check unplanned sentinel in pre/ refuses prepared cancel without deleting sentinel (F14-10)!
+    let extra_bkp = rec_pa_app.join(".apply-backup").join("pre").join("99.bin");
+    std::fs::write(&extra_bkp, b"sentinel").unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "tr5_pa_app", "--revert"], &[])
+        .status
+        .success());
+    assert_eq!(std::fs::read(&extra_bkp).unwrap(), b"sentinel");
+    std::fs::remove_file(&extra_bkp).unwrap();
+    // Now --apply cancels ("prepared","applying") and applies cleanly:
+    assert!(e
+        .run_c3(&["work", "--task", "tr5_pa_app", "--apply"], &[])
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tr5_pa_app", "--revert"], &[])
+        .status
+        .success());
+
+    let rec_pa_dis = setup_prepared_applying("tr5_pa_dis");
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_pa_dis",
+                "--discard",
+                "--discard-reason",
+                "operator"
+            ],
+            &[]
+        )
+        .status
+        .success());
+    assert!(!rec_pa_dis.join(".apply-backup").exists());
+
+    // 2. ("reverting", "applying") recovered cleanly via --revert (F14-7) + worktree cleanup retry after "reverted" (F14-18):
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_rev",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", two_s.as_str())]
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tr5_rev", "--apply"], &[])
+        .status
+        .success());
+    let rec_rev = first_run_dir(&e.repo.join(".collab").join("tr5_rev").join("work"));
+    let jp_rev = rec_rev.join(".apply-backup").join("journal.json");
+    let mut jv_rev: Value =
+        serde_json::from_str(&std::fs::read_to_string(&jp_rev).unwrap()).unwrap();
+    jv_rev["state"] = Value::String("applying".into());
+    std::fs::write(&jp_rev, serde_json::to_string_pretty(&jv_rev).unwrap()).unwrap();
+    for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+        let lp = ent.path();
+        if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let mut lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        if let Some(runs) = lv["runs"].as_array_mut() {
+            for r in runs {
+                if r["task"] == "tr5_rev" {
+                    r["tx_plan"]["phase"] = Value::String("reverting".into());
+                }
+            }
+        }
+        std::fs::write(&lp, serde_json::to_string_pretty(&lv).unwrap()).unwrap();
+    }
+    assert!(e
+        .run_c3(&["work", "--task", "tr5_rev", "--revert"], &[])
+        .status
+        .success());
+    assert_eq!(std::fs::read(e.repo.join("app.txt")).unwrap(), app_b);
+
+    // Simulate leftover retained worktree after "reverted" state -> retry --revert cleans it up idempotently (F14-18):
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_wt",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", two_s.as_str())]
+        )
+        .status
+        .success());
+    let rec_wt = first_run_dir(&e.repo.join(".collab").join("tr5_wt").join("work"));
+    let mut rj_wt: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_wt.join("run.json")).unwrap()).unwrap();
+    let wt_path_leftover = PathBuf::from(rj_wt["worktree_path"].as_str().unwrap());
+    assert!(wt_path_leftover.exists());
+    rj_wt["apply_state"] = Value::String("reverted".into());
+    std::fs::write(
+        rec_wt.join("run.json"),
+        serde_json::to_string_pretty(&rj_wt).unwrap(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(rec_wt.join(".apply-backup")).unwrap();
+    for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+        let lp = ent.path();
+        if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let mut lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        if let Some(runs) = lv["runs"].as_array_mut() {
+            for r in runs {
+                if r["task"] == "tr5_wt" {
+                    let cid = r["collab_id"].clone();
+                    let gen = r["generation"].clone();
+                    let bh = r["base_head"].clone();
+                    r["lifecycle"] = Value::String("reverted".into());
+                    let wt_entries = serde_json::json!([{
+                        "path": "app.txt",
+                        "kind": "modified",
+                        "pre_live_hash": app_h,
+                        "pre_live_fp": app_fp,
+                        "intended_post_hash": "h2",
+                        "intended_post_fp": fp_of(b"app_v2\n", app_m),
+                        "post_live_hash": "",
+                        "post_live_fp": "",
+                        "backup_rel": "pre/0.bin",
+                        "backup_sha256": c3_core::sha256_hex(&app_b)
+                    }]);
+                    r["tx_plan"] = serde_json::json!({
+                        "collab_id": cid,
+                        "task": "tr5_wt",
+                        "run_id": r["run_id"],
+                        "generation": gen,
+                        "base_head": bh,
+                        "phase": "reverted",
+                        "entries": wt_entries.clone()
+                    });
+                    let j = serde_json::json!({
+                        "version": 2,
+                        "task": "tr5_wt",
+                        "run_id": r["run_id"],
+                        "generation": gen,
+                        "state": "reverted",
+                        "base_head": bh,
+                        "entries": wt_entries
+                    });
+                    std::fs::write(
+                        rec_wt.join(".apply-backup").join("journal.json"),
+                        serde_json::to_string_pretty(&j).unwrap(),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        std::fs::write(&lp, serde_json::to_string_pretty(&lv).unwrap()).unwrap();
+    }
+    assert!(e
+        .run_c3(&["work", "--task", "tr5_wt", "--revert"], &[])
+        .status
+        .success());
+    assert!(
+        !wt_path_leftover.exists(),
+        "idempotent --revert must remove orphaned retained worktree"
+    );
+    assert!(!e
+        .run_c3(&["work", "--task", "tr5_wt", "--revert"], &[])
+        .status
+        .success());
+
+    // 3. Partial "preparing" backup recovery (F14-11) & clean "rolled_back" message (F15-7):
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_prep2",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", two_s.as_str())]
+        )
+        .status
+        .success());
+    let rec_p2 = first_run_dir(&e.repo.join(".collab").join("tr5_prep2").join("work"));
+    std::fs::create_dir_all(rec_p2.join(".apply-backup").join("pre")).unwrap();
+    // Write only 1 of 2 backups to simulate crash during backup publication:
+    std::fs::write(
+        rec_p2.join(".apply-backup").join("pre").join("0.bin"),
+        &app_b,
+    )
+    .unwrap();
+    for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+        let lp = ent.path();
+        if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let mut lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        if let Some(runs) = lv["runs"].as_array_mut() {
+            for r in runs {
+                if r["task"] == "tr5_prep2" {
+                    let cid = r["collab_id"].clone();
+                    let gen = r["generation"].clone();
+                    let bh = r["base_head"].clone();
+                    let other_b = std::fs::read(e.repo.join("other.txt")).unwrap();
+                    r["tx_plan"] = serde_json::json!({
+                        "collab_id": cid,
+                        "task": "tr5_prep2",
+                        "run_id": r["run_id"],
+                        "generation": gen,
+                        "base_head": bh,
+                        "phase": "preparing",
+                        "entries": [
+                            {
+                                "path": "app.txt",
+                                "kind": "modified",
+                                "pre_live_hash": app_h,
+                                "pre_live_fp": app_fp,
+                                "intended_post_hash": "h2",
+                                "intended_post_fp": fp_of(b"app_v2\n", app_m),
+                                "backup_rel": "pre/0.bin",
+                                "backup_sha256": c3_core::sha256_hex(&app_b)
+                            },
+                            {
+                                "path": "other.txt",
+                                "kind": "modified",
+                                "pre_live_hash": git_hash("other.txt"),
+                                "pre_live_fp": fp_of(&other_b, app_m),
+                                "intended_post_hash": "h3",
+                                "intended_post_fp": fp_of(b"other_v2\n", app_m),
+                                "backup_rel": "pre/1.bin",
+                                "backup_sha256": c3_core::sha256_hex(&other_b)
+                            }
+                        ]
+                    });
+                }
+            }
+        }
+        std::fs::write(&lp, serde_json::to_string_pretty(&lv).unwrap()).unwrap();
+    }
+    assert!(e
+        .run_c3(&["work", "--task", "tr5_prep2", "--apply"], &[])
+        .status
+        .success());
+
+    // Already rolled_back plan + journal -> --revert refuses clearly pointing to --discard (F15-7):
+    let jp_p2 = rec_p2.join(".apply-backup").join("journal.json");
+    let mut jv_p2: Value = serde_json::from_str(&std::fs::read_to_string(&jp_p2).unwrap()).unwrap();
+    jv_p2["state"] = Value::String("rolled_back".into());
+    std::fs::write(&jp_p2, serde_json::to_string_pretty(&jv_p2).unwrap()).unwrap();
+    for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+        let lp = ent.path();
+        if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let mut lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        if let Some(runs) = lv["runs"].as_array_mut() {
+            for r in runs {
+                if r["task"] == "tr5_prep2" {
+                    r["tx_plan"]["phase"] = Value::String("rolled_back".into());
+                }
+            }
+        }
+        std::fs::write(&lp, serde_json::to_string_pretty(&lv).unwrap()).unwrap();
+    }
+    let rb_out = e.run_c3(&["work", "--task", "tr5_prep2", "--revert"], &[]);
+    assert!(!rb_out.status.success());
+    let rb_err = String::from_utf8_lossy(&rb_out.stderr);
+    assert!(rb_err.contains("already rolled back"), "{rb_err}");
+}
+
+#[test]
+fn r5_rc3_delete_staging_barriers_and_competing_items() {
+    let e = IsoEnv::new("r5-rc3");
+    let bs = e.brief.to_string_lossy().to_string();
+    let del_script = write_codex_script(
+        &e.work,
+        "codex-r5-del",
+        if cfg!(windows) {
+            "@echo off\r\ndel /Q app.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"66666666-6666-4666-8666-666666666666\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"deleted app.txt\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nrm -f app.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"66666666-6666-4666-8666-666666666666\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"deleted app.txt\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let del_s = del_script.to_string_lossy().to_string();
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_del",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &del_s)]
+        )
+        .status
+        .success());
+    let rec_del = first_run_dir(&e.repo.join(".collab").join("tr5_del").join("work"));
+    let rj_del: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_del.join("run.json")).unwrap()).unwrap();
+    let gen8: String = rj_del["generation"]
+        .as_str()
+        .unwrap()
+        .chars()
+        .take(8)
+        .collect();
+    let stage_dir = e.repo.join(format!(".c3-del-{gen8}-0.fwd.d"));
+
+    // 1. Pre-existing stage dir with identical bytes in `item` -> --apply refuses and BOTH survive (F14-8).
+    std::fs::create_dir_all(&stage_dir).unwrap();
+    std::fs::write(stage_dir.join("item"), b"one\n").unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "tr5_del", "--apply"], &[])
+        .status
+        .success());
+    assert_eq!(std::fs::read(stage_dir.join("item")).unwrap(), b"one\n");
+    assert_eq!(std::fs::read(e.repo.join("app.txt")).unwrap(), b"one\n");
+    std::fs::remove_dir_all(&stage_dir).unwrap();
+
+    // 2. Concurrent item created before rename (`work-del-before-rename`) -> no-replace refuses and preserves both (F14-9).
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_del_b",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &del_s)]
+        )
+        .status
+        .success());
+    let rec_del_b = first_run_dir(&e.repo.join(".collab").join("tr5_del_b").join("work"));
+    let rj_del_b: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_del_b.join("run.json")).unwrap())
+            .unwrap();
+    let gen8_b: String = rj_del_b["generation"]
+        .as_str()
+        .unwrap()
+        .chars()
+        .take(8)
+        .collect();
+    let stage_b = e.repo.join(format!(".c3-del-{gen8_b}-0.fwd.d"));
+    let item_path = stage_b.join("item");
+    let race_before = format!(
+        "work-del-before-rename|write:{}|COMPETING_BEFORE",
+        item_path.display()
+    );
+    assert!(!e
+        .run_c3(
+            &["work", "--task", "tr5_del_b", "--apply"],
+            &[
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CONTAIN_RACE", race_before.as_str()),
+            ]
+        )
+        .status
+        .success());
+    assert_eq!(std::fs::read(e.repo.join("app.txt")).unwrap(), b"one\n");
+    assert_eq!(std::fs::read(&item_path).unwrap(), b"COMPETING_BEFORE");
+    let _ = std::fs::remove_dir_all(&stage_b);
+
+    // 3. Competing replacement after verify (`work-del-after-verify`) -> refuses removal and preserves competing item (F14-9).
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_del2",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &del_s)]
+        )
+        .status
+        .success());
+    let rec_del2 = first_run_dir(&e.repo.join(".collab").join("tr5_del2").join("work"));
+    let rj_del2: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_del2.join("run.json")).unwrap()).unwrap();
+    let gen8_2: String = rj_del2["generation"]
+        .as_str()
+        .unwrap()
+        .chars()
+        .take(8)
+        .collect();
+    let stage2 = e.repo.join(format!(".c3-del-{gen8_2}-0.fwd.d"));
+    let item2 = stage2.join("item");
+    let race_after = format!(
+        "work-del-after-verify|write:{}|REPLACED_AFTER",
+        item2.display()
+    );
+    assert!(!e
+        .run_c3(
+            &["work", "--task", "tr5_del2", "--apply"],
+            &[
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CONTAIN_RACE", race_after.as_str()),
+            ]
+        )
+        .status
+        .success());
+    assert_eq!(
+        std::fs::read(&item2).unwrap(),
+        b"REPLACED_AFTER",
+        "competing staged replacement must never be deleted"
+    );
+    let _ = std::fs::remove_dir_all(&stage2);
+}
+
+#[test]
+fn r5_rc4_claim_barrier_swaps_and_linked_kick() {
+    let e = IsoEnv::new("r5-rc4");
+    let bs = e.brief.to_string_lossy().to_string();
+
+    // 1. Linked .kick refusal in waiting_quota without touching external sentinel (F14-5, F15-4):
+    let q_script = write_codex_script(
+        &e.work,
+        "codex-r5-kick",
+        if cfg!(windows) {
+            "@echo off\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"77777777-7777-4777-8777-777777777777\"}\r\n>&2 echo You've hit your usage limit. Resets Jan 1.\r\n@exit /b 1\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"77777777-7777-4777-8777-777777777777\"}'\necho \"You've hit your usage limit. Resets Jan 1.\" >&2\nexit 1\n"
+        },
+    );
+    let q_exe = q_script.to_string_lossy().to_string();
+    assert_eq!(
+        e.run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_kick",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &q_exe)]
+        )
+        .status
+        .code(),
+        Some(3)
+    );
+    let rec_kick = first_run_dir(&e.repo.join(".collab").join("tr5_kick").join("work"));
+    let mut rj_kick: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_kick.join("run.json")).unwrap()).unwrap();
+    rj_kick["status"] = Value::String("waiting_quota".into());
+    std::fs::write(
+        rec_kick.join("run.json"),
+        serde_json::to_string_pretty(&rj_kick).unwrap(),
+    )
+    .unwrap();
+    let ext_kick_dir = e.work.join("ext_kick_target");
+    std::fs::create_dir_all(&ext_kick_dir).unwrap();
+    let ext_sentinel = ext_kick_dir.join("sentinel.txt");
+    std::fs::write(&ext_sentinel, b"DO_NOT_TOUCH\n").unwrap();
+    let kick_link = rec_kick.join(".kick");
+    #[cfg(windows)]
+    assert!(Command::new("cmd")
+        .args([
+            "/C",
+            "mklink",
+            "/J",
+            &kick_link.to_string_lossy(),
+            &ext_kick_dir.to_string_lossy(),
+        ])
+        .status()
+        .unwrap()
+        .success());
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&ext_sentinel, &kick_link).unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "tr5_kick", "--kick"], &[])
+        .status
+        .success());
+    assert_eq!(std::fs::read(&ext_sentinel).unwrap(), b"DO_NOT_TOUCH\n");
+
+    // 2. Claim barrier worktree/record handle retention & substitution defense (F14-3, F14-4):
+    let bar_flag = e.work.join("bar_s1.flag");
+    let a2_spawn = e.work.join("bar_a2.spawn");
+    let bar_script = write_codex_script(
+        &e.work,
+        "codex-r5-bar",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R5B_S1%\" (\r\n  echo 1>\"%TEST_R5B_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"88888888-8888-4888-8888-888888888888\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho 1>\"%TEST_R5B_A2%\"\r\n@exit /b 1\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R5B_S1\" ]; then\n  touch \"$TEST_R5B_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"88888888-8888-4888-8888-888888888888\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\ntouch \"$TEST_R5B_A2\"\nexit 1\n"
+        },
+    );
+    let bar_exe = bar_script.to_string_lossy().to_string();
+    let s1_s = bar_flag.to_string_lossy().to_string();
+    let a2_s = a2_spawn.to_string_lossy().to_string();
+    assert_eq!(
+        e.run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_bar",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[
+                ("CODEX_CONSULT_EXE", &bar_exe),
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R5B_"),
+                ("TEST_R5B_S1", &s1_s),
+                ("TEST_R5B_A2", &a2_s),
+            ]
+        )
+        .status
+        .code(),
+        Some(3)
+    );
+    let rec_bar = first_run_dir(&e.repo.join(".collab").join("tr5_bar").join("work"));
+    let rj_bar: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_bar.join("run.json")).unwrap()).unwrap();
+    let wt_bar = PathBuf::from(rj_bar["worktree_path"].as_str().unwrap());
+
+    let gate = e.work.join("bar.gate");
+    let entered = e.work.join("bar.entered");
+    let mut cmd = Command::new(c3_bin());
+    for (k, _) in std::env::vars() {
+        let ku = k.to_uppercase();
+        if ku.starts_with("CODEX_CONSULT_")
+            || ku.starts_with("FAKE_")
+            || ku.starts_with("C3_")
+            || c3_core::host::is_host_marker(&k)
+        {
+            cmd.env_remove(&k);
+        }
+    }
+    let uh = e.work.join("userhome");
+    let mut child = cmd
+        .current_dir(&e.repo)
+        .env("CODEX_HOME", e.work.join("codexhome"))
+        .env("HOME", &uh)
+        .env("USERPROFILE", &uh)
+        .env("LOCALAPPDATA", uh.join("AppData").join("Local"))
+        .env("CODEX_CONSULT_ROSTER", e.work.join("roster.json"))
+        .env("CODEX_CONSULT_HEALTH", "none")
+        .env("CODEX_CONSULT_TELEMETRY", "off")
+        .env("C3_PRIORS", "off")
+        .env("C3_INDEX_AUTO", "0")
+        .env("CODEX_CONSULT_EXE", &bar_exe)
+        .env("CODEX_CONSULT_TEST_MODE", "1")
+        .env("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R5B_")
+        .env("TEST_R5B_S1", &s1_s)
+        .env("TEST_R5B_A2", &a2_s)
+        .env("CODEX_CONSULT_TEST_WORK_CLAIM_BARRIER", &gate)
+        .env("CODEX_CONSULT_TEST_WORK_CLAIM_ENTERED", &entered)
+        .args(["work", "--task", "tr5_bar", "--resume"])
+        .spawn()
+        .unwrap();
+    let t0 = std::time::Instant::now();
+    while !entered.exists() && t0.elapsed() < std::time::Duration::from_secs(15) {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(entered.exists(), "resume must reach claim barrier");
+
+    let wt_aside = e.work.join("wt_aside");
+    let decoy_wt = e.work.join("decoy_wt");
+    std::fs::create_dir_all(&decoy_wt).unwrap();
+    let swapped = if std::fs::rename(&wt_bar, &wt_aside).is_ok() {
+        #[cfg(windows)]
+        let _ = Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                &wt_bar.to_string_lossy(),
+                &decoy_wt.to_string_lossy(),
+            ])
+            .status();
+        #[cfg(unix)]
+        let _ = std::os::unix::fs::symlink(&decoy_wt, &wt_bar);
+        true
+    } else {
+        // On Windows, ResumeEnv holds an open non-share-delete Dir handle to `wt_root`, so the OS
+        // itself prevents renaming/swapping `wt_bar` while authorized!
+        false
+    };
+    std::fs::write(&gate, b"go").unwrap();
+    let st = child.wait().unwrap();
+    if swapped {
+        assert!(!st.success(), "swapped worktree must refuse resume");
+        assert!(
+            !a2_spawn.exists(),
+            "swapped worktree must never invoke launcher"
+        );
+        let _ = std::fs::remove_dir_all(&wt_aside);
+    }
+
+    // 3. Claim-barrier run-directory substitution on a live run -> external record stays byte-identical (F14-4):
+    let l_s1 = e.work.join("recbar_s1.flag");
+    let l_a2 = e.work.join("recbar_a2.spawn");
+    let recbar_script = write_codex_script(
+        &e.work,
+        "codex-r5-recbar",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R5R_S1%\" (\r\n  echo 1>\"%TEST_R5R_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"99999999-9999-4999-8999-999999999999\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho 1>\"%TEST_R5R_A2%\"\r\n@exit /b 1\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R5R_S1\" ]; then\n  touch \"$TEST_R5R_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"99999999-9999-4999-8999-999999999999\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\ntouch \"$TEST_R5R_A2\"\nexit 1\n"
+        },
+    );
+    let recbar_exe = recbar_script.to_string_lossy().to_string();
+    let ls1_s = l_s1.to_string_lossy().to_string();
+    let la2_s = l_a2.to_string_lossy().to_string();
+    assert_eq!(
+        e.run_c3(
+            &[
+                "work",
+                "--task",
+                "tr5_recbar",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai"
+            ],
+            &[
+                ("CODEX_CONSULT_EXE", &recbar_exe),
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R5R_"),
+                ("TEST_R5R_S1", &ls1_s),
+                ("TEST_R5R_A2", &la2_s),
+            ]
+        )
+        .status
+        .code(),
+        Some(3)
+    );
+    let rec_live = first_run_dir(&e.repo.join(".collab").join("tr5_recbar").join("work"));
+    let ext_rec_copy = e.work.join("ext_rec_sentinel");
+    std::fs::create_dir_all(&ext_rec_copy).unwrap();
+    let ext_run_json = ext_rec_copy.join("run.json");
+    std::fs::copy(rec_live.join("run.json"), &ext_run_json).unwrap();
+    let ext_before = std::fs::read(&ext_run_json).unwrap();
+
+    let gate2 = e.work.join("recbar.gate");
+    let entered2 = e.work.join("recbar.entered");
+    let mut cmd2 = Command::new(c3_bin());
+    for (k, _) in std::env::vars() {
+        let ku = k.to_uppercase();
+        if ku.starts_with("CODEX_CONSULT_")
+            || ku.starts_with("FAKE_")
+            || ku.starts_with("C3_")
+            || c3_core::host::is_host_marker(&k)
+        {
+            cmd2.env_remove(&k);
+        }
+    }
+    let uh2 = e.work.join("userhome");
+    let mut child2 = cmd2
+        .current_dir(&e.repo)
+        .env("CODEX_HOME", e.work.join("codexhome"))
+        .env("HOME", &uh2)
+        .env("USERPROFILE", &uh2)
+        .env("LOCALAPPDATA", uh2.join("AppData").join("Local"))
+        .env("CODEX_CONSULT_ROSTER", e.work.join("roster.json"))
+        .env("CODEX_CONSULT_HEALTH", "none")
+        .env("CODEX_CONSULT_TELEMETRY", "off")
+        .env("C3_PRIORS", "off")
+        .env("C3_INDEX_AUTO", "0")
+        .env("CODEX_CONSULT_EXE", &recbar_exe)
+        .env("CODEX_CONSULT_TEST_MODE", "1")
+        .env("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R5R_")
+        .env("TEST_R5R_S1", &ls1_s)
+        .env("TEST_R5R_A2", &la2_s)
+        .env("CODEX_CONSULT_TEST_WORK_CLAIM_BARRIER", &gate2)
+        .env("CODEX_CONSULT_TEST_WORK_CLAIM_ENTERED", &entered2)
+        .args(["work", "--task", "tr5_recbar", "--resume"])
+        .spawn()
+        .unwrap();
+    let t1 = std::time::Instant::now();
+    while !entered2.exists() && t1.elapsed() < std::time::Duration::from_secs(15) {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(entered2.exists(), "live resume must reach claim barrier");
+
+    let rec_aside = e.work.join("rec_live_aside");
+    let rec_swapped = if std::fs::rename(&rec_live, &rec_aside).is_ok() {
+        #[cfg(windows)]
+        let _ = Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                &rec_live.to_string_lossy(),
+                &ext_rec_copy.to_string_lossy(),
+            ])
+            .status();
+        #[cfg(unix)]
+        let _ = std::os::unix::fs::symlink(&ext_rec_copy, &rec_live);
+        true
+    } else {
+        // On Windows, `pick_run` keeps an open non-share-delete Root handle on `rec_root`, so the OS blocks renaming it.
+        false
+    };
+    std::fs::write(&gate2, b"go").unwrap();
+    let st2 = child2.wait().unwrap();
+    if rec_swapped {
+        assert!(!st2.success(), "swapped run dir must refuse resume");
+        assert!(!l_a2.exists(), "swapped run dir must not invoke launcher");
+        let _ = std::fs::remove_dir_all(&rec_aside);
+    }
+    assert_eq!(
+        std::fs::read(&ext_run_json).unwrap(),
+        ext_before,
+        "external copied run.json must remain byte-identical"
     );
 }

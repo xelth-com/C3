@@ -557,6 +557,11 @@ pub fn read_for_display(work_root: &Path, dir: &Path) -> Result<Option<RunRecord
     Ok(Some(rec))
 }
 
+/// Check whether an owner process `(pid, pid_start)` is currently alive (`F14-13`).
+pub(crate) fn is_owner_alive(pid: i64, pid_start: &str) -> bool {
+    pid > 0 && crate::liveness::proc::pid_alive(pid as u32, pid_start)
+}
+
 /// How long a pending record may go without a reported pid before it counts as dead
 /// (the background reports its pid within its first second).
 const START_GRACE_SEC: i64 = 120;
@@ -1028,37 +1033,78 @@ pub fn hash_of(repo: &Path, path: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Compute Git's exact blob hash (applying `--path=<rel>` clean/smudge filters) directly from an
-/// already-captured byte slice, avoiding TOCTOU races between Git hashing and byte reads (`F12-7`).
-pub(crate) fn hash_bytes_for_path(repo: &Path, rel: &str, bytes: &[u8]) -> Result<String, String> {
+/// Run `git hash-object --stdin --path=<rel>` (optionally `-w`) without deadlocking on stdout/stderr
+/// while streaming large inputs (`F12-7`, `F15-9`).
+fn git_hash_object_stdin(
+    repo: &Path,
+    rel: &str,
+    bytes: &[u8],
+    write_obj: bool,
+) -> Result<String, String> {
     let path_arg = format!("--path={rel}");
+    let mut args = vec!["hash-object"];
+    if write_obj {
+        args.push("-w");
+    }
+    args.push("--stdin");
+    args.push(&path_arg);
     let mut child = std::process::Command::new("git")
         .arg("-C")
         .arg(repo)
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .args(["hash-object", "--stdin", &path_arg])
+        .args(&args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("could not spawn git hash-object for `{rel}` ({e})"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(bytes)
-            .map_err(|e| format!("could not stream bytes to git hash-object for `{rel}` ({e})"))?;
-    }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("git hash-object wait failed for `{rel}` ({e})"))?;
+    let stdin = child.stdin.take();
+    let (write_res, wait_res) = std::thread::scope(|s| {
+        let writer = s.spawn(move || {
+            if let Some(mut st) = stdin {
+                st.write_all(bytes)
+            } else {
+                Ok(())
+            }
+        });
+        let out = child.wait_with_output();
+        (writer.join(), out)
+    });
+    let out = wait_res.map_err(|e| format!("git hash-object wait failed for `{rel}` ({e})"))?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(format!("git hash-object failed for `{rel}`: {stderr}"));
+    }
+    match write_res {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            return Err(format!(
+                "could not stream bytes to git hash-object for `{rel}` ({e})"
+            ));
+        }
+        Err(_) => {
+            return Err(format!(
+                "git hash-object stdin writer thread panicked for `{rel}`"
+            ));
+        }
     }
     let h = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if h.is_empty() {
         return Err(format!("git hash-object returned empty hash for `{rel}`"));
     }
     Ok(h)
+}
+
+/// Compute Git's exact blob hash (applying `--path=<rel>` clean/smudge filters) directly from an
+/// already-captured byte slice, avoiding TOCTOU races between Git hashing and byte reads (`F12-7`).
+pub(crate) fn hash_bytes_for_path(repo: &Path, rel: &str, bytes: &[u8]) -> Result<String, String> {
+    git_hash_object_stdin(repo, rel, bytes, false)
+}
+
+/// Store and hash an already-captured byte slice directly into Git's object store using
+/// `git hash-object -w --stdin --path=<rel>` (`F14-17`, `F15-5`).
+pub(crate) fn store_blob_bytes(repo: &Path, rel: &str, bytes: &[u8]) -> Result<String, String> {
+    git_hash_object_stdin(repo, rel, bytes, true)
 }
 
 /// (0.2.4, F89-7) The content hash of every path dirty at the baseline (`git status --short`
@@ -2057,5 +2103,28 @@ diff --git a/src/lib.rs b/src/lib.rs
         assert_eq!(parsed[0].path, "src/new.rs");
         assert_eq!(parsed[0].orig_path.as_deref(), Some("src/old.rs"));
         assert_eq!(parsed[1].path, "src/untracked.rs");
+    }
+
+    #[test]
+    fn store_blob_bytes_matches_hash_bytes_for_large_payload() {
+        let base = std::env::temp_dir().join(format!(
+            "c3-record-blob-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&base)
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let payload = vec![b'a'; 512 * 1024];
+        let h_ro = hash_bytes_for_path(&base, "big.txt", &payload).unwrap();
+        let h_wr = store_blob_bytes(&base, "big.txt", &payload).unwrap();
+        assert_eq!(h_ro, h_wr);
+        let cat = git_raw(&base, &["cat-file", "-t", &h_wr]).unwrap();
+        assert_eq!(cat.trim(), "blob");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

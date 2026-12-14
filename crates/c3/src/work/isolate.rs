@@ -25,8 +25,8 @@ use crate::engines::worktree::{
 use crate::setup::branches::{clear_worker_keep, is_worker_worktree_name, set_worker_keep};
 
 use super::record::{
-    admission_lock_in, git_lines, hash_bytes_for_path, other_live_runs_in, read_record_for_root,
-    status_porcelain_z, store_blob, write_record_in, RunRecord,
+    admission_lock_in, git_lines, hash_bytes_for_path, is_owner_alive, other_live_runs_in,
+    read_record_for_root, status_porcelain_z, store_blob_bytes, write_record_in, RunRecord,
 };
 
 /// Closed set of allowed reasons for `c3 work --discard --discard-reason <reason>`.
@@ -507,8 +507,19 @@ pub struct TrustedTxPlan {
     pub entries: Vec<TrustedTxEntry>,
 }
 
+/// In-flight pre-spawn resume claim metadata persisted in the coordinator ledger so a crash
+/// or `run.json` write failure between claim and launch can recover cleanly (`F14-13`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct TrustedPendingClaim {
+    pub prev_outcome: String,
+    pub prev_attempt: i64,
+    pub prev_resumes: i64,
+    pub owner_pid: i64,
+    pub owner_start: String,
+}
+
 /// Coordinator-owned immutable run metadata stored in `<codex home>/c3/work-ledger/<repo>.json`
-/// outside worker `.collab/` write access (`F10-1..F10-15`).
+/// outside worker `.collab/` write access (`F10-1..F10-15`, `F14-2`).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TrustedRunRecord {
     #[serde(default)]
@@ -536,6 +547,26 @@ pub struct TrustedRunRecord {
     pub started: String,
     #[serde(default)]
     pub baseline_red: bool,
+    #[serde(default)]
+    pub engine: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub session_id: String,
+    #[serde(default)]
+    pub launch_argv: Vec<String>,
+    #[serde(default)]
+    pub task_kind: String,
+    #[serde(default)]
+    pub timeout_sec: i64,
+    #[serde(default)]
+    pub quota_window_sec: i64,
+    #[serde(default)]
+    pub effort: String,
+    #[serde(default)]
+    pub pending_claim: Option<TrustedPendingClaim>,
     #[serde(default)]
     pub outcome: String,
     #[serde(default)]
@@ -753,11 +784,15 @@ fn write_trusted_ledger(ledger_path: &Path, ledger: &WorkLedger) -> Result<(), S
 }
 
 fn is_terminal_evictable_run(r: &TrustedRunRecord) -> bool {
-    matches!(r.lifecycle.as_str(), "reverted" | "discarded")
-        && !r
-            .tx_plan
-            .as_ref()
-            .is_some_and(|p| matches!(p.phase.as_str(), "applying" | "applied" | "reverting"))
+    let terminal_lifecycle = matches!(r.lifecycle.as_str(), "reverted" | "discarded")
+        || (!r.isolated && r.lifecycle == "live_terminal");
+    terminal_lifecycle
+        && !r.tx_plan.as_ref().is_some_and(|p| {
+            matches!(
+                p.phase.as_str(),
+                "preparing" | "prepared" | "applying" | "applied" | "reverting"
+            )
+        })
 }
 
 pub fn register_trusted_run(repo_root: &Path, mut rec: TrustedRunRecord) -> Result<(), String> {
@@ -784,10 +819,10 @@ pub fn register_trusted_run(repo_root: &Path, mut rec: TrustedRunRecord) -> Resu
         !(r.collab_id == rec.collab_id
             && r.task == rec.task
             && r.run_id == rec.run_id
-            && r.generation == rec.generation)
+            && (r.generation == rec.generation || is_terminal_evictable_run(r)))
     });
     ledger.runs.push(rec);
-    // Prune only terminal (reverted/discarded) rows without active tx_plans (`F10-10`).
+    // Prune only terminal (reverted/discarded/live_terminal) rows without active tx_plans (`F10-10`, `F14-16`).
     while ledger.runs.len() > 512 {
         if let Some(pos) = ledger.runs.iter().position(is_terminal_evictable_run) {
             ledger.runs.remove(pos);
@@ -798,12 +833,25 @@ pub fn register_trusted_run(repo_root: &Path, mut rec: TrustedRunRecord) -> Resu
     write_trusted_ledger(&ledger_path, &ledger)
 }
 
-pub fn set_trusted_run_baseline_red(
+/// Bind immutable launch parameters (`engine`, `provider`, `model`, `session_id`, `launch_argv`,
+/// `task_kind`, `timeout_sec`, `quota_window_sec`, `effort`, `baseline_red`) in the coordinator
+/// ledger before the initial child spawns (`F14-2`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_trusted_run_launch_meta(
     repo_root: &Path,
     collab_root: &Path,
     task: &str,
     run_id: &str,
     generation: &str,
+    engine: &str,
+    provider: &str,
+    model: &str,
+    session_id: &str,
+    launch_argv: &[String],
+    task_kind: &str,
+    timeout_sec: i64,
+    quota_window_sec: i64,
+    effort: &str,
     baseline_red: bool,
 ) -> Result<(), String> {
     let _repo_lock = repo_mutation_lock(repo_root)?;
@@ -821,25 +869,86 @@ pub fn set_trusted_run_baseline_red(
                 && r.generation == generation
         })
         .ok_or_else(|| {
-            format!("trusted run record missing for {task}/{run_id} while setting baseline")
+            format!("trusted run record missing for {task}/{run_id} while binding launch metadata")
         })?;
+    row.engine = engine.to_string();
+    row.provider = provider.to_string();
+    row.model = model.to_string();
+    row.session_id = session_id.to_string();
+    row.launch_argv = launch_argv.to_vec();
+    row.task_kind = task_kind.to_string();
+    row.timeout_sec = timeout_sec;
+    row.quota_window_sec = quota_window_sec;
+    row.effort = effort.to_string();
     row.baseline_red = baseline_red;
     write_trusted_ledger(&ledger_path, &ledger)
 }
 
-/// Record a coordinator-authorized resume/self-fix claim in the private `work-ledger` (`F12-2`).
-#[allow(clippy::too_many_arguments)]
-pub fn record_trusted_resume_claim(
+/// Bind the emitted session/thread id write-once before verification/self-fix runs (`F14-2`).
+pub(crate) fn set_trusted_run_session_id_if_empty(
     repo_root: &Path,
     collab_root: &Path,
     task: &str,
     run_id: &str,
     generation: &str,
-    new_attempt: i64,
-    new_resumes: i64,
-    new_outcome: &str,
+    session_id: &str,
 ) -> Result<(), String> {
+    let sid = session_id.trim();
+    if sid.is_empty() {
+        return Ok(());
+    }
     let _repo_lock = repo_mutation_lock(repo_root)?;
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| {
+            !r.collab_id.is_empty()
+                && r.collab_id == cid
+                && r.task == task
+                && r.run_id == run_id
+                && r.generation == generation
+        })
+        .ok_or_else(|| {
+            format!("trusted run record missing for {task}/{run_id} while recording session_id")
+        })?;
+    if row.session_id.trim().is_empty() {
+        row.session_id = sid.to_string();
+        write_trusted_ledger(&ledger_path, &ledger)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn effective_row_resume_cap(row_max_resumes: i64, cap_override: Option<i64>) -> i64 {
+    let base = if row_max_resumes > 0 {
+        row_max_resumes
+    } else {
+        super::MAX_RESUMES_DEFAULT
+    };
+    cap_override
+        .filter(|&c| c > 0)
+        .map(|c| c.min(base))
+        .unwrap_or(base)
+}
+
+/// Record a coordinator-authorized resume/self-fix claim in `"claiming"` state while holding the
+/// already-acquired repository mutation lock (`F14-1`, `F14-12`, `F14-13`, `F15-2`, `F15-3`, `F15-6`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record_trusted_resume_claim_locked(
+    repo_root: &Path,
+    _repo_lock: &RepoMutationLock,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    mode: &str,
+    expected_resumes: i64,
+    cap_override: Option<i64>,
+    owner_pid: i64,
+    owner_start: &str,
+) -> Result<(i64, i64, i64), String> {
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
     let mut ledger = read_trusted_ledger(&ledger_path)?;
     let cid = collab_identity(repo_root, collab_root);
@@ -867,10 +976,185 @@ pub fn record_trusted_resume_claim(
             row.lifecycle
         ));
     }
+    if row.outcome == "claiming" {
+        if let Some(pc) = row.pending_claim.take() {
+            if is_owner_alive(pc.owner_pid, &pc.owner_start) {
+                row.pending_claim = Some(pc);
+                return Err(format!(
+                    "work run {run_id} already has an active pre-spawn claim"
+                ));
+            }
+            row.outcome = pc.prev_outcome;
+            row.attempt = pc.prev_attempt;
+            row.resumes = pc.prev_resumes;
+        } else {
+            return Err(format!(
+                "work run {run_id} is stuck in 'claiming' without owner metadata"
+            ));
+        }
+    }
+    if row.resumes != expected_resumes {
+        return Err(format!(
+            "work run {run_id} coordinator resume count changed ({} now, {expected_resumes} expected); refusing stale claim",
+            row.resumes
+        ));
+    }
+    let outcome_ok = match mode {
+        "foreground" => matches!(row.outcome.as_str(), "quota" | "timeout"),
+        "alarm" => matches!(row.outcome.as_str(), "quota" | "waiting_quota"),
+        "self_fix" => row.outcome == "running",
+        _ => false,
+    };
+    if !outcome_ok {
+        return Err(format!(
+            "work run {run_id} coordinator outcome '{}' is not resumable in '{mode}' mode",
+            row.outcome
+        ));
+    }
+    let eff_cap = effective_row_resume_cap(row.max_resumes, cap_override);
+    if matches!(mode, "foreground" | "alarm") && row.resumes >= eff_cap {
+        return Err(format!(
+            "work run {run_id} spent its resume cap (coordinator {}/{}); refusing claim",
+            row.resumes, eff_cap
+        ));
+    }
+    let new_resumes = if mode == "self_fix" {
+        row.resumes
+    } else {
+        row.resumes + 1
+    };
+    let new_attempt = row.attempt + 1;
+    row.pending_claim = Some(TrustedPendingClaim {
+        prev_outcome: row.outcome.clone(),
+        prev_attempt: row.attempt,
+        prev_resumes: row.resumes,
+        owner_pid,
+        owner_start: owner_start.to_string(),
+    });
     row.attempt = new_attempt;
     row.resumes = new_resumes;
-    row.outcome = new_outcome.to_string();
+    row.outcome = "claiming".to_string();
     row.apply_eligible = false;
+    write_trusted_ledger(&ledger_path, &ledger)?;
+    Ok((new_attempt, new_resumes, eff_cap))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn commit_trusted_resume_claim_locked(
+    repo_root: &Path,
+    _repo_lock: &RepoMutationLock,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    owner_pid: i64,
+    owner_start: &str,
+) -> Result<(), String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| {
+            !r.collab_id.is_empty()
+                && r.collab_id == cid
+                && r.task == task
+                && r.run_id == run_id
+                && r.generation == generation
+        })
+        .ok_or_else(|| format!("trusted run record missing for {task}/{run_id} on claim commit"))?;
+    if row.outcome != "claiming" {
+        return Err(format!(
+            "cannot commit claim for {run_id}: unexpected outcome '{}'",
+            row.outcome
+        ));
+    }
+    if let Some(pc) = row.pending_claim.as_ref() {
+        if pc.owner_pid != owner_pid || pc.owner_start != owner_start {
+            return Err(format!("cannot commit claim for {run_id}: owner mismatch"));
+        }
+    }
+    row.outcome = "running".to_string();
+    row.pending_claim = None;
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn rollback_trusted_resume_claim_locked(
+    repo_root: &Path,
+    _repo_lock: &RepoMutationLock,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    owner_pid: i64,
+    owner_start: &str,
+) -> Result<(), String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| {
+            !r.collab_id.is_empty()
+                && r.collab_id == cid
+                && r.task == task
+                && r.run_id == run_id
+                && r.generation == generation
+        })
+        .ok_or_else(|| {
+            format!("trusted run record missing for {task}/{run_id} on claim rollback")
+        })?;
+    if row.outcome == "claiming" {
+        if let Some(pc) = row.pending_claim.take() {
+            if pc.owner_pid == owner_pid && pc.owner_start == owner_start {
+                row.outcome = pc.prev_outcome;
+                row.attempt = pc.prev_attempt;
+                row.resumes = pc.prev_resumes;
+            } else {
+                row.pending_claim = Some(pc);
+                return Err(format!(
+                    "cannot rollback claim for {run_id}: owner mismatch"
+                ));
+            }
+        }
+    }
+    write_trusted_ledger(&ledger_path, &ledger)
+}
+
+/// Promote `apply_eligible = true` under the held repository lock ONLY AFTER final `run.json`
+/// persistence has succeeded (`F14-14`).
+pub(crate) fn promote_trusted_apply_eligible_locked(
+    repo_root: &Path,
+    _repo_lock: &RepoMutationLock,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+) -> Result<(), String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| {
+            !r.collab_id.is_empty()
+                && r.collab_id == cid
+                && r.task == task
+                && r.run_id == run_id
+                && r.generation == generation
+        })
+        .ok_or_else(|| {
+            format!("trusted run record missing for {task}/{run_id} while promoting eligibility")
+        })?;
+    row.apply_eligible = row.isolated
+        && row.outcome == "done"
+        && !row.tampered
+        && row.scope_violations.is_empty()
+        && row.check_passed.unwrap_or(true);
     write_trusted_ledger(&ledger_path, &ledger)
 }
 
@@ -883,6 +1167,7 @@ pub fn update_trusted_run_verification(
     generation: &str,
     outcome: &str,
     apply_eligible: bool,
+    session_id: Option<&str>,
     pre_live_modes: Option<&BTreeMap<String, u32>>,
     verified_files: Vec<String>,
     verified_fingerprints: BTreeMap<String, String>,
@@ -908,7 +1193,13 @@ pub fn update_trusted_run_verification(
             format!("trusted run record missing for {task}/{run_id} (generation mismatch or unregistered)")
         })?;
     row.outcome = outcome.to_string();
+    row.pending_claim = None;
     row.tampered = row.tampered || tampered;
+    if row.session_id.trim().is_empty() {
+        if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
+            row.session_id = sid.to_string();
+        }
+    }
     if let Some(modes) = pre_live_modes {
         if row.pre_live_modes.is_empty() {
             row.pre_live_modes = modes.clone();
@@ -926,6 +1217,16 @@ pub fn update_trusted_run_verification(
             && row.scope_violations.is_empty();
     } else {
         row.apply_eligible = false;
+    }
+    if !row.isolated {
+        let base_cap = effective_row_resume_cap(row.max_resumes, None);
+        let terminal_outcome =
+            matches!(outcome, "done" | "died" | "check_failed" | "artifact_error")
+                || row.tampered
+                || (matches!(outcome, "quota" | "timeout") && row.resumes >= base_cap);
+        if terminal_outcome {
+            row.lifecycle = "live_terminal".to_string();
+        }
     }
     write_trusted_ledger(&ledger_path, &ledger)
 }
@@ -1545,112 +1846,232 @@ fn publish_live_exchange(
     Ok(())
 }
 
+const STAGE_OWNER_FILE: &str = ".c3-owner";
+
+#[derive(Debug, Clone)]
+enum DeleteStageError {
+    /// Failed BEFORE `leaf` was moved out of `dir`; `leaf` is still in place (never invoke stage recovery!).
+    NotAcquired(String),
+    /// Failed AFTER acquiring `stage_dir` and attempting to stage `leaf`.
+    AfterAcquire(String),
+}
+
+impl DeleteStageError {
+    fn into_msg(self) -> String {
+        match self {
+            Self::NotAcquired(m) | Self::AfterAcquire(m) => m,
+        }
+    }
+}
+
+fn stage_owner_content(task: &str, run_id: &str, generation: &str, rel: &str) -> String {
+    format!("{task}\n{run_id}\n{generation}\n{rel}\n")
+}
+
 /// Remove regular file `rel` atomically through an exclusively created private staging directory
-/// (`stage_dir_name` via `dir.create_dir`), verifying exact bytes+mode on the moved file handle
-/// before removal (`F12-12`). Never overwrites a pre-existing staging entry, never publishes
-/// marker content into `rel`, and restores the original inode atomically on mismatch.
+/// (`stage_dir_name` via `dir.create_dir`), an exclusive `.c3-owner` marker, atomic no-replace
+/// rename into `item`, and open-handle identity+bytes+mode verification before removal (`F12-12`,
+/// `F14-8`, `F14-9`). Never overwrites a pre-existing staging entry, never deletes unacquired
+/// pre-existing dirs, and preserves any competing file substituted during the window.
 fn delete_live_staged(
     root: &Root,
     rel: &str,
     stage_dir_name: &str,
+    owner: (&str, &str, &str),
     expected_live_bytes: &[u8],
     expected_live_mode: Option<u32>,
-) -> Result<(), String> {
+) -> Result<(), DeleteStageError> {
+    use std::io::Write;
     if stage_dir_name.is_empty()
         || stage_dir_name.contains('/')
         || stage_dir_name.contains('\\')
         || stage_dir_name == "."
         || stage_dir_name == ".."
     {
-        return Err(format!("invalid delete staging name '{stage_dir_name}'"));
+        return Err(DeleteStageError::NotAcquired(format!(
+            "invalid delete staging name '{stage_dir_name}'"
+        )));
     }
     let (dir, leaf) = match root.open_parent(Path::new(rel), false) {
         Ok(pair) => pair,
         Err(e) if matches!(e.why, crate::contain::Step::Missing) => {
-            return Err(format!("concurrent deletion on `{rel}` (parent missing)"));
+            return Err(DeleteStageError::NotAcquired(format!(
+                "concurrent deletion on `{rel}` (parent missing)"
+            )));
         }
-        Err(e) => return Err(format!("cannot open parent of `{rel}`: {}", e.why)),
+        Err(e) => {
+            return Err(DeleteStageError::NotAcquired(format!(
+                "cannot open parent of `{rel}`: {}",
+                e.why
+            )));
+        }
     };
     match contain::entry(&dir, &leaf) {
         Ok(Some(Kind::File)) => {}
         Ok(Some(Kind::Link { .. })) => {
-            return Err(format!(
+            return Err(DeleteStageError::NotAcquired(format!(
                 "`{rel}` is a link or reparse point; refusing to delete"
-            ));
+            )));
         }
-        Ok(None) => return Err(format!("concurrent deletion on `{rel}`")),
-        Ok(Some(_)) => return Err(format!("`{rel}` is not a regular file")),
-        Err(e) => return Err(format!("`{rel}` cannot be inspected ({e})")),
+        Ok(None) => {
+            return Err(DeleteStageError::NotAcquired(format!(
+                "concurrent deletion on `{rel}`"
+            )));
+        }
+        Ok(Some(_)) => {
+            return Err(DeleteStageError::NotAcquired(format!(
+                "`{rel}` is not a regular file"
+            )));
+        }
+        Err(e) => {
+            return Err(DeleteStageError::NotAcquired(format!(
+                "`{rel}` cannot be inspected ({e})"
+            )));
+        }
     }
     let stage_os = OsStr::new(stage_dir_name);
     // Atomic no-overwrite directory reservation (`mkdir`/`CreateDirectory` with `AlreadyExists` error).
     if let Err(e) = dir.create_dir(stage_os) {
-        return Err(format!(
+        return Err(DeleteStageError::NotAcquired(format!(
             "cannot reserve delete staging dir `{stage_dir_name}` beside `{rel}` ({e})"
-        ));
+        )));
     }
     let stage_dir = match contain::open_child(&dir, stage_os, false) {
         Ok(d) => d,
         Err(e) => {
             let _ = dir.remove_dir(stage_os);
-            return Err(format!(
+            return Err(DeleteStageError::NotAcquired(format!(
                 "cannot open delete staging dir `{stage_dir_name}` ({e})"
-            ));
+            )));
         }
     };
-    let staged_leaf = OsStr::new("item");
-    if let Err(e) = dir.rename(&leaf, &stage_dir, staged_leaf) {
-        drop(stage_dir);
-        let _ = dir.remove_dir(stage_os);
-        return Err(format!(
-            "concurrent change prevented staging deletion of `{rel}` ({e})"
+    #[cfg(unix)]
+    {
+        let _ = stage_dir.set_permissions(cap_std::fs::Permissions::from_std(
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
         ));
     }
-
-    let (staged_bytes, staged_mode) = match contain::read_file_and_mode_in(&stage_dir, staged_leaf)
+    let owner_os = OsStr::new(STAGE_OWNER_FILE);
+    let owner_txt = stage_owner_content(owner.0, owner.1, owner.2, rel);
     {
-        Ok(v) => v,
-        Err(e) => {
-            return Err(format!(
-                "staged deletion `{stage_dir_name}` for `{rel}` could not be read back ({e})"
-            ));
+        use cap_fs_ext::OpenOptionsFollowExt;
+        let mut oo = cap_std::fs::OpenOptions::new();
+        oo.write(true)
+            .create_new(true)
+            .follow(cap_fs_ext::FollowSymlinks::No);
+        let mut of = match stage_dir.open_with(owner_os, &oo) {
+            Ok(f) => f,
+            Err(e) => {
+                drop(stage_dir);
+                let _ = dir.remove_dir(stage_os);
+                return Err(DeleteStageError::NotAcquired(format!(
+                    "cannot create owner marker in `{stage_dir_name}` ({e})"
+                )));
+            }
+        };
+        if let Err(e) = of.write_all(owner_txt.as_bytes()) {
+            drop(of);
+            let _ = contain::remove_file_in(&stage_dir, owner_os);
+            drop(stage_dir);
+            let _ = dir.remove_dir(stage_os);
+            return Err(DeleteStageError::NotAcquired(format!(
+                "cannot write owner marker in `{stage_dir_name}` ({e})"
+            )));
         }
-    };
+    }
+    contain::race_point("work-del-before-rename");
+
+    let staged_leaf = OsStr::new("item");
+    if let Err(e) = contain::rename_noreplace_in(&dir, &leaf, &stage_dir, staged_leaf) {
+        let _ = contain::remove_file_in(&stage_dir, owner_os);
+        drop(stage_dir);
+        let _ = dir.remove_dir(stage_os);
+        return Err(DeleteStageError::NotAcquired(format!(
+            "concurrent change prevented no-replace staging of `{rel}` ({e})"
+        )));
+    }
+
+    let (staged_bytes, staged_mode, staged_id) =
+        match contain::open_read_and_id_in(&stage_dir, staged_leaf) {
+            Ok(v) => v,
+            Err(e) => {
+                return Err(DeleteStageError::AfterAcquire(format!(
+                    "staged deletion `{stage_dir_name}` for `{rel}` could not be read back ({e})"
+                )));
+            }
+        };
     let mode_matches = expected_live_mode
         .is_none_or(|em| staged_mode.is_none_or(|am| (am & 0o7777) == (em & 0o7777)));
     if staged_bytes != expected_live_bytes || !mode_matches {
         match stage_dir.hard_link(staged_leaf, &dir, &leaf) {
             Ok(()) => {
-                let _ = contain::remove_file_in(&stage_dir, staged_leaf);
-                drop(stage_dir);
-                let _ = dir.remove_dir(stage_os);
-                return Err(format!(
+                let removed = contain::remove_file_if_verified_in(
+                    &stage_dir,
+                    staged_leaf,
+                    staged_id,
+                    &staged_bytes,
+                    staged_mode,
+                )
+                .unwrap_or(false);
+                if removed {
+                    let _ = contain::remove_file_in(&stage_dir, owner_os);
+                    drop(stage_dir);
+                    let _ = dir.remove_dir(stage_os);
+                }
+                return Err(DeleteStageError::AfterAcquire(format!(
                     "concurrent external edit on `{rel}` blocked deletion; competing version restored"
-                ));
+                )));
             }
             Err(_) => {
-                return Err(format!(
+                return Err(DeleteStageError::AfterAcquire(format!(
                     "concurrent external edit on `{rel}` blocked deletion (competing version kept in `{stage_dir_name}/item`)"
-                ));
+                )));
             }
         }
     }
-    contain::remove_file_in(&stage_dir, staged_leaf).map_err(|e| {
-        format!("`{rel}` staged copy `{stage_dir_name}/item` could not be deleted ({e})")
+    contain::race_point("work-del-after-verify");
+
+    match contain::remove_file_if_verified_in(
+        &stage_dir,
+        staged_leaf,
+        staged_id,
+        expected_live_bytes,
+        expected_live_mode,
+    ) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(DeleteStageError::AfterAcquire(format!(
+                "concurrent replacement of `{stage_dir_name}/item` for `{rel}`; competing item preserved"
+            )));
+        }
+        Err(e) => {
+            return Err(DeleteStageError::AfterAcquire(format!(
+                "`{rel}` staged copy `{stage_dir_name}/item` could not be deleted ({e})"
+            )));
+        }
+    }
+    contain::remove_file_in(&stage_dir, owner_os).map_err(|e| {
+        DeleteStageError::AfterAcquire(format!(
+            "cannot remove owner marker in `{stage_dir_name}` ({e})"
+        ))
     })?;
     drop(stage_dir);
-    dir.remove_dir(stage_os)
-        .map_err(|e| format!("delete staging dir `{stage_dir_name}` could not be removed ({e})"))
+    dir.remove_dir(stage_os).map_err(|e| {
+        DeleteStageError::AfterAcquire(format!(
+            "delete staging dir `{stage_dir_name}` could not be removed ({e})"
+        ))
+    })
 }
 
-/// Reconcile a staged deletion directory after an interruption (`F10-7`, `F12-13`).
-/// When `restore_to_leaf` is `true`, restores the staged inode back to `leaf` (if `leaf` is absent)
-/// before cleaning up `stage_dir_name`; when `false` (rollback or forward revert-delete), finishes
-/// deleting the staged inode when `leaf` is absent.
+/// Reconcile a transaction-owned staged deletion directory after an interruption (`F10-7`, `F12-13`, `F14-8`, `F14-9`).
+/// Refuses unless `.c3-owner` proves transaction ownership, verifies inode+bytes+mode before
+/// removing, and when `leaf` is still present under `restore_to_leaf = true`, requires `leaf` and
+/// `item` to share the exact same `(dev, ino)` (`FileId`) from an interrupted hard-link restore.
 fn recover_staged_delete_if_matching(
     root: &Root,
     rel: &str,
     stage_dir_name: Option<&str>,
+    owner: (&str, &str, &str),
     expected_fp: &str,
     restore_to_leaf: bool,
 ) -> Result<bool, String> {
@@ -1668,10 +2089,28 @@ fn recover_staged_delete_if_matching(
         Err(crate::contain::Step::Missing) => return Ok(false),
         Err(e) => return Err(format!("cannot inspect delete stage `{st}` ({e})")),
     };
+    let owner_os = OsStr::new(STAGE_OWNER_FILE);
+    let expected_owner = stage_owner_content(owner.0, owner.1, owner.2, rel);
+    match contain::read_file_in(&stage_dir, owner_os) {
+        Ok(b) if String::from_utf8_lossy(&b) == expected_owner => {}
+        Ok(_) | Err(crate::contain::Step::Missing) => {
+            return Err(format!(
+                "delete stage `{st}` for `{rel}` lacks matching transaction owner marker; refusing cleanup"
+            ));
+        }
+        Err(e) => {
+            return Err(format!(
+                "cannot inspect owner marker in delete stage `{st}` ({e})"
+            ));
+        }
+    }
+
     let staged_leaf = OsStr::new("item");
     match contain::entry(&stage_dir, staged_leaf) {
         Ok(Some(Kind::File)) => {}
         Ok(None) => {
+            contain::remove_file_in(&stage_dir, owner_os)
+                .map_err(|e| format!("cannot remove owner marker in `{st}` ({e})"))?;
             drop(stage_dir);
             let _ = dir.remove_dir(stage_os);
             return Ok(false);
@@ -1683,7 +2122,7 @@ fn recover_staged_delete_if_matching(
         }
         Err(e) => return Err(format!("cannot inspect `{st}/item` ({e})")),
     }
-    let (bytes, mode) = contain::read_file_and_mode_in(&stage_dir, staged_leaf)
+    let (bytes, mode, staged_id) = contain::open_read_and_id_in(&stage_dir, staged_leaf)
         .map_err(|e| format!("cannot read staged delete `{st}/item` ({e})"))?;
     if format_raw_fingerprint(&bytes, mode) != expected_fp {
         return Err(format!(
@@ -1697,30 +2136,73 @@ fn recover_staged_delete_if_matching(
             stage_dir.hard_link(staged_leaf, &dir, &leaf).map_err(|e| {
                 format!("could not restore `{rel}` from staged delete `{st}` ({e})")
             })?;
-            let _ = contain::remove_file_in(&stage_dir, staged_leaf);
+            let removed = contain::remove_file_if_verified_in(
+                &stage_dir,
+                staged_leaf,
+                staged_id,
+                &bytes,
+                mode,
+            )
+            .map_err(|e| format!("cannot unlink `{st}/item` after restore ({e})"))?;
+            if !removed {
+                return Err(format!(
+                    "staged item `{st}/item` changed concurrently during restore of `{rel}`"
+                ));
+            }
+            contain::remove_file_in(&stage_dir, owner_os)
+                .map_err(|e| format!("cannot remove owner marker in `{st}` ({e})"))?;
             drop(stage_dir);
-            let _ = dir.remove_dir(stage_os);
+            dir.remove_dir(stage_os)
+                .map_err(|e| format!("cannot remove stage dir `{st}` ({e})"))?;
             Ok(true)
         }
         (true, Some(Kind::File)) => {
-            let (lb, lm) = contain::read_file_and_mode_in(&dir, &leaf)
+            let (_lb, _lm, leaf_id) = contain::open_read_and_id_in(&dir, &leaf)
                 .map_err(|e| format!("cannot verify `{rel}` beside stage `{st}` ({e})"))?;
-            if format_raw_fingerprint(&lb, lm) == expected_fp {
-                let _ = contain::remove_file_in(&stage_dir, staged_leaf);
-                drop(stage_dir);
-                let _ = dir.remove_dir(stage_os);
-                Ok(true)
-            } else {
-                Err(format!(
-                    "`{rel}` diverged while delete stage `{st}/item` still exists; resolve manually"
-                ))
+            if leaf_id != staged_id {
+                return Err(format!(
+                    "`{rel}` is a distinct file from delete stage `{st}/item`; resolve manually"
+                ));
             }
+            let removed = contain::remove_file_if_verified_in(
+                &stage_dir,
+                staged_leaf,
+                staged_id,
+                &bytes,
+                mode,
+            )
+            .map_err(|e| format!("cannot unlink `{st}/item` after restore ({e})"))?;
+            if !removed {
+                return Err(format!(
+                    "staged item `{st}/item` changed concurrently during restore of `{rel}`"
+                ));
+            }
+            contain::remove_file_in(&stage_dir, owner_os)
+                .map_err(|e| format!("cannot remove owner marker in `{st}` ({e})"))?;
+            drop(stage_dir);
+            dir.remove_dir(stage_os)
+                .map_err(|e| format!("cannot remove stage dir `{st}` ({e})"))?;
+            Ok(true)
         }
         (false, None) => {
-            contain::remove_file_in(&stage_dir, staged_leaf)
-                .map_err(|e| format!("could not remove staged delete `{st}/item` ({e})"))?;
+            let removed = contain::remove_file_if_verified_in(
+                &stage_dir,
+                staged_leaf,
+                staged_id,
+                &bytes,
+                mode,
+            )
+            .map_err(|e| format!("could not remove staged delete `{st}/item` ({e})"))?;
+            if !removed {
+                return Err(format!(
+                    "staged item `{st}/item` changed concurrently; competing item preserved"
+                ));
+            }
+            contain::remove_file_in(&stage_dir, owner_os)
+                .map_err(|e| format!("cannot remove owner marker in `{st}` ({e})"))?;
             drop(stage_dir);
-            let _ = dir.remove_dir(stage_os);
+            dir.remove_dir(stage_os)
+                .map_err(|e| format!("cannot remove stage dir `{st}` ({e})"))?;
             Ok(true)
         }
         (false, Some(_)) => Err(format!(
@@ -1732,31 +2214,202 @@ fn recover_staged_delete_if_matching(
     }
 }
 
-/// Remove `.apply-backup` cleanly through `rec_root` handles when cancelling a `"prepared"`
-/// transaction before any live file mutation occurred (`F12-9`).
-fn remove_backup_storage_under_root(rec_root: &Root) -> Result<(), String> {
+/// Verify every entry inside `.apply-backup` (and `.apply-backup/pre/`) against `plan` digests and
+/// remove ONLY authenticated backups + optional journal, propagating every error (`F14-10`).
+fn remove_authenticated_backup_storage_under_root(
+    rec_root: &Root,
+    plan: &TrustedTxPlan,
+    allow_journal: bool,
+    require_complete: bool,
+) -> Result<(), String> {
     let bkp_os = OsStr::new(BACKUP_DIR_NAME);
     let bkp_dir = match contain::open_child(rec_root.dir(), bkp_os, false) {
         Ok(d) => d,
         Err(crate::contain::Step::Missing) => return Ok(()),
         Err(e) => return Err(format!("cannot open `.apply-backup` for cleanup ({e})")),
     };
-    let pre_os = OsStr::new(PRE_BACKUP_SUBDIR);
-    if let Ok(pre_dir) = contain::open_child(&bkp_dir, pre_os, false) {
-        if let Ok(entries) = contain::list(&pre_dir) {
-            for name in entries {
-                let _ = contain::remove_file_in(&pre_dir, &name);
+    let top_entries = contain::list(&bkp_dir)
+        .map_err(|e| format!("cannot list `.apply-backup` for cleanup ({e})"))?;
+    let mut has_pre = false;
+    let mut has_journal = false;
+    for name in &top_entries {
+        let s = name.to_string_lossy();
+        if s == PRE_BACKUP_SUBDIR {
+            match contain::entry(&bkp_dir, name) {
+                Ok(Some(Kind::Dir)) => has_pre = true,
+                other => {
+                    return Err(format!(
+                        "unexpected non-directory `.apply-backup/{s}` ({other:?}); refusing cleanup"
+                    ));
+                }
             }
+        } else if s == JOURNAL_FILE_NAME && allow_journal {
+            match contain::entry(&bkp_dir, name) {
+                Ok(Some(Kind::File)) => has_journal = true,
+                other => {
+                    return Err(format!(
+                        "unexpected non-file `.apply-backup/{s}` ({other:?}); refusing cleanup"
+                    ));
+                }
+            }
+        } else {
+            return Err(format!(
+                "unrecognized entry `{s}` inside `.apply-backup`; refusing unauthenticated cleanup"
+            ));
+        }
+    }
+
+    let mut expected: BTreeMap<String, String> = BTreeMap::new();
+    for entry in &plan.entries {
+        if let Some(rel) = entry.backup_rel.as_deref() {
+            let prefix = format!("{PRE_BACKUP_SUBDIR}/");
+            let file_name = rel
+                .strip_prefix(&prefix)
+                .ok_or_else(|| format!("unexpected backup_rel `{rel}` in plan"))?;
+            expected.insert(file_name.to_string(), entry.backup_sha256.clone());
+        }
+    }
+
+    let mut verified_pre_files: Vec<std::ffi::OsString> = Vec::new();
+    if has_pre {
+        let pre_dir = contain::open_child(&bkp_dir, OsStr::new(PRE_BACKUP_SUBDIR), false)
+            .map_err(|e| format!("cannot open `.apply-backup/pre` ({e})"))?;
+        let pre_entries = contain::list(&pre_dir)
+            .map_err(|e| format!("cannot list `.apply-backup/pre` ({e})"))?;
+        for name in &pre_entries {
+            let key = name.to_string_lossy().to_string();
+            let Some(exp_sha) = expected.get(&key) else {
+                return Err(format!(
+                    "unrecognized file `{key}` in `.apply-backup/pre`; refusing cleanup"
+                ));
+            };
+            match contain::entry(&pre_dir, name) {
+                Ok(Some(Kind::File)) => {}
+                other => {
+                    return Err(format!(
+                        "backup entry `.apply-backup/pre/{key}` is not a regular file ({other:?})"
+                    ));
+                }
+            }
+            let bytes = contain::read_file_in(&pre_dir, name)
+                .map_err(|e| format!("cannot read backup `{key}` ({e})"))?;
+            if exp_sha.is_empty() || c3_core::sha256_hex(&bytes) != *exp_sha {
+                return Err(format!(
+                    "backup checksum mismatch on `.apply-backup/pre/{key}`; refusing cleanup"
+                ));
+            }
+            verified_pre_files.push(name.clone());
+        }
+        if require_complete && verified_pre_files.len() != expected.len() {
+            return Err(format!(
+                "incomplete `.apply-backup/pre` set ({}/{}); refusing prepared cleanup",
+                verified_pre_files.len(),
+                expected.len()
+            ));
+        }
+        for name in &verified_pre_files {
+            contain::remove_file_in(&pre_dir, name).map_err(|e| {
+                format!("could not remove backup `{}` ({e})", name.to_string_lossy())
+            })?;
         }
         drop(pre_dir);
-        let _ = bkp_dir.remove_dir(pre_os);
+        bkp_dir
+            .remove_dir(OsStr::new(PRE_BACKUP_SUBDIR))
+            .map_err(|e| format!("could not remove `.apply-backup/pre` ({e})"))?;
+    } else if require_complete && !expected.is_empty() {
+        return Err(
+            "expected `.apply-backup/pre` backups are missing for prepared plan; refusing cleanup"
+                .into(),
+        );
     }
-    let _ = contain::remove_file_in(&bkp_dir, OsStr::new(JOURNAL_FILE_NAME));
+
+    if has_journal {
+        contain::remove_file_in(&bkp_dir, OsStr::new(JOURNAL_FILE_NAME))
+            .map_err(|e| format!("could not remove `.apply-backup/{JOURNAL_FILE_NAME}` ({e})"))?;
+    }
     drop(bkp_dir);
     rec_root
         .dir()
         .remove_dir(bkp_os)
         .map_err(|e| format!("could not remove `.apply-backup` ({e})"))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cleanup_unstarted_backup_and_plan(
+    repo_root: &Path,
+    collab_root: &Path,
+    rec_root: &Root,
+    plan: &TrustedTxPlan,
+    allow_journal: bool,
+    cause: String,
+) -> String {
+    if let Err(ce) =
+        remove_authenticated_backup_storage_under_root(rec_root, plan, allow_journal, false)
+    {
+        return format!("{cause}; backup cleanup failed ({ce}); retry --revert or --apply");
+    }
+    if let Err(pe) = clear_trusted_tx_plan(
+        repo_root,
+        collab_root,
+        &plan.task,
+        &plan.run_id,
+        &plan.generation,
+    ) {
+        return format!("{cause}; failed to clear coordinator tx plan ({pe})");
+    }
+    cause
+}
+
+/// Safely cancel an unstarted `"preparing"` or `"prepared"` transaction (with `None` or `"applying"`
+/// journal) after verifying untouched `pre_live` state and authenticated backups (`F14-6`, `F14-10`, `F14-11`, `F15-1`).
+fn cancel_unstarted_tx(
+    repo_root: &Path,
+    collab_root: &Path,
+    live_root: &Root,
+    rec_root: &Root,
+    plan: &TrustedTxPlan,
+    journal_opt: Option<&ApplyJournal>,
+) -> Result<(), String> {
+    if let Some(j) = journal_opt {
+        validate_journal_against_plan(
+            j,
+            Some(plan),
+            &plan.task,
+            &plan.run_id,
+            &plan.generation,
+            &plan.base_head,
+        )?;
+    }
+    for entry in &plan.entries {
+        let (actual_h, actual_fp) = match read_bytes_and_mode_under_root(live_root, &entry.path)? {
+            None => ("<absent>".to_string(), "<absent>".to_string()),
+            Some((b, m)) => (
+                hash_bytes_for_path(repo_root, &entry.path, &b)?,
+                format_raw_fingerprint(&b, m),
+            ),
+        };
+        if actual_h != entry.pre_live_hash || actual_fp != entry.pre_live_fp {
+            return Err(format!(
+                "unstarted coordinator tx plan for {} ({}) found drifted live `{}` (expected {}, found {actual_fp})",
+                plan.run_id, plan.phase, entry.path, entry.pre_live_fp
+            ));
+        }
+    }
+    let require_complete = plan.phase == "prepared";
+    let allow_journal = plan.phase == "prepared";
+    remove_authenticated_backup_storage_under_root(
+        rec_root,
+        plan,
+        allow_journal,
+        require_complete,
+    )?;
+    clear_trusted_tx_plan(
+        repo_root,
+        collab_root,
+        &plan.task,
+        &plan.run_id,
+        &plan.generation,
+    )
 }
 
 /// Publish raw `bytes` (and optional Unix mode) to `rel` inside `root` atomically without following links.
@@ -1924,12 +2577,7 @@ pub fn create_worker_worktree(
                         "dirty path `{rel}` has forbidden special permission bits; refusing isolated overlay"
                     ));
                 }
-                let h = store_blob(repo_root, &rel)
-                    .or_else(|| hash_bytes_for_path(repo_root, &rel, &bytes).ok())
-                    .unwrap_or_default();
-                if h.is_empty() {
-                    return Err(format!("cannot compute git hash-object for `{rel}`"));
-                }
+                let h = store_blob_bytes(repo_root, &rel, &bytes)?;
                 let fp = format_raw_fingerprint(&bytes, mode);
                 publish_under_root_with_mode(wt_root, &rel, &bytes, mode)?;
                 overlay_hashes.insert(rel.clone(), h);
@@ -1970,7 +2618,7 @@ pub fn create_worker_worktree(
             check_cmd: check_cmd.to_string(),
             max_self_fix,
             max_resumes,
-            attempt: 1,
+            attempt: 0,
             resumes: 0,
             started: started.to_string(),
             baseline_red,
@@ -1979,13 +2627,7 @@ pub fn create_worker_worktree(
             lifecycle: "active".to_string(),
             overlay_hashes: overlay_hashes.clone(),
             overlay_fingerprints: overlay_fingerprints.clone(),
-            pre_live_modes: BTreeMap::new(),
-            verified_files: Vec::new(),
-            verified_fingerprints: BTreeMap::new(),
-            check_passed: None,
-            tampered: false,
-            scope_violations: Vec::new(),
-            tx_plan: None,
+            ..Default::default()
         },
     )?;
 
@@ -2419,6 +3061,7 @@ fn validate_journal_against_plan(
             | ("applying", "applying")
             | ("applied", "applying")
             | ("applied", "applied")
+            | ("reverting", "applying")
             | ("reverting", "applied")
             | ("reverting", "reverting")
             | ("reverted", "reverting")
@@ -2507,8 +3150,8 @@ fn ensure_clean_backup_storage_for_apply(rec_root: &Root) -> Result<(), String> 
     Ok(())
 }
 
-/// Return `true` when `rec_root` holds an interrupted, prepared, or unreconciled transaction
-/// (`F10-14`, `F12-8`, `F12-9`, `F12-10`).
+/// Return `true` when `rec_root` holds an interrupted, preparing/prepared, or unreconciled
+/// transaction (`F10-14`, `F12-8`, `F12-9`, `F12-10`, `F14-6`, `F14-11`, `F14-18`).
 pub(crate) fn has_recoverable_apply_journal(
     repo_root: &Path,
     collab_root: &Path,
@@ -2519,22 +3162,27 @@ pub(crate) fn has_recoverable_apply_journal(
     let Some(run_id) = rec_root.path().file_name().and_then(|s| s.to_str()) else {
         return false;
     };
-    let trusted_plan = find_trusted_run(repo_root, collab_root, task, run_id)
+    let trusted_opt = find_trusted_run(repo_root, collab_root, task, run_id)
         .ok()
-        .flatten()
-        .and_then(|t| t.tx_plan);
+        .flatten();
+    let trusted_plan = trusted_opt.as_ref().and_then(|t| t.tx_plan.as_ref());
     let journal = read_journal_under_root(rec_root).ok().flatten();
     if let Some(plan) = trusted_plan {
         match plan.phase.as_str() {
-            "prepared" | "applying" | "reverting" => return true,
+            "preparing" | "prepared" | "applying" | "reverting" => return true,
             "applied" => {
                 return journal
                     .as_ref()
                     .is_some_and(|j| j.version == JOURNAL_VERSION)
             }
             "reverted" => {
+                let wt_exists = trusted_opt.as_ref().is_some_and(|t| {
+                    !t.worktree_path.is_empty()
+                        && Path::new(&t.worktree_path).symlink_metadata().is_ok()
+                });
                 return rec_apply_state != "reverted"
-                    || journal.as_ref().is_some_and(|j| j.state != "reverted");
+                    || journal.as_ref().is_some_and(|j| j.state != "reverted")
+                    || wt_exists;
             }
             "rolled_back" => {
                 return journal.as_ref().is_some_and(|j| j.state != "rolled_back");
@@ -2709,36 +3357,26 @@ pub fn apply_run(
         ));
     }
 
-    let existing_journal = read_journal_under_root(&rec_root)?;
+    let mut existing_journal = read_journal_under_root(&rec_root)?;
     if let Some(plan) = trusted.tx_plan.as_ref() {
-        if plan.phase == "prepared" && existing_journal.is_none() {
+        let can_cancel_unstarted = (plan.phase == "preparing" && existing_journal.is_none())
+            || (plan.phase == "prepared"
+                && existing_journal
+                    .as_ref()
+                    .is_none_or(|j| j.state == "applying"));
+        if can_cancel_unstarted {
             let live_root =
                 Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
-            for entry in &plan.entries {
-                let (actual_h, actual_fp) =
-                    match read_bytes_and_mode_under_root(&live_root, &entry.path)? {
-                        None => ("<absent>".to_string(), "<absent>".to_string()),
-                        Some((b, m)) => (
-                            hash_bytes_for_path(repo_root, &entry.path, &b)?,
-                            format_raw_fingerprint(&b, m),
-                        ),
-                    };
-                if actual_h != entry.pre_live_hash || actual_fp != entry.pre_live_fp {
-                    return Err(format!(
-                        "prepared tx plan found for {} but `{}` drifted; inspect and --revert --id {} if needed",
-                        rec.id, entry.path, rec.id
-                    ));
-                }
-            }
-            remove_backup_storage_under_root(&rec_root)?;
-            clear_trusted_tx_plan(
+            cancel_unstarted_tx(
                 repo_root,
                 collab_root,
-                expected_task,
-                expected_run_id,
-                &trusted.generation,
+                &live_root,
+                &rec_root,
+                plan,
+                existing_journal.as_ref(),
             )?;
             trusted.tx_plan = None;
+            existing_journal = None;
         }
     }
 
@@ -3001,7 +3639,8 @@ pub fn apply_run(
         ));
     }
 
-    // Phase 2: write backup bytes & persist coordinator TrustedTxPlan BEFORE journal & live mutations.
+    // Phase 2: persist durable `"preparing"` coordinator plan BEFORE writing any backup (`F14-11`),
+    // then write & verify backups -> `"prepared"` -> journal (`"applying"`) -> `"applying"`.
     ensure_clean_backup_storage_for_apply(&rec_root)?;
 
     let mut journal = ApplyJournal {
@@ -3016,17 +3655,10 @@ pub fn apply_run(
     let mut plan_entries: Vec<TrustedTxEntry> = Vec::with_capacity(ops.len());
     for (idx, op) in ops.iter().enumerate() {
         let (backup_rel, backup_sha256) = if let Some(bytes) = &op.live_bytes {
-            let rel_in_backup = format!("{PRE_BACKUP_SUBDIR}/{idx}.bin");
-            let rel_in_rec = format!("{BACKUP_DIR_NAME}/{rel_in_backup}");
-            publish_under_root(&rec_root, &rel_in_rec, bytes)?;
-            let expected_sha = c3_core::sha256_hex(bytes);
-            let verified = read_bytes_under_root(&rec_root, &rel_in_rec)?;
-            if c3_core::sha256_hex(&verified) != expected_sha {
-                return Err(format!(
-                    "backup verification mismatch immediately after writing `{rel_in_rec}`"
-                ));
-            }
-            (Some(rel_in_backup), expected_sha)
+            (
+                Some(format!("{PRE_BACKUP_SUBDIR}/{idx}.bin")),
+                c3_core::sha256_hex(bytes),
+            )
         } else {
             (None, String::new())
         };
@@ -3067,27 +3699,88 @@ pub fn apply_run(
         run_id: expected_run_id.to_string(),
         generation: trusted.generation.clone(),
         base_head: trusted.base_head.clone(),
-        phase: "prepared".to_string(),
+        phase: "preparing".to_string(),
         entries: plan_entries.clone(),
     };
     set_trusted_tx_plan(repo_root, collab_root, &tx_plan)?;
-    if let Err(e) = write_journal_under_root(&rec_root, &journal) {
-        let _ = remove_backup_storage_under_root(&rec_root);
-        let _ = clear_trusted_tx_plan(
+    for (idx, op) in ops.iter().enumerate() {
+        let Some(bytes) = &op.live_bytes else {
+            continue;
+        };
+        let rel_in_backup = format!("{PRE_BACKUP_SUBDIR}/{idx}.bin");
+        let rel_in_rec = format!("{BACKUP_DIR_NAME}/{rel_in_backup}");
+        if let Err(e) = publish_under_root(&rec_root, &rel_in_rec, bytes) {
+            return Err(cleanup_unstarted_backup_and_plan(
+                repo_root,
+                collab_root,
+                &rec_root,
+                &tx_plan,
+                false,
+                e,
+            ));
+        }
+        let verified = match read_bytes_under_root(&rec_root, &rel_in_rec) {
+            Ok(v) => v,
+            Err(e) => {
+                return Err(cleanup_unstarted_backup_and_plan(
+                    repo_root,
+                    collab_root,
+                    &rec_root,
+                    &tx_plan,
+                    false,
+                    e,
+                ));
+            }
+        };
+        if c3_core::sha256_hex(&verified) != plan_entries[idx].backup_sha256 {
+            return Err(cleanup_unstarted_backup_and_plan(
+                repo_root,
+                collab_root,
+                &rec_root,
+                &tx_plan,
+                false,
+                format!("backup verification mismatch immediately after writing `{rel_in_rec}`"),
+            ));
+        }
+    }
+    tx_plan.phase = "prepared".to_string();
+    if let Err(e) = set_trusted_tx_plan(repo_root, collab_root, &tx_plan) {
+        return Err(cleanup_unstarted_backup_and_plan(
             repo_root,
             collab_root,
-            expected_task,
-            expected_run_id,
-            &trusted.generation,
-        );
-        return Err(e);
+            &rec_root,
+            &tx_plan,
+            false,
+            e,
+        ));
+    }
+    if let Err(e) = write_journal_under_root(&rec_root, &journal) {
+        return Err(cleanup_unstarted_backup_and_plan(
+            repo_root,
+            collab_root,
+            &rec_root,
+            &tx_plan,
+            true,
+            e,
+        ));
     }
     tx_plan.phase = "applying".to_string();
-    set_trusted_tx_plan(repo_root, collab_root, &tx_plan)?;
+    if let Err(e) = set_trusted_tx_plan(repo_root, collab_root, &tx_plan) {
+        return Err(cleanup_unstarted_backup_and_plan(
+            repo_root,
+            collab_root,
+            &rec_root,
+            &tx_plan,
+            true,
+            e,
+        ));
+    }
 
+    let plan_owner = (expected_task, expected_run_id, trusted.generation.as_str());
     // Phase 3: apply via strict `publish_live_exchange` / `delete_live_staged`.
     let mut applied_indices: Vec<usize> = Vec::with_capacity(ops.len());
     for (idx, op) in ops.iter().enumerate() {
+        let mut del_stage_after_acquire = false;
         let step_res = match &op.worker_bytes {
             Some(bytes) => publish_live_exchange(
                 &live_root,
@@ -3111,15 +3804,26 @@ pub fn apply_run(
                     .map(|s| format!("{s}.fwd.d"))
                     .unwrap_or_default();
                 match basis {
-                    Ok(b) => delete_live_staged(&live_root, &op.rel, &fwd_stage, b, op.pre_mode),
+                    Ok(b) => delete_live_staged(
+                        &live_root,
+                        &op.rel,
+                        &fwd_stage,
+                        plan_owner,
+                        b,
+                        op.pre_mode,
+                    )
+                    .map_err(|de| {
+                        del_stage_after_acquire = matches!(de, DeleteStageError::AfterAcquire(_));
+                        de.into_msg()
+                    }),
                     Err(e) => Err(e),
                 }
             }
         };
         if let Err(err) = step_res {
             let mut rb_errs: Vec<String> = Vec::new();
-            // Reconcile current failed step first if staged deletion left a file in staging (`F10-7`, `F12-13`).
-            if op.worker_bytes.is_none() {
+            // Reconcile current failed step ONLY if delete_live_staged moved/acquired stage ownership (`F14-8`).
+            if op.worker_bytes.is_none() && del_stage_after_acquire {
                 let fwd_stage = op
                     .delete_stage_name
                     .as_deref()
@@ -3128,6 +3832,7 @@ pub fn apply_run(
                     &live_root,
                     &op.rel,
                     fwd_stage.as_deref(),
+                    plan_owner,
                     &op.pre_live_fp,
                     true,
                 ) {
@@ -3157,9 +3862,11 @@ pub fn apply_run(
                             &live_root,
                             &rollback_op.rel,
                             &rb_stage,
+                            plan_owner,
                             wb,
                             rollback_op.post_mode,
                         )
+                        .map_err(|de| de.into_msg())
                     }
                 };
                 if let Err(e) = rb {
@@ -3307,31 +4014,18 @@ pub fn revert_run(
 
     let live_root = Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
 
-    // Cancel unstarted `"prepared"` transaction before first journal write (`F12-9`).
-    if auth_plan.phase == "prepared" && journal_opt.is_none() {
-        for entry in &auth_plan.entries {
-            let (actual_h, actual_fp) =
-                match read_bytes_and_mode_under_root(&live_root, &entry.path)? {
-                    None => ("<absent>".to_string(), "<absent>".to_string()),
-                    Some((b, m)) => (
-                        hash_bytes_for_path(repo_root, &entry.path, &b)?,
-                        format_raw_fingerprint(&b, m),
-                    ),
-                };
-            if actual_h != entry.pre_live_hash || actual_fp != entry.pre_live_fp {
-                return Err(format!(
-                    "prepared tx plan found for {} but `{}` drifted (expected {}, found {actual_fp})",
-                    rec.id, entry.path, entry.pre_live_fp
-                ));
-            }
-        }
-        remove_backup_storage_under_root(&rec_root)?;
-        clear_trusted_tx_plan(
+    // Cancel unstarted `"preparing"` or `"prepared"` transaction (with None or `"applying"` journal) (`F12-9`, `F14-6`, `F14-10`, `F14-11`, `F15-1`).
+    if (auth_plan.phase == "preparing" && journal_opt.is_none())
+        || (auth_plan.phase == "prepared"
+            && journal_opt.as_ref().is_none_or(|j| j.state == "applying"))
+    {
+        cancel_unstarted_tx(
             repo_root,
             collab_root,
-            expected_task,
-            expected_run_id,
-            &trusted.generation,
+            &live_root,
+            &rec_root,
+            auth_plan,
+            journal_opt.as_ref(),
         )?;
         return Ok(rec);
     }
@@ -3351,8 +4045,14 @@ pub fn revert_run(
         &trusted.base_head,
     )?;
 
-    // Reconcile terminal `"rolled_back"` if rollback ledger write succeeded before journal/cleanup (`F12-8`).
+    // Reconcile terminal `"rolled_back"` if rollback ledger write succeeded before journal/cleanup (`F12-8`, `F15-7`).
     if auth_plan.phase == "rolled_back" {
+        if journal.state == "rolled_back" {
+            return Err(format!(
+                "work run {} was already rolled back cleanly; use --discard --id {} to discard it",
+                rec.id, rec.id
+            ));
+        }
         for entry in &auth_plan.entries {
             let (actual_h, actual_fp) =
                 match read_bytes_and_mode_under_root(&live_root, &entry.path)? {
@@ -3369,16 +4069,16 @@ pub fn revert_run(
                 ));
             }
         }
-        if journal.state != "rolled_back" {
-            journal.state = "rolled_back".to_string();
-            write_journal_under_root(&rec_root, &journal)?;
-        }
+        journal.state = "rolled_back".to_string();
+        write_journal_under_root(&rec_root, &journal)?;
         return Ok(rec);
     }
 
-    // Reconcile terminal `"reverted"` before journal/record/worktree finalization (`F07-5`, `F12-8`).
+    // Reconcile terminal `"reverted"` before journal/record/worktree finalization (`F07-5`, `F12-8`, `F14-18`).
     if auth_plan.phase == "reverted" {
-        if rec.apply_state == "reverted" && journal.state == "reverted" {
+        let wt_exists = !trusted.worktree_path.is_empty()
+            && Path::new(&trusted.worktree_path).symlink_metadata().is_ok();
+        if rec.apply_state == "reverted" && journal.state == "reverted" && !wt_exists {
             return Err(format!("work run {} is already reverted", rec.id));
         }
         for entry in &auth_plan.entries {
@@ -3496,7 +4196,8 @@ pub fn revert_run(
             Some(bytes)
         };
 
-        // Reconcile any interrupted staged-delete dirs across forward and rollback directions (`F10-7`, `F12-13`).
+        let rev_owner = (expected_task, expected_run_id, trusted.generation.as_str());
+        // Reconcile any interrupted staged-delete dirs across forward and rollback directions (`F10-7`, `F12-13`, `F14-8`).
         if is_recovery {
             if let Some(base) = entry.delete_stage_name.as_deref() {
                 if entry.pre_live_fp != "<absent>" {
@@ -3504,6 +4205,7 @@ pub fn revert_run(
                         &live_root,
                         &entry.path,
                         Some(&format!("{base}.fwd.d")),
+                        rev_owner,
                         &entry.pre_live_fp,
                         true,
                     )?;
@@ -3511,6 +4213,7 @@ pub fn revert_run(
                         &live_root,
                         &entry.path,
                         Some(&format!("{base}.revrb.d")),
+                        rev_owner,
                         &entry.pre_live_fp,
                         true,
                     )?;
@@ -3520,6 +4223,7 @@ pub fn revert_run(
                         &live_root,
                         &entry.path,
                         Some(&format!("{base}.aprb.d")),
+                        rev_owner,
                         &entry.intended_post_fp,
                         false,
                     )?;
@@ -3527,6 +4231,7 @@ pub fn revert_run(
                         &live_root,
                         &entry.path,
                         Some(&format!("{base}.rev.d")),
+                        rev_owner,
                         &entry.intended_post_fp,
                         false,
                     )?;
@@ -3604,8 +4309,10 @@ pub fn revert_run(
         write_journal_under_root(&rec_root, &journal)?;
     }
 
+    let rev_owner = (expected_task, expected_run_id, trusted.generation.as_str());
     let mut reverted_indices: Vec<usize> = Vec::with_capacity(plan.len());
     for (idx, item) in plan.iter().enumerate().rev() {
+        let mut del_stage_after_acquire = false;
         let res = match &item.restore_bytes {
             Some(bytes) => publish_live_exchange(
                 &live_root,
@@ -3629,22 +4336,32 @@ pub fn revert_run(
                     .map(|s| format!("{s}.rev.d"))
                     .unwrap_or_default();
                 match basis {
-                    Ok(b) => {
-                        delete_live_staged(&live_root, &item.path, &st_dir, b, item.rollback_mode)
-                    }
+                    Ok(b) => delete_live_staged(
+                        &live_root,
+                        &item.path,
+                        &st_dir,
+                        rev_owner,
+                        b,
+                        item.rollback_mode,
+                    )
+                    .map_err(|de| {
+                        del_stage_after_acquire = matches!(de, DeleteStageError::AfterAcquire(_));
+                        de.into_msg()
+                    }),
                     Err(e) => Err(e),
                 }
             }
         };
         if let Err(err) = res {
             let mut rb_errs: Vec<String> = Vec::new();
-            // Reconcile current failed step first (`F12-13`).
-            if item.restore_bytes.is_none() {
+            // Reconcile current failed step ONLY if delete_live_staged moved/acquired stage ownership (`F14-8`).
+            if item.restore_bytes.is_none() && del_stage_after_acquire {
                 let rev_stage = item.stage_base.as_deref().map(|s| format!("{s}.rev.d"));
                 if let Err(e) = recover_staged_delete_if_matching(
                     &live_root,
                     &item.path,
                     rev_stage.as_deref(),
+                    rev_owner,
                     &item.rollback_fp,
                     true,
                 ) {
@@ -3674,9 +4391,11 @@ pub fn revert_run(
                             &live_root,
                             &prev.path,
                             &revrb_stage,
+                            rev_owner,
                             rb_b,
                             prev.restore_mode,
                         )
+                        .map_err(|de| de.into_msg())
                     }
                 };
                 if let Err(e) = rb {
@@ -3812,36 +4531,24 @@ pub fn discard_run(
             rec.id, trusted.lifecycle
         ));
     }
-    let journal_opt = read_journal_under_root(&rec_root)?;
+    let mut journal_opt = read_journal_under_root(&rec_root)?;
     if let Some(plan) = trusted.tx_plan.as_ref() {
-        if plan.phase == "prepared" && journal_opt.is_none() {
+        let can_cancel_unstarted = (plan.phase == "preparing" && journal_opt.is_none())
+            || (plan.phase == "prepared"
+                && journal_opt.as_ref().is_none_or(|j| j.state == "applying"));
+        if can_cancel_unstarted {
             let live_root =
                 Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
-            for entry in &plan.entries {
-                let (actual_h, actual_fp) =
-                    match read_bytes_and_mode_under_root(&live_root, &entry.path)? {
-                        None => ("<absent>".to_string(), "<absent>".to_string()),
-                        Some((b, m)) => (
-                            hash_bytes_for_path(repo_root, &entry.path, &b)?,
-                            format_raw_fingerprint(&b, m),
-                        ),
-                    };
-                if actual_h != entry.pre_live_hash || actual_fp != entry.pre_live_fp {
-                    return Err(format!(
-                        "prepared tx plan found for {} but `{}` drifted; inspect and --revert --id {} before discarding",
-                        rec.id, entry.path, rec.id
-                    ));
-                }
-            }
-            remove_backup_storage_under_root(&rec_root)?;
-            clear_trusted_tx_plan(
+            cancel_unstarted_tx(
                 repo_root,
                 collab_root,
-                expected_task,
-                expected_run_id,
-                &trusted.generation,
+                &live_root,
+                &rec_root,
+                plan,
+                journal_opt.as_ref(),
             )?;
             trusted.tx_plan = None;
+            journal_opt = None;
         } else if matches!(plan.phase.as_str(), "applying" | "applied" | "reverting") {
             return Err(format!(
                 "work run {} has active coordinator tx plan in phase '{}'; run --revert --id {} before discarding",
@@ -4058,9 +4765,17 @@ mod tests {
         );
 
         // 2. Delete with stale expected basis preserves competing contents
-        let err_del =
-            delete_live_staged(&root, "f.txt", ".c3-del-test.fwd.d", b"old-basis\n", None)
-                .unwrap_err();
+        let owner = ("t", "01-r", "g1");
+        let err_del = delete_live_staged(
+            &root,
+            "f.txt",
+            ".c3-del-test.fwd.d",
+            owner,
+            b"old-basis\n",
+            None,
+        )
+        .unwrap_err()
+        .into_msg();
         assert!(err_del.contains("concurrent"), "{err_del}");
         assert_eq!(
             std::fs::read(tmp.join("f.txt")).unwrap(),
@@ -4074,10 +4789,12 @@ mod tests {
             &root,
             "f.txt",
             ".c3-del-taken.fwd.d",
+            owner,
             b"competing-edit\n",
             None,
         )
-        .unwrap_err();
+        .unwrap_err()
+        .into_msg();
         assert!(err_taken.contains("reserve delete staging"), "{err_taken}");
         assert_eq!(
             std::fs::read(tmp.join(".c3-del-taken.fwd.d")).unwrap(),
@@ -4093,6 +4810,7 @@ mod tests {
             &root,
             "f.txt",
             ".c3-del-ok.fwd.d",
+            owner,
             b"competing-edit\n",
             None,
         )

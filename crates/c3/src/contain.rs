@@ -713,14 +713,14 @@ impl Exchanged {
     }
 }
 
-/// Read regular file `name` of `dir` without following links, returning both its exact bytes
-/// and (on Unix) its permission mode (`mode & 0o7777`) from the SAME open file handle.
-pub(crate) fn read_file_and_mode_in(
+/// Read regular file `name` of `dir` without following links, returning its exact bytes,
+/// optional Unix mode (`mode & 0o7777`), and open-handle [`FileId`] `(dev, ino)` (`F14-9`).
+pub(crate) fn open_read_and_id_in(
     dir: &Dir,
     name: &OsStr,
-) -> Result<(Vec<u8>, Option<u32>), Step> {
+) -> Result<(Vec<u8>, Option<u32>, FileId), Step> {
     use std::io::Read;
-    let mut f = open_checked(dir, name)?;
+    let mut f = open_file_in(dir, name)?;
     let meta = f.metadata().map_err(Step::Io)?;
     #[cfg(unix)]
     let mode = {
@@ -728,13 +728,20 @@ pub(crate) fn read_file_and_mode_in(
         Some(meta.mode() & 0o7777)
     };
     #[cfg(not(unix))]
-    let mode: Option<u32> = {
-        let _ = meta;
-        None
-    };
+    let mode: Option<u32> = None;
+    let id = identity(&meta);
     let mut buf = Vec::new();
     f.read_to_end(&mut buf).map_err(Step::Io)?;
-    Ok((buf, mode))
+    Ok((buf, mode, id))
+}
+
+/// Read regular file `name` of `dir` without following links, returning both its exact bytes
+/// and (on Unix) its permission mode (`mode & 0o7777`) from the SAME open file handle.
+pub(crate) fn read_file_and_mode_in(
+    dir: &Dir,
+    name: &OsStr,
+) -> Result<(Vec<u8>, Option<u32>), Step> {
+    open_read_and_id_in(dir, name).map(|(buf, mode, _)| (buf, mode))
 }
 
 /// Existence precondition for [`publish_exchange_strict`].
@@ -1225,6 +1232,183 @@ pub(crate) fn remove_link(dir: &Dir, name: &OsStr, dir_attr: bool) -> io::Result
     {
         let _ = dir_attr;
         dir.remove_file(name)
+    }
+}
+
+/// Atomically rename `src` in `src_dir` to `dst` in `dst_dir` WITHOUT replacing an existing `dst`
+/// (`MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` on Windows; `renameat2(RENAME_NOREPLACE)` /
+/// `renamex_np(RENAME_EXCL)` on Linux/macOS) (`F14-9`).
+pub(crate) fn rename_noreplace_in(
+    src_dir: &Dir,
+    src: &OsStr,
+    dst_dir: &Dir,
+    dst: &OsStr,
+) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+        let src_base = dir_path(src_dir)?;
+        let dst_base = dir_path(dst_dir)?;
+        let wide = |p: PathBuf| -> Vec<u16> {
+            p.as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect()
+        };
+        let src_w = wide(src_base.join(src));
+        let dst_w = wide(dst_base.join(dst));
+        // SAFETY: both buffers are NUL-terminated UTF-16 paths that outlive the call. Flags = 0
+        // refuses overwriting an existing destination atomically.
+        let ok = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), 0) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        rustix::fs::renameat_with(
+            src_dir,
+            src,
+            dst_dir,
+            dst,
+            rustix::fs::RenameFlags::NOREPLACE,
+        )
+        .map_err(|e| io::Error::from_raw_os_error(e.raw_os_error()))
+    }
+    #[cfg(target_vendor = "apple")]
+    {
+        rustix::fs::renameat_with(src_dir, src, dst_dir, dst, rustix::fs::RenameFlags::EXCL)
+            .map_err(|e| io::Error::from_raw_os_error(e.raw_os_error()))
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    )))]
+    {
+        let _ = (src_dir, src, dst_dir, dst);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "atomic no-replace rename unsupported on this platform",
+        ))
+    }
+}
+
+/// Remove regular file `leaf` of `dir` ONLY if its non-followed open handle still has
+/// `expected_id`, `expected_bytes`, and `expected_mode` (`F14-9`). Returns `Ok(false)` when a
+/// competing entry was substituted (leaving it untouched), or `Ok(true)` once deleted.
+pub(crate) fn remove_file_if_verified_in(
+    dir: &Dir,
+    leaf: &OsStr,
+    expected_id: FileId,
+    expected_bytes: &[u8],
+    expected_mode: Option<u32>,
+) -> io::Result<bool> {
+    use std::io::Read;
+    match entry(dir, leaf)? {
+        Some(Kind::File) => {}
+        _ => return Ok(false),
+    }
+    #[cfg(windows)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FileDispositionInfo, SetFileInformationByHandle, DELETE, FILE_DISPOSITION_INFO,
+            FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_WRITE_ATTRIBUTES,
+        };
+        let mut opts = OpenOptions::new();
+        opts.access_mode(FILE_READ_DATA | FILE_READ_ATTRIBUTES | DELETE)
+            .share_mode(0)
+            .follow(FollowSymlinks::No);
+        let mut f = match dir.open_with(leaf, &opts) {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                // Only clear read-only if the non-followed entry still has expected_id.
+                let mut attr_opts = OpenOptions::new();
+                attr_opts
+                    .access_mode(FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)
+                    .follow(FollowSymlinks::No);
+                let attr_f = dir.open_with(leaf, &attr_opts)?;
+                let m = attr_f.metadata()?;
+                if kind_of(&m) != Kind::File || identity(&m) != expected_id {
+                    return Ok(false);
+                }
+                let mut perm = m.permissions();
+                perm.set_readonly(false);
+                attr_f.set_permissions(perm)?;
+                drop(attr_f);
+                dir.open_with(leaf, &opts)?
+            }
+            Err(e) => return Err(e),
+        };
+        let meta = f.metadata()?;
+        if kind_of(&meta) != Kind::File || identity(&meta) != expected_id {
+            return Ok(false);
+        }
+        let _ = expected_mode;
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf)?;
+        if buf != expected_bytes {
+            return Ok(false);
+        }
+        let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+        // SAFETY: `f` is open with DELETE access and exclusive sharing (`share_mode(0)`);
+        // `info` is valid for the duration of the call.
+        let ok = unsafe {
+            SetFileInformationByHandle(
+                f.as_raw_handle(),
+                FileDispositionInfo,
+                (&raw const info).cast(),
+                std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        drop(f);
+        Ok(true)
+    }
+    #[cfg(not(windows))]
+    {
+        let mut f = match open_file_in(dir, leaf) {
+            Ok(f) => f,
+            Err(Step::Missing) => return Ok(false),
+            Err(Step::Io(e)) => return Err(e),
+            Err(other) => {
+                let _ = other;
+                return Ok(false);
+            }
+        };
+        let meta = f.metadata()?;
+        if kind_of(&meta) != Kind::File || identity(&meta) != expected_id {
+            return Ok(false);
+        }
+        #[cfg(unix)]
+        let mode = {
+            use cap_std::fs::MetadataExt;
+            Some(meta.mode() & 0o7777)
+        };
+        #[cfg(not(unix))]
+        let mode: Option<u32> = None;
+        if expected_mode.is_some_and(|em| mode.is_some_and(|am| (am & 0o7777) != (em & 0o7777))) {
+            return Ok(false);
+        }
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf)?;
+        if buf != expected_bytes {
+            return Ok(false);
+        }
+        drop(f);
+        let lmeta = dir.symlink_metadata(leaf)?;
+        if kind_of(&lmeta) != Kind::File || identity(&lmeta) != expected_id {
+            return Ok(false);
+        }
+        dir.remove_file(leaf)?;
+        Ok(true)
     }
 }
 
@@ -2565,6 +2749,63 @@ pub(crate) mod tests {
             std::fs::read(root_p.join("inner").join("u.disp")).unwrap(),
             b"disp_u\n"
         );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rename_noreplace_and_remove_file_if_verified_preserve_competing_entries() {
+        let base = std::env::temp_dir().join(format!(
+            "c3-contain-noreplace-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let inner = base.join("inner");
+        let stage = base.join("stage");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::create_dir_all(&stage).unwrap();
+
+        let src_root = Root::open(&inner).unwrap();
+        let dst_root = Root::open(&stage).unwrap();
+
+        std::fs::write(inner.join("a.txt"), b"from-a\n").unwrap();
+        std::fs::write(stage.join("item"), b"competing\n").unwrap();
+
+        let rerr = rename_noreplace_in(
+            src_root.dir(),
+            OsStr::new("a.txt"),
+            dst_root.dir(),
+            OsStr::new("item"),
+        )
+        .unwrap_err();
+        let _ = rerr;
+        assert_eq!(std::fs::read(inner.join("a.txt")).unwrap(), b"from-a\n");
+        assert_eq!(std::fs::read(stage.join("item")).unwrap(), b"competing\n");
+
+        std::fs::write(inner.join("b.txt"), b"v1\n").unwrap();
+        let (bytes1, mode1, id1) =
+            open_read_and_id_in(src_root.dir(), OsStr::new("b.txt")).unwrap();
+        // Replace b.txt via temp + rename/swap so content/inode change.
+        std::fs::write(inner.join("b.repl"), b"v2\n").unwrap();
+        std::fs::rename(inner.join("b.repl"), inner.join("b.txt")).unwrap();
+        assert!(
+            !remove_file_if_verified_in(src_root.dir(), OsStr::new("b.txt"), id1, &bytes1, mode1)
+                .unwrap(),
+            "replaced file must not be removed"
+        );
+        assert_eq!(std::fs::read(inner.join("b.txt")).unwrap(), b"v2\n");
+
+        let (bytes2, mode2, id2) =
+            open_read_and_id_in(src_root.dir(), OsStr::new("b.txt")).unwrap();
+        assert!(remove_file_if_verified_in(
+            src_root.dir(),
+            OsStr::new("b.txt"),
+            id2,
+            &bytes2,
+            mode2
+        )
+        .unwrap());
+        assert!(!inner.join("b.txt").exists());
 
         let _ = std::fs::remove_dir_all(&base);
     }
