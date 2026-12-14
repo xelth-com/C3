@@ -375,7 +375,14 @@ fn prepare(o: &mut Options, may_move: bool) -> Result<Prepared, String> {
                 record::worktree_patch(&repo_root, &collab_rel),
             )
         } else {
-            let (dir, author) = pick_run(&work_root, o.of.trim(), &["done"])?;
+            let (dir_root, author) = pick_run(
+                &repo_root,
+                &collab_root,
+                o.task.trim(),
+                o.of.trim(),
+                &["done"],
+            )?;
+            let dir = dir_root.path().to_path_buf();
             if author.status != "done" {
                 return Err(format!(
                     "--of {}: the run is {}, not done; a tests run tests a finished change",
@@ -1052,6 +1059,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         .flatten()
         .map(|r| r.started)
         .unwrap_or_else(iso_now);
+    let max_resumes = eff_max_resumes(&o);
     let (work_dir, base_head, overlay_hashes, overlay_fps, live_before, prompt_file_for_muse) = if o
         .isolate
     {
@@ -1064,6 +1072,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             &pre.scope,
             &o.check,
             o.max_self_fix,
+            max_resumes,
             &rec_started,
             false,
         ) {
@@ -1097,6 +1106,34 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             staged,
         )
     } else {
+        // Register live runs too so coordinator-owned identity & policy authorize resume (`F12-1`, `F12-2`).
+        if let Err(why) = isolate::register_trusted_run(
+            &pre.repo_root,
+            isolate::TrustedRunRecord {
+                collab_id: isolate::collab_identity(&pre.repo_root, &pre.collab_root),
+                task: task_slug.clone(),
+                run_id: id.to_string(),
+                generation: generation.clone(),
+                isolated: false,
+                base_head: String::new(),
+                worktree_path: String::new(),
+                worktree_git_admin: String::new(),
+                scope: pre.scope.clone(),
+                check_cmd: o.check.clone(),
+                max_self_fix: o.max_self_fix,
+                max_resumes,
+                attempt: 0,
+                resumes: 0,
+                started: rec_started.clone(),
+                baseline_red: false,
+                outcome: "running".to_string(),
+                apply_eligible: false,
+                lifecycle: "active".to_string(),
+                ..Default::default()
+            },
+        ) {
+            return refuse_record(rec_dir, &why);
+        }
         (
             pre.repo_root.clone(),
             String::new(),
@@ -1199,19 +1236,19 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     } else {
         false
     };
-    if o.isolate {
-        if let Err(why) = isolate::set_trusted_run_baseline_red(
-            &pre.repo_root,
-            &pre.collab_root,
-            &task_slug,
-            id,
-            &generation,
-            baseline_red,
-        ) {
+    if let Err(why) = isolate::set_trusted_run_baseline_red(
+        &pre.repo_root,
+        &pre.collab_root,
+        &task_slug,
+        id,
+        &generation,
+        baseline_red,
+    ) {
+        if o.isolate {
             crate::setup::branches::clear_worker_keep(&work_dir);
             let _ = crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
-            return refuse_record(rec_dir, &why);
         }
+        return refuse_record(rec_dir, &why);
     }
 
     if let Ok(Some(mut rec)) = read_record(rec_dir) {
@@ -1339,24 +1376,21 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     ) {
         Ok(r) => r,
         Err(e) => {
-            if o.isolate {
-                let _ = isolate::update_trusted_run_verification(
-                    &pre.repo_root,
-                    &pre.collab_root,
-                    &task_slug,
-                    id,
-                    &generation,
-                    "artifact_error",
-                    false,
-                    live_before.as_ref().map(|s| &s.live_modes),
-                    Vec::new(),
-                    std::collections::BTreeMap::new(),
-                    Some(false),
-                    false,
-                    Vec::new(),
-                );
-            }
-            return finish_artifact_error(rec_dir, result.exit_code, &e);
+            return finalize_attempt_error(
+                &pre.repo_root,
+                &pre.collab_root,
+                &pre.work_root,
+                rec_dir,
+                &task_slug,
+                id,
+                &generation,
+                &rec_started,
+                &pre.scope,
+                live_before.as_ref(),
+                run_start,
+                result.exit_code,
+                &e,
+            );
         }
     };
     if let Some(snap_before) = live_before.as_ref() {
@@ -1405,22 +1439,22 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         rec.elapsed_wall_ms = rec
             .elapsed_wall_ms
             .saturating_add(run_start.elapsed().as_millis().max(1) as u64);
-        if o.isolate {
-            let _ = isolate::update_trusted_run_verification(
-                &pre.repo_root,
-                &pre.collab_root,
-                &rec.task,
-                &rec.id,
-                &generation,
-                &rec.status,
-                false,
-                live_before.as_ref().map(|s| &s.live_modes),
-                rec.files_changed.clone(),
-                rec.worker_end_fingerprints.clone(),
-                None,
-                rec.tampered,
-                rec.scope_violations.clone(),
-            );
+        if let Err(e) = isolate::update_trusted_run_verification(
+            &pre.repo_root,
+            &pre.collab_root,
+            &rec.task,
+            &rec.id,
+            &generation,
+            &rec.status,
+            false,
+            live_before.as_ref().map(|s| &s.live_modes),
+            rec.files_changed.clone(),
+            rec.worker_end_fingerprints.clone(),
+            None,
+            rec.tampered,
+            rec.scope_violations.clone(),
+        ) {
+            return refuse(&e);
         }
         if let Err(e) = write_record(rec_dir, &rec) {
             return refuse(&format!(
@@ -1468,27 +1502,21 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             live_before: live_before.as_ref(),
         };
         if let Err(e) = run_check_and_self_fix(&ctx, rec_dir, &mut rec) {
-            rec.status = "artifact_error".to_string();
-            rec.error = e.clone();
-            if o.isolate {
-                let _ = isolate::update_trusted_run_verification(
-                    &pre.repo_root,
-                    &pre.collab_root,
-                    &rec.task,
-                    &rec.id,
-                    &generation,
-                    "artifact_error",
-                    false,
-                    live_before.as_ref().map(|s| &s.live_modes),
-                    rec.files_changed.clone(),
-                    rec.worker_end_fingerprints.clone(),
-                    Some(false),
-                    rec.tampered,
-                    rec.scope_violations.clone(),
-                );
-            }
-            let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
-            return 1;
+            return finalize_attempt_error(
+                &pre.repo_root,
+                &pre.collab_root,
+                &pre.work_root,
+                rec_dir,
+                &rec.task,
+                &rec.id,
+                &generation,
+                &rec_started,
+                &pre.scope,
+                live_before.as_ref(),
+                run_start,
+                result.exit_code,
+                &e,
+            );
         }
         rec.status = if rec.tampered || rec.check.as_ref().is_some_and(|c| !c.passed) {
             "check_failed".to_string()
@@ -1507,27 +1535,41 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     } else {
         rec.check.as_ref().is_some_and(|c| c.passed)
     };
-    let apply_eligible =
-        rec.status == "done" && !rec.tampered && rec.scope_violations.is_empty() && check_ok;
-    if o.isolate {
-        if let Err(e) = isolate::update_trusted_run_verification(
+    let apply_eligible = o.isolate
+        && rec.status == "done"
+        && !rec.tampered
+        && rec.scope_violations.is_empty()
+        && check_ok;
+    if let Err(e) = isolate::update_trusted_run_verification(
+        &pre.repo_root,
+        &pre.collab_root,
+        &rec.task,
+        &rec.id,
+        &generation,
+        &rec.status,
+        apply_eligible,
+        live_before.as_ref().map(|s| &s.live_modes),
+        rec.files_changed.clone(),
+        rec.worker_end_fingerprints.clone(),
+        rec.check.as_ref().map(|c| c.passed),
+        rec.tampered,
+        rec.scope_violations.clone(),
+    ) {
+        return finalize_attempt_error(
             &pre.repo_root,
             &pre.collab_root,
+            &pre.work_root,
+            rec_dir,
             &rec.task,
             &rec.id,
             &generation,
-            &rec.status,
-            apply_eligible,
-            live_before.as_ref().map(|s| &s.live_modes),
-            rec.files_changed.clone(),
-            rec.worker_end_fingerprints.clone(),
-            rec.check.as_ref().map(|c| c.passed),
-            rec.tampered,
-            rec.scope_violations.clone(),
-        ) {
-            let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
-            return 1;
-        }
+            &rec_started,
+            &pre.scope,
+            live_before.as_ref(),
+            run_start,
+            result.exit_code,
+            &e,
+        );
     }
     if rec.status != "quota" {
         if !rec.tampered {
@@ -1751,8 +1793,11 @@ fn claim_start(work_root: &Path, rec_dir: &Path) -> Result<RunRecord, String> {
 /// `done`/`exhausted`/already advanced by a concurrent resume) refuses before any spawn. Returns
 /// the claimed record and the attempt number `n`.
 fn claim_resume(
+    repo_root: &Path,
+    collab_root: &Path,
     work_root: &Path,
     rec_dir: &Path,
+    generation: &str,
     expected_resumes: i64,
 ) -> Result<(RunRecord, i64), String> {
     let _lock = record::admission_lock(work_root)?;
@@ -1796,6 +1841,16 @@ fn claim_resume(
         ));
     }
     let n = resumes + 1;
+    isolate::record_trusted_resume_claim(
+        repo_root,
+        collab_root,
+        &rec.task,
+        &rec.id,
+        generation,
+        n,
+        n,
+        "running",
+    )?;
     rec.status = "running".into();
     rec.pid = Some(pid);
     rec.pid_start = start;
@@ -1807,18 +1862,88 @@ fn claim_resume(
     Ok((rec, n))
 }
 
-/// (0.2.4, F89-3) Make the record terminal `artifact_error` (an artifact write failed): the error
-/// text in `run.json`, a non-zero exit. The child's exit code is still recorded for forensics.
-fn finish_artifact_error(rec_dir: &Path, exit_code: Option<i32>, err: &str) -> i32 {
-    if let Ok(Some(mut rec)) = read_record(rec_dir) {
-        rec.status = "artifact_error".into();
-        rec.error = err.to_string();
-        rec.ended = Some(iso_now());
-        rec.exit_code = exit_code.map(|c| c as i64);
-        let _ = write_record(rec_dir, &rec);
-        print_run_line(&rec);
+/// Unified post-attempt error finalizer (`F12-4`): runs live tamper comparison when `live_before`
+/// is present, accumulates wall-clock duration, updates coordinator `work-ledger` (`outcome =
+/// "artifact_error"`, `apply_eligible = false`, `tampered`), and writes terminal `run.json`
+/// while preserving temporary per-attempt files.
+#[allow(clippy::too_many_arguments)]
+fn finalize_attempt_error(
+    repo_root: &Path,
+    collab_root: &Path,
+    work_root: &Path,
+    rec_dir: &Path,
+    task: &str,
+    id: &str,
+    generation: &str,
+    started: &str,
+    scope: &[String],
+    live_before: Option<&isolate::WorkerLiveSnapshot>,
+    elapsed_since: std::time::Instant,
+    exit_code: Option<i32>,
+    err: &str,
+) -> i32 {
+    let mut rec = read_record(rec_dir).ok().flatten().unwrap_or_default();
+    if let Some(snap_before) = live_before {
+        match isolate::capture_live_snapshot(repo_root, collab_root) {
+            Ok(snap_after) => {
+                let hits = isolate::detect_live_tamper(
+                    work_root,
+                    collab_root,
+                    repo_root,
+                    snap_before,
+                    &snap_after,
+                    task,
+                    id,
+                    started,
+                    scope,
+                );
+                if !hits.is_empty() {
+                    rec.tampered = true;
+                    for p in hits {
+                        if !rec.tampered_paths.contains(&p) {
+                            rec.tampered_paths.push(p);
+                        }
+                    }
+                }
+            }
+            Err(why) => {
+                rec.tampered = true;
+                rec.tampered_paths.push(format!("<snapshot-error:{why}>"));
+            }
+        }
     }
-    eprintln!("{TOOL}: the work run could not durably write its artifacts: {err}");
+    rec.elapsed_wall_ms = rec
+        .elapsed_wall_ms
+        .saturating_add(elapsed_since.elapsed().as_millis().max(1) as u64);
+    rec.status = "artifact_error".into();
+    rec.error = err.to_string();
+    rec.ended = Some(iso_now());
+    rec.exit_code = exit_code.map(|c| c as i64);
+
+    if let Err(le) = isolate::update_trusted_run_verification(
+        repo_root,
+        collab_root,
+        task,
+        id,
+        generation,
+        "artifact_error",
+        false,
+        live_before.map(|s| &s.live_modes),
+        rec.files_changed.clone(),
+        rec.worker_end_fingerprints.clone(),
+        Some(false),
+        rec.tampered,
+        rec.scope_violations.clone(),
+    ) {
+        rec.error = format!("{err}; coordinator ledger update failed: {le}");
+        eprintln!("{TOOL}: coordinator ledger update failed on artifact_error: {le}");
+    }
+    let _ = write_record(rec_dir, &rec);
+    print_run_line(&rec);
+    eprintln!(
+        "{TOOL}: the work run could not durably write its artifacts: {}",
+        rec.error
+    );
     1
 }
 
@@ -2329,11 +2454,19 @@ struct ResumeEnv {
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResumeMode {
+    Foreground,
+    Alarm,
+    SelfFix,
+}
+
 fn resume_env_with_prompt(
     o: &Options,
     rec: &RunRecord,
     rec_dir: &Path,
     prompt_text: &str,
+    mode: ResumeMode,
 ) -> Result<ResumeEnv, String> {
     let engine = WorkerEngine::parse(&rec.engine).ok_or_else(|| {
         format!(
@@ -2354,84 +2487,74 @@ fn resume_env_with_prompt(
             rec.task, rec.id
         ));
     }
-    let trusted_opt = isolate::find_trusted_run(&repo_root, &collab_root, expected_task, dir_id)?;
-    let (
-        effective_isolated,
-        work_cwd,
-        generation,
-        base_head,
-        started,
-        scope,
-        check_cmd,
-        max_self_fix,
-        baseline_red,
-        overlay_fingerprints,
-    ) = match trusted_opt {
-        Some(trusted) => {
-            if rec.isolated != trusted.isolated
-                || rec.generation.is_empty()
-                || rec.generation != trusted.generation
-                || rec.base_head != trusted.base_head
-                || rec.scope != trusted.scope
-                || rec.check_cmd != trusted.check_cmd
-                || rec.baseline_red != trusted.baseline_red
-                || (!trusted.started.is_empty() && rec.started != trusted.started)
-            {
-                return Err(format!(
-                    "work record metadata for {} diverges from coordinator trusted run state; refusing resume",
-                    rec.id
-                ));
-            }
-            if trusted.tampered {
-                return Err(format!(
-                    "isolated work run {} previously recorded live-tree tampering; refusing resume",
-                    rec.id
-                ));
-            }
-            if !trusted.isolated {
-                return Err(format!(
-                    "trusted record for {} has isolated=false; refusing isolated resume",
-                    rec.id
-                ));
-            }
-            let wt = PathBuf::from(&trusted.worktree_path);
-            let _wt_root =
-                isolate::validate_worker_worktree_dir_for_run(&repo_root, &trusted, &wt)?;
-            (
-                true,
-                wt,
-                trusted.generation,
-                trusted.base_head,
-                if trusted.started.is_empty() {
-                    rec.started.clone()
-                } else {
-                    trusted.started
-                },
-                trusted.scope,
-                trusted.check_cmd,
-                trusted.max_self_fix,
-                trusted.baseline_red,
-                trusted.overlay_fingerprints,
-            )
-        }
-        None if rec.isolated => {
-            return Err(format!(
-                "missing coordinator trusted run record for {expected_task}/{dir_id}; refusing isolated resume"
-            ));
-        }
-        None => (
-            false,
-            repo_root.clone(),
-            rec.generation.clone(),
-            rec.base_head.clone(),
-            rec.started.clone(),
-            rec.scope.clone(),
-            rec.check_cmd.clone(),
-            rec.max_self_fix,
-            rec.baseline_red,
-            rec.overlay_fingerprints.clone(),
-        ),
+    let trusted = isolate::load_trusted_run(&repo_root, &collab_root, expected_task, dir_id)?;
+    if rec.isolated != trusted.isolated
+        || rec.generation.is_empty()
+        || rec.generation != trusted.generation
+        || rec.base_head != trusted.base_head
+        || rec.scope != trusted.scope
+        || rec.check_cmd != trusted.check_cmd
+        || rec.baseline_red != trusted.baseline_red
+        || (!trusted.started.is_empty() && rec.started != trusted.started)
+    {
+        return Err(format!(
+            "work record metadata for {} diverges from coordinator trusted run state; refusing resume",
+            rec.id
+        ));
+    }
+    if trusted.tampered || rec.tampered {
+        return Err(format!(
+            "work run {} previously recorded live-tree tampering; refusing resume",
+            rec.id
+        ));
+    }
+    if trusted.lifecycle != "active" || trusted.tx_plan.is_some() {
+        return Err(format!(
+            "work run {} is not active (lifecycle '{}'); refusing resume",
+            rec.id, trusted.lifecycle
+        ));
+    }
+    let outcome_allowed = match mode {
+        ResumeMode::Foreground => matches!(trusted.outcome.as_str(), "quota" | "timeout"),
+        ResumeMode::Alarm => matches!(trusted.outcome.as_str(), "quota" | "waiting_quota"),
+        ResumeMode::SelfFix => trusted.outcome == "running",
     };
+    if !outcome_allowed {
+        return Err(format!(
+            "work run {} coordinator outcome '{}' is not resumable in this mode; refusing resume",
+            rec.id, trusted.outcome
+        ));
+    }
+    if matches!(mode, ResumeMode::Foreground | ResumeMode::Alarm)
+        && trusted.max_resumes > 0
+        && trusted.resumes >= trusted.max_resumes
+    {
+        return Err(format!(
+            "work run {} spent its coordinator resume cap ({}/{}); refusing resume",
+            rec.id, trusted.resumes, trusted.max_resumes
+        ));
+    }
+    let work_cwd = if trusted.isolated {
+        let wt = PathBuf::from(&trusted.worktree_path);
+        let _wt_root = isolate::validate_worker_worktree_dir_for_run(&repo_root, &trusted, &wt)?;
+        wt
+    } else {
+        repo_root.clone()
+    };
+    let effective_isolated = trusted.isolated;
+    let generation = trusted.generation;
+    let base_head = trusted.base_head;
+    let started = if trusted.started.is_empty() {
+        rec.started.clone()
+    } else {
+        trusted.started
+    };
+    let scope = trusted.scope;
+    let check_cmd = trusted.check_cmd;
+    let max_self_fix = trusted.max_self_fix;
+    let baseline_red = trusted.baseline_red;
+    let overlay_fingerprints = trusted.overlay_fingerprints;
+    let trusted_max_resumes = trusted.max_resumes;
     let roster = providers::read_reviewer_roster()?;
     let entry = select_worker(&roster, &rec.provider)?;
     let (env, _scrubbed) = worker_child_env(engine, &entry)?;
@@ -2511,14 +2634,27 @@ fn resume_env_with_prompt(
         } else {
             3600
         },
-        max_resumes: eff_max_resumes_rec(o, rec),
+        max_resumes: if trusted_max_resumes > 0 {
+            if o.max_resumes > 0 {
+                o.max_resumes.min(trusted_max_resumes)
+            } else {
+                trusted_max_resumes
+            }
+        } else {
+            eff_max_resumes_rec(o, rec)
+        },
         window_sec: eff_window_rec(o, rec, entry.quota_window_sec),
         _zcode_guard: rt._zcode_guard,
     })
 }
 
-fn resume_env(o: &Options, rec: &RunRecord, rec_dir: &Path) -> Result<ResumeEnv, String> {
-    resume_env_with_prompt(o, rec, rec_dir, RESUME_PROMPT)
+fn resume_env(
+    o: &Options,
+    rec: &RunRecord,
+    rec_dir: &Path,
+    mode: ResumeMode,
+) -> Result<ResumeEnv, String> {
+    resume_env_with_prompt(o, rec, rec_dir, RESUME_PROMPT, mode)
 }
 
 /// Append the resume separator line and this attempt's stream to `events.jsonl` (verbatim, the
@@ -2577,7 +2713,14 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
     // exhaustion, owner and attempt generation against the LOCKED re-read; the attempt number `n`
     // comes from that record, so a stale claim refuses before spawning.
     let work_root = rec_dir.parent().unwrap_or(rec_dir).to_path_buf();
-    let (rec, n) = claim_resume(&work_root, rec_dir, expected_resumes)?;
+    let (rec, n) = claim_resume(
+        &renv.repo_root,
+        &renv.collab_root,
+        &work_root,
+        rec_dir,
+        &renv.generation,
+        expected_resumes,
+    )?;
     println!(
         "{TOOL}: resuming work run {} ({} :: {}) - resume {}/{}",
         rec.id, rec.provider, rec.model, n, renv.max_resumes
@@ -2592,7 +2735,21 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
             Ok(s) => Some(s),
             Err(why) => {
                 let msg = format!("live tamper pre-snapshot failed on resume: {why}");
-                let _ = finish_artifact_error(rec_dir, None, &msg);
+                let _ = finalize_attempt_error(
+                    &renv.repo_root,
+                    &renv.collab_root,
+                    &work_root,
+                    rec_dir,
+                    &rec.task,
+                    &rec.id,
+                    &renv.generation,
+                    &renv.started,
+                    &renv.scope,
+                    None,
+                    resume_t0,
+                    None,
+                    &msg,
+                );
                 return Err(msg);
             }
         }
@@ -2624,7 +2781,21 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
     let attempt_events = match read_events_strict(&tmp_events) {
         Ok(t) => t,
         Err(e) => {
-            let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
+            let _ = finalize_attempt_error(
+                &renv.repo_root,
+                &renv.collab_root,
+                &work_root,
+                rec_dir,
+                &rec.task,
+                &rec.id,
+                &renv.generation,
+                &renv.started,
+                &renv.scope,
+                live_before.as_ref(),
+                resume_t0,
+                result.exit_code,
+                &e,
+            );
             return Ok("artifact_error".to_string());
         }
     };
@@ -2638,7 +2809,21 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
         result.exit_code,
     );
     if let Err(e) = append_resume(rec_dir, n, &attempt_events) {
-        let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
+        let _ = finalize_attempt_error(
+            &renv.repo_root,
+            &renv.collab_root,
+            &work_root,
+            rec_dir,
+            &rec.task,
+            &rec.id,
+            &renv.generation,
+            &renv.started,
+            &renv.scope,
+            live_before.as_ref(),
+            resume_t0,
+            result.exit_code,
+            &e,
+        );
         return Ok("artifact_error".to_string());
     }
 
@@ -2668,24 +2853,21 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
     ) {
         Ok(r) => r,
         Err(e) => {
-            if renv.isolated {
-                let _ = isolate::update_trusted_run_verification(
-                    &renv.repo_root,
-                    &renv.collab_root,
-                    &rec.task,
-                    &rec.id,
-                    &renv.generation,
-                    "artifact_error",
-                    false,
-                    live_before.as_ref().map(|s| &s.live_modes),
-                    Vec::new(),
-                    std::collections::BTreeMap::new(),
-                    Some(false),
-                    false,
-                    Vec::new(),
-                );
-            }
-            let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
+            let _ = finalize_attempt_error(
+                &renv.repo_root,
+                &renv.collab_root,
+                &work_root,
+                rec_dir,
+                &rec.task,
+                &rec.id,
+                &renv.generation,
+                &renv.started,
+                &renv.scope,
+                live_before.as_ref(),
+                resume_t0,
+                result.exit_code,
+                &e,
+            );
             return Ok("artifact_error".to_string());
         }
     };
@@ -2751,24 +2933,21 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
             live_before: live_before.as_ref(),
         };
         if let Err(e) = run_check_and_self_fix(&ctx, rec_dir, &mut nrec) {
-            if renv.isolated {
-                let _ = isolate::update_trusted_run_verification(
-                    &renv.repo_root,
-                    &renv.collab_root,
-                    &nrec.task,
-                    &nrec.id,
-                    &renv.generation,
-                    "artifact_error",
-                    false,
-                    live_before.as_ref().map(|s| &s.live_modes),
-                    nrec.files_changed.clone(),
-                    nrec.worker_end_fingerprints.clone(),
-                    Some(false),
-                    nrec.tampered,
-                    nrec.scope_violations.clone(),
-                );
-            }
-            let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
+            let _ = finalize_attempt_error(
+                &renv.repo_root,
+                &renv.collab_root,
+                &work_root,
+                rec_dir,
+                &nrec.task,
+                &nrec.id,
+                &renv.generation,
+                &renv.started,
+                &renv.scope,
+                live_before.as_ref(),
+                resume_t0,
+                result.exit_code,
+                &e,
+            );
             return Ok("artifact_error".to_string());
         }
         if nrec.tampered || nrec.check.as_ref().is_some_and(|c| !c.passed) {
@@ -2798,41 +2977,54 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
     } else {
         nrec.check.as_ref().is_some_and(|c| c.passed)
     };
-    let apply_eligible =
-        final_status == "done" && !nrec.tampered && nrec.scope_violations.is_empty() && check_ok;
-    if renv.isolated {
-        if let Err(e) = isolate::update_trusted_run_verification(
+    let apply_eligible = renv.isolated
+        && final_status == "done"
+        && !nrec.tampered
+        && nrec.scope_violations.is_empty()
+        && check_ok;
+    if let Err(e) = isolate::update_trusted_run_verification(
+        &renv.repo_root,
+        &renv.collab_root,
+        &nrec.task,
+        &nrec.id,
+        &renv.generation,
+        &final_status,
+        apply_eligible,
+        live_before.as_ref().map(|s| &s.live_modes),
+        nrec.files_changed.clone(),
+        nrec.worker_end_fingerprints.clone(),
+        nrec.check.as_ref().map(|c| c.passed),
+        nrec.tampered,
+        nrec.scope_violations.clone(),
+    ) {
+        let _ = finalize_attempt_error(
             &renv.repo_root,
             &renv.collab_root,
+            &work_root,
+            rec_dir,
             &nrec.task,
             &nrec.id,
             &renv.generation,
-            &final_status,
-            apply_eligible,
-            live_before.as_ref().map(|s| &s.live_modes),
-            nrec.files_changed.clone(),
-            nrec.worker_end_fingerprints.clone(),
-            nrec.check.as_ref().map(|c| c.passed),
-            nrec.tampered,
-            nrec.scope_violations.clone(),
-        ) {
-            let _ = finish_artifact_error(rec_dir, result.exit_code, &e);
-            return Ok("artifact_error".to_string());
-        }
+            &renv.started,
+            &renv.scope,
+            live_before.as_ref(),
+            resume_t0,
+            result.exit_code,
+            &e,
+        );
+        return Ok("artifact_error".to_string());
     }
-    if final_status != "quota" && final_status != "artifact_error" {
-        if !nrec.tampered {
-            if let Ok(report) = std::fs::read_to_string(rec_dir.join("report.md")) {
-                let _ = board::harvest_worker_directives(
-                    &renv.repo_root,
-                    &renv.collab_root,
-                    &nrec.task,
-                    &nrec.id,
-                    &nrec.provider,
-                    &nrec.engine,
-                    &report,
-                );
-            }
+    if final_status != "quota" && final_status != "artifact_error" && !nrec.tampered {
+        if let Ok(report) = std::fs::read_to_string(rec_dir.join("report.md")) {
+            let _ = board::harvest_worker_directives(
+                &renv.repo_root,
+                &renv.collab_root,
+                &nrec.task,
+                &nrec.id,
+                &nrec.provider,
+                &nrec.engine,
+                &report,
+            );
         }
         let fake_opts = Options {
             task_kind: renv.task_kind.clone(),
@@ -2851,6 +3043,9 @@ fn resume_once(renv: &ResumeEnv, rec_dir: &Path) -> Result<String, String> {
             "the claude process did not start ({})",
             result.error.unwrap_or_else(|| "no reason given".into())
         ));
+    }
+    if nrec.tampered {
+        return Ok("tampered".to_string());
     }
     Ok(final_status)
 }
@@ -2884,26 +3079,43 @@ fn foreground_quota(o: &Options, rec_dir: &Path, rec: &RunRecord) -> i32 {
 }
 
 /// The detached alarm: the background does NOT exit on quota. It parks the run `waiting_quota`,
-/// sleeps in slices (waking on the kick file), resumes the child in-process when the window
-/// resets, and repeats on a further quota hit until the cap. Returns the final exit code.
+/// sleeps in slices (waking on the kick file), re-authorizes against current coordinator ledger
+/// and contained record handles on EVERY attempt (`F12-3`), resumes the child in-process when the
+/// window resets, and repeats on a further quota hit until the cap. Returns the final exit code.
 fn run_alarm(o: &Options, rec_dir: &Path) -> i32 {
-    let rec0 = match read_record(rec_dir) {
-        Ok(Some(r)) => r,
-        _ => return 1,
-    };
-    let renv = match resume_env(o, &rec0, rec_dir) {
-        Ok(e) => e,
+    let (repo_root, collab_root, _) = match prepare_paths(o) {
+        Ok(p) => p,
         Err(why) => {
-            eprintln!("{TOOL}: cannot arm the quota resume for {}: {why}", rec0.id);
+            eprintln!("{TOOL}: cannot prepare alarm paths ({why})");
             return 1;
         }
     };
+    let Some(dir_id) = rec_dir.file_name().and_then(|s| s.to_str()) else {
+        return 1;
+    };
+    let expected_task = o.task.trim();
     let kick = rec_dir.join(".kick");
     loop {
-        let rec = match read_record(rec_dir) {
+        let rec_root =
+            match isolate::open_contained_rec_root(&repo_root, &collab_root, expected_task, dir_id)
+            {
+                Ok(r) => r,
+                Err(why) => {
+                    eprintln!("{TOOL}: unsafe work record during alarm: {why}");
+                    return 1;
+                }
+            };
+        let rec = match record::read_record_for_root(&rec_root, expected_task, dir_id) {
             Ok(Some(r)) => r,
             _ => return 1,
         };
+        if rec.tampered {
+            eprintln!(
+                "{TOOL}: live-tree tampering detected on {}; stopping alarm",
+                rec.id
+            );
+            return 1;
+        }
         if !record::is_pending(&rec.status) && rec.status != "quota" {
             return scope_exit(&rec, exit_for(&rec.status));
         }
@@ -2914,28 +3126,23 @@ fn run_alarm(o: &Options, rec_dir: &Path) -> i32 {
         if q.exhausted {
             return 1;
         }
+        let max_resumes = eff_max_resumes_rec(o, &rec);
         // park the run waiting_quota (the background stays alive; its pid is kept)
         if rec.status != "waiting_quota" {
             let mut wrec = rec.clone();
             wrec.status = "waiting_quota".into();
-            let _ = write_record(rec_dir, &wrec);
+            let _ = record::write_record_in(rec_root.dir(), rec_root.path(), &wrec);
             println!(
                 "{TOOL}: work run {} is waiting for its usage limit to reset, until {} (resume {}/{})",
                 rec.id,
                 local_time(&q.resume_at),
                 q.resumes,
-                renv.max_resumes
+                max_resumes
             );
         }
         let resume_at = parse_utc(&q.resume_at);
         loop {
-            match next_action(
-                Utc::now(),
-                resume_at,
-                kick.exists(),
-                q.resumes,
-                renv.max_resumes,
-            ) {
+            match next_action(Utc::now(), resume_at, kick.exists(), q.resumes, max_resumes) {
                 AlarmAction::Sleep(d) => std::thread::sleep(d),
                 AlarmAction::Resume => {
                     let _ = std::fs::remove_file(&kick);
@@ -2947,19 +3154,43 @@ fn run_alarm(o: &Options, rec_dir: &Path) -> i32 {
                         qq.exhausted = true;
                     }
                     er.status = "quota".into();
-                    let _ = write_record(rec_dir, &er);
+                    let _ = record::write_record_in(rec_root.dir(), rec_root.path(), &er);
                     return 1;
                 }
             }
         }
-        match resume_once(&renv, rec_dir) {
+        // Re-read & re-authorize against live coordinator ledger immediately BEFORE launching (`F12-3`).
+        let fresh_rec_root =
+            match isolate::open_contained_rec_root(&repo_root, &collab_root, expected_task, dir_id)
+            {
+                Ok(r) => r,
+                Err(why) => {
+                    eprintln!("{TOOL}: unsafe work record before alarm retry: {why}");
+                    return 1;
+                }
+            };
+        let fresh_rec = match record::read_record_for_root(&fresh_rec_root, expected_task, dir_id) {
+            Ok(Some(r)) => r,
+            _ => return 1,
+        };
+        let renv = match resume_env(o, &fresh_rec, fresh_rec_root.path(), ResumeMode::Alarm) {
+            Ok(e) => e,
+            Err(why) => {
+                eprintln!(
+                    "{TOOL}: alarm re-authorization refused for {}: {why}",
+                    fresh_rec.id
+                );
+                return 1;
+            }
+        };
+        match resume_once(&renv, fresh_rec_root.path()) {
             Ok(status) => {
                 if status != "quota" {
-                    return resumed_exit(rec_dir, &status);
+                    return resumed_exit(fresh_rec_root.path(), &status);
                 }
             }
             Err(why) => {
-                eprintln!("{TOOL}: resume of work run {} failed: {why}", rec.id);
+                eprintln!("{TOOL}: resume of work run {} failed: {why}", fresh_rec.id);
                 return 1;
             }
         }
@@ -2969,29 +3200,36 @@ fn run_alarm(o: &Options, rec_dir: &Path) -> i32 {
 /// `--resume`/`--kick`: find the run and act. `--kick` wakes a sleeping detached run (or resumes a
 /// foreground quota run directly); `--resume` resumes a `quota`/`timeout` run here and now.
 fn resume_or_kick(o: &Options) -> i32 {
-    let (_repo_root, _collab, task_dir) = match prepare_paths(o) {
+    let (repo_root, collab_root, _task_dir) = match prepare_paths(o) {
         Ok(p) => p,
         Err(why) => return refuse(&why),
     };
-    let work_root = task_dir.join("work");
+    let task = o.task.trim();
     if o.kick {
-        return do_kick(o, &work_root);
+        return do_kick(o, &repo_root, &collab_root, task);
     }
-    let (rec_dir, rec) = match pick_run(&work_root, &o.id, &["quota", "timeout"]) {
-        Ok(x) => x,
-        Err(why) => return refuse(&why),
-    };
-    do_resume_foreground(o, &rec_dir, &rec)
+    let (rec_root, rec) =
+        match pick_run(&repo_root, &collab_root, task, &o.id, &["quota", "timeout"]) {
+            Ok(x) => x,
+            Err(why) => return refuse(&why),
+        };
+    do_resume_foreground(o, rec_root.path(), &rec)
 }
 
-fn do_kick(o: &Options, work_root: &Path) -> i32 {
-    let (rec_dir, rec) = match pick_run(work_root, &o.id, &["waiting_quota", "quota"]) {
+fn do_kick(o: &Options, repo_root: &Path, collab_root: &Path, task: &str) -> i32 {
+    let (rec_root, rec) = match pick_run(
+        repo_root,
+        collab_root,
+        task,
+        &o.id,
+        &["waiting_quota", "quota"],
+    ) {
         Ok(x) => x,
         Err(why) => return refuse(&why),
     };
     match rec.status.as_str() {
         "waiting_quota" => {
-            if let Err(e) = std::fs::write(rec_dir.join(".kick"), b"1") {
+            if let Err(e) = std::fs::write(rec_root.path().join(".kick"), b"1") {
                 return refuse(&format!("could not write the kick file ({e})"));
             }
             println!(
@@ -3000,7 +3238,7 @@ fn do_kick(o: &Options, work_root: &Path) -> i32 {
             );
             0
         }
-        "quota" => do_resume_foreground(o, &rec_dir, &rec),
+        "quota" => do_resume_foreground(o, rec_root.path(), &rec),
         other => refuse(&format!(
             "work run {} is in state {other}, not waiting on a quota reset; --kick has nothing to wake.",
             rec.id
@@ -3022,7 +3260,7 @@ fn do_resume_foreground(o: &Options, rec_dir: &Path, rec: &RunRecord) -> i32 {
             eff_max_resumes_rec(o, rec)
         ));
     }
-    let renv = match resume_env(o, rec, rec_dir) {
+    let renv = match resume_env(o, rec, rec_dir, ResumeMode::Foreground) {
         Ok(e) => e,
         Err(why) => return refuse(&why),
     };
@@ -3049,58 +3287,58 @@ fn resumed_exit(rec_dir: &Path, status: &str) -> i32 {
     }
 }
 
-/// Find the run to act on: when `id` narrows to exactly one, that run (whatever its status, so the
-/// caller can refuse with the state); otherwise the single run whose status is one of `want`.
-fn pick_run(work_root: &Path, id: &str, want: &[&str]) -> Result<(PathBuf, RunRecord), String> {
+/// Find the run to act on using strictly contained, side-effect-free enumeration (`F12-5`, `F12-6`):
+/// when `id` narrows to exactly one, that run; otherwise the single run whose status is in `want`.
+fn pick_run(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    id: &str,
+    want: &[&str],
+) -> Result<(crate::contain::Root, RunRecord), String> {
     let id = id.trim().to_lowercase();
-    let mut all: Vec<(PathBuf, RunRecord)> = Vec::new();
-    // (0.2.4, F91-2) fail closed: enumeration and per-record inspection errors propagate.
-    // (0.2.4, F93-1) a dead owner's `died` transition goes through the locked display recovery.
-    for (_, dir) in record::run_dirs(work_root)? {
-        if let Some(rec) = record::read_for_display(work_root, &dir)? {
-            all.push((dir, rec));
+    let work_root = match isolate::open_contained_work_root_if_exists(repo_root, collab_root, task)?
+    {
+        Some(r) => r,
+        None => {
+            return Err(format!(
+                "the task has no work run (under {})",
+                collab_root.join(task).join("work").display()
+            ));
         }
+    };
+    let all = record::scan_run_dirs_in(&work_root, &id)?;
+    if !id.is_empty() {
+        return match all.len() {
+            0 => Err(format!("no work run has an id starting with '{id}'")),
+            1 => {
+                let (_, _, rec_root, rec) = all.into_iter().next().unwrap();
+                Ok((rec_root, rec))
+            }
+            n => Err(format!("'{id}' matches {n} work runs; give a longer --id")),
+        };
     }
     if all.is_empty() {
         return Err(format!(
             "the task has no work run (under {})",
-            work_root.display()
+            work_root.path().display()
         ));
-    }
-    if !id.is_empty() {
-        let hits: Vec<_> = all
-            .into_iter()
-            .filter(|(dir, r)| {
-                let dir_id = dir
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&r.id)
-                    .to_lowercase();
-                dir_id.starts_with(&id)
-            })
-            .collect();
-        return match hits.len() {
-            0 => Err(format!("no work run has an id starting with '{id}'")),
-            1 => Ok(hits.into_iter().next().unwrap()),
-            _ => Err(format!(
-                "'{id}' matches {} work runs; give a longer --id",
-                hits.len()
-            )),
-        };
     }
     let hits: Vec<_> = all
         .into_iter()
-        .filter(|(_, r)| want.contains(&r.status.as_str()))
+        .filter(|(_, _, _, r)| want.contains(&r.status.as_str()))
         .collect();
     match hits.len() {
         0 => Err(format!(
             "the task has no work run in state {} (give --id to target one)",
             want.join(" or ")
         )),
-        1 => Ok(hits.into_iter().next().unwrap()),
-        _ => Err(format!(
-            "the task has {} work runs in state {}; give --id to choose one",
-            hits.len(),
+        1 => {
+            let (_, _, rec_root, rec) = hits.into_iter().next().unwrap();
+            Ok((rec_root, rec))
+        }
+        n => Err(format!(
+            "the task has {n} work runs in state {}; give --id to choose one",
             want.join(" or ")
         )),
     }
@@ -3108,7 +3346,7 @@ fn pick_run(work_root: &Path, id: &str, want: &[&str]) -> Result<(PathBuf, RunRe
 
 /// Dispatch `--apply`, `--revert`, or `--discard`.
 fn run_isolation_tx(o: &Options) -> i32 {
-    let (repo_root, collab_root, task_dir) = match prepare_paths(o) {
+    let (repo_root, collab_root, _task_dir) = match prepare_paths(o) {
         Ok(p) => p,
         Err(why) => return refuse(&why),
     };
@@ -3116,7 +3354,6 @@ fn run_isolation_tx(o: &Options) -> i32 {
     if let Err(why) = isolate::open_contained_work_root(&repo_root, &collab_root, task) {
         return refuse(&why);
     }
-    let work_root = task_dir.join("work");
     if o.discard {
         if o.discard_reason.trim().is_empty() {
             return refuse(&format!(
@@ -3125,31 +3362,35 @@ fn run_isolation_tx(o: &Options) -> i32 {
             ));
         }
         let reason = o.discard_reason.trim();
-        let (rec_dir, _) =
-            match pick_run_matching(&work_root, &o.id, "unapplied isolated", |dir, r| {
-                let dir_id = dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        let (rec_root, _) = match pick_run_matching(
+            &repo_root,
+            &collab_root,
+            task,
+            &o.id,
+            "unapplied isolated",
+            |dir_root, r| {
+                let dir_id = dir_root
+                    .path()
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
                 let trusted = isolate::find_trusted_run(&repo_root, &collab_root, task, dir_id)
                     .ok()
                     .flatten();
                 let is_iso = trusted.as_ref().map(|t| t.isolated).unwrap_or(r.isolated);
                 is_iso && !matches!(r.apply_state.as_str(), "applied" | "reverted" | "discarded")
-            }) {
-                Ok(x) => x,
-                Err(why) => return refuse(&why),
-            };
-        let run_id = rec_dir
+            },
+        ) {
+            Ok(x) => x,
+            Err(why) => return refuse(&why),
+        };
+        let run_id = rec_root
+            .path()
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_string();
-        return match isolate::discard_run(
-            &repo_root,
-            &collab_root,
-            &work_root,
-            task,
-            &run_id,
-            reason,
-        ) {
+        return match isolate::discard_run(&repo_root, &collab_root, task, &run_id, reason) {
             Ok(rec) => {
                 println!(
                     "{TOOL}: discarded isolated work run {} (reason: {reason})",
@@ -3161,18 +3402,24 @@ fn run_isolation_tx(o: &Options) -> i32 {
         };
     }
     if o.apply {
-        let (rec_dir, _) = match pick_run_matching(&work_root, &o.id, "pending isolated", |_, r| {
-            r.isolated && r.apply_state == "pending"
-        }) {
+        let (rec_root, _) = match pick_run_matching(
+            &repo_root,
+            &collab_root,
+            task,
+            &o.id,
+            "pending isolated",
+            |_, r| r.isolated && r.apply_state == "pending",
+        ) {
             Ok(x) => x,
             Err(why) => return refuse(&why),
         };
-        let run_id = rec_dir
+        let run_id = rec_root
+            .path()
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_string();
-        return match isolate::apply_run(&repo_root, &collab_root, &work_root, task, &run_id) {
+        return match isolate::apply_run(&repo_root, &collab_root, task, &run_id) {
             Ok(rec) => {
                 println!(
                     "{TOOL}: applied isolated work run {} ({} file(s))",
@@ -3184,18 +3431,20 @@ fn run_isolation_tx(o: &Options) -> i32 {
             Err(why) => refuse(&why),
         };
     }
-    let (rec_dir, _) = match pick_run_matching(
-        &work_root,
+    let (rec_root, _) = match pick_run_matching(
+        &repo_root,
+        &collab_root,
+        task,
         &o.id,
         "applied or interrupted isolated",
-        |dir, r| {
+        |dir_root, r| {
             r.isolated
                 && (r.apply_state == "applied"
                     || isolate::has_recoverable_apply_journal(
                         &repo_root,
                         &collab_root,
                         task,
-                        dir,
+                        dir_root,
                         &r.apply_state,
                     ))
         },
@@ -3203,12 +3452,13 @@ fn run_isolation_tx(o: &Options) -> i32 {
         Ok(x) => x,
         Err(why) => return refuse(&why),
     };
-    let run_id = rec_dir
+    let run_id = rec_root
+        .path()
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_string();
-    match isolate::revert_run(&repo_root, &collab_root, &work_root, task, &run_id) {
+    match isolate::revert_run(&repo_root, &collab_root, task, &run_id) {
         Ok(rec) => {
             println!(
                 "{TOOL}: reverted isolated work run {} ({} file(s))",
@@ -3425,48 +3675,43 @@ fn run_arena_or_recommend(o: &Options) -> i32 {
 }
 
 fn pick_run_matching(
-    work_root: &Path,
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
     id: &str,
     label: &str,
-    pred: impl Fn(&Path, &RunRecord) -> bool,
-) -> Result<(PathBuf, RunRecord), String> {
+    pred: impl Fn(&crate::contain::Root, &RunRecord) -> bool,
+) -> Result<(crate::contain::Root, RunRecord), String> {
     let id = id.trim().to_lowercase();
-    let mut all = Vec::new();
-    for (_, dir) in record::run_dirs(work_root)? {
-        if let Some(rec) = record::read_for_display(work_root, &dir)? {
-            all.push((dir, rec));
-        }
-    }
+    let Some(work_root) =
+        isolate::open_contained_work_root_if_exists(repo_root, collab_root, task)?
+    else {
+        return Err(format!(
+            "the task has no {label} work run (give --id to target one)"
+        ));
+    };
+    let all = record::scan_run_dirs_in(&work_root, &id)?;
     if !id.is_empty() {
-        let hits: Vec<_> = all
-            .into_iter()
-            .filter(|(dir, r)| {
-                let dir_id = dir
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&r.id)
-                    .to_lowercase();
-                dir_id.starts_with(&id)
-            })
-            .collect();
-        return match hits.len() {
+        return match all.len() {
             0 => Err(format!("no work run has an id starting with '{id}'")),
-            1 => Ok(hits.into_iter().next().unwrap()),
-            _ => Err(format!(
-                "'{id}' matches {} work runs; give a longer --id",
-                hits.len()
-            )),
+            1 => {
+                let (_, _, rec_root, rec) = all.into_iter().next().unwrap();
+                Ok((rec_root, rec))
+            }
+            n => Err(format!("'{id}' matches {n} work runs; give a longer --id")),
         };
     }
-    let hits: Vec<_> = all.into_iter().filter(|(d, r)| pred(d, r)).collect();
+    let hits: Vec<_> = all.into_iter().filter(|(_, _, d, r)| pred(d, r)).collect();
     match hits.len() {
         0 => Err(format!(
             "the task has no {label} work run (give --id to target one)"
         )),
-        1 => Ok(hits.into_iter().next().unwrap()),
-        _ => Err(format!(
-            "the task has {} {label} work runs; give --id to choose one",
-            hits.len()
+        1 => {
+            let (_, _, rec_root, rec) = hits.into_iter().next().unwrap();
+            Ok((rec_root, rec))
+        }
+        n => Err(format!(
+            "the task has {n} {label} work runs; give --id to choose one"
         )),
     }
 }
@@ -3729,7 +3974,13 @@ fn run_check_and_self_fix(
                     ctx.check_cmd,
                     tail_lines(&output, 80)
                 );
-                let renv = match resume_env_with_prompt(&sf_opts, rec, rec_dir, &fix_prompt) {
+                let renv = match resume_env_with_prompt(
+                    &sf_opts,
+                    rec,
+                    rec_dir,
+                    &fix_prompt,
+                    ResumeMode::SelfFix,
+                ) {
                     Ok(e) => e,
                     Err(why) => {
                         stop_reason = format!("resume_error: {why}");

@@ -3,6 +3,8 @@
 //! the child, and the summary parsed from the child's event stream.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -304,6 +306,103 @@ pub fn read_record(dir: &Path) -> Result<Option<RunRecord>, String> {
     Ok(Some(rec))
 }
 
+/// Read `run.json` strictly through a verified [`crate::contain::Root`] directory handle
+/// (`F12-6`). Fail closed on links, non-files, I/O errors, or parse errors.
+pub(crate) fn read_record_in(
+    dir: &cap_std::fs::Dir,
+    display_dir: &Path,
+) -> Result<Option<RunRecord>, String> {
+    let p = display_dir.join("run.json");
+    let bytes = match crate::contain::read_file_in(dir, OsStr::new("run.json")) {
+        Ok(b) => b,
+        Err(crate::contain::Step::Missing) => return Ok(None),
+        Err(crate::contain::Step::Link { .. }) => {
+            return Err(format!(
+                "{} is a link or reparse point; refusing access",
+                p.display()
+            ));
+        }
+        Err(crate::contain::Step::NotFile) => {
+            return Err(format!("{} is not a regular file", p.display()));
+        }
+        Err(e) => return Err(format!("{} could not be read ({e})", p.display())),
+    };
+    let rec: RunRecord = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("{} does not parse: {e}", p.display()))?;
+    Ok(Some(rec))
+}
+
+/// Read `run.json` through `rec_root` and verify `rec.task` and `rec.id` match
+/// `expected_task` and `expected_run_id` (`F10-2`, `F12-6`).
+pub(crate) fn read_record_for_root(
+    rec_root: &crate::contain::Root,
+    expected_task: &str,
+    expected_run_id: &str,
+) -> Result<Option<RunRecord>, String> {
+    let Some(rec) = read_record_in(rec_root.dir(), rec_root.path())? else {
+        return Ok(None);
+    };
+    if rec.task != expected_task || rec.id != expected_run_id {
+        return Err(format!(
+            "work record in {} claims identity {}/{} (expected {expected_task}/{expected_run_id})",
+            rec_root.path().display(),
+            rec.task,
+            rec.id
+        ));
+    }
+    Ok(Some(rec))
+}
+
+/// Atomically publish `run.json` relative to an already-open non-following directory handle (`F12-6`).
+pub(crate) fn write_record_in(
+    dir: &cap_std::fs::Dir,
+    display_dir: &Path,
+    rec: &RunRecord,
+) -> Result<(), String> {
+    let bytes = rec.to_bytes()?;
+    let leaf = OsStr::new("run.json");
+    let tmp = format!(".run.json.{}.tmp", uuid::Uuid::new_v4().simple());
+    let check = |_: crate::contain::Stage| match crate::contain::entry(dir, leaf) {
+        Ok(None) | Ok(Some(crate::contain::Kind::File)) => Ok(()),
+        Ok(Some(crate::contain::Kind::Link { .. })) => Err(format!(
+            "{} is a link or reparse point; refusing write",
+            display_dir.join("run.json").display()
+        )),
+        Ok(Some(_)) => Err(format!(
+            "{} is not a regular file",
+            display_dir.join("run.json").display()
+        )),
+        Err(e) => Err(format!(
+            "{} cannot be inspected ({e})",
+            display_dir.join("run.json").display()
+        )),
+    };
+    crate::contain::publish(&crate::contain::Publish {
+        dir,
+        leaf,
+        tmp: OsStr::new(&tmp),
+        bytes: &bytes,
+        permissions: None,
+        check: &check,
+        race: "work-record",
+    })
+    .map(|_| ())
+    .map_err(|f| {
+        let msg = match &f.error {
+            crate::contain::PublishError::Check(why) => why.clone(),
+            crate::contain::PublishError::Create(e)
+            | crate::contain::PublishError::Write(e)
+            | crate::contain::PublishError::Rename(e) => {
+                format!(
+                    "{} could not be written ({e})",
+                    display_dir.join("run.json").display()
+                )
+            }
+        };
+        f.with_cleanup(msg)
+    })
+}
+
 /// Read `run.json` from `rec_dir` and verify that deserialized `rec.task` and `rec.id` match
 /// `expected_task` and the record directory's basename (`F10-2`).
 pub fn read_record_for_dir(
@@ -561,6 +660,68 @@ pub fn other_live_run(work_root: &Path, exclude: &Path) -> Result<Option<String>
     Ok(None)
 }
 
+/// Enumerate verified contained run directories inside `work_root` without mutating disk or
+/// following links (`F12-5`, `F12-6`). If `id_prefix` is non-empty, only candidates matching the
+/// prefix are opened.
+pub(crate) fn scan_run_dirs_in(
+    work_root: &crate::contain::Root,
+    id_prefix: &str,
+) -> Result<Vec<(i64, String, crate::contain::Root, RunRecord)>, String> {
+    let id_lower = id_prefix.trim().to_lowercase();
+    let entries = work_root.dir().entries().map_err(|e| {
+        format!(
+            "could not enumerate the work directory {} ({e})",
+            work_root.path().display()
+        )
+    })?;
+    let mut out = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| {
+            format!(
+                "could not read an entry of the work directory {} ({e})",
+                work_root.path().display()
+            )
+        })?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        let first = name.split('-').next().unwrap_or("");
+        if first.is_empty() || !first.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let seq: i64 = first.parse().unwrap_or(0);
+        if seq <= 0 {
+            continue;
+        }
+        if !id_lower.is_empty() && !name.to_lowercase().starts_with(&id_lower) {
+            continue;
+        }
+        let meta = work_root.dir().symlink_metadata(&name).map_err(|e| {
+            format!(
+                "could not inspect work run entry `{name}` under {} ({e})",
+                work_root.path().display()
+            )
+        })?;
+        match crate::contain::kind_of(&meta) {
+            crate::contain::Kind::Dir => {}
+            crate::contain::Kind::Link { .. } => {
+                return Err(format!(
+                    "refusing linked work run directory `{}` under {}",
+                    name,
+                    work_root.path().display()
+                ));
+            }
+            _ => continue,
+        }
+        let rec_root = work_root
+            .open_child_root(Path::new(&name), false)
+            .map_err(|e| format!("refusing unsafe work run `{name}`: {}", e.why))?;
+        if let Some(rec) = read_record_in(rec_root.dir(), rec_root.path())? {
+            out.push((seq, name, rec_root, rec));
+        }
+    }
+    out.sort_by_key(|(seq, _, _, _)| *seq);
+    Ok(out)
+}
+
 /// Every live run (`running` or `waiting_quota`) in `work_root`, optionally excluding `exclude`.
 /// Fails closed (`Err`) when any candidate record cannot be inspected.
 pub fn other_live_runs(work_root: &Path, exclude: Option<&Path>) -> Result<Vec<RunRecord>, String> {
@@ -573,6 +734,24 @@ pub fn other_live_runs(work_root: &Path, exclude: Option<&Path>) -> Result<Vec<R
             if is_pending(&r.status) && is_live(&r) {
                 out.push(r);
             }
+        }
+    }
+    Ok(out)
+}
+
+/// Every live run inside a verified contained `work_root`, without following links or writing
+/// anything (`F12-6`).
+pub(crate) fn other_live_runs_in(
+    work_root: &crate::contain::Root,
+    exclude_id: Option<&str>,
+) -> Result<Vec<RunRecord>, String> {
+    let mut out = Vec::new();
+    for (_, name, _, r) in scan_run_dirs_in(work_root, "")? {
+        if exclude_id == Some(name.as_str()) {
+            continue;
+        }
+        if is_pending(&r.status) && is_live(&r) {
+            out.push(r);
         }
     }
     Ok(out)
@@ -596,6 +775,58 @@ pub const ADMISSION_LOCK: &str = ".admission.lock";
 /// (or when the process dies). The same advisory-lock mechanism the telemetry spool uses.
 pub struct AdmissionLock {
     _file: std::fs::File,
+}
+
+/// Take the task's admission lock via a verified [`crate::contain::Root`] handle without
+/// following any symlink/reparse point on `.admission.lock` (`F12-6`).
+pub(crate) fn admission_lock_in(work_root: &crate::contain::Root) -> Result<AdmissionLock, String> {
+    use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+    let lock_os = OsStr::new(ADMISSION_LOCK);
+    match crate::contain::entry(work_root.dir(), lock_os) {
+        Ok(None) | Ok(Some(crate::contain::Kind::File)) => {}
+        Ok(Some(crate::contain::Kind::Link { .. })) => {
+            return Err("task admission lock is a link or reparse point; refusing".into());
+        }
+        Ok(Some(_)) => {
+            return Err("task admission lock is not a regular file; refusing".into());
+        }
+        Err(e) => return Err(format!("could not inspect the task admission lock ({e})")),
+    }
+    let mut o = cap_std::fs::OpenOptions::new();
+    o.read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .follow(FollowSymlinks::No);
+    let cap_file = work_root
+        .dir()
+        .open_with(lock_os, &o)
+        .map_err(|e| format!("could not open the task admission lock ({e})"))?;
+    let meta = cap_file
+        .metadata()
+        .map_err(|e| format!("could not stat the task admission lock ({e})"))?;
+    if crate::contain::kind_of(&meta) != crate::contain::Kind::File {
+        return Err("task admission lock opened as non-regular file; refusing".into());
+    }
+    let file = cap_file.into_std();
+    let started = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(AdmissionLock { _file: file }),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if started.elapsed() >= std::time::Duration::from_secs(10) {
+                    return Err(
+                        "the task's admission lock stayed busy (another c3 work is admitting a run)"
+                            .into(),
+                    );
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(format!("could not take the task admission lock ({e})"))
+            }
+        }
+    }
 }
 
 /// (0.2.4, F89-2) Take the task's admission lock (one claim at a time across starts, resumes and
@@ -795,6 +1026,39 @@ pub fn hash_of(repo: &Path, path: &str) -> String {
         .into_iter()
         .next()
         .unwrap_or_default()
+}
+
+/// Compute Git's exact blob hash (applying `--path=<rel>` clean/smudge filters) directly from an
+/// already-captured byte slice, avoiding TOCTOU races between Git hashing and byte reads (`F12-7`).
+pub(crate) fn hash_bytes_for_path(repo: &Path, rel: &str, bytes: &[u8]) -> Result<String, String> {
+    let path_arg = format!("--path={rel}");
+    let mut child = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(["hash-object", "--stdin", &path_arg])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not spawn git hash-object for `{rel}` ({e})"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(bytes)
+            .map_err(|e| format!("could not stream bytes to git hash-object for `{rel}` ({e})"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("git hash-object wait failed for `{rel}` ({e})"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(format!("git hash-object failed for `{rel}`: {stderr}"));
+    }
+    let h = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if h.is_empty() {
+        return Err(format!("git hash-object returned empty hash for `{rel}`"));
+    }
+    Ok(h)
 }
 
 /// (0.2.4, F89-7) The content hash of every path dirty at the baseline (`git status --short`

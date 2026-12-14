@@ -425,6 +425,25 @@ impl Root {
         &self.dir
     }
 
+    /// Open `rel` below this root one non-following component at a time and wrap that verified
+    /// directory handle as a child [`Root`] without reopening by ambient pathname (`F12-6`).
+    pub(crate) fn open_child_root(&self, rel: &Path, create: bool) -> Result<Root, StepError> {
+        let dir = self.open_dir(rel, create)?;
+        let m = dir.dir_metadata().map_err(|e| StepError {
+            at: rel.to_path_buf(),
+            why: Step::Io(e),
+        })?;
+        Ok(Root {
+            dir,
+            path: if rel.as_os_str().is_empty() {
+                self.path.clone()
+            } else {
+                self.path.join(rel)
+            },
+            id: identity(&m),
+        })
+    }
+
     /// Open the directory `rel` below the root one component at a time ([`open_child`]; created
     /// when `create`). An empty `rel` is the root itself.
     pub(crate) fn open_dir(&self, rel: &Path, create: bool) -> Result<Dir, StepError> {
@@ -862,12 +881,14 @@ pub(crate) fn publish_exchange_strict(
 }
 
 /// Restore `displaced` back into `leaf` using atomic exchange when `leaf` still contains
-/// `our_written`, never unconditionally overwriting a second concurrent save (`F10-6`).
+/// `our_written` (and optional `our_written_mode` on Unix), never unconditionally overwriting a
+/// second concurrent content/mode edit or silently recreating a concurrently deleted file (`F10-6`, `F12-11`).
 pub(crate) fn restore_displaced_if_matching(
     dir: &Dir,
     displaced: &OsStr,
     leaf: &OsStr,
     our_written: &[u8],
+    our_written_mode: Option<u32>,
 ) -> Result<bool, String> {
     let mut backup = displaced.to_os_string();
     backup.push(".restore-swap");
@@ -878,25 +899,21 @@ pub(crate) fn restore_displaced_if_matching(
         exchange(dir, displaced, leaf, &backup)
     };
     match tried {
-        Exchange::Swapped(at) => match settle_displaced(dir, &at, leaf, Some(our_written), None) {
-            None => Ok(true),
-            Some(kept) => Err(format!(
-                "displaced edit restored at `{}` and second concurrent edit preserved as `{}`",
-                leaf.to_string_lossy(),
-                kept.name.to_string_lossy()
-            )),
-        },
-        Exchange::Missing => match dir.hard_link(displaced, dir, leaf) {
-            Ok(()) => {
-                let _ = dir.remove_file(displaced);
-                Ok(true)
+        Exchange::Swapped(at) => {
+            match settle_displaced(dir, &at, leaf, Some(our_written), our_written_mode) {
+                None => Ok(true),
+                Some(kept) => Err(format!(
+                    "displaced edit restored at `{}` and second concurrent edit preserved as `{}`",
+                    leaf.to_string_lossy(),
+                    kept.name.to_string_lossy()
+                )),
             }
-            Err(e) => Err(format!(
-                "concurrent deletion during restore (`{}` kept at {}): {e}",
-                leaf.to_string_lossy(),
-                displaced.to_string_lossy()
-            )),
-        },
+        }
+        Exchange::Missing => Err(format!(
+            "concurrent deletion detected during restore of `{}`; original edit preserved at `{}`",
+            leaf.to_string_lossy(),
+            displaced.to_string_lossy()
+        )),
         Exchange::Unsupported(why) => Err(format!(
             "cannot safely restore `{}` without clobbering (`{}` kept at {}): {why}",
             leaf.to_string_lossy(),
@@ -914,16 +931,6 @@ pub(crate) fn restore_displaced_if_matching(
             ))
         }
     }
-}
-
-/// Preserve `at` next to `leaf` without overwriting anything, returning the preserved filename.
-pub(crate) fn preserve_file_next_to(
-    dir: &Dir,
-    at: &OsStr,
-    leaf: &OsStr,
-) -> Result<OsString, String> {
-    place_displaced(dir, at, &displaced_name(leaf), true)
-        .map_err(|(n, e)| format!("could not preserve `{}` ({e})", n.to_string_lossy()))
 }
 
 /// The displaced version at `at` after an exchange: removed when it reads back (through the
@@ -2456,26 +2463,108 @@ pub(crate) mod tests {
             b"v1\n"
         );
 
-        // restore_displaced_if_matching preserves a second competing edit without overwriting
-        std::fs::write(root_p.join("inner").join("r.txt"), b"second_edit\n").unwrap();
-        std::fs::write(root_p.join("inner").join("r.disp"), b"first_edit\n").unwrap();
-        let err = restore_displaced_if_matching(
-            &dir,
-            OsStr::new("r.disp"),
-            OsStr::new("r.txt"),
-            b"our_written\n",
-        )
-        .unwrap_err();
-        assert!(err.contains("second concurrent edit preserved"), "{err}");
-        assert_eq!(
-            std::fs::read(root_p.join("inner").join("r.txt")).unwrap(),
-            b"first_edit\n"
+        // Probe atomic exchange capability first so platforms/filesystems without exchange don't fail (`F12-18`).
+        std::fs::write(root_p.join("inner").join(".ex-probe-a"), b"a").unwrap();
+        std::fs::write(root_p.join("inner").join(".ex-probe-b"), b"b").unwrap();
+        let can_ex = matches!(
+            exchange(
+                &dir,
+                OsStr::new(".ex-probe-a"),
+                OsStr::new(".ex-probe-b"),
+                OsStr::new(".ex-probe-bk"),
+            ),
+            Exchange::Swapped(_)
         );
-        let disp_count = names(&root_p.join("inner"))
-            .into_iter()
-            .filter(|n| n.starts_with("r.txt.displaced-"))
-            .count();
-        assert_eq!(disp_count, 1);
+        let _ = std::fs::remove_file(root_p.join("inner").join(".ex-probe-a"));
+        let _ = std::fs::remove_file(root_p.join("inner").join(".ex-probe-b"));
+        let _ = std::fs::remove_file(root_p.join("inner").join(".ex-probe-bk"));
+
+        if can_ex {
+            // restore_displaced_if_matching preserves a second competing content edit
+            std::fs::write(root_p.join("inner").join("r.txt"), b"second_edit\n").unwrap();
+            std::fs::write(root_p.join("inner").join("r.disp"), b"first_edit\n").unwrap();
+            let err = restore_displaced_if_matching(
+                &dir,
+                OsStr::new("r.disp"),
+                OsStr::new("r.txt"),
+                b"our_written\n",
+                Some(0o644),
+            )
+            .unwrap_err();
+            assert!(err.contains("second concurrent edit preserved"), "{err}");
+            assert_eq!(
+                std::fs::read(root_p.join("inner").join("r.txt")).unwrap(),
+                b"first_edit\n"
+            );
+            let disp_count = names(&root_p.join("inner"))
+                .into_iter()
+                .filter(|n| n.starts_with("r.txt.displaced-"))
+                .count();
+            assert_eq!(disp_count, 1);
+
+            // restore_displaced_if_matching preserves a concurrent Unix mode-only edit (`F12-11`)
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let rm = root_p.join("inner").join("rmode.txt");
+                std::fs::write(&rm, b"same\n").unwrap();
+                std::fs::set_permissions(&rm, std::fs::Permissions::from_mode(0o755)).unwrap();
+                std::fs::write(root_p.join("inner").join("rmode.disp"), b"orig\n").unwrap();
+                let merr = restore_displaced_if_matching(
+                    &dir,
+                    OsStr::new("rmode.disp"),
+                    OsStr::new("rmode.txt"),
+                    b"same\n",
+                    Some(0o644),
+                )
+                .unwrap_err();
+                assert!(merr.contains("second concurrent edit preserved"), "{merr}");
+            }
+
+            // Missing destination never recreates deleted file via hard_link (`F12-11`)
+            std::fs::write(root_p.join("inner").join("miss.disp"), b"orig_miss\n").unwrap();
+            let miss_err = restore_displaced_if_matching(
+                &dir,
+                OsStr::new("miss.disp"),
+                OsStr::new("miss.txt"),
+                b"our_written\n",
+                None,
+            )
+            .unwrap_err();
+            assert!(
+                miss_err.contains("concurrent deletion detected during restore"),
+                "{miss_err}"
+            );
+            assert!(entry(&dir, OsStr::new("miss.txt")).unwrap().is_none());
+            assert_eq!(
+                std::fs::read(root_p.join("inner").join("miss.disp")).unwrap(),
+                b"orig_miss\n"
+            );
+        }
+
+        // NO_EXCHANGE_HOOK refuses safely without overwriting displaced or target (`F12-18`)
+        std::fs::write(root_p.join("inner").join("u.txt"), b"live_u\n").unwrap();
+        std::fs::write(root_p.join("inner").join("u.disp"), b"disp_u\n").unwrap();
+        {
+            let _off = c3_core::test_hooks::set_thread_hook(NO_EXCHANGE_HOOK, "1");
+            let uerr = restore_displaced_if_matching(
+                &dir,
+                OsStr::new("u.disp"),
+                OsStr::new("u.txt"),
+                b"live_u\n",
+                None,
+            )
+            .unwrap_err();
+            assert!(uerr.contains("cannot safely restore"), "{uerr}");
+        }
+        assert_eq!(
+            std::fs::read(root_p.join("inner").join("u.txt")).unwrap(),
+            b"live_u\n"
+        );
+        assert_eq!(
+            std::fs::read(root_p.join("inner").join("u.disp")).unwrap(),
+            b"disp_u\n"
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }

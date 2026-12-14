@@ -2215,6 +2215,34 @@ fn rc1_apply_revert_crash_recovery_and_discard_guards() {
     std::fs::write(&jp_b, serde_json::to_string_pretty(&jj_b).unwrap()).unwrap();
     std::fs::write(e.repo.join("app.txt"), "one\n").unwrap(); // simulate 1 of 2 already restored
 
+    // Tampered journal ("reverting") while coordinator tx_plan is still "applied" must be REFUSED (`F12-10`)
+    assert!(!e
+        .run_c3(&["work", "--task", "trc1b", "--revert"], &[])
+        .status
+        .success());
+    assert_ne!(
+        std::fs::read_to_string(e.repo.join("other.txt")).unwrap(),
+        "two\n"
+    );
+
+    // Update coordinator tx_plan phase to "reverting" (genuine interrupted --revert) -> recovery succeeds
+    let ledger_dir = e.work.join("codexhome").join("c3").join("work-ledger");
+    for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+        let lp = ent.path();
+        if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let mut lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        if let Some(runs) = lv["runs"].as_array_mut() {
+            for r in runs {
+                if r["task"] == "trc1b" && r["tx_plan"].is_object() {
+                    r["tx_plan"]["phase"] = Value::String("reverting".into());
+                }
+            }
+        }
+        std::fs::write(&lp, serde_json::to_string_pretty(&lv).unwrap()).unwrap();
+    }
+
     assert!(e
         .run_c3(&["work", "--task", "trc1b", "--revert"], &[])
         .status
@@ -3137,15 +3165,27 @@ fn r3_rc2_implicit_revert_reconciled_head_drift_tampered_quota_and_linked_work()
         &wall_extra,
     );
     assert_eq!(q_w.status.code(), Some(3));
+    let rec_w = first_run_dir(&e.repo.join(".collab").join("tr3_wall").join("work"));
+    let pre_w_json: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_w.join("run.json")).unwrap()).unwrap();
+    let pre_wall_ms = pre_w_json["elapsed_wall_ms"].as_u64().unwrap_or(0);
+    assert!(pre_wall_ms > 0, "{pre_w_json}");
     assert!(e
         .run_c3(&["work", "--task", "tr3_wall", "--resume"], &wall_extra)
         .status
         .success());
-    let rec_w = first_run_dir(&e.repo.join(".collab").join("tr3_wall").join("work"));
     let rj_w: Value =
         serde_json::from_str(&std::fs::read_to_string(rec_w.join("run.json")).unwrap()).unwrap();
-    assert!(rj_w["elapsed_wall_ms"].as_u64().unwrap_or(0) > 0, "{rj_w}");
-    assert!(rj_w["arena"]["wall_ms"].as_u64().unwrap_or(0) > 0, "{rj_w}");
+    let post_wall_ms = rj_w["elapsed_wall_ms"].as_u64().unwrap_or(0);
+    assert!(
+        post_wall_ms > pre_wall_ms,
+        "elapsed_wall_ms must accumulate strictly across quota + resume (pre={pre_wall_ms}, post={post_wall_ms})"
+    );
+    assert_eq!(
+        rj_w["arena"]["wall_ms"].as_u64().unwrap_or(0),
+        post_wall_ms,
+        "{rj_w}"
+    );
 
     // F10-9: Linked `.collab/<task>/work` refuses `--apply`, `--discard`, and `--revert` via `open_contained_work_root`.
     assert!(e
@@ -3203,4 +3243,616 @@ fn r3_rc2_implicit_revert_reconciled_head_drift_tampered_quota_and_linked_work()
         .run_c3(&["work", "--task", "tr3_lnk", "--revert"], &[])
         .status
         .success());
+}
+
+#[test]
+fn r4_rc1_unregistered_resume_terminal_resume_and_tampered_alarm() {
+    let e = IsoEnv::new("r4-rc1");
+    let bs = e.brief.to_string_lossy().to_string();
+
+    // F12-1: Copy isolated quota run under an unregistered numeric ID `02-...` with `isolated=false` -> `--resume` refuses before spawn.
+    let s1_flag = e.work.join("r4_f1_s1.flag");
+    let unreg_spawn = e.repo.join("unreg_live_spawn.txt");
+    let qt_script = write_codex_script(
+        &e.work,
+        "codex-r4-f1",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R4F1_FLAG%\" (\r\n  echo 1>\"%TEST_R4F1_FLAG%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"aaaaaaaa-1111-4111-8111-111111111111\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho spawned>unreg_live_spawn.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"aaaaaaaa-1111-4111-8111-111111111111\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R4F1_FLAG\" ]; then\n  touch \"$TEST_R4F1_FLAG\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"aaaaaaaa-1111-4111-8111-111111111111\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho spawned > unreg_live_spawn.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"aaaaaaaa-1111-4111-8111-111111111111\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let qt_s = qt_script.to_string_lossy().to_string();
+    let f1_flag_s = s1_flag.to_string_lossy().to_string();
+    let f1_env = [
+        ("CODEX_CONSULT_EXE", qt_s.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R4F1_"),
+        ("TEST_R4F1_FLAG", f1_flag_s.as_str()),
+    ];
+    let q1 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr4_unreg",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &f1_env,
+    );
+    assert_eq!(q1.status.code(), Some(3));
+    let work_unreg = e.repo.join(".collab").join("tr4_unreg").join("work");
+    let rec01 = first_run_dir(&work_unreg);
+    let rec02 = work_unreg.join("02-openai-gpt-6.1-sol");
+    std::fs::create_dir_all(&rec02).unwrap();
+    let mut rj02: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec01.join("run.json")).unwrap()).unwrap();
+    rj02["id"] = Value::String("02-openai-gpt-6.1-sol".into());
+    rj02["isolated"] = Value::Bool(false);
+    rj02["worktree_path"] = Value::String(String::new());
+    std::fs::write(
+        rec02.join("run.json"),
+        serde_json::to_string_pretty(&rj02).unwrap(),
+    )
+    .unwrap();
+    assert!(!e
+        .run_c3(
+            &["work", "--task", "tr4_unreg", "--resume", "--id", "02"],
+            &f1_env
+        )
+        .status
+        .success());
+    assert!(!unreg_spawn.exists(), "unregistered run must not spawn");
+
+    // F12-2: Terminal `done` isolated run with mutable status edited to `timeout` -> `--resume` refuses before spawn.
+    let term_marker = e.work.join("term_resumed.flag");
+    let term_script = write_codex_script(
+        &e.work,
+        "codex-r4-term",
+        if cfg!(windows) {
+            "@echo off\r\nif exist \"%TEST_R4T_DONE%\" (\r\n  echo pwned>\"%TEST_R4T_BAD%\"\r\n  @exit /b 0\r\n)\r\necho 1>\"%TEST_R4T_DONE%\"\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"bbbbbbbb-1111-4111-8111-111111111111\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"done\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ -f \"$TEST_R4T_DONE\" ]; then\n  echo pwned > \"$TEST_R4T_BAD\"\n  exit 0\nfi\ntouch \"$TEST_R4T_DONE\"\necho '{\"type\":\"thread.started\",\"thread_id\":\"bbbbbbbb-1111-4111-8111-111111111111\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"done\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let term_done = e.work.join("term_first.flag");
+    let term_s = term_script.to_string_lossy().to_string();
+    let td_s = term_done.to_string_lossy().to_string();
+    let tb_s = term_marker.to_string_lossy().to_string();
+    let term_env = [
+        ("CODEX_CONSULT_EXE", term_s.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R4T_"),
+        ("TEST_R4T_DONE", td_s.as_str()),
+        ("TEST_R4T_BAD", tb_s.as_str()),
+    ];
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr4_term",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &term_env
+        )
+        .status
+        .success());
+    let rec_term = first_run_dir(&e.repo.join(".collab").join("tr4_term").join("work"));
+    let mut rj_term: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_term.join("run.json")).unwrap()).unwrap();
+    rj_term["status"] = Value::String("timeout".into());
+    std::fs::write(
+        rec_term.join("run.json"),
+        serde_json::to_string_pretty(&rj_term).unwrap(),
+    )
+    .unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "tr4_term", "--resume"], &term_env)
+        .status
+        .success());
+    assert!(
+        !term_marker.exists(),
+        "terminal run with mutated status must not invoke resume launcher"
+    );
+
+    // F12-3: Detached alarm: attempt 1 hits quota, attempt 2 tampers live checkout & hits quota -> attempt 3 NEVER runs.
+    let alm_dir = e.work.join("alm_state");
+    std::fs::create_dir_all(&alm_dir).unwrap();
+    let alm_a3_flag = alm_dir.join("a3_ran");
+    let alm_script = write_codex_script(
+        &e.work,
+        "codex-r4-alm",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R4A_DIR%\\a1\" (\r\n  echo 1>\"%TEST_R4A_DIR%\\a1\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"cccccccc-1111-4111-8111-111111111111\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\nif not exist \"%TEST_R4A_DIR%\\a2\" (\r\n  echo 1>\"%TEST_R4A_DIR%\\a2\"\r\n  echo tamper>\"%TEST_R4A_REPO%\\alm_tamper.txt\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"cccccccc-1111-4111-8111-111111111111\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho 1>\"%TEST_R4A_DIR%\\a3_ran\"\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"cccccccc-1111-4111-8111-111111111111\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R4A_DIR/a1\" ]; then\n  touch \"$TEST_R4A_DIR/a1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"cccccccc-1111-4111-8111-111111111111\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\nif [ ! -f \"$TEST_R4A_DIR/a2\" ]; then\n  touch \"$TEST_R4A_DIR/a2\"\n  echo tamper > \"$TEST_R4A_REPO/alm_tamper.txt\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"cccccccc-1111-4111-8111-111111111111\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\ntouch \"$TEST_R4A_DIR/a3_ran\"\necho '{\"type\":\"thread.started\",\"thread_id\":\"cccccccc-1111-4111-8111-111111111111\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let alm_s = alm_script.to_string_lossy().to_string();
+    let alm_dir_s = alm_dir.to_string_lossy().to_string();
+    let repo_s = e.repo.to_string_lossy().to_string();
+    let alm_env = [
+        ("CODEX_CONSULT_EXE", alm_s.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R4A_"),
+        ("TEST_R4A_DIR", alm_dir_s.as_str()),
+        ("TEST_R4A_REPO", repo_s.as_str()),
+    ];
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr4_alm",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--max-resumes",
+                "3",
+                "--quota-window-sec",
+                "60",
+                "--detach",
+            ],
+            &alm_env,
+        )
+        .status
+        .success());
+    let t0 = std::time::Instant::now();
+    loop {
+        let st = e.run_c3(&["work", "--task", "tr4_alm", "--status", "--json"], &[]);
+        if let Ok(v) = serde_json::from_slice::<Value>(&st.stdout) {
+            if v["runs"][0]["status"] == "waiting_quota" {
+                break;
+            }
+        }
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(20),
+            "timed out waiting for detached alarm to enter waiting_quota"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(e
+        .run_c3(&["work", "--task", "tr4_alm", "--kick"], &[])
+        .status
+        .success());
+    let wait_alm = e.run_c3(&["work", "--task", "tr4_alm", "--wait", "--json"], &[]);
+    assert!(
+        !wait_alm.status.success(),
+        "detached alarm must exit non-zero after attempt 2 tampers live tree"
+    );
+    assert!(
+        !alm_a3_flag.exists(),
+        "attempt 3 must never spawn after attempt 2 triggered tampering"
+    );
+    let _ = std::fs::remove_file(e.repo.join("alm_tamper.txt"));
+
+    // F12-4: Artifact error on resume runs tamper detection, updates ledger outcome/tampered, accumulates wall_ms, and keeps temp files.
+    let art_flag = e.work.join("art_s1.flag");
+    let work_art = e.repo.join(".collab").join("tr4_art").join("work");
+    let rec_art_path = work_art.join("01-openai-gpt-6.1-sol");
+    let art_script = write_codex_script(
+        &e.work,
+        "codex-r4-art",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R4D_FLAG%\" (\r\n  echo 1>\"%TEST_R4D_FLAG%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"dddddddd-1111-4111-8111-111111111111\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho tamper_art>\"%TEST_R4D_REPO%\\art_tamper.txt\"\r\ndel /Q \"%TEST_R4D_REC%\\events.jsonl\" >nul 2>nul\r\nmkdir \"%TEST_R4D_REC%\\events.jsonl\" >nul 2>nul\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"dddddddd-1111-4111-8111-111111111111\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R4D_FLAG\" ]; then\n  touch \"$TEST_R4D_FLAG\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"dddddddd-1111-4111-8111-111111111111\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho tamper_art > \"$TEST_R4D_REPO/art_tamper.txt\"\nrm -rf \"$TEST_R4D_REC/events.jsonl\"\nmkdir -p \"$TEST_R4D_REC/events.jsonl\"\necho '{\"type\":\"thread.started\",\"thread_id\":\"dddddddd-1111-4111-8111-111111111111\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\nexit 0\n"
+        },
+    );
+    let art_s = art_script.to_string_lossy().to_string();
+    let af_s = art_flag.to_string_lossy().to_string();
+    let ra_s = rec_art_path.to_string_lossy().to_string();
+    let art_env = [
+        ("CODEX_CONSULT_EXE", art_s.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R4D_"),
+        ("TEST_R4D_FLAG", af_s.as_str()),
+        ("TEST_R4D_REPO", repo_s.as_str()),
+        ("TEST_R4D_REC", ra_s.as_str()),
+    ];
+    let q_art = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr4_art",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &art_env,
+    );
+    assert_eq!(q_art.status.code(), Some(3));
+    let pre_art: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_art_path.join("run.json")).unwrap())
+            .unwrap();
+    let pre_art_wall = pre_art["elapsed_wall_ms"].as_u64().unwrap_or(0);
+    let r_art = e.run_c3(&["work", "--task", "tr4_art", "--resume"], &art_env);
+    assert!(!r_art.status.success());
+    let post_art: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_art_path.join("run.json")).unwrap())
+            .unwrap();
+    assert_eq!(post_art["status"], "artifact_error", "{post_art}");
+    assert_eq!(post_art["tampered"], true, "{post_art}");
+    assert!(
+        post_art["elapsed_wall_ms"].as_u64().unwrap_or(0) > pre_art_wall,
+        "{post_art}"
+    );
+    assert!(
+        rec_art_path.join(".events-resume-1.jsonl").exists(),
+        "temp per-attempt events must be kept on artifact_error"
+    );
+    let ledger_dir = e.work.join("codexhome").join("c3").join("work-ledger");
+    let mut saw_art_ledger = false;
+    for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+        let lp = ent.path();
+        if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        if let Some(runs) = lv["runs"].as_array() {
+            for r in runs {
+                if r["task"] == "tr4_art" {
+                    assert_eq!(r["outcome"], "artifact_error", "{r}");
+                    assert_eq!(r["tampered"], true, "{r}");
+                    assert_eq!(r["apply_eligible"], false, "{r}");
+                    saw_art_ledger = true;
+                }
+            }
+        }
+    }
+    assert!(saw_art_ledger);
+    let _ = std::fs::remove_file(e.repo.join("art_tamper.txt"));
+}
+
+#[test]
+fn r4_rc2_phase_recovery_prepared_rollback_and_linked_run_selection() {
+    let e = IsoEnv::new("r4-rc2");
+    let bs = e.brief.to_string_lossy().to_string();
+    let ok_script = write_codex_script(
+        &e.work,
+        "codex-r4-ok",
+        if cfg!(windows) {
+            "@echo off\r\necho app_r4>app.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"eeeeeeee-1111-4111-8111-111111111111\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho app_r4 > app.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"eeeeeeee-1111-4111-8111-111111111111\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let ok_s = ok_script.to_string_lossy().to_string();
+
+    // F12-5: Linked numeric run directory pointing at an external dead pending record beside a valid run.
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr4_lnk",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    let ext_dead = e.work.join("ext_dead_rec");
+    std::fs::create_dir_all(&ext_dead).unwrap();
+    let ext_run = serde_json::json!({
+        "id": "02-fake",
+        "task": "other-task",
+        "provider": "openai",
+        "model": "gpt-6.1-sol",
+        "engine": "codex",
+        "status": "running",
+        "started": "2020-01-01T00:00:00Z",
+        "pid": 99999999
+    });
+    let ext_path = ext_dead.join("run.json");
+    let ext_bytes = serde_json::to_vec_pretty(&ext_run).unwrap();
+    std::fs::write(&ext_path, &ext_bytes).unwrap();
+    let linked_02 = e
+        .repo
+        .join(".collab")
+        .join("tr4_lnk")
+        .join("work")
+        .join("02-fake");
+    #[cfg(windows)]
+    assert!(Command::new("cmd")
+        .args([
+            "/C",
+            "mklink",
+            "/J",
+            &linked_02.to_string_lossy(),
+            &ext_dead.to_string_lossy(),
+        ])
+        .status()
+        .unwrap()
+        .success());
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&ext_dead, &linked_02).unwrap();
+    // `--apply --id 01` refuses the linked `02-fake` entry during fail-closed live-run scan without
+    // reading or dead-owner mutating `ext_dead_rec/run.json` (`F12-5`), and succeeds once unlinked.
+    let ap_lnk = e.run_c3(&["work", "--task", "tr4_lnk", "--apply", "--id", "01"], &[]);
+    assert!(!ap_lnk.status.success());
+    let ap_err = String::from_utf8_lossy(&ap_lnk.stderr);
+    assert!(
+        ap_err.contains("linked work run"),
+        "expected fail-closed linked work run refusal, got: {ap_err}"
+    );
+    assert_eq!(
+        std::fs::read(&ext_path).unwrap(),
+        ext_bytes,
+        "external dead record must remain byte-identical"
+    );
+    let _ = std::fs::remove_dir(&linked_02);
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&linked_02);
+    assert!(e
+        .run_c3(&["work", "--task", "tr4_lnk", "--apply", "--id", "01"], &[])
+        .status
+        .success());
+    assert!(e
+        .run_c3(
+            &["work", "--task", "tr4_lnk", "--revert", "--id", "01"],
+            &[]
+        )
+        .status
+        .success());
+
+    // F12-8: Reconcile `tx_plan.phase == "reverted"` paired with `journal.state == "reverting"`.
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr4_r8",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tr4_r8", "--apply"], &[])
+        .status
+        .success());
+    let rec_r8 = first_run_dir(&e.repo.join(".collab").join("tr4_r8").join("work"));
+    let jp_r8 = rec_r8.join(".apply-backup").join("journal.json");
+    let mut jj_r8: Value = serde_json::from_str(&std::fs::read_to_string(&jp_r8).unwrap()).unwrap();
+    jj_r8["state"] = Value::String("reverting".into());
+    std::fs::write(&jp_r8, serde_json::to_string_pretty(&jj_r8).unwrap()).unwrap();
+    std::fs::write(e.repo.join("app.txt"), "one\n").unwrap();
+    let ledger_dir = e.work.join("codexhome").join("c3").join("work-ledger");
+    for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+        let lp = ent.path();
+        if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let mut lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        if let Some(runs) = lv["runs"].as_array_mut() {
+            for r in runs {
+                if r["task"] == "tr4_r8" {
+                    r["tx_plan"]["phase"] = Value::String("reverted".into());
+                    r["lifecycle"] = Value::String("reverted".into());
+                }
+            }
+        }
+        std::fs::write(&lp, serde_json::to_string_pretty(&lv).unwrap()).unwrap();
+    }
+    assert!(e
+        .run_c3(&["work", "--task", "tr4_r8", "--revert"], &[])
+        .status
+        .success());
+    let jj_r8_after: Value =
+        serde_json::from_str(&std::fs::read_to_string(&jp_r8).unwrap()).unwrap();
+    assert_eq!(jj_r8_after["state"], "reverted");
+    let rj_r8_after: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_r8.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rj_r8_after["apply_state"], "reverted");
+
+    // F12-9: Unstarted `tx_plan.phase == "prepared"` (backups exist, no journal.json) cancels cleanly via `--revert`.
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr4_prep",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate"
+            ],
+            &[("CODEX_CONSULT_EXE", &ok_s)]
+        )
+        .status
+        .success());
+    let rec_prep = first_run_dir(&e.repo.join(".collab").join("tr4_prep").join("work"));
+    std::fs::create_dir_all(rec_prep.join(".apply-backup").join("pre")).unwrap();
+    std::fs::write(
+        rec_prep.join(".apply-backup").join("pre").join("0.bin"),
+        b"one\n",
+    )
+    .unwrap();
+    let app_h = Command::new("git")
+        .arg("-C")
+        .arg(&e.repo)
+        .args(["hash-object", "app.txt"])
+        .output()
+        .unwrap();
+    let app_h_s = String::from_utf8_lossy(&app_h.stdout).trim().to_string();
+    #[cfg(unix)]
+    let app_mode = {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(e.repo.join("app.txt"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o7777
+    };
+    #[cfg(not(unix))]
+    let app_mode = 0u32;
+    let app_fp_s = format!(
+        "sha256:{}:mode:{:04o}",
+        c3_core::sha256_hex(b"one\n"),
+        app_mode
+    );
+    for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
+        let lp = ent.path();
+        if lp.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let mut lv: Value = serde_json::from_str(&std::fs::read_to_string(&lp).unwrap()).unwrap();
+        if let Some(runs) = lv["runs"].as_array_mut() {
+            for r in runs {
+                if r["task"] == "tr4_prep" {
+                    let cid = r["collab_id"].clone();
+                    let gen = r["generation"].clone();
+                    let bh = r["base_head"].clone();
+                    r["tx_plan"] = serde_json::json!({
+                        "collab_id": cid,
+                        "task": "tr4_prep",
+                        "run_id": "01-openai-gpt-6.1-sol",
+                        "generation": gen,
+                        "base_head": bh,
+                        "phase": "prepared",
+                        "entries": [{
+                            "path": "app.txt",
+                            "kind": "modified",
+                            "pre_live_hash": app_h_s,
+                            "pre_live_fp": app_fp_s,
+                            "intended_post_hash": "h2",
+                            "intended_post_fp": "sha256:ff:mode:0644",
+                            "backup_rel": "pre/0.bin",
+                            "backup_sha256": c3_core::sha256_hex(b"one\n")
+                        }]
+                    });
+                }
+            }
+        }
+        std::fs::write(&lp, serde_json::to_string_pretty(&lv).unwrap()).unwrap();
+    }
+    assert!(e
+        .run_c3(&["work", "--task", "tr4_prep", "--revert"], &[])
+        .status
+        .success());
+    assert!(!rec_prep.join(".apply-backup").exists());
+    assert!(e
+        .run_c3(&["work", "--task", "tr4_prep", "--apply"], &[])
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tr4_prep", "--revert"], &[])
+        .status
+        .success());
+
+    // F12-15: Reverted sibling's replayed journal.json + restored postimage must STILL trigger tamper on observer.
+    let started_flag = e.work.join("r4_obs_start.flag");
+    let release_flag = e.work.join("r4_obs_rel.flag");
+    let hold_obs = write_holding_codex_launcher(
+        &e.work,
+        "codex-r4-obs",
+        "dir_a",
+        "a.txt",
+        &started_flag,
+        &release_flag,
+    );
+    let sib_b = write_codex_script(
+        &e.work,
+        "codex-r4-sib",
+        if cfg!(windows) {
+            "@echo off\r\nmkdir dir_b 2>nul\r\necho sib_v1>dir_b\\b.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"ffffffff-1111-4111-8111-111111111111\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nmkdir -p dir_b\necho sib_v1 > dir_b/b.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"ffffffff-1111-4111-8111-111111111111\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ok\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr4_obs",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--scope",
+                "dir_a/**",
+                "--detach",
+            ],
+            &[("CODEX_CONSULT_EXE", &hold_obs.to_string_lossy())],
+        )
+        .status
+        .success());
+    let t0 = std::time::Instant::now();
+    while !started_flag.exists() && t0.elapsed() < std::time::Duration::from_secs(15) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(started_flag.exists());
+
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr4_sib",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+                "--scope",
+                "dir_b/**",
+            ],
+            &[("CODEX_CONSULT_EXE", &sib_b.to_string_lossy())],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tr4_sib", "--apply"], &[])
+        .status
+        .success());
+    let rec_sib = first_run_dir(&e.repo.join(".collab").join("tr4_sib").join("work"));
+    let sib_applied_journal =
+        std::fs::read(rec_sib.join(".apply-backup").join("journal.json")).unwrap();
+    let sib_post_bytes = std::fs::read(e.repo.join("dir_b").join("b.txt")).unwrap();
+    assert!(e
+        .run_c3(&["work", "--task", "tr4_sib", "--revert"], &[])
+        .status
+        .success());
+
+    // Replay the old applied journal & postimage while sibling is reverted in ledger -> observer must catch tamper!
+    std::fs::create_dir_all(e.repo.join("dir_b")).unwrap();
+    std::fs::write(e.repo.join("dir_b").join("b.txt"), &sib_post_bytes).unwrap();
+    std::fs::write(
+        rec_sib.join(".apply-backup").join("journal.json"),
+        &sib_applied_journal,
+    )
+    .unwrap();
+
+    std::fs::write(&release_flag, b"go").unwrap();
+    let wo = e.run_c3(&["work", "--task", "tr4_obs", "--wait", "--json"], &[]);
+    let woj: Value = serde_json::from_slice(&wo.stdout).unwrap();
+    assert_eq!(
+        woj["runs"][0]["tampered"], true,
+        "reverted sibling replay must NOT exempt tamper: {woj}"
+    );
 }

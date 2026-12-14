@@ -1977,12 +1977,27 @@ fn write_raw_run(e: &Env, status: &str, pid: Option<i64>, attempt: i64, quota: O
 #[test]
 fn a_delayed_status_recovery_cannot_overwrite_a_live_resume_claim() {
     let e = setup("recovery");
+    let qfake = write_quota_launcher(&e.work);
+    let qp = qfake.to_string_lossy().to_string();
+    let qenv: Vec<(&str, &str)> = vec![("CODEX_CONSULT_CLAUDE_EXE", qp.as_str())];
+    assert_eq!(e.work("ZAI-claude", &[], &qenv).status.code(), Some(3));
+    let run_json = e.work_root().join("01-ZAI-claude-glm-5.3").join("run.json");
+    let quota_run_bytes = std::fs::read(&run_json).unwrap();
+
     let blocking = write_blocking_launcher(&e.work);
     let bp = blocking.to_string_lossy().to_string();
     let benv: Vec<(&str, &str)> = vec![("CODEX_CONSULT_CLAUDE_EXE", bp.as_str())];
 
-    // 01 is `running` with a DEAD owner (pid 999999 does not exist): the "A running" snapshot.
-    write_raw_run(&e, "running", Some(999999), 0, None);
+    // Simulate dead owner snapshot on run.json (pid 999999 does not exist) before --status enters barrier.
+    let mut dead_v: Value = serde_json::from_slice(&quota_run_bytes).unwrap();
+    dead_v["status"] = Value::String("running".into());
+    dead_v["pid"] = Value::Number(999999.into());
+    dead_v["attempt"] = Value::Number(0.into());
+    dead_v["pid_start"] = Value::String(String::new());
+    if let Some(obj) = dead_v.as_object_mut() {
+        obj.remove("quota");
+    }
+    std::fs::write(&run_json, serde_json::to_vec_pretty(&dead_v).unwrap()).unwrap();
 
     // start --status, paused at the recovery barrier (gate absent) in test mode
     let gate = e.work.join("recovery-gate.txt");
@@ -2014,16 +2029,14 @@ fn a_delayed_status_recovery_cannot_overwrite_a_live_resume_claim() {
     }
     assert!(reached, "status never reached the recovery barrier");
 
-    // A finished as quota (owner gone): rewrite 01 to a resumable quota record
-    let quota = "{\"text\":\"usage limit\",\"reset_at\":null,\"resume_at\":\"2100-01-01T00:01:00+00:00\",\"resumes\":0,\"exhausted\":false}";
-    write_raw_run(&e, "quota", None, 0, Some(quota));
+    // Restore the genuine coordinator-registered quota record before resume B claims it.
+    std::fs::write(&run_json, &quota_run_bytes).unwrap();
 
     // resume B claims the quota record under the lock and launches a BLOCKING live child
     let b = e
         .cmd(&["work", "--task", "t", "--resume", "01"], &benv)
         .spawn()
         .expect("spawn B");
-    let run_json = e.work_root().join("01-ZAI-claude-glm-5.3").join("run.json");
     let mut bpid = 0i64;
     for _ in 0..200 {
         if let Ok(v) = serde_json::from_str::<Value>(&read(&run_json)) {
