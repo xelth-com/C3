@@ -104,6 +104,7 @@ pub struct ArenaReport {
 #[derive(Default)]
 struct KindAccum {
     evaluated_runs: usize,
+    rework_runs: usize,
     reverted: usize,
     discarded: usize,
     check_failed: usize,
@@ -114,8 +115,7 @@ struct KindAccum {
 
 impl KindAccum {
     fn rework_rate(&self) -> f64 {
-        (self.reverted + self.discarded + self.check_failed) as f64
-            / self.evaluated_runs.max(1) as f64
+        (self.rework_runs as f64 / self.evaluated_runs.max(1) as f64).min(1.0)
     }
 
     fn mean_survival(&self) -> Option<f64> {
@@ -148,6 +148,25 @@ struct ModelAccum {
     by_kind: BTreeMap<String, KindAccum>,
 }
 
+fn is_within_tamper_window(rec: &RunRecord) -> bool {
+    let ts = rec
+        .ended
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let s = rec.started.trim();
+            (!s.is_empty()).then_some(s)
+        });
+    let Some(raw) = ts else {
+        return true;
+    };
+    let Ok(dt) = DateTime::parse_from_rfc3339(raw) else {
+        return true;
+    };
+    Utc::now().signed_duration_since(dt.with_timezone(&Utc)) <= chrono::Duration::days(30)
+}
+
 fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
     let arena = rec.arena.as_ref();
     let is_discarded =
@@ -156,19 +175,32 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
         || arena.is_some_and(|a| a.apply_state == "reverted" || a.revert_count > 0);
     let is_applied =
         rec.apply_state == "applied" || arena.is_some_and(|a| a.apply_state == "applied");
-    let is_tampered =
+    let operator_discard = arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("operator"));
+    let raw_tampered =
         rec.tampered || arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("tampered"));
+    let is_tampered = raw_tampered && !operator_discard && is_within_tamper_window(rec);
     let is_check_failed = rec.check.as_ref().is_some_and(|c| !c.passed)
-        || arena.and_then(|a| a.check_passed) == Some(false);
+        || arena.and_then(|a| a.check_passed) == Some(false)
+        || rec.status == "check_failed";
     let is_evaluated = matches!(
         rec.status.as_str(),
-        "done" | "died" | "timeout" | "exhausted" | "artifact_error"
+        "done" | "died" | "timeout" | "exhausted" | "artifact_error" | "check_failed"
     ) || is_discarded
         || is_reverted
         || is_applied;
+    let is_rework_run = is_reverted
+        || is_discarded
+        || is_check_failed
+        || matches!(
+            rec.status.as_str(),
+            "died" | "timeout" | "exhausted" | "artifact_error" | "check_failed"
+        );
 
     if is_evaluated {
         acc.evaluated_runs += 1;
+        if is_rework_run {
+            acc.rework_runs += 1;
+        }
     }
     if is_reverted {
         acc.reverted += 1;
@@ -413,6 +445,7 @@ pub struct CandidateScore {
     pub model: String,
     pub engine: String,
     pub tier: WorkerTier,
+    pub requires_isolate: bool,
     /// `selected` | `escalated` | `out` | `eligible`
     pub status: String,
     pub evaluated_runs: usize,
@@ -514,8 +547,7 @@ pub fn recommend_worker(
         .active_entries()
         .enumerate()
         .filter(|(_, e)| {
-            WorkerEngine::parse(&e.engine).is_some()
-                && (e.roles.is_empty() || e.roles.iter().any(|r| r == "worker"))
+            WorkerEngine::parse(&e.engine).is_some() && e.roles.iter().any(|r| r == "worker")
         })
         .map(|(idx, e)| (classify_tier(e), idx, e))
         .collect();
@@ -531,6 +563,8 @@ pub fn recommend_worker(
             .copied();
         let (evaluated, rework_rate, survival_samples, mean_survival, tampered) =
             effective_stats_for_candidate(stats, kind_norm.as_deref());
+        let requires_isolate = WorkerEngine::parse(&entry.engine)
+            .is_some_and(|w| w.requires_isolation_or_unrestricted() || w == WorkerEngine::Muse);
 
         if out_providers.contains(&entry.provider) {
             candidates.push(CandidateScore {
@@ -538,6 +572,7 @@ pub fn recommend_worker(
                 model: entry.model.clone(),
                 engine: entry.engine.clone(),
                 tier,
+                requires_isolate,
                 status: "out".to_string(),
                 evaluated_runs: evaluated,
                 effective_rework_rate: rework_rate,
@@ -567,6 +602,7 @@ pub fn recommend_worker(
                     model: entry.model.clone(),
                     engine: entry.engine.clone(),
                     tier,
+                    requires_isolate,
                     status: "escalated".to_string(),
                     evaluated_runs: evaluated,
                     effective_rework_rate: rework_rate,
@@ -593,6 +629,7 @@ pub fn recommend_worker(
                 model: entry.model.clone(),
                 engine: entry.engine.clone(),
                 tier,
+                requires_isolate,
                 status: "selected".to_string(),
                 evaluated_runs: evaluated,
                 effective_rework_rate: rework_rate,
@@ -608,6 +645,7 @@ pub fn recommend_worker(
                 model: entry.model.clone(),
                 engine: entry.engine.clone(),
                 tier,
+                requires_isolate,
                 status: "eligible".to_string(),
                 evaluated_runs: evaluated,
                 effective_rework_rate: rework_rate,
@@ -783,7 +821,7 @@ mod tests {
         assert_eq!(m.discarded, 1);
         assert_eq!(m.tampered, 1);
         assert_eq!(m.check_failed, 1);
-        assert!((m.effective_rework_rate - 1.0).abs() < 1e-6);
+        assert!((m.effective_rework_rate - (2.0 / 3.0)).abs() < 1e-6);
         assert!((m.mean_survival_ratio.unwrap() - 0.6).abs() < 1e-6);
         let _ = std::fs::remove_dir_all(&collab);
     }
@@ -912,5 +950,95 @@ mod tests {
         assert_eq!(rec_esc.chosen.as_ref().unwrap().provider, "openai");
         assert_eq!(rec_esc.escalated_from.len(), 3);
         let _ = std::fs::remove_dir_all(&collab_esc);
+    }
+
+    #[test]
+    fn rework_counts_timeouts_filters_roleless_entries_and_decays_old_tamper() {
+        let roleless = RosterEntry {
+            provider: "meta".into(),
+            engine: "muse".into(),
+            model: "muse-spark".into(),
+            roles: Vec::new(),
+            ..Default::default()
+        };
+        let mut roster = Roster {
+            entries: vec![
+                roleless,
+                entry("xiaomi", "mimo", "mimo-v2.6-pro"),
+                entry("openai", "codex", "gpt-6.1-sol"),
+            ],
+            ..Default::default()
+        };
+
+        let collab = temp_dir("decay");
+        // Roleless `meta` must be excluded completely from worker recommendations.
+        let clean = recommend_worker(&collab, None, None, &roster, &HashSet::new()).unwrap();
+        assert_eq!(clean.chosen.as_ref().unwrap().provider, "xiaomi");
+        assert!(clean.chosen.as_ref().unwrap().requires_isolate);
+        assert!(clean.candidates.iter().all(|c| c.provider != "meta"));
+
+        // Old (>30d) tampered run + operator-discarded tampered run do not escalate `xiaomi`.
+        for (id, reason, days_ago) in [("01-old", "tampered", 31), ("02-op", "operator", 1)] {
+            let dir = collab.join("t1").join("work").join(id);
+            std::fs::create_dir_all(&dir).unwrap();
+            let rec = RunRecord {
+                id: id.into(),
+                task: "t1".into(),
+                provider: "xiaomi".into(),
+                model: "mimo-v2.6-pro".into(),
+                engine: "mimo".into(),
+                status: "done".into(),
+                ended: Some((Utc::now() - chrono::Duration::days(days_ago)).to_rfc3339()),
+                apply_state: "discarded".into(),
+                tampered: true,
+                arena: Some(WorkArenaRecord {
+                    task_kind: "bugfix".into(),
+                    isolated: true,
+                    apply_state: "discarded".into(),
+                    discard_reason: reason.into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            crate::work::record::write_record(&dir, &rec).unwrap();
+        }
+        let after_old_tamper =
+            recommend_worker(&collab, None, Some("bugfix"), &roster, &HashSet::new()).unwrap();
+        assert_eq!(after_old_tamper.chosen.as_ref().unwrap().provider, "xiaomi");
+
+        // 3 `timeout` runs on a fresh roleless->worker entry trigger 100% rework auto-escalation.
+        roster.entries.push(entry("zai", "zcode", "glm-5.4"));
+        for idx in 1..=3 {
+            let id = format!("0{idx}-to");
+            let dir = collab.join("t2").join("work").join(&id);
+            std::fs::create_dir_all(&dir).unwrap();
+            let rec = RunRecord {
+                id,
+                task: "t2".into(),
+                provider: "xiaomi".into(),
+                model: "mimo-v2.6-pro".into(),
+                engine: "mimo".into(),
+                status: "timeout".into(),
+                arena: Some(WorkArenaRecord {
+                    task_kind: "feature".into(),
+                    isolated: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            crate::work::record::write_record(&dir, &rec).unwrap();
+        }
+        let escalated =
+            recommend_worker(&collab, None, Some("feature"), &roster, &HashSet::new()).unwrap();
+        assert_eq!(escalated.chosen.as_ref().unwrap().provider, "zai");
+        let xiaomi_cand = escalated
+            .candidates
+            .iter()
+            .find(|c| c.provider == "xiaomi")
+            .unwrap();
+        assert_eq!(xiaomi_cand.status, "escalated");
+        assert!((xiaomi_cand.effective_rework_rate - 1.0).abs() < 1e-6);
+
+        let _ = std::fs::remove_dir_all(&collab);
     }
 }

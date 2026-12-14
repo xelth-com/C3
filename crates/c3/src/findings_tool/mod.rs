@@ -536,9 +536,9 @@ fn validate(args: &FindingsArgs) -> Result<Validated, String> {
     let mut status = args.status.clone();
     if !args.odc.trim().is_empty() {
         let odc = args.odc.trim().to_ascii_lowercase();
-        if !c3_core::findings::ODC_TAGS.contains(&odc.as_str()) {
+        if odc != "none" && !c3_core::findings::ODC_TAGS.contains(&odc.as_str()) {
             return Err(format!(
-                "--odc must be one of: {} (got '{}').",
+                "--odc must be one of: {}, none (got '{}').",
                 c3_core::findings::ODC_TAGS.join(", "),
                 args.odc.trim()
             ));
@@ -1367,6 +1367,46 @@ fn commit_telemetry_sent(ctx: &Ctx, mark: &c3_core::findings::Rating) -> Result<
 
 // ----------------------------------------------------------------------------- -Id -Status
 
+fn resolve_same_as_no_cycle(
+    findings: &[Finding],
+    from_id: &str,
+    raw_same: &str,
+    findings_path: &Path,
+) -> Result<String, String> {
+    if raw_same.eq_ignore_ascii_case(from_id) {
+        return Err(format!("--same-as cannot self-link {from_id} to itself."));
+    }
+    let target_same = findings
+        .iter()
+        .find(|f| f.id.eq_ignore_ascii_case(raw_same))
+        .map(|f| f.id.clone())
+        .ok_or_else(|| {
+            format!(
+                "--same-as target '{raw_same}' does not exist in {}.",
+                findings_path.display()
+            )
+        })?;
+    let mut visited = HashSet::new();
+    visited.insert(from_id.to_ascii_lowercase());
+    let mut cursor = target_same.clone();
+    loop {
+        if !visited.insert(cursor.to_ascii_lowercase()) {
+            return Err(format!(
+                "--same-as link {from_id} -> {target_same} would create a cycle."
+            ));
+        }
+        let next = findings
+            .iter()
+            .find(|f| f.id.eq_ignore_ascii_case(&cursor))
+            .and_then(|f| f.same_as.as_deref());
+        match next {
+            Some(n) if !n.trim().is_empty() => cursor = n.trim().to_string(),
+            _ => break,
+        }
+    }
+    Ok(target_same)
+}
+
 fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     if !ctx.findings_path.exists() {
         return Err(format!(
@@ -1405,34 +1445,31 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
         }
     };
     let current = findings.findings[idx].status().as_str().to_string();
-    let canon_same_as = if ctx.args.same_as.trim().is_empty() {
+    let canon_same_as: Option<Option<String>> = if ctx.args.same_as.trim().is_empty() {
         None
     } else {
         let raw_same = ctx.args.same_as.trim();
-        if raw_same.eq_ignore_ascii_case(&findings.findings[idx].id) {
-            return Err(format!(
-                "--same-as cannot self-link {} to itself.",
-                findings.findings[idx].id
-            ));
+        if raw_same.eq_ignore_ascii_case("none") {
+            Some(None)
+        } else {
+            let target_same = resolve_same_as_no_cycle(
+                &findings.findings,
+                &findings.findings[idx].id,
+                raw_same,
+                &ctx.findings_path,
+            )?;
+            Some(Some(target_same))
         }
-        let target_same = findings
-            .findings
-            .iter()
-            .find(|f| f.id.eq_ignore_ascii_case(raw_same))
-            .map(|f| f.id.clone())
-            .ok_or_else(|| {
-                format!(
-                    "--same-as target '{}' does not exist in {}.",
-                    raw_same,
-                    ctx.findings_path.display()
-                )
-            })?;
-        Some(target_same)
     };
-    let canon_odc = if ctx.args.odc.trim().is_empty() {
+    let canon_odc: Option<Option<String>> = if ctx.args.odc.trim().is_empty() {
         None
     } else {
-        Some(ctx.args.odc.trim().to_ascii_lowercase())
+        let raw_odc = ctx.args.odc.trim().to_ascii_lowercase();
+        if raw_odc == "none" {
+            Some(None)
+        } else {
+            Some(Some(raw_odc))
+        }
     };
     if !ctx.status.is_empty()
         && ctx.status == "proposed"
@@ -1463,11 +1500,11 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
             last.tree_sha256 = rev.tree_sha256.clone();
         }
     }
-    if let Some(sa) = canon_same_as {
-        target.same_as = Some(sa);
+    if let Some(sa_opt) = canon_same_as {
+        target.same_as = sa_opt;
     }
-    if let Some(odc) = canon_odc {
-        target.odc = Some(odc);
+    if let Some(odc_opt) = canon_odc {
+        target.odc = odc_opt;
     }
     let history_len = target.history.len();
     let id_display = target.id.clone();
@@ -1710,6 +1747,47 @@ mod tests {
         a2.odc = "Interface".into();
         a2.same_as = "F01-2".into();
         assert!(validate(&a2).is_ok());
+
+        let mut a3 = base_args();
+        a3.id = "F01-1".into();
+        a3.odc = "None".into();
+        a3.same_as = "none".into();
+        assert!(validate(&a3).is_ok());
+    }
+
+    #[test]
+    fn resolve_same_as_rejects_cycles_and_self_links() {
+        let mk = |id: &str, same_as: Option<&str>| -> Finding {
+            serde_json::from_value(json!({
+                "id": id,
+                "status": "proposed",
+                "severity": "minor",
+                "locations": [],
+                "claim": "c",
+                "trigger": "t",
+                "evidence": [],
+                "verification": "",
+                "remedy": "",
+                "supersedes": [],
+                "superseded_by": [],
+                "source": { "consult": 1, "reply": "", "thread": "", "base_commit": "", "tree_sha256": "" },
+                "history": [],
+                "reviewer_checks": [],
+                "same_as": same_as,
+            }))
+            .unwrap()
+        };
+        let list = vec![
+            mk("F01-1", None),
+            mk("F01-2", Some("F01-1")),
+            mk("F01-3", Some("F01-2")),
+        ];
+        let p = Path::new("findings.json");
+        assert!(resolve_same_as_no_cycle(&list, "F01-1", "F01-1", p).is_err());
+        assert!(resolve_same_as_no_cycle(&list, "F01-1", "F01-2", p).is_err());
+        assert!(resolve_same_as_no_cycle(&list, "F01-1", "F01-3", p).is_err());
+        let ok = resolve_same_as_no_cycle(&list, "F01-3", "f01-1", p).unwrap();
+        assert_eq!(ok, "F01-1");
     }
 
     #[test]

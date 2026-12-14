@@ -390,12 +390,10 @@ fn exit_of(runs: &[WorkRun]) -> i32 {
         }
     }
     for r in runs {
-        let st = r
-            .record
-            .as_ref()
-            .map(|x| x.status.as_str())
-            .unwrap_or("unreadable");
-        if st != "done" {
+        let Some(rec) = &r.record else {
+            return 1;
+        };
+        if rec.status != "done" || rec.tampered || !rec.scope_violations.is_empty() {
             return 1;
         }
     }

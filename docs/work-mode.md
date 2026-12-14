@@ -311,14 +311,14 @@ now carries a second byteplus worker entry with it).
 
 1. **Transactional Isolated Worktrees (Wave 1a):**
    - `--isolate` runs a worker inside a retained detached worktree under temp (`c3-work-wt-<32hex>`, marked with `c3-work-keep`) seeded with `HEAD` + live dirty overlay.
-   - Live-tree snapshots detect out-of-worktree writes (`tampered: true`, blocking `--apply`).
+   - Live-tree snapshots detect out-of-worktree writes across tracked, untracked, and git-ignored live paths plus shared `.git` admin state (`tampered: true`, blocking `--apply`); writes outside the repository remain outside worktree containment.
    - `--apply [--id]`, `--revert [--id]`, and `--discard --discard-reason <operator|superseded|bad_code|tampered|check_failed|out_of_scope>` manage transactional landing and backup journals.
    - `--check <cmd>` + `--max-self-fix <0..=3>` runs baseline-aware verification and bounded self-fix resumes (stopping on `no_progress` or test-weakening guards).
    - `--status --json` emits a compact machine digest; `c3_work` exposes worker operations to MCP coordinators while staying refused inside worker/reviewer children.
 
 2. **All 10 CLI Engines (Wave 1b):**
    - `WorkerEngine` supports `claude`, `codex`, `muse`, `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok`, and `agy`.
-   - Sandboxless engines (`muse`, `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok`, `agy`) require `--isolate` or `--unrestricted`.
+   - `muse` requires `--unrestricted` (`--disable-sandbox`); `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok`, and `agy` require `--isolate` or `--unrestricted`.
    - `codex` and `muse` receive strict allow-listed child environments (foreign vendor API keys stripped).
 
 3. **Disjoint Parallel `--scope` & Cross-Lab Pointer Board (Wave 2):**

@@ -1480,3 +1480,534 @@ fn findings_same_as_and_odc_tags_persist_and_validate() {
     assert!(list_s.contains("[odc=interface]"), "{list_s}");
     assert!(list_s.contains("(same_as=F01-1)"), "{list_s}");
 }
+
+#[test]
+fn zcode_private_provider_config_and_check_cmd_scrubbed_env() {
+    let e = IsoEnv::new("zcode-priv");
+    let bs = e.brief.to_string_lossy().to_string();
+    let script = if cfg!(windows) {
+        "@echo off\r\necho zcode_ok>z_priv.txt\r\n@echo {\"type\":\"result\",\"sessionId\":\"sess_zp1\",\"response\":\"ok\"}\r\n@exit /b 0\r\n"
+    } else {
+        "#!/bin/sh\necho zcode_ok > z_priv.txt\nprintf '%s\\n' '{\"type\":\"result\",\"sessionId\":\"sess_zp1\",\"response\":\"ok\"}'\nexit 0\n"
+    };
+    let launcher = write_codex_script(&e.work, "fake-zcode-priv", script);
+    let ls = launcher.to_string_lossy().to_string();
+    let check_cmd = if cfg!(windows) {
+        "echo Z=%ZAI_API_KEY%;O=%OPENAI_API_KEY%;C=%C3_CHILD%;end>check_env.txt"
+    } else {
+        "echo \"Z=$ZAI_API_KEY;O=$OPENAI_API_KEY;C=$C3_CHILD;end\">check_env.txt"
+    };
+
+    let out = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tzpriv",
+            "--brief",
+            &bs,
+            "--provider",
+            "zai",
+            "--isolate",
+            "--check",
+            check_cmd,
+        ],
+        &[
+            ("CODEX_CONSULT_ZCODE_EXE", &ls),
+            ("ZAI_API_KEY", "zai_secret_987"),
+            ("OPENAI_API_KEY", "sk_foreign_123"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "zcode isolated run failed: {} {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let st = e.run_c3(&["work", "--task", "tzpriv", "--status", "--json"], &[]);
+    let j: Value = serde_json::from_slice(&st.stdout).unwrap();
+    let wt_path = PathBuf::from(j["runs"][0]["worktree_path"].as_str().unwrap());
+    let check_env = std::fs::read_to_string(wt_path.join("check_env.txt")).unwrap();
+    assert!(!check_env.contains("zai_secret_987"), "{check_env}");
+    assert!(!check_env.contains("sk_foreign_123"), "{check_env}");
+    assert!(
+        check_env.contains("C=1;end"),
+        "expected C3_CHILD=1 in check env: {check_env}"
+    );
+
+    // No .zcode-personal.json or ZAI_API_KEY leak under .collab/ or temp zcode-prov dir
+    let work_task_dir = e.repo.join(".collab").join("tzpriv").join("work");
+    for entry in walk_files_recursive(&work_task_dir) {
+        let name = entry
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        assert_ne!(name, ".zcode-personal.json", "{}", entry.display());
+        if let Ok(txt) = std::fs::read_to_string(&entry) {
+            assert!(!txt.contains("zai_secret_987"), "{}", entry.display());
+        }
+    }
+    let zcode_prov = e.work.join("codexhome").join("c3").join("zcode-prov");
+    if zcode_prov.exists() {
+        let leftover: Vec<_> = std::fs::read_dir(&zcode_prov).unwrap().collect();
+        assert!(
+            leftover.is_empty(),
+            "zcode temp provider configs must be dropped: {leftover:?}"
+        );
+    }
+}
+
+fn walk_files_recursive(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for ent in rd.flatten() {
+        let p = ent.path();
+        if p.is_dir() {
+            out.extend(walk_files_recursive(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
+
+fn first_run_dir(work_dir: &Path) -> PathBuf {
+    std::fs::read_dir(work_dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.is_dir() && p.join("run.json").exists())
+        .expect("at least one run dir with run.json")
+}
+
+#[test]
+fn tamper_guard_catches_gitignored_git_hooks_and_forged_sibling_ledger() {
+    let e = IsoEnv::new("tamper-ext");
+    std::fs::write(e.repo.join(".gitignore"), ".ignored.txt\n").unwrap();
+    git(&e.repo, &["add", ".gitignore"]);
+    git(&e.repo, &["commit", "-q", "-m", "add gitignore"]);
+    std::fs::write(e.repo.join(".ignored.txt"), "before\n").unwrap();
+
+    let bs = e.brief.to_string_lossy().to_string();
+    let repo_s = e.repo.to_string_lossy().to_string();
+
+    // Case 1: mutates gitignored file in live repo
+    let script_ign = if cfg!(windows) {
+        "@echo off\r\necho after>\"%TEST_LIVE_REPO%\\.ignored.txt\"\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"t_ign\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ign\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+    } else {
+        "#!/bin/sh\ncat >/dev/null\necho after > \"$TEST_LIVE_REPO/.ignored.txt\"\necho '{\"type\":\"thread.started\",\"thread_id\":\"t_ign\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"ign\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}'\nexit 0\n"
+    };
+    let l_ign = write_codex_script(&e.work, "tamper-ign", script_ign);
+    let out1 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tign",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[
+            ("CODEX_CONSULT_EXE", &l_ign.to_string_lossy()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_LIVE_"),
+            ("TEST_LIVE_REPO", &repo_s),
+        ],
+    );
+    assert!(!out1.status.success());
+    let st1: Value = serde_json::from_slice(
+        &e.run_c3(&["work", "--task", "tign", "--status", "--json"], &[])
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(st1["runs"][0]["tampered"], true);
+    assert!(st1["runs"][0]["tampered_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str() == Some(".ignored.txt")));
+
+    // Case 2: mutates .git/hooks/pre-commit in live repo
+    let script_hook = if cfg!(windows) {
+        "@echo off\r\necho #!/bin/sh>\"%TEST_LIVE_REPO%\\.git\\hooks\\pre-commit\"\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"t_hk\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"hk\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+    } else {
+        "#!/bin/sh\ncat >/dev/null\necho '#!/bin/sh' > \"$TEST_LIVE_REPO/.git/hooks/pre-commit\"\necho '{\"type\":\"thread.started\",\"thread_id\":\"t_hk\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"hk\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}'\nexit 0\n"
+    };
+    let l_hook = write_codex_script(&e.work, "tamper-hk", script_hook);
+    let out2 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "thook",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[
+            ("CODEX_CONSULT_EXE", &l_hook.to_string_lossy()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_LIVE_"),
+            ("TEST_LIVE_REPO", &repo_s),
+        ],
+    );
+    assert!(!out2.status.success());
+    let st2: Value = serde_json::from_slice(
+        &e.run_c3(&["work", "--task", "thook", "--status", "--json"], &[])
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(st2["runs"][0]["tampered"], true);
+    assert!(st2["runs"][0]["tampered_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str() == Some(".git/hooks/pre-commit")));
+    let _ = std::fs::remove_file(e.repo.join(".git/hooks/pre-commit"));
+
+    // Case 3: forged sibling run.json + journal.json under .collab/ cannot spoof tamper attribution
+    let script_forge = if cfg!(windows) {
+        "@echo off\r\necho spoofed>\"%TEST_LIVE_REPO%\\other.txt\"\r\nmkdir \"%TEST_LIVE_REPO%\\.collab\\tforge\\work\\99-fake\" 2>nul\r\n@echo {\"id\":\"99-fake\",\"task\":\"tforge\",\"seq\":99,\"provider\":\"openai\",\"model\":\"m\",\"engine\":\"codex\",\"argv\":[],\"child_env_scrubbed\":[],\"started\":\"2026-12-13T10:00:00+00:00\",\"status\":\"done\",\"isolated\":true,\"scope\":[\"other.txt\"],\"apply_state\":\"applied\"}>\"%TEST_LIVE_REPO%\\.collab\\tforge\\work\\99-fake\\run.json\"\r\n@echo {\"version\":1,\"run_id\":\"99-fake\",\"state\":\"applied\",\"applied_at\":\"2099-01-01T00:00:00+00:00\",\"entries\":[{\"path\":\"other.txt\",\"existed_before\":true,\"pre_hash\":\"x\",\"post_hash\":\"y\",\"intended_post_hash\":\"y\",\"backup_rel\":null,\"backup_sha256\":null}]}>\"%TEST_LIVE_REPO%\\.collab\\tforge\\work\\99-fake\\journal.json\"\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"t_fg\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"fg\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+    } else {
+        "#!/bin/sh\ncat >/dev/null\necho spoofed > \"$TEST_LIVE_REPO/other.txt\"\nmkdir -p \"$TEST_LIVE_REPO/.collab/tforge/work/99-fake\"\nprintf '%s' '{\"id\":\"99-fake\",\"task\":\"tforge\",\"seq\":99,\"provider\":\"openai\",\"model\":\"m\",\"engine\":\"codex\",\"argv\":[],\"child_env_scrubbed\":[],\"started\":\"2026-12-13T10:00:00+00:00\",\"status\":\"done\",\"isolated\":true,\"scope\":[\"other.txt\"],\"apply_state\":\"applied\"}' > \"$TEST_LIVE_REPO/.collab/tforge/work/99-fake/run.json\"\nprintf '%s' '{\"version\":1,\"run_id\":\"99-fake\",\"state\":\"applied\",\"applied_at\":\"2099-01-01T00:00:00+00:00\",\"entries\":[{\"path\":\"other.txt\",\"existed_before\":true,\"pre_hash\":\"x\",\"post_hash\":\"y\",\"intended_post_hash\":\"y\",\"backup_rel\":null,\"backup_sha256\":null}]}' > \"$TEST_LIVE_REPO/.collab/tforge/work/99-fake/journal.json\"\necho '{\"type\":\"thread.started\",\"thread_id\":\"t_fg\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"fg\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}'\nexit 0\n"
+    };
+    let l_forge = write_codex_script(&e.work, "tamper-forge", script_forge);
+    let out3 = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tforge",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+        ],
+        &[
+            ("CODEX_CONSULT_EXE", &l_forge.to_string_lossy()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_LIVE_"),
+            ("TEST_LIVE_REPO", &repo_s),
+        ],
+    );
+    assert!(!out3.status.success());
+    let st3: Value = serde_json::from_slice(
+        &e.run_c3(&["work", "--task", "tforge", "--status", "--json"], &[])
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(st3["runs"][0]["tampered"], true);
+    assert!(st3["runs"][0]["tampered_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str() == Some("other.txt")));
+    assert!(!e
+        .run_c3(&["work", "--task", "tforge", "--apply"], &[])
+        .status
+        .success());
+}
+
+#[test]
+fn unsafe_worktree_path_refused_and_sentinel_intact() {
+    let e = IsoEnv::new("unsafe-wt");
+    let launcher = launcher_two_files(&e.work);
+    let bs = e.brief.to_string_lossy().to_string();
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tunsf",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &launcher.to_string_lossy())],
+        )
+        .status
+        .success());
+
+    let sentinel = e.work.join("sentinel_keep");
+    std::fs::create_dir_all(&sentinel).unwrap();
+    std::fs::write(sentinel.join("precious.txt"), "do-not-delete").unwrap();
+
+    let run_dir = e.repo.join(".collab").join("tunsf").join("work");
+    let first = first_run_dir(&run_dir);
+    let run_json_path = first.join("run.json");
+    let mut rj: Value =
+        serde_json::from_str(&std::fs::read_to_string(&run_json_path).unwrap()).unwrap();
+    rj["worktree_path"] = Value::String(sentinel.to_string_lossy().to_string());
+    std::fs::write(&run_json_path, serde_json::to_string_pretty(&rj).unwrap()).unwrap();
+
+    let disc = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tunsf",
+            "--discard",
+            "--discard-reason",
+            "operator",
+        ],
+        &[],
+    );
+    assert!(
+        !disc.status.success(),
+        "--discard must refuse unsafe worktree_path"
+    );
+    assert!(sentinel.join("precious.txt").exists());
+}
+
+#[test]
+fn transaction_guards_drift_scope_applying_recovery_and_corrupt_backup() {
+    let e = IsoEnv::new("tx-guards");
+    let launcher = launcher_two_files(&e.work);
+    let ls = launcher.to_string_lossy().to_string();
+    let bs = e.brief.to_string_lossy().to_string();
+
+    // 1. Out-of-scope write is rejected by --apply
+    let oos = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "toos",
+            "--brief",
+            &bs,
+            "--provider",
+            "openai",
+            "--isolate",
+            "--scope",
+            "app.txt",
+        ],
+        &[("CODEX_CONSULT_EXE", &ls)],
+    );
+    assert!(
+        !oos.status.success(),
+        "out-of-scope worker must exit non-zero"
+    );
+    assert!(!e
+        .run_c3(&["work", "--task", "toos", "--apply"], &[])
+        .status
+        .success());
+
+    // 2. Drifted retained worktree blocks --apply
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tdrift",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &ls)],
+        )
+        .status
+        .success());
+    let st: Value = serde_json::from_slice(
+        &e.run_c3(&["work", "--task", "tdrift", "--status", "--json"], &[])
+            .stdout,
+    )
+    .unwrap();
+    let wt_drift = PathBuf::from(st["runs"][0]["worktree_path"].as_str().unwrap());
+    std::fs::write(wt_drift.join("app.txt"), "drifted-after-check\n").unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "tdrift", "--apply"], &[])
+        .status
+        .success());
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+
+    // 3. Corrupt backup blocks --revert; interrupted "applying" state blocks --apply/--discard & recovers via --revert
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trecov",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &ls)],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "trecov", "--apply"], &[])
+        .status
+        .success());
+    assert_ne!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+
+    let run_dir = first_run_dir(&e.repo.join(".collab").join("trecov").join("work"));
+    let backup_dir = run_dir.join(".apply-backup");
+    let j_path = backup_dir.join("journal.json");
+    let j_orig = std::fs::read_to_string(&j_path).unwrap();
+    let backup_file = walk_files_recursive(&backup_dir)
+        .into_iter()
+        .find(|p| p.file_name().and_then(|s| s.to_str()) != Some("journal.json"))
+        .unwrap();
+    let valid_backup = std::fs::read(&backup_file).unwrap();
+    std::fs::write(&backup_file, b"corrupted!").unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "trecov", "--revert"], &[])
+        .status
+        .success());
+    std::fs::write(&backup_file, &valid_backup).unwrap();
+
+    // Simulate crash mid-Phase-3 ("applying", before run.json apply_state updated to "applied")
+    let rec_json_path = run_dir.join("run.json");
+    let mut rec_v: Value =
+        serde_json::from_str(&std::fs::read_to_string(&rec_json_path).unwrap()).unwrap();
+    rec_v["apply_state"] = Value::String("pending".into());
+    std::fs::write(
+        &rec_json_path,
+        serde_json::to_string_pretty(&rec_v).unwrap(),
+    )
+    .unwrap();
+    let mut jj: Value = serde_json::from_str(&j_orig).unwrap();
+    jj["state"] = Value::String("applying".into());
+    std::fs::write(&j_path, serde_json::to_string_pretty(&jj).unwrap()).unwrap();
+    assert!(!e
+        .run_c3(&["work", "--task", "trecov", "--apply"], &[])
+        .status
+        .success());
+    assert!(!e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "trecov",
+                "--discard",
+                "--discard-reason",
+                "operator"
+            ],
+            &[]
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "trecov", "--revert"], &[])
+        .status
+        .success());
+    assert_eq!(
+        std::fs::read_to_string(e.repo.join("app.txt")).unwrap(),
+        "one\n"
+    );
+}
+
+#[test]
+fn unrelated_finish_leaves_other_task_survival_none() {
+    let e = IsoEnv::new("surv-none");
+    let bs = e.brief.to_string_lossy().to_string();
+    let launcher_a = write_codex_script(
+        &e.work,
+        "codex-a-only",
+        if cfg!(windows) {
+            "@echo off\r\necho a>a_only.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"ta1\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"a\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho a > a_only.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"ta1\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"a\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let launcher_b = write_codex_script(
+        &e.work,
+        "codex-b-only",
+        if cfg!(windows) {
+            "@echo off\r\necho b>b_only.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"tb1\"}\r\n@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"b\"}}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho b > b_only.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"tb1\"}'\necho '{\"type\":\"item.completed\",\"item\":{\"id\":\"m1\",\"type\":\"agent_message\",\"text\":\"b\"}}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tfin-a",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &launcher_a.to_string_lossy())],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tfin-a", "--apply"], &[])
+        .status
+        .success());
+    // Land task_a cleanly beforehand via git so its files are NOT in task_b's finish diff
+    git(&e.repo, &["add", "a_only.txt"]);
+    git(&e.repo, &["commit", "-q", "-m", "land a_only"]);
+
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tfin-b",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", &launcher_b.to_string_lossy())],
+        )
+        .status
+        .success());
+    assert!(e
+        .run_c3(&["work", "--task", "tfin-b", "--apply"], &[])
+        .status
+        .success());
+
+    let fin = e.run_c3(
+        &[
+            "finish",
+            "--message",
+            "Commit only b",
+            "--status",
+            "done",
+            "--skip-checks",
+        ],
+        &[],
+    );
+    assert!(fin.status.success());
+
+    let st_a: Value = serde_json::from_slice(
+        &e.run_c3(&["work", "--task", "tfin-a", "--status", "--json"], &[])
+            .stdout,
+    )
+    .unwrap();
+    let st_b: Value = serde_json::from_slice(
+        &e.run_c3(&["work", "--task", "tfin-b", "--status", "--json"], &[])
+            .stdout,
+    )
+    .unwrap();
+    assert!(
+        st_a["runs"][0]["arena"]["survival_ratio"].is_null(),
+        "unrelated c3 finish must leave tfin-a survival_ratio None: {}",
+        st_a["runs"][0]["arena"]
+    );
+    assert_eq!(st_b["runs"][0]["arena"]["survival_ratio"], 1.0);
+}

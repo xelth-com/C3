@@ -181,6 +181,18 @@ pub struct RunRecord {
     /// Passive mechanical metrics for Arena / routing telemetry (zero extra tokens).
     #[serde(default)]
     pub arena: Option<WorkArenaRecord>,
+    /// Persisted `--check` command so quota/timeout resumes also enforce verification.
+    #[serde(default)]
+    pub check_cmd: String,
+    /// Persisted `--max-self-fix` budget.
+    #[serde(default)]
+    pub max_self_fix: u32,
+    /// Whether the pre-run baseline `--check` already failed.
+    #[serde(default)]
+    pub baseline_red: bool,
+    /// Persisted `--task-kind` category hint across detached/resumed runs.
+    #[serde(default)]
+    pub task_kind: String,
 }
 
 /// Mechanical record of the `--check` gate and bounded self-fix attempts.
@@ -1201,10 +1213,10 @@ pub fn record_finish_survival(repo_root: &Path, collab_root: &Path, committed_pa
             if !run_dir.is_dir() {
                 continue;
             }
-            let Ok(Some(mut rec)) = read_record(&run_dir) else {
+            let Ok(Some(rec)) = read_record(&run_dir) else {
                 continue;
             };
-            let Some(mut arena) = rec.arena.clone() else {
+            let Some(arena) = rec.arena.as_ref() else {
                 continue;
             };
             // Only runs with worker changes that have not finalized survival yet (or still wait on apply/commit)
@@ -1212,11 +1224,19 @@ pub fn record_finish_survival(repo_root: &Path, collab_root: &Path, committed_pa
                 continue;
             }
             if rec.isolated && rec.apply_state == "reverted" {
-                arena.survived_to_finish = Some(false);
-                arena.survival_ratio = Some(0.0);
-                arena.post_finish_edit_ratio = Some(0.0);
-                rec.arena = Some(arena);
-                let _ = write_record(&run_dir, &rec);
+                if let Ok(_lock) = admission_lock(&work_dir) {
+                    if let Ok(Some(mut locked_rec)) = read_record(&run_dir) {
+                        if let Some(mut locked_arena) = locked_rec.arena.clone() {
+                            if locked_arena.survived_to_finish.is_none() {
+                                locked_arena.survived_to_finish = Some(false);
+                                locked_arena.survival_ratio = Some(0.0);
+                                locked_arena.post_finish_edit_ratio = Some(0.0);
+                                locked_rec.arena = Some(locked_arena);
+                                let _ = write_record(&run_dir, &locked_rec);
+                            }
+                        }
+                    }
+                }
                 continue;
             }
             let applicable = if rec.isolated {
@@ -1228,23 +1248,50 @@ pub fn record_finish_survival(repo_root: &Path, collab_root: &Path, committed_pa
                 continue;
             }
             let mut in_commit = 0usize;
-            let mut edited_before_commit = 0usize;
             for f in &rec.files_changed {
                 if committed.contains(f.as_str()) {
                     in_commit += 1;
-                    if let Some(end_hash) = rec.worker_end_hashes.get(f) {
-                        if head_blob(repo_root, f).as_deref() != Some(end_hash.as_str()) {
-                            edited_before_commit += 1;
+                }
+            }
+            // Leave runs whose files do not appear in this commit unevaluated so committing one
+            // task never zeroes out another independent task's pending work.
+            if in_commit == 0 {
+                continue;
+            }
+            if let Ok(_lock) = admission_lock(&work_dir) {
+                if let Ok(Some(mut locked_rec)) = read_record(&run_dir) {
+                    if let Some(mut locked_arena) = locked_rec.arena.clone() {
+                        if locked_arena.survived_to_finish.is_some()
+                            || locked_rec.files_changed.is_empty()
+                        {
+                            continue;
                         }
+                        let mut in_commit_locked = 0usize;
+                        let mut edited_before_commit = 0usize;
+                        for f in &locked_rec.files_changed {
+                            if committed.contains(f.as_str()) {
+                                in_commit_locked += 1;
+                                if let Some(end_hash) = locked_rec.worker_end_hashes.get(f) {
+                                    if head_blob(repo_root, f).as_deref() != Some(end_hash.as_str())
+                                    {
+                                        edited_before_commit += 1;
+                                    }
+                                }
+                            }
+                        }
+                        if in_commit_locked == 0 {
+                            continue;
+                        }
+                        let total = locked_rec.files_changed.len() as f64;
+                        locked_arena.survived_to_finish = Some(true);
+                        locked_arena.survival_ratio = Some(in_commit_locked as f64 / total);
+                        locked_arena.post_finish_edit_ratio =
+                            Some(edited_before_commit as f64 / total);
+                        locked_rec.arena = Some(locked_arena);
+                        let _ = write_record(&run_dir, &locked_rec);
                     }
                 }
             }
-            let total = rec.files_changed.len() as f64;
-            arena.survived_to_finish = Some(in_commit > 0);
-            arena.survival_ratio = Some(in_commit as f64 / total);
-            arena.post_finish_edit_ratio = Some(edited_before_commit as f64 / total);
-            rec.arena = Some(arena);
-            let _ = write_record(&run_dir, &rec);
         }
     }
 }
