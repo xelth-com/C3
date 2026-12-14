@@ -4145,7 +4145,8 @@ fn r5_rc1_timeout_cap_rewind_launch_binding_and_live_eviction() {
             "prev_attempt": 0,
             "prev_resumes": 0,
             "owner_pid": 999999,
-            "owner_start": ""
+            "owner_start": "",
+            "claim_protocol_v2": true
         });
     });
     let mut cj: Value =
@@ -5170,6 +5171,11 @@ fn r5_rc4_claim_barrier_swaps_and_linked_kick() {
         assert!(!st2.success(), "swapped run dir must refuse resume");
         assert!(!l_a2.exists(), "swapped run dir must not invoke launcher");
         let _ = std::fs::remove_dir_all(&rec_aside);
+    } else {
+        assert!(
+            l_a2.exists(),
+            "unswapped pinned record dir on Windows must continue normal execution"
+        );
     }
     assert_eq!(
         std::fs::read(&ext_run_json).unwrap(),
@@ -5361,7 +5367,11 @@ fn r6_rc1_contained_artifacts_prespawn_cwd_and_error_identity() {
         decoy2.display()
     );
     #[cfg(not(unix))]
-    let hook2 = format!("work-pre-spawn|{}|{}", wt2.display(), decoy2.display());
+    let hook2 = format!(
+        "work-pre-spawn|swap_win_checked:{}|{}",
+        wt2.display(),
+        decoy2.display()
+    );
     let res2 = e2.run_c3(
         &["work", "--task", "tr6_cwd", "--resume"],
         &[
@@ -5682,7 +5692,8 @@ fn r6_rc2_dead_claiming_status_recovery_and_prespawn_rollback() {
                 "prev_attempt": 0,
                 "prev_resumes": 0,
                 "owner_pid": 99999999,
-                "owner_start": "2020-01-01T00:00:00Z"
+                "owner_start": "2020-01-01T00:00:00Z",
+                "claim_protocol_v2": true
             });
         }
     }
@@ -5897,7 +5908,8 @@ fn r7_rc1_uncertain_launch_rollback_recovery_and_discard_retry() {
                 "prev_attempt": 0,
                 "prev_resumes": 0,
                 "owner_pid": 99999999,
-                "owner_start": "2020-01-01T00:00:00Z"
+                "owner_start": "2020-01-01T00:00:00Z",
+                "claim_protocol_v2": true
             });
         }
     }
@@ -6000,7 +6012,8 @@ fn r7_rc1_uncertain_launch_rollback_recovery_and_discard_retry() {
                 "prev_attempt": 0,
                 "prev_resumes": 0,
                 "owner_pid": 99999999,
-                "owner_start": "2020-01-01T00:00:00Z"
+                "owner_start": "2020-01-01T00:00:00Z",
+                "claim_protocol_v2": true
             });
         }
     }
@@ -6313,7 +6326,7 @@ fn r7_rc1_uncertain_launch_rollback_recovery_and_discard_retry() {
     );
     #[cfg(not(unix))]
     let chk_hook = format!(
-        "work-check-pre-spawn|{}|{}",
+        "work-check-pre-spawn|swap_win_checked:{}|{}",
         wt_14.display(),
         decoy_chk.display()
     );
@@ -6345,5 +6358,306 @@ fn r7_rc1_uncertain_launch_rollback_recovery_and_discard_retry() {
         "contained --check failed: stdout={} stderr={}",
         String::from_utf8_lossy(&res_14.stdout),
         String::from_utf8_lossy(&res_14.stderr)
+    );
+}
+
+#[test]
+fn r8_rc1_legacy_claim_alarm_rollback_discard_child_and_mimo_continuity() {
+    let e = IsoEnv::new("tr8_rc1");
+    let bs = e.brief.to_string_lossy().to_string();
+
+    // 1. Legacy v3 dead `claiming` row (missing `claim_protocol_v2`) refuses automatic replay (`F21-5`):
+    let v3_s1 = e.work.join("r8_v3_s1.flag");
+    let v3_a2 = e.work.join("r8_v3_a2.spawn");
+    let v3_s1_s = v3_s1.to_string_lossy().to_string();
+    let v3_a2_s = v3_a2.to_string_lossy().to_string();
+    let v3_script = write_codex_script(
+        &e.work,
+        "codex-r8-v3",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R8V_S1%\" (\r\n  echo 1>\"%TEST_R8V_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"aaaaaaa8-1111-4111-8111-111111111111\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho spawned>\"%TEST_R8V_A2%\"\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R8V_S1\" ]; then\n  touch \"$TEST_R8V_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"aaaaaaa8-1111-4111-8111-111111111111\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho spawned >\"$TEST_R8V_A2\"\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    );
+    let v3_exe = v3_script.to_string_lossy().to_string();
+    assert_eq!(
+        e.run_c3(
+            &[
+                "work",
+                "--task",
+                "tr8_v3",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[
+                ("CODEX_CONSULT_EXE", v3_exe.as_str()),
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R8V_"),
+                ("TEST_R8V_S1", v3_s1_s.as_str()),
+                ("TEST_R8V_A2", v3_a2_s.as_str()),
+            ],
+        )
+        .status
+        .code(),
+        Some(3)
+    );
+    let rec_v3 = first_run_dir(&e.repo.join(".collab").join("tr8_v3").join("work"));
+    let rj_v3: Value =
+        serde_json::from_str(&std::fs::read_to_string(rec_v3.join("run.json")).unwrap()).unwrap();
+    let id_v3 = rj_v3["id"].as_str().unwrap().to_string();
+    let ledger_path = find_ledger_json(&e.work);
+    let mut led: Value =
+        serde_json::from_str(&std::fs::read_to_string(&ledger_path).unwrap()).unwrap();
+    led["version"] = serde_json::json!(3);
+    for r in led["runs"].as_array_mut().unwrap() {
+        if r["task"] == "tr8_v3" && r["run_id"] == id_v3 {
+            r["outcome"] = serde_json::json!("claiming");
+            r["attempt"] = serde_json::json!(1);
+            r["resumes"] = serde_json::json!(1);
+            r["pending_claim"] = serde_json::json!({
+                "prev_outcome": "quota",
+                "prev_attempt": 0,
+                "prev_resumes": 0,
+                "owner_pid": 99999999,
+                "owner_start": "2020-01-01T00:00:00Z"
+            });
+        }
+    }
+    std::fs::write(&ledger_path, serde_json::to_vec_pretty(&led).unwrap()).unwrap();
+    let mut rj_v3_mut = rj_v3.clone();
+    rj_v3_mut["status"] = serde_json::json!("running");
+    rj_v3_mut["pid"] = serde_json::json!(99999999);
+    rj_v3_mut["pid_start"] = serde_json::json!("2020-01-01T00:00:00Z");
+    std::fs::write(
+        rec_v3.join("run.json"),
+        serde_json::to_vec_pretty(&rj_v3_mut).unwrap(),
+    )
+    .unwrap();
+    let v3_res = e.run_c3(
+        &["work", "--task", "tr8_v3", "--resume", "--id", &id_v3],
+        &[
+            ("CODEX_CONSULT_EXE", v3_exe.as_str()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R8V_"),
+            ("TEST_R8V_S1", v3_s1_s.as_str()),
+            ("TEST_R8V_A2", v3_a2_s.as_str()),
+        ],
+    );
+    assert!(
+        !v3_res.status.success(),
+        "legacy v3 claiming row must refuse automatic replay"
+    );
+    assert!(
+        !v3_a2.exists(),
+        "legacy v3 claiming row must never spawn a duplicate launcher"
+    );
+
+    // 2. Live trusted `active_child_pid` blocks `--discard` until child exits (`F21-8`):
+    let ok_s = write_codex_script(
+        &e.work,
+        "codex-r8-ok",
+        if cfg!(windows) {
+            "@echo off\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"bbbbbbb8-2222-4222-8222-222222222222\"}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho '{\"type\":\"thread.started\",\"thread_id\":\"bbbbbbb8-2222-4222-8222-222222222222\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    )
+    .to_string_lossy()
+    .to_string();
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr8_child",
+                "--brief",
+                &bs,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[("CODEX_CONSULT_EXE", ok_s.as_str())],
+        )
+        .status
+        .success());
+    let mut led_c: Value =
+        serde_json::from_str(&std::fs::read_to_string(&ledger_path).unwrap()).unwrap();
+    for r in led_c["runs"].as_array_mut().unwrap() {
+        if r["task"] == "tr8_child" {
+            r["active_child_pid"] = serde_json::json!(std::process::id() as i64);
+            r["active_child_start"] = serde_json::json!("");
+        }
+    }
+    std::fs::write(&ledger_path, serde_json::to_vec_pretty(&led_c).unwrap()).unwrap();
+    let dis_live = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr8_child",
+            "--discard",
+            "--discard-reason",
+            "operator",
+        ],
+        &[],
+    );
+    assert!(
+        !dis_live.status.success(),
+        "--discard must refuse while trusted active_child_pid is live"
+    );
+    assert!(
+        String::from_utf8_lossy(&dis_live.stderr).contains("live trusted worker child"),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&dis_live.stderr)
+    );
+    for r in led_c["runs"].as_array_mut().unwrap() {
+        if r["task"] == "tr8_child" {
+            r["active_child_pid"] = serde_json::Value::Null;
+        }
+    }
+    std::fs::write(&ledger_path, serde_json::to_vec_pretty(&led_c).unwrap()).unwrap();
+    assert!(e
+        .run_c3(
+            &[
+                "work",
+                "--task",
+                "tr8_child",
+                "--discard",
+                "--discard-reason",
+                "operator",
+            ],
+            &[],
+        )
+        .status
+        .success());
+
+    // 3. Failed detached alarm launch normalizes `waiting_quota` -> `quota` so foreground `--resume` succeeds (`F21-10`):
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let a_s1 = e.work.join("r8_alm_s1.flag");
+        let a_s1_s = a_s1.to_string_lossy().to_string();
+        let alm_script = write_codex_script(
+            &e.work,
+            "codex-r8-alm",
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R8A_S1\" ]; then\n  touch \"$TEST_R8A_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"ccccccc8-3333-4333-8333-333333333333\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n",
+        );
+        let alm_exe = alm_script.to_string_lossy().to_string();
+        let a_env = [
+            ("CODEX_CONSULT_EXE", alm_exe.as_str()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R8A_"),
+            ("TEST_R8A_S1", a_s1_s.as_str()),
+        ];
+        assert!(e
+            .run_c3(
+                &[
+                    "work",
+                    "--task",
+                    "tr8_alm",
+                    "--brief",
+                    &bs,
+                    "--provider",
+                    "openai",
+                    "--isolate",
+                    "--max-resumes",
+                    "2",
+                    "--quota-window-sec",
+                    "60",
+                    "--detach",
+                ],
+                &a_env,
+            )
+            .status
+            .success());
+        let t0 = std::time::Instant::now();
+        loop {
+            let st = e.run_c3(&["work", "--task", "tr8_alm", "--status", "--json"], &[]);
+            if let Ok(v) = serde_json::from_slice::<Value>(&st.stdout) {
+                if v["runs"][0]["status"] == "waiting_quota" {
+                    break;
+                }
+            }
+            assert!(t0.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        // Make launcher non-executable so alarm retry fails at `cmd.spawn()` AFTER `claim_resume`:
+        std::fs::set_permissions(&alm_script, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(e
+            .run_c3(&["work", "--task", "tr8_alm", "--kick"], &[])
+            .status
+            .success());
+        let w = e.run_c3(&["work", "--task", "tr8_alm", "--wait", "--json"], &[]);
+        assert!(!w.status.success());
+        let rec_a = first_run_dir(&e.repo.join(".collab").join("tr8_alm").join("work"));
+        let rj_a: Value =
+            serde_json::from_str(&std::fs::read_to_string(rec_a.join("run.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            rj_a["status"], "quota",
+            "failed alarm launch must normalize waiting_quota to quota: {rj_a}"
+        );
+        // Restore executable bit and verify foreground `--resume` finishes `done`:
+        std::fs::set_permissions(&alm_script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fg_ok = e.run_c3(&["work", "--task", "tr8_alm", "--resume"], &a_env);
+        assert!(
+            fg_ok.status.success(),
+            "foreground resume after failed alarm launch failed: {}",
+            String::from_utf8_lossy(&fg_ok.stderr)
+        );
+        let rj_a_done: Value =
+            serde_json::from_str(&std::fs::read_to_string(rec_a.join("run.json")).unwrap())
+                .unwrap();
+        assert_eq!(rj_a_done["status"], "done");
+    }
+
+    // 4. Mimo persistent per-run `MIMOCODE_HOME` preserves session state across quota resume (`F21-14`):
+    let mimo_s1 = e.work.join("r8_mimo_s1.flag");
+    let mimo_s1_s = mimo_s1.to_string_lossy().to_string();
+    let mimo_script = write_codex_script(
+        &e.work,
+        "mimo-r8-sess",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R8M_S1%\" (\r\n  echo 1>\"%TEST_R8M_S1%\"\r\n  mkdir \"%MIMOCODE_HOME%\\data\" 2>nul\r\n  echo ses_ffe5daa82d862ffeBSdHMey04f>\"%MIMOCODE_HOME%\\data\\session.txt\"\r\n  @echo {\"type\":\"text\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"text\":\"hitting quota\"}}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\nif not exist \"%MIMOCODE_HOME%\\data\\session.txt\" (\r\n  >&2 echo missing persisted mimo session state\r\n  @exit /b 1\r\n)\r\n@echo {\"type\":\"text\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"text\":\"mimo resumed ok\"}}\r\n@echo {\"type\":\"step_finish\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"reason\":\"stop\",\"tokens\":{\"input\":2,\"output\":1}}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R8M_S1\" ]; then\n  touch \"$TEST_R8M_S1\"\n  mkdir -p \"$MIMOCODE_HOME/data\"\n  echo ses_ffe5daa82d862ffeBSdHMey04f >\"$MIMOCODE_HOME/data/session.txt\"\n  echo '{\"type\":\"text\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"text\":\"hitting quota\"}}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\nif [ ! -f \"$MIMOCODE_HOME/data/session.txt\" ]; then\n  echo \"missing persisted mimo session state\" >&2\n  exit 1\nfi\necho '{\"type\":\"text\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"text\":\"mimo resumed ok\"}}'\necho '{\"type\":\"step_finish\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"reason\":\"stop\",\"tokens\":{\"input\":2,\"output\":1}}}'\nexit 0\n"
+        },
+    );
+    let mimo_exe = mimo_script.to_string_lossy().to_string();
+    let mimo_env = [
+        ("CODEX_CONSULT_MIMO_EXE", mimo_exe.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R8M_"),
+        ("TEST_R8M_S1", mimo_s1_s.as_str()),
+    ];
+    let mq = e.run_c3(
+        &[
+            "work",
+            "--task",
+            "tr8_mimo",
+            "--brief",
+            &bs,
+            "--provider",
+            "xiaomi",
+            "--isolate",
+        ],
+        &mimo_env,
+    );
+    assert_eq!(
+        mq.status.code(),
+        Some(3),
+        "mimo turn 1 expected quota exit 3: stdout={} stderr={}",
+        String::from_utf8_lossy(&mq.stdout),
+        String::from_utf8_lossy(&mq.stderr)
+    );
+    let mr = e.run_c3(&["work", "--task", "tr8_mimo", "--resume"], &mimo_env);
+    assert!(
+        mr.status.success(),
+        "mimo turn 2 resume failed (session home not persisted?): stdout={} stderr={}",
+        String::from_utf8_lossy(&mr.stdout),
+        String::from_utf8_lossy(&mr.stderr)
     );
 }

@@ -881,11 +881,13 @@ fn worker_child_env(
     }
 }
 
+#[allow(dead_code)]
 struct TempPrivateRuntimeDir {
     path: PathBuf,
-    _root: crate::contain::Root,
+    root: Option<crate::contain::Root>,
 }
 
+#[allow(dead_code)]
 impl TempPrivateRuntimeDir {
     fn create(prefix: &str) -> Result<Self, String> {
         let dir_name = format!("{prefix}-{}", uuid::Uuid::new_v4().simple());
@@ -905,14 +907,18 @@ impl TempPrivateRuntimeDir {
             )
         })?;
         let root = crate::contain::Root::open(&path).map_err(|e| {
-            let _ = std::fs::remove_dir_all(&path);
+            // Never `remove_dir_all` on an ambient path that failed Root::open (`F21-6`).
+            let _ = std::fs::remove_dir(&path);
             format!(
                 "unsafe private runtime dir `{}`: {}",
                 path.display(),
                 e.words()
             )
         })?;
-        Ok(Self { path, _root: root })
+        Ok(Self {
+            path,
+            root: Some(root),
+        })
     }
 
     fn path(&self) -> &Path {
@@ -922,7 +928,12 @@ impl TempPrivateRuntimeDir {
 
 impl Drop for TempPrivateRuntimeDir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
+        // Recursively empty through the authenticated `Root` and remove the parent entry ONLY if
+        // its identity still matches `root.id()`, preserving any competing replacement (`F21-6`).
+        if let Some(root) = self.root.take() {
+            let _ = crate::contain::remove_contents(&root, crate::contain::remove_link, None);
+            let _ = crate::contain::remove_root(root);
+        }
     }
 }
 
@@ -953,32 +964,26 @@ fn prepare_engine_runtime(
     let mut eff_argv = argv;
     let mut extra_env: Vec<(String, String)> = Vec::new();
     let mut zcode_guard = None;
-    let mut mimo_dir = None;
+    let mimo_dir = None;
     let mut runtime_dirs: Vec<cap_std::fs::Dir> = Vec::new();
     match engine {
         WorkerEngine::Vibe => {
             if let (true, Some(wt)) = (cfg!(unix), wt_root) {
-                let prompt_dir = crate::contain::open_child(
+                let prompt_dir = isolate::open_or_create_private_child(
                     wt.dir(),
                     std::ffi::OsStr::new(isolate::PROMPT_STAGE_DIR),
-                    true,
-                )
-                .map_err(|e| format!("could not open prompt stage dir ({e})"))?;
-                let out_dir = crate::contain::open_child(
+                )?;
+                let out_dir = isolate::open_or_create_private_child(
                     &prompt_dir,
                     std::ffi::OsStr::new(".vibe-out"),
-                    true,
-                )
-                .map_err(|e| format!("could not create .vibe-out ({e})"))?;
+                )?;
                 runtime_dirs.push(prompt_dir);
                 runtime_dirs.push(out_dir);
             } else {
-                let out_dir = crate::contain::open_child(
+                let out_dir = isolate::open_or_create_private_child(
                     rec_root.dir(),
                     std::ffi::OsStr::new(".vibe-out"),
-                    true,
-                )
-                .map_err(|e| format!("could not create .vibe-out ({e})"))?;
+                )?;
                 runtime_dirs.push(out_dir);
             }
             for (k, v) in [
@@ -1022,12 +1027,10 @@ fn prepare_engine_runtime(
                 .is_some_and(|v| !v.trim().is_empty());
             let yaml = engines::render_mcode_worker_yaml(has_key);
             if let (true, Some(wt)) = (cfg!(unix), wt_root) {
-                let prompt_dir = crate::contain::open_child(
+                let prompt_dir = isolate::open_or_create_private_child(
                     wt.dir(),
                     std::ffi::OsStr::new(isolate::PROMPT_STAGE_DIR),
-                    true,
-                )
-                .map_err(|e| format!("could not open prompt stage dir ({e})"))?;
+                )?;
                 let leaf = std::ffi::OsStr::new(".mcode-worker.yaml");
                 let tmp_name =
                     format!(".mcode-worker.yaml.c3tmp-{}", uuid::Uuid::new_v4().simple());
@@ -1050,8 +1053,14 @@ fn prepare_engine_runtime(
             }
         }
         WorkerEngine::Mimo => {
-            let priv_home = TempPrivateRuntimeDir::create("c3-mimo-home")?;
-            extra_env.extend(crate::engines::mimo::mimo_base_env(priv_home.path()));
+            // Allocate a persistent per-run private `0o700` home inside the authenticated record
+            // directory so Mimo sessions survive across quota resumes and self-fix turns (`F21-14`).
+            let mimo_home_dir = isolate::open_or_create_private_child(
+                rec_root.dir(),
+                std::ffi::OsStr::new(".mimo-home"),
+            )?;
+            let mimo_home_path = rec_root.path().join(".mimo-home");
+            extra_env.extend(crate::engines::mimo::mimo_base_env(&mimo_home_path));
             for (k, v) in crate::engines::mimo::MIMO_ISOLATION_ENV {
                 extra_env.push((k.into(), v.into()));
             }
@@ -1064,7 +1073,7 @@ fn prepare_engine_runtime(
                 "MIMOCODE_PERMISSION".into(),
                 engines::MIMO_WORKER_PERMISSION.into(),
             ));
-            mimo_dir = Some(priv_home);
+            runtime_dirs.push(mimo_home_dir);
         }
         WorkerEngine::Claude
         | WorkerEngine::Codex
@@ -1399,12 +1408,21 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     ) {
         Ok(x) => x,
         Err(why) => {
+            let mut wt_removed = !o.isolate;
             if o.isolate {
                 drop(wt_root);
                 crate::setup::branches::clear_worker_keep(&work_dir);
-                let _ =
+                wt_removed =
                     crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
             }
+            let _ = isolate::abort_unlaunched_trusted_run(
+                &pre.repo_root,
+                &pre.collab_root,
+                &task_slug,
+                id,
+                &generation,
+                wt_removed,
+            );
             return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
         }
     };
@@ -1442,11 +1460,21 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         effort.as_deref().unwrap_or(""),
         baseline_red,
     ) {
+        let mut wt_removed = !o.isolate;
         if o.isolate {
             drop(wt_root);
             crate::setup::branches::clear_worker_keep(&work_dir);
-            let _ = crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
+            wt_removed =
+                crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
         }
+        let _ = isolate::abort_unlaunched_trusted_run(
+            &pre.repo_root,
+            &pre.collab_root,
+            &task_slug,
+            id,
+            &generation,
+            wt_removed,
+        );
         return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
     }
 
@@ -1482,11 +1510,21 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     if let Err(e) =
         record::write_record_in(rec_root_handle.dir(), rec_root_handle.path(), &initial_rec)
     {
+        let mut wt_removed = !o.isolate;
         if o.isolate {
             drop(wt_root);
             crate::setup::branches::clear_worker_keep(&work_dir);
-            let _ = crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
+            wt_removed =
+                crate::engines::worktree::remove_throwaway_worktree(&pre.repo_root, &work_dir);
         }
+        let _ = isolate::abort_unlaunched_trusted_run(
+            &pre.repo_root,
+            &pre.collab_root,
+            &task_slug,
+            id,
+            &generation,
+            wt_removed,
+        );
         return refuse(&format!(
             "the work run could not report to {} ({e}); nothing was started.",
             rec_dir.join("run.json").display()
@@ -2215,10 +2253,9 @@ fn cleanup_temp_files_in(rec_root: &crate::contain::Root, names: &[std::ffi::OsS
 
 fn is_reader_dead_claiming(rec: &RunRecord, trusted: &isolate::TrustedRunRecord) -> bool {
     trusted.outcome == "claiming"
-        && trusted
-            .pending_claim
-            .as_ref()
-            .is_some_and(|pc| !record::is_owner_alive(pc.owner_pid, &pc.owner_start))
+        && trusted.pending_claim.as_ref().is_some_and(|pc| {
+            pc.claim_protocol_v2 && !record::is_owner_alive(pc.owner_pid, &pc.owner_start)
+        })
         && !record::is_live(rec)
         && (rec.status == "running"
             || (rec.status == "died"
@@ -2328,6 +2365,15 @@ fn claim_resume(
                 q.exhausted = false;
             }
         }
+    } else if mode == ResumeMode::Alarm && rollback_rec.status == "waiting_quota" {
+        // When a detached alarm launch fails pre-spawn, the alarm process exits immediately;
+        // normalize rollback to `quota` with cleared owner metadata so foreground `--resume` can
+        // recover cleanly (`F21-10`).
+        rollback_rec.status = "quota".to_string();
+        rollback_rec.pid = None;
+        rollback_rec.pid_start.clear();
+        rollback_rec.ended = Some(iso_now());
+        rollback_rec.death = None;
     }
     let prev_rec = rollback_rec;
     if let Some(expected_wt) = renv.wt_root.as_ref() {
@@ -2401,6 +2447,16 @@ fn claim_resume(
     rec.error = String::new();
     rec.args = None;
     if let Err(e) = record::write_record_in(fresh_rec.dir(), fresh_rec.path(), &rec) {
+        // Restore the reconstructed resumable public record BEFORE clearing `pending_claim` so a
+        // dead-claim or alarm recovery never strands the run in non-resumable `died`/`waiting_quota`
+        // (`F21-9`, `F21-10`). If public restoration also fails, retain `pending_claim` for retry.
+        if dead_claiming_recovery || mode == ResumeMode::Alarm {
+            if let Err(pe) = record::write_record_in(fresh_rec.dir(), fresh_rec.path(), &prev_rec) {
+                return Err(format!(
+                    "{e}; public record restore also failed ({pe}); retaining pending claim for retry"
+                ));
+            }
+        }
         if let Err(re) = isolate::rollback_trusted_resume_claim_locked(
             &renv.repo_root,
             &repo_lock,
@@ -2787,7 +2843,13 @@ fn refresh_artifacts_for_run(
     rec.worker_end_hashes = end_hashes;
     rec.worker_end_fingerprints = end_fps;
 
-    if let Some(wt_root) = isolated_wt_root {
+    let changed: Vec<String> = rec
+        .files_changed
+        .iter()
+        .filter(|p| collab_rel.is_empty() || !p.starts_with(&collab_rel))
+        .cloned()
+        .collect();
+    let patch_text = if let Some(wt_root) = isolated_wt_root {
         match crate::contain::Root::open(wt_root.path()) {
             Ok(cur) if cur.id() == wt_root.id() => {}
             Ok(_) => {
@@ -2804,22 +2866,20 @@ fn refresh_artifacts_for_run(
                 ));
             }
         }
-    }
-    let diff_root = isolated_wt_root.map(|r| r.path()).unwrap_or(repo_root);
-    let changed: Vec<String> = rec
-        .files_changed
-        .iter()
-        .filter(|p| collab_rel.is_empty() || !p.starts_with(&collab_rel))
-        .cloned()
-        .collect();
-    write_contained_file(
-        rec_root,
-        "patch.diff",
-        sanitize(&record::run_patch(diff_root, before_hashes, &changed)).as_bytes(),
-    )?;
+        isolate::run_patch_in_root(
+            wt_root,
+            before_hashes,
+            &changed,
+            &rec.worker_end_fingerprints,
+        )?
+    } else {
+        record::run_patch(repo_root, before_hashes, &changed)
+    };
+    write_contained_file(rec_root, "patch.diff", sanitize(&patch_text).as_bytes())?;
     rec.scope = authoritative_scope.to_vec();
+    let scope_root = isolated_wt_root.map(|r| r.path()).unwrap_or(repo_root);
     rec.scope_violations =
-        record::scope_violations(diff_root, authoritative_scope, &changed, &collab_rel);
+        record::scope_violations(scope_root, authoritative_scope, &changed, &collab_rel);
     Ok(rec)
 }
 
@@ -3364,20 +3424,57 @@ fn resume_env_with_prompt(
         "the record has no session to resume (no emitted session/thread id in prior attempt)"
             .to_string()
     })?;
-    if cfg!(unix) && wt_root.is_some() {
+    if wt_root.is_some() {
+        let vibe_out_target = if cfg!(unix) {
+            format!("{}/.vibe-out", isolate::PROMPT_STAGE_DIR)
+        } else {
+            rec_root
+                .path()
+                .join(".vibe-out")
+                .to_string_lossy()
+                .to_string()
+        };
+        let mcode_cfg_target = if cfg!(unix) {
+            format!("{}/.mcode-worker.yaml", isolate::PROMPT_STAGE_DIR)
+        } else {
+            rec_root
+                .path()
+                .join(".mcode-worker.yaml")
+                .to_string_lossy()
+                .to_string()
+        };
         let mut i = 0;
         while i < raw_argv.len() {
-            if matches!(raw_argv[i].as_str(), "-C" | "--cwd" | "--workspace")
+            if cfg!(unix)
+                && matches!(raw_argv[i].as_str(), "-C" | "--cwd" | "--workspace")
                 && i + 1 < raw_argv.len()
             {
                 raw_argv[i + 1] = ".".to_string();
                 i += 2;
                 continue;
             }
-            if raw_argv[i].starts_with("--cwd=") {
+            if engine == WorkerEngine::Vibe
+                && raw_argv[i] == "--output-dir"
+                && i + 1 < raw_argv.len()
+            {
+                raw_argv[i + 1] = vibe_out_target.clone();
+                i += 2;
+                continue;
+            }
+            if engine == WorkerEngine::Mcode && raw_argv[i] == "--config" && i + 1 < raw_argv.len()
+            {
+                raw_argv[i + 1] = mcode_cfg_target.clone();
+                i += 2;
+                continue;
+            }
+            if cfg!(unix) && raw_argv[i].starts_with("--cwd=") {
                 raw_argv[i] = "--cwd=.".to_string();
-            } else if raw_argv[i].starts_with("--workspace=") {
+            } else if cfg!(unix) && raw_argv[i].starts_with("--workspace=") {
                 raw_argv[i] = "--workspace=.".to_string();
+            } else if engine == WorkerEngine::Vibe && raw_argv[i].starts_with("--output-dir=") {
+                raw_argv[i] = format!("--output-dir={vibe_out_target}");
+            } else if engine == WorkerEngine::Mcode && raw_argv[i].starts_with("--config=") {
+                raw_argv[i] = format!("--config={mcode_cfg_target}");
             }
             i += 1;
         }
@@ -6011,5 +6108,34 @@ mod tests {
             normalized_error_fingerprint(e1),
             normalized_error_fingerprint(e2)
         );
+    }
+
+    #[test]
+    fn temp_private_runtime_dir_drop_preserves_substituted_directory() {
+        let guard = TempPrivateRuntimeDir::create("c3-f21-6-test").unwrap();
+        let orig_path = guard.path().to_path_buf();
+        std::fs::write(orig_path.join("inner.txt"), b"mine").unwrap();
+        #[cfg(unix)]
+        {
+            let aside = orig_path.with_extension("aside");
+            std::fs::rename(&orig_path, &aside).unwrap();
+            std::fs::create_dir_all(&orig_path).unwrap();
+            std::fs::write(orig_path.join("sentinel.txt"), b"COMPETING").unwrap();
+            drop(guard);
+            // Competing replacement directory and its sentinel MUST survive Drop (`F21-6`):
+            assert_eq!(
+                std::fs::read(orig_path.join("sentinel.txt")).unwrap(),
+                b"COMPETING"
+            );
+            // Original contents were emptied through the held Root:
+            assert!(!aside.join("inner.txt").exists());
+            let _ = std::fs::remove_dir_all(&orig_path);
+            let _ = std::fs::remove_dir_all(&aside);
+        }
+        #[cfg(not(unix))]
+        {
+            drop(guard);
+            assert!(!orig_path.exists());
+        }
     }
 }
