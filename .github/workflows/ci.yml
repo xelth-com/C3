@@ -100,8 +100,10 @@ jobs:
       - name: Test c3-cli (default features)
         if: success() || failure()
         # (F38-1) a hung step is stopped as FAILED with its log kept, and the next steps still run;
-        # the job-level limit alone cancels the job and leaves no log of the step that hung
-        timeout-minutes: 25
+        # the job-level limit alone cancels the job and leaves no log of the step that hung.
+        # One test at a time on Windows: 23 minutes at 0.2.19, and the worker suites add about five;
+        # at 25 the step was cut off in its last suite with every test passed so far.
+        timeout-minutes: 40
         run: cargo test -p c3-cli --no-fail-fast ${{ runner.os == 'Windows' && '-- --test-threads=1' || '' }}
 
   index-surreal:
