@@ -385,6 +385,18 @@ fn mcp_stdio_session() {
     assert!(names.contains(&"c3_status".to_string()));
     assert!(names.contains(&"c3_router_explain".to_string()));
     assert!(names.contains(&"c3_router_replay".to_string()));
+    // (own-changes) confirming a tampered run's changes as one's own is for the command line only
+    let work = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "c3_work")
+        .expect("c3_work is listed")
+        .to_string();
+    assert!(
+        !work.contains("own_changes") && !work.contains("own-changes"),
+        "{work}"
+    );
 
     // tools/call c3_telemetry_status — always works, sends no network.
     send(

@@ -1699,7 +1699,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_work",
-            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
+            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered is applied only from the command line), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1817,6 +1817,30 @@ mod tests {
                 .unwrap_or(false));
             assert_eq!(t["inputSchema"]["type"], "object");
         }
+    }
+
+    /// (own-changes) Saying that the changes a tampered run saw are your own belongs to the command
+    /// line: the schema has no field for it, and an argument of that name is not passed on.
+    #[test]
+    fn c3_work_never_offers_own_changes() {
+        let reply = handle_message(&req(2, "tools/list", json!({}))).unwrap();
+        let tools = reply["result"]["tools"].as_array().unwrap();
+        let work = tools.iter().find(|t| t["name"] == "c3_work").unwrap();
+        let props = work["inputSchema"]["properties"].as_object().unwrap();
+        assert!(props.keys().all(|k| !k.contains("own")), "{props:?}");
+        let schema = work.to_string();
+        assert!(!schema.contains("own_changes") && !schema.contains("own-changes"));
+        let (argv, _) = build_argv(
+            "c3_work",
+            &json!({ "action": "apply", "task": "t", "id": "01", "own_changes": "0123456789ab" }),
+        )
+        .unwrap();
+        assert!(argv.contains(&"--apply".to_string()), "{argv:?}");
+        assert!(
+            argv.iter()
+                .all(|a| !a.contains("own") && a != "0123456789ab"),
+            "{argv:?}"
+        );
     }
 
     #[test]

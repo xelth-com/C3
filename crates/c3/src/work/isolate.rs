@@ -32,8 +32,11 @@ use super::record::{
 
 mod backup;
 pub(crate) mod events;
+mod own_changes;
 mod reconcile;
 mod runtime;
+
+pub(crate) use own_changes::tamper_blocks;
 
 pub(crate) use reconcile::{
     launch_is_uncertain, live_child, live_coordinator, reconcile_run, trusted_busy_runs,
@@ -636,8 +639,22 @@ pub struct TrustedRunRecord {
     pub verified_fingerprints: BTreeMap<String, String>,
     #[serde(default)]
     pub check_passed: Option<bool>,
+    /// Set once and never cleared: the live checkout changed while the run worked.
     #[serde(default)]
     pub tampered: bool,
+    /// (own-changes) What changed in the live checkout while the run worked, over all its attempts
+    /// (sorted, each once). Empty with `tampered` set: a row of an earlier version, which cannot be
+    /// confirmed as the coordinator's own changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tampered_paths: Vec<String>,
+    /// (own-changes) The change stopped the run's `--check`, and the check had not failed by then:
+    /// `outcome` is `check_failed` without the check having failed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub check_stopped_by_tamper: bool,
+    /// (own-changes) The coordinator said that the changes in `tampered_paths` are its own. It counts
+    /// only while its code is the code of the list as it is now ([`tamper_blocks`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_changes: Option<super::record::OwnChanges>,
     #[serde(default)]
     pub scope_violations: Vec<String>,
     #[serde(default)]
@@ -1535,12 +1552,25 @@ pub(crate) fn promote_trusted_apply_eligible_locked(
         })?;
     row.apply_eligible = row.isolated
         && row.outcome == "done"
-        && !row.tampered
+        && !tamper_blocks(row)
         && row.scope_violations.is_empty()
         && row.check_passed.unwrap_or(true);
     write_trusted_ledger(&ledger_path, &ledger)
 }
 
+/// What one attempt saw of the live checkout changing while it worked.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TamperSeen<'a> {
+    /// The run is `tampered` (by this attempt or an earlier one).
+    pub tampered: bool,
+    /// The paths named so far; the ledger joins them to the ones it has.
+    pub paths: &'a [String],
+    /// The change stopped the `--check`, and the check that ran last had passed.
+    pub check_stopped: bool,
+}
+
+/// Record an attempt's end in the trusted ledger. Returns the ledger's list of what changed in the
+/// live checkout while the run worked (the union over its attempts), for `run.json` to mirror.
 #[allow(clippy::too_many_arguments)]
 pub fn update_trusted_run_verification(
     repo_root: &Path,
@@ -1555,9 +1585,9 @@ pub fn update_trusted_run_verification(
     verified_files: Vec<String>,
     verified_fingerprints: BTreeMap<String, String>,
     check_passed: Option<bool>,
-    tampered: bool,
+    tamper: TamperSeen<'_>,
     scope_violations: Vec<String>,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let _repo_lock = repo_mutation_lock(repo_root)?;
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
     let mut ledger = read_trusted_ledger(&ledger_path)?;
@@ -1581,7 +1611,10 @@ pub fn update_trusted_run_verification(
         row.active_child_pid = None;
         row.active_child_start.clear();
     }
-    row.tampered = row.tampered || tampered;
+    row.tampered = row.tampered || tamper.tampered;
+    if tamper.tampered {
+        own_changes::merge_paths(&mut row.tampered_paths, tamper.paths);
+    }
     if row.session_id.trim().is_empty() {
         if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
             row.session_id = sid.to_string();
@@ -1596,11 +1629,12 @@ pub fn update_trusted_run_verification(
         row.verified_files = verified_files;
         row.verified_fingerprints = verified_fingerprints;
         row.check_passed = check_passed;
+        row.check_stopped_by_tamper = tamper.check_stopped && outcome == "check_failed";
         row.scope_violations = scope_violations;
         row.apply_eligible = row.isolated
             && outcome == "done"
             && apply_eligible
-            && !row.tampered
+            && !tamper_blocks(row)
             && row.scope_violations.is_empty();
     } else {
         row.apply_eligible = false;
@@ -1626,7 +1660,9 @@ pub fn update_trusted_run_verification(
             }
         }
     }
-    write_trusted_ledger(&ledger_path, &ledger)
+    let tampered_paths = row.tampered_paths.clone();
+    write_trusted_ledger(&ledger_path, &ledger)?;
+    Ok(tampered_paths)
 }
 
 pub fn find_trusted_run(
@@ -5053,12 +5089,29 @@ fn verify_rec_matches_trusted(
 }
 
 /// Atomically and journal-backed apply an isolated worker run onto `repo_root`.
+///
+/// `own_changes`: the code of `--own-changes`, with which the coordinator says that the changes in
+/// the live checkout that marked the run `tampered` are its own ([`own_changes::confirm`]); the
+/// apply that follows is the ordinary one. `cli` is how the command line names the task, for the
+/// command a refusal prints.
 pub fn apply_run(
     repo_root: &Path,
     collab_root: &Path,
     expected_task: &str,
     expected_run_id: &str,
+    own_changes: Option<&str>,
+    cli: &str,
 ) -> Result<RunRecord, String> {
+    if let Some(code) = own_changes {
+        own_changes::confirm(
+            repo_root,
+            collab_root,
+            expected_task,
+            expected_run_id,
+            code,
+            cli,
+        )?;
+    }
     let _repo_lock = repo_mutation_lock(repo_root)?;
     let work_root_handle = open_contained_work_root(repo_root, collab_root, expected_task)?;
     let rec_root = work_root_handle
@@ -5085,7 +5138,7 @@ pub fn apply_run(
             rec.id
         ));
     }
-    if rec.tampered || trusted.tampered {
+    if rec.tampered && !trusted.tampered {
         return Err(format!(
             "work run {} detected live-tree tampering ({}); apply is blocked - {TAMPERED_ADVICE}",
             rec.id,
@@ -5095,6 +5148,12 @@ pub fn apply_run(
                 rec.tampered_paths.join(", ")
             }
         ));
+    }
+    // (own-changes) The ledger decides: blocked unless the coordinator confirmed the list as it is
+    // now, and then only while run.json shows that same list.
+    if trusted.tampered && (tamper_blocks(&trusted) || !own_changes::mirror_agrees(&trusted, &rec))
+    {
+        return Err(own_changes::tampered_refusal(&trusted, &rec, cli));
     }
     if !rec.scope_violations.is_empty() || !trusted.scope_violations.is_empty() {
         return Err(format!(
@@ -6334,6 +6393,10 @@ fn discard_trusted_only(
         };
     }
     synth.tampered |= trusted.tampered;
+    if !trusted.tampered_paths.is_empty() {
+        synth.tampered_paths = trusted.tampered_paths.clone();
+    }
+    synth.own_changes = trusted.own_changes.clone();
     if synth.error.is_empty() {
         synth.error = "discarded from the coordinator's trusted ledger entry: its run.json was missing or unfinished".to_string();
     }
@@ -6397,7 +6460,8 @@ fn mark_arena_discarded(rec: &mut RunRecord, reason: &str) {
 }
 
 /// What to do with a run whose live tree changed while it ran: the same words at the end of the run
-/// and where `--apply` refuses it.
+/// and where `--apply` refuses it. It is the way by hand, which stays open whether or not the changes
+/// can be confirmed with `--own-changes` ([`own_changes::tampered_refusal`]).
 pub(crate) const TAMPERED_ADVICE: &str = "look at the named paths, C3 does not restore them. If the worker changed them, use --discard --discard-reason tampered. If those changes are your own (an edit, a commit or a fetch in this repository while the worker ran), the work is not lost: take it over by hand from the run's worktree (named by --status, kept until the discard; `patch.diff` is a redacted copy for reading), then discard the run with --discard-reason operator, which does not count against the worker";
 
 /// The private storage goes with a discarded run: copy what a worker had left in it into the record
@@ -6634,6 +6698,8 @@ pub fn discard_run(
     Ok(rec)
 }
 
+#[cfg(test)]
+mod tests_own;
 #[cfg(test)]
 mod tests_r10;
 #[cfg(test)]

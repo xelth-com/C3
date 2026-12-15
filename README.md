@@ -337,7 +337,14 @@ stream, not redacted), `report.md`, `diff.txt`, `patch.diff` and `run.json`.
 
 While an ISOLATED worker runs, leave the repository alone: an edit in the checkout outside
 `.collab/`, and a commit, fetch or branch change in any worktree of it, looks like a worker that
-broke out, and `--apply` refuses the run. If it was you, the work is not lost: take it over by hand,
+broke out, and `--apply` refuses the run. The refusal lists the paths and marks those the worker
+changed too. If every path listed is a change of yours, it also prints a command with a code:
+`c3 work --task <t> --id <run> --apply --own-changes <code>`. The code fits this list only; it stops
+working when the list changes. With it the run goes through every other check of `--apply`: a
+`--check` that was skipped or stopped runs once first, and an edit of yours in a file the worker
+changed is still a conflict. It is for the command line only (not through MCP, not in a C3 child),
+and never for a change under `.git/hooks`, a snapshot error or a change C3 could not attribute;
+`--resume` and `--kick` still refuse the run. The other way stays: take the work over by hand,
 then discard the run with `--discard-reason operator`. The run's worktree (named by `--status`) holds
 everything until the discard; `patch.diff` is a redacted copy for reading, and `git apply` refuses it
 when the run added a binary file. A worker in the checkout itself has no such guard; there

@@ -169,9 +169,14 @@ pub struct RunRecord {
     /// Whether the live working tree changed concurrently (or unexpectedly) during this run.
     #[serde(default)]
     pub tampered: bool,
-    /// Relative paths whose live-tree change triggered [`Self::tampered`].
+    /// Relative paths whose live-tree change triggered [`Self::tampered`]. For an isolated run a copy
+    /// of the list in the trusted ledger, which decides.
     #[serde(default)]
     pub tampered_paths: Vec<String>,
+    /// The coordinator said that the changes in [`Self::tampered_paths`] are its own
+    /// (`--apply --own-changes <code>`): a copy of what the trusted ledger keeps, for `--status`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_changes: Option<OwnChanges>,
     /// Content hashes (`git hash-object`) of pre-existing dirty/untracked files overlaid from the
     /// live checkout when the isolated worktree was created (allows detecting dirty-to-clean resets).
     #[serde(default)]
@@ -207,6 +212,18 @@ pub struct RunRecord {
     /// Persisted `--task-kind` category hint across detached/resumed runs.
     #[serde(default)]
     pub task_kind: String,
+}
+
+/// The coordinator's statement that the live-tree changes seen while an isolated run worked are its
+/// own (`--apply --own-changes <code>`): the code it gave, the paths that code stands for, and when.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OwnChanges {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub confirmed_at: String,
 }
 
 /// Mechanical record of the `--check` gate and bounded self-fix attempts.

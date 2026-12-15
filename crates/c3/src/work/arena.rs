@@ -176,8 +176,12 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
     let is_applied =
         rec.apply_state == "applied" || arena.is_some_and(|a| a.apply_state == "applied");
     let operator_discard = arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("operator"));
-    let raw_tampered =
-        rec.tampered || arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("tampered"));
+    // (own-changes) The operator confirmed the changes in the checkout as their own and the run was
+    // applied: it counts like any other applied run.
+    let confirmed_own = rec.own_changes.is_some() && (is_applied || is_reverted);
+    let raw_tampered = !confirmed_own
+        && (rec.tampered
+            || arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("tampered")));
     let is_tampered = raw_tampered && !operator_discard && is_within_tamper_window(rec);
     // A changed live tree turns a check that went through into a failed one. When the operator says the
     // change was theirs, the check's own result counts.

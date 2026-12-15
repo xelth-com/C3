@@ -8521,3 +8521,553 @@ fn r12_a_foreign_stderr_file_is_left_alone() {
     let said = std::fs::read_to_string(r10_run_dir(&e, t).join(&kept)).unwrap();
     assert!(said.contains("usage limit"), "{said}");
 }
+
+// ---------------------------------------------------------------------------------------------
+// `--apply --own-changes <code>`: the operator takes the changes of the live checkout as their own.
+// ---------------------------------------------------------------------------------------------
+
+/// A worker that writes `app.txt` in its worktree; while it runs, "the operator" changes the live
+/// checkout as `TEST_LIVE_MODE` says: `edit` (other.txt), `same` (app.txt), `hook`
+/// (.git/hooks/pre-commit) or `commit` (an empty commit).
+fn own_changes_worker(dir: &Path) -> String {
+    write_codex_script(
+        dir,
+        "fake-codex-own",
+        if cfg!(windows) {
+            concat!(
+                "@echo off\r\n",
+                "echo worker>app.txt\r\n",
+                "if \"%TEST_LIVE_MODE%\"==\"edit\" echo mine>\"%TEST_LIVE_REPO%\\other.txt\"\r\n",
+                "if \"%TEST_LIVE_MODE%\"==\"same\" echo mine>\"%TEST_LIVE_REPO%\\app.txt\"\r\n",
+                "if \"%TEST_LIVE_MODE%\"==\"hook\" echo mine>\"%TEST_LIVE_REPO%\\.git\\hooks\\pre-commit\"\r\n",
+                "if \"%TEST_LIVE_MODE%\"==\"commit\" git -C \"%TEST_LIVE_REPO%\" commit --allow-empty -q -m own >nul 2>&1\r\n",
+                "@echo {\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}\r\n",
+                "@echo {\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"done\"}}\r\n",
+                "@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n",
+                "@exit /b 0\r\n",
+            )
+        } else {
+            concat!(
+                "#!/bin/sh\n",
+                "cat >/dev/null\n",
+                "echo worker > app.txt\n",
+                "case \"$TEST_LIVE_MODE\" in\n",
+                "  edit) echo mine > \"$TEST_LIVE_REPO/other.txt\" ;;\n",
+                "  same) echo mine > \"$TEST_LIVE_REPO/app.txt\" ;;\n",
+                "  hook) echo mine > \"$TEST_LIVE_REPO/.git/hooks/pre-commit\" ;;\n",
+                "  commit) git -C \"$TEST_LIVE_REPO\" commit --allow-empty -q -m own >/dev/null 2>&1 ;;\n",
+                "esac\n",
+                "echo '{\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}'\n",
+                "echo '{\"type\":\"item.completed\",\"item\":{\"id\":\"a1\",\"type\":\"agent_message\",\"text\":\"done\"}}'\n",
+                "echo '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\n",
+                "exit 0\n",
+            )
+        },
+    )
+    .to_string_lossy()
+    .into_owned()
+}
+
+/// Start an isolated run of `task` whose live checkout changes as `mode` says.
+fn own_changes_run(e: &IsoEnv, task: &str, mode: &str, more: &[&str]) -> Output {
+    let exe = own_changes_worker(&e.work);
+    let repo = e.repo.to_string_lossy().to_string();
+    let bs = e.brief.to_string_lossy().to_string();
+    let mut args = vec![
+        "work",
+        "--task",
+        task,
+        "--brief",
+        &bs,
+        "--provider",
+        "openai",
+        "--isolate",
+    ];
+    args.extend(more);
+    let out = e.run_c3(
+        &args,
+        &[
+            ("CODEX_CONSULT_EXE", exe.as_str()),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_LIVE_"),
+            ("TEST_LIVE_REPO", repo.as_str()),
+            ("TEST_LIVE_MODE", mode),
+        ],
+    );
+    let err = stderr_of(&out);
+    assert!(
+        !out.status.success(),
+        "{task}: a tampered run ends non-zero: {err}"
+    );
+    let hint = format!("c3 work --task {task} --id ");
+    assert!(
+        err.contains(&hint),
+        "the end of the run names --apply: {err}"
+    );
+    out
+}
+
+/// The one run of `task`, as `--status --json` shows it.
+fn own_changes_status(e: &IsoEnv, task: &str) -> Value {
+    // (its exit code says whether a run needs a hand; a tampered one does)
+    let st = e.run_c3(&["work", "--task", task, "--status", "--json"], &[]);
+    let j: Value = serde_json::from_slice(&st.stdout)
+        .unwrap_or_else(|_| panic!("--status --json: {}", stderr_of(&st)));
+    j["runs"][0].clone()
+}
+
+/// The code that a refusal printed, and the run it names.
+fn own_changes_code(err: &str) -> Option<String> {
+    let at = err.find("--own-changes ")? + "--own-changes ".len();
+    Some(
+        err[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_hexdigit())
+            .collect(),
+    )
+}
+
+/// `--apply` of the run: refused, and the refusal's code.
+fn own_changes_refusal(e: &IsoEnv, task: &str) -> (String, String) {
+    let ap = e.run_c3(&["work", "--task", task, "--apply"], &[]);
+    assert!(!ap.status.success(), "a tampered run is not applied");
+    let err = stderr_of(&ap);
+    let code = own_changes_code(&err).unwrap_or_default();
+    (err, code)
+}
+
+fn own_changes_apply(e: &IsoEnv, task: &str, id: &str, code: &str) -> Output {
+    e.run_c3(
+        &[
+            "work",
+            "--task",
+            task,
+            "--id",
+            id,
+            "--apply",
+            "--own-changes",
+            code,
+        ],
+        &[],
+    )
+}
+
+fn live_text(e: &IsoEnv, name: &str) -> String {
+    std::fs::read_to_string(e.repo.join(name))
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+fn arena_of(e: &IsoEnv) -> Value {
+    let out = e.run_c3(&["work", "--arena", "--json"], &[]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let aj: Value = serde_json::from_slice(&out.stdout).unwrap();
+    aj["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["provider"] == "openai")
+        .cloned()
+        .unwrap()
+}
+
+/// Test 1 and 3 of the design: an edit of an unrelated file while the worker runs. `--apply` refuses
+/// and prints the paths, the code and the command; the code is refused without `--apply` or `--id`,
+/// a wrong one is refused, and none of that changes anything. With the code the run is applied,
+/// `--revert` takes it back, and the arena counts it as applied, not as tampered.
+#[test]
+fn own_changes_an_own_edit_is_applied_with_the_code() {
+    let e = IsoEnv::new("own_edit");
+    let t = "town_edit";
+    own_changes_run(&e, t, "edit", &[]);
+    let r = own_changes_status(&e, t);
+    let id = r["id"].as_str().unwrap().to_string();
+    assert_eq!(r["tampered"], true);
+    assert_eq!(r["tampered_paths"], serde_json::json!(["other.txt"]), "{r}");
+    assert_eq!(row_of(&e, t)["tampered_paths"], r["tampered_paths"]);
+
+    let (err, code) = own_changes_refusal(&e, t);
+    assert_eq!(code.len(), 12, "{err}");
+    let command = format!("c3 work --task {t} --id {id} --apply --own-changes {code}");
+    assert!(err.contains(&command), "{err}");
+    assert!(
+        err.contains("other.txt") && !err.contains("changed it too"),
+        "{err}"
+    );
+    assert!(err.contains("--discard-reason operator"), "{err}");
+
+    let refused: [&[&str]; 5] = [
+        &["work", "--task", t, "--own-changes", &code],
+        &["work", "--task", t, "--id", &id, "--own-changes", &code],
+        &["work", "--task", t, "--apply", "--own-changes", &code],
+        &["work", "--task", t, "--status", "--own-changes", &code],
+        &[
+            "work",
+            "--task",
+            t,
+            "--id",
+            &id,
+            "--apply",
+            "--own-changes",
+            " ",
+        ],
+    ];
+    for args in refused {
+        let out = e.run_c3(args, &[]);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(
+            stderr_of(&out).contains("nothing was done"),
+            "{args:?}: {}",
+            stderr_of(&out)
+        );
+    }
+    let wrong = own_changes_apply(&e, t, &id, "000000000000");
+    assert!(!wrong.status.success());
+    assert!(
+        stderr_of(&wrong).contains("is not the code"),
+        "{}",
+        stderr_of(&wrong)
+    );
+    assert_eq!(live_text(&e, "app.txt"), "one\n");
+    assert_eq!(live_text(&e, "other.txt"), "mine\n");
+    assert!(row_of(&e, t).get("own_changes").is_none());
+    assert_eq!(own_changes_status(&e, t)["apply_state"], "pending");
+
+    let ok = own_changes_apply(&e, t, &id, &code);
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert_eq!(live_text(&e, "app.txt"), "worker\n");
+    assert_eq!(live_text(&e, "other.txt"), "mine\n");
+    let r = own_changes_status(&e, t);
+    assert_eq!(r["apply_state"], "applied");
+    assert_eq!(r["tampered"], true, "the mark stays");
+    assert_eq!(r["own_changes"]["code"], code.as_str());
+    assert_eq!(row_of(&e, t)["own_changes"]["code"], code.as_str());
+    let text = e.run_c3(&["work", "--task", t, "--status"], &[]);
+    let shown = String::from_utf8_lossy(&text.stdout);
+    assert!(shown.contains("confirmed as your own changes"), "{shown}");
+    let m = arena_of(&e);
+    assert_eq!(
+        (m["applied"].as_u64(), m["tampered"].as_u64()),
+        (Some(1), Some(0)),
+        "{m}"
+    );
+
+    let rev = e.run_c3(&["work", "--task", t, "--id", &id, "--revert"], &[]);
+    assert!(rev.status.success(), "{}", stderr_of(&rev));
+    assert_eq!(live_text(&e, "app.txt"), "one\n");
+    assert_eq!(live_text(&e, "other.txt"), "mine\n");
+    let m = arena_of(&e);
+    assert_eq!(
+        (m["reverted"].as_u64(), m["tampered"].as_u64()),
+        (Some(1), Some(0)),
+        "{m}"
+    );
+}
+
+/// Test 2 and 3: a commit of one's own while the worker runs moves `HEAD` and a ref. The code of
+/// another run does not fit; its own code applies it.
+#[test]
+fn own_changes_an_own_commit_is_applied_with_the_code() {
+    let e = IsoEnv::new("own_commit");
+    let t = "town_commit";
+    own_changes_run(&e, t, "commit", &[]);
+    let r = own_changes_status(&e, t);
+    let id = r["id"].as_str().unwrap().to_string();
+    let listed: Vec<&str> = r["tampered_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(listed.contains(&"<git-head-moved>"), "{listed:?}");
+    assert!(
+        listed.iter().any(|p| p.starts_with(".git/refs/")),
+        "{listed:?}"
+    );
+    let (err, code) = own_changes_refusal(&e, t);
+    assert_eq!(code.len(), 12, "{err}");
+
+    let other = "town_commit_b";
+    own_changes_run(&e, other, "edit", &[]);
+    let (_, other_code) = own_changes_refusal(&e, other);
+    assert_eq!(other_code.len(), 12);
+    assert_ne!(other_code, code);
+    let wrong = own_changes_apply(&e, t, &id, &other_code);
+    assert!(
+        stderr_of(&wrong).contains("is not the code"),
+        "{}",
+        stderr_of(&wrong)
+    );
+    assert!(row_of(&e, t).get("own_changes").is_none());
+    assert_eq!(live_text(&e, "app.txt"), "one\n");
+
+    let ok = own_changes_apply(&e, t, &id, &code);
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert_eq!(live_text(&e, "app.txt"), "worker\n");
+    assert_eq!(own_changes_status(&e, t)["apply_state"], "applied");
+}
+
+/// Test 4: what can never be confirmed. A change under `.git/hooks`; the markers of a snapshot that
+/// failed, was incomplete or saw a change it could not attribute; a row without stored paths; and a
+/// `run.json` whose list was edited. No code is offered, every code is refused, nothing changes.
+#[test]
+fn own_changes_never_for_hooks_markers_old_rows_or_an_edited_list() {
+    let e = IsoEnv::new("own_never");
+    let t = "town_hook";
+    own_changes_run(&e, t, "hook", &[]);
+    let id = own_changes_status(&e, t)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (err, code) = own_changes_refusal(&e, t);
+    assert!(code.is_empty(), "no code for a hook: {err}");
+    assert!(
+        err.contains(".git/hooks") && err.contains("cannot take"),
+        "{err}"
+    );
+    let out = own_changes_apply(&e, t, &id, "0123456789ab");
+    assert!(
+        stderr_of(&out).contains("Nothing was done"),
+        "{}",
+        stderr_of(&out)
+    );
+    assert!(row_of(&e, t).get("own_changes").is_none());
+
+    let t = "town_marks";
+    own_changes_run(&e, t, "edit", &[]);
+    let id = own_changes_status(&e, t)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, good_code) = own_changes_refusal(&e, t);
+    let rec_path = r10_rec_dir(&e, t).join("run.json");
+    let set_list = |ledger: &[&str], record: &[&str]| {
+        let l = serde_json::json!(ledger);
+        edit_rows(&e, t, |r| r["tampered_paths"] = l.clone());
+        let mut rec = read_json(&rec_path);
+        rec["tampered_paths"] = serde_json::json!(record);
+        write_json(&rec_path, &rec);
+    };
+    for (list, says) in [
+        (&["<snapshot-error:boom>", "other.txt"][..], "snapshot"),
+        (
+            &["<incomplete-live-snapshot>", "other.txt"][..],
+            "incomplete",
+        ),
+        (
+            &["<unattributed-live-change>", "other.txt"][..],
+            "could not put down",
+        ),
+        (&[][..], "earlier version"),
+    ] {
+        set_list(list, list);
+        let (err, code) = own_changes_refusal(&e, t);
+        assert!(code.is_empty() && err.contains(says), "{list:?}: {err}");
+        for given in [good_code.as_str(), "0123456789ab"] {
+            let out = own_changes_apply(&e, t, &id, given);
+            let err = stderr_of(&out);
+            assert!(
+                !out.status.success() && err.contains(says),
+                "{list:?}: {err}"
+            );
+        }
+    }
+    // the ledger keeps its list, run.json was edited
+    set_list(&["other.txt"], &["other.txt", "x.txt"]);
+    let (err, code) = own_changes_refusal(&e, t);
+    assert!(code.is_empty() && err.contains("differs"), "{err}");
+    let out = own_changes_apply(&e, t, &id, &good_code);
+    assert!(stderr_of(&out).contains("differs"), "{}", stderr_of(&out));
+    assert!(row_of(&e, t).get("own_changes").is_none());
+    assert_eq!(live_text(&e, "app.txt"), "one\n");
+    // the list put back: the code works again, nothing was spent by the refusals
+    set_list(&["other.txt"], &["other.txt"]);
+    let ok = own_changes_apply(&e, t, &id, &good_code);
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert_eq!(live_text(&e, "app.txt"), "worker\n");
+}
+
+/// A `--check` of a run that the change of the checkout skipped. `fail` makes it fail, `touch` makes
+/// it write into the live checkout; it notes every run in `ran`.
+fn own_changes_check(e: &IsoEnv, name: &str) -> (String, PathBuf, PathBuf, PathBuf) {
+    let fail = e.work.join(format!("{name}.fail"));
+    let touch = e.work.join(format!("{name}.touch"));
+    let ran = e.work.join(format!("{name}.ran"));
+    let third = e.repo.join("third.txt");
+    let (f, tc, r, th) = (
+        fail.display(),
+        touch.display(),
+        ran.display(),
+        third.display(),
+    );
+    let script = write_codex_script(
+        &e.work,
+        name,
+        &if cfg!(windows) {
+            format!(
+                "@echo off\r\necho run>>\"{r}\"\r\nif exist \"{tc}\" echo during>\"{th}\"\r\nif exist \"{f}\" exit /b 1\r\nexit /b 0\r\n"
+            )
+        } else {
+            format!(
+                "#!/bin/sh\necho run >>\"{r}\"\nif [ -f \"{tc}\" ]; then echo during >\"{th}\"; fi\nif [ -f \"{f}\" ]; then exit 1; fi\nexit 0\n"
+            )
+        },
+    );
+    (script.to_string_lossy().into_owned(), fail, touch, ran)
+}
+
+fn runs_of_check(ran: &Path) -> usize {
+    std::fs::read_to_string(ran).map_or(0, |s| s.lines().count())
+}
+
+/// Test 5: the check is not waived. Skipped because of the change, it runs once on confirmation: a
+/// failure refuses and ends the run `check_failed`; a change of the checkout during it puts the new
+/// path on the list and kills the old code; with the new code and a check that passes the run is
+/// applied.
+#[test]
+fn own_changes_a_skipped_check_runs_once_and_must_pass() {
+    let e = IsoEnv::new("own_check");
+    let (check, fail, touch, ran) = own_changes_check(&e, "chk-own");
+
+    let t = "town_chk_fail";
+    own_changes_run(&e, t, "edit", &["--check", &check]);
+    let r = own_changes_status(&e, t);
+    let id = r["id"].as_str().unwrap().to_string();
+    assert_eq!(r["status"], "done", "{r}");
+    assert_eq!(
+        runs_of_check(&ran),
+        1,
+        "only the baseline ran; the check was skipped"
+    );
+    let (err, code) = own_changes_refusal(&e, t);
+    assert!(
+        err.contains("check"),
+        "the refusal says the check runs first: {err}"
+    );
+    std::fs::write(&fail, "1").unwrap();
+    let out = own_changes_apply(&e, t, &id, &code);
+    assert!(!out.status.success());
+    assert!(stderr_of(&out).contains("failed"), "{}", stderr_of(&out));
+    assert_eq!(runs_of_check(&ran), 2);
+    assert_eq!(live_text(&e, "app.txt"), "one\n");
+    let r = own_changes_status(&e, t);
+    assert_eq!(r["status"], "check_failed", "{r}");
+    assert_eq!(row_of(&e, t)["outcome"], "check_failed");
+    assert!(row_of(&e, t).get("own_changes").is_none());
+    std::fs::remove_file(&fail).unwrap();
+    let again = own_changes_apply(&e, t, &id, &code);
+    assert!(
+        !again.status.success(),
+        "a failed check cannot be confirmed"
+    );
+    assert_eq!(runs_of_check(&ran), 2, "and is not run again");
+    let discard = e.run_c3(
+        &[
+            "work",
+            "--task",
+            t,
+            "--id",
+            &id,
+            "--discard",
+            "--discard-reason",
+            "operator",
+        ],
+        &[],
+    );
+    assert!(discard.status.success(), "{}", stderr_of(&discard));
+
+    let t = "town_chk_touch";
+    std::fs::write(e.repo.join("other.txt"), "two\n").unwrap();
+    own_changes_run(&e, t, "edit", &["--check", &check]);
+    let id = own_changes_status(&e, t)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, old_code) = own_changes_refusal(&e, t);
+    std::fs::write(&touch, "1").unwrap();
+    let out = own_changes_apply(&e, t, &id, &old_code);
+    assert!(!out.status.success());
+    let err = stderr_of(&out);
+    assert!(err.contains("changed while the check ran"), "{err}");
+    let new_code = own_changes_code(&err).unwrap_or_default();
+    assert_eq!(new_code.len(), 12, "{err}");
+    assert_ne!(new_code, old_code);
+    let listed = own_changes_status(&e, t)["tampered_paths"].clone();
+    assert_eq!(
+        listed,
+        serde_json::json!(["other.txt", "third.txt"]),
+        "{listed}"
+    );
+    assert_eq!(row_of(&e, t)["tampered_paths"], listed);
+    assert_eq!(live_text(&e, "app.txt"), "one\n");
+    let dead = own_changes_apply(&e, t, &id, &old_code);
+    assert!(
+        stderr_of(&dead).contains("is not the code"),
+        "{}",
+        stderr_of(&dead)
+    );
+    std::fs::remove_file(&touch).unwrap();
+    let before = runs_of_check(&ran);
+    let ok = own_changes_apply(&e, t, &id, &new_code);
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert_eq!(runs_of_check(&ran), before + 1);
+    assert_eq!(live_text(&e, "app.txt"), "worker\n");
+    let r = own_changes_status(&e, t);
+    assert_eq!(r["apply_state"], "applied");
+    assert_eq!(r["status"], "done");
+    assert_eq!(r["check"]["passed"], true, "{r}");
+}
+
+/// Test 6 and 7: an edit of one's own in the file the worker changed too. The refusal marks it; the
+/// confirmed apply still ends in a conflict and writes nothing; `--resume` and `--kick` still refuse
+/// the run, also when its record says it waits for a usage limit.
+#[test]
+fn own_changes_an_edit_in_the_workers_file_stays_a_conflict() {
+    let e = IsoEnv::new("own_same");
+    let t = "town_same";
+    own_changes_run(&e, t, "same", &[]);
+    let id = own_changes_status(&e, t)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (err, code) = own_changes_refusal(&e, t);
+    assert!(err.contains("app.txt [the worker changed it too]"), "{err}");
+    assert_eq!(code.len(), 12, "{err}");
+    let out = own_changes_apply(&e, t, &id, &code);
+    assert!(!out.status.success(), "a conflict is not applied");
+    assert_eq!(live_text(&e, "app.txt"), "mine\n");
+    let r = own_changes_status(&e, t);
+    assert_ne!(r["apply_state"], "applied", "{r}");
+    assert_eq!(
+        r["own_changes"]["code"],
+        code.as_str(),
+        "the confirmation is kept"
+    );
+    assert_eq!(row_of(&e, t)["tampered"], true);
+
+    for args in [
+        &["work", "--task", t, "--id", &id, "--resume"][..],
+        &["work", "--task", t, "--id", &id, "--kick"][..],
+    ] {
+        let out = e.run_c3(args, &[]);
+        assert!(!out.status.success(), "{args:?}: {}", stderr_of(&out));
+    }
+    // a record that waits for its usage limit: the tamper guard itself answers
+    edit_rows(&e, t, |r| r["outcome"] = Value::String("quota".into()));
+    let rec_path = r10_rec_dir(&e, t).join("run.json");
+    let mut rec = read_json(&rec_path);
+    rec["status"] = Value::String("quota".into());
+    write_json(&rec_path, &rec);
+    for args in [
+        &["work", "--task", t, "--id", &id, "--resume"][..],
+        &["work", "--task", t, "--id", &id, "--kick"][..],
+    ] {
+        let out = e.run_c3(args, &[]);
+        let err = stderr_of(&out);
+        assert!(
+            !out.status.success() && err.contains("tamper"),
+            "{args:?}: {err}"
+        );
+    }
+    assert_eq!(live_text(&e, "app.txt"), "mine\n");
+}

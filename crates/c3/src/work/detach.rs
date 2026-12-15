@@ -393,7 +393,14 @@ fn exit_of(runs: &[WorkRun]) -> i32 {
         let Some(rec) = &r.record else {
             return 1;
         };
-        if rec.status != "done" || rec.tampered || !rec.scope_violations.is_empty() {
+        // (own-changes) a run applied after the operator confirmed the changes as their own needs no
+        // hand any more
+        let confirmed_and_applied =
+            rec.own_changes.is_some() && matches!(rec.apply_state.as_str(), "applied" | "reverted");
+        if rec.status != "done"
+            || (rec.tampered && !confirmed_and_applied)
+            || !rec.scope_violations.is_empty()
+        {
             return 1;
         }
     }
@@ -581,6 +588,12 @@ pub fn query(o: &Options) -> i32 {
         if rec.tampered {
             println!("  TAMPERED: {}", rec.tampered_paths.join(", "));
         }
+        if let Some(own) = &rec.own_changes {
+            println!(
+                "  confirmed as your own changes {} (code {})",
+                own.confirmed_at, own.code
+            );
+        }
         if let Some(chk) = &rec.check {
             let stop = if chk.stop_reason.is_empty() {
                 String::new()
@@ -676,6 +689,7 @@ fn print_status_json(o: &Options, _collab_root: &Path, work_root: &Path, runs: &
                     "applied_at": rec.applied_at,
                     "tampered": rec.tampered,
                     "tampered_paths": rec.tampered_paths,
+                    "own_changes": rec.own_changes,
                     "files_changed": rec.files_changed,
                     "scope_violations": rec.scope_violations,
                     "check": rec.check,

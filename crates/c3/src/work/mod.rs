@@ -145,6 +145,9 @@ pub struct Options {
     /// `--confirm-no-worker` (with `--reconcile`): the operator has made sure that no worker of the
     /// run is left, where the search alone cannot show it (`F27-2`).
     pub confirm_no_worker: bool,
+    /// `--own-changes <code>` (with `--apply --id <run>`, the command line only): the changes in the
+    /// live checkout that the refusal of a tampered run listed under this code are the operator's own.
+    pub own_changes: Option<String>,
     /// Post-run verification gate command (`--check`).
     pub check: String,
     /// Maximum bounded self-fix resumes when `--check` fails (`--max-self-fix`, capped at 3).
@@ -1863,7 +1866,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         rec.elapsed_wall_ms = rec
             .elapsed_wall_ms
             .saturating_add(run_start.elapsed().as_millis().max(1) as u64);
-        if let Err(e) = isolate::update_trusted_run_verification(
+        match isolate::update_trusted_run_verification(
             &pre.repo_root,
             &pre.collab_root,
             &rec.task,
@@ -1876,10 +1879,15 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             rec.files_changed.clone(),
             rec.worker_end_fingerprints.clone(),
             None,
-            rec.tampered,
+            isolate::TamperSeen {
+                tampered: rec.tampered,
+                paths: &rec.tampered_paths,
+                check_stopped: false,
+            },
             rec.scope_violations.clone(),
         ) {
-            return refuse(&e);
+            Ok(paths) => rec.tampered_paths = paths,
+            Err(e) => return refuse(&e),
         }
         let _repo_lock = match isolate::repo_mutation_lock(&pre.repo_root) {
             Ok(l) => l,
@@ -1903,6 +1911,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     }
 
     let need_check = !o.check.trim().is_empty() && status == "done" && !rec.tampered;
+    let mut check_stopped = false;
     if need_check {
         if let Err(e) = isolate::set_trusted_run_session_id_if_empty(
             &pre.repo_root,
@@ -1978,26 +1987,27 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             before_fps: &overlay_fps,
             live_before: live_before.as_ref(),
         };
-        if let Err(e) =
-            run_check_and_self_fix(&ctx, &mut rec, &mut events_text, &mut deferred_temps)
-        {
-            return finalize_attempt_error(
-                &pre.repo_root,
-                &pre.collab_root,
-                &work_root_handle,
-                &rec_root_handle,
-                &rec,
-                &rec.task,
-                &rec.id,
-                &generation,
-                &rec_started,
-                &pre.scope,
-                (!rec.session_id.trim().is_empty()).then_some(rec.session_id.as_str()),
-                live_before.as_ref(),
-                run_start,
-                result.exit_code,
-                &e,
-            );
+        match run_check_and_self_fix(&ctx, &mut rec, &mut events_text, &mut deferred_temps) {
+            Ok(stopped) => check_stopped = stopped,
+            Err(e) => {
+                return finalize_attempt_error(
+                    &pre.repo_root,
+                    &pre.collab_root,
+                    &work_root_handle,
+                    &rec_root_handle,
+                    &rec,
+                    &rec.task,
+                    &rec.id,
+                    &generation,
+                    &rec_started,
+                    &pre.scope,
+                    (!rec.session_id.trim().is_empty()).then_some(rec.session_id.as_str()),
+                    live_before.as_ref(),
+                    run_start,
+                    result.exit_code,
+                    &e,
+                );
+            }
         }
         rec.status = if rec.tampered || rec.check.as_ref().is_some_and(|c| !c.passed) {
             "check_failed".to_string()
@@ -2022,7 +2032,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         && rec.scope_violations.is_empty()
         && check_ok;
     // Keep apply_eligible = false until final run.json persistence succeeds under lock (`F14-14`).
-    if let Err(e) = isolate::update_trusted_run_verification(
+    let ledger = isolate::update_trusted_run_verification(
         &pre.repo_root,
         &pre.collab_root,
         &rec.task,
@@ -2035,9 +2045,17 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         rec.files_changed.clone(),
         rec.worker_end_fingerprints.clone(),
         rec.check.as_ref().map(|c| c.passed),
-        rec.tampered,
+        isolate::TamperSeen {
+            tampered: rec.tampered,
+            paths: &rec.tampered_paths,
+            check_stopped,
+        },
         rec.scope_violations.clone(),
-    ) {
+    );
+    if let Ok(paths) = &ledger {
+        rec.tampered_paths = paths.clone();
+    }
+    if let Err(e) = ledger {
         return finalize_attempt_error(
             &pre.repo_root,
             &pre.collab_root,
@@ -2110,7 +2128,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     print_run_line(&rec);
 
     if rec.tampered {
-        print_tampered(&rec);
+        print_tampered(&rec, &o.collab_dir);
         return 1;
     }
     if rec.status == "quota" {
@@ -2123,13 +2141,33 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
 }
 
 /// The last line of a run whose live tree changed while it ran, on its first attempt or a resumed one.
-fn print_tampered(rec: &RunRecord) {
+fn print_tampered(rec: &RunRecord, collab_dir: &str) {
+    let ask = if rec.isolated {
+        format!(
+            ". When every path named is a change of your own, `{} --id {} --apply` says whether C3 can take your word for it, and how",
+            task_cli(&rec.task, collab_dir),
+            rec.id
+        )
+    } else {
+        String::new()
+    };
     eprintln!(
-        "{TOOL}: live working tree was modified during isolated run {} ({}); --apply is blocked - {}",
+        "{TOOL}: live working tree was modified during isolated run {} ({}); --apply is blocked - {}{ask}",
         rec.id,
         rec.tampered_paths.join(", "),
         isolate::TAMPERED_ADVICE
     );
+}
+
+/// How the command line names `task` in a command C3 prints: `c3 work --task <t>`, with
+/// `--collab-dir` when it is not the default.
+fn task_cli(task: &str, collab_dir: &str) -> String {
+    let dir = collab_dir.trim();
+    if dir.is_empty() || dir == ".collab" {
+        format!("c3 work --task {task}")
+    } else {
+        format!("c3 work --task {task} --collab-dir \"{dir}\"")
+    }
 }
 
 /// (0.2.4) A finished run that changed files outside its scope exits 1, whatever its status.
@@ -2753,7 +2791,7 @@ fn finalize_attempt_error(
     rec.ended = Some(iso_now());
     rec.exit_code = exit_code.map(|c| c as i64);
 
-    if let Err(le) = isolate::update_trusted_run_verification(
+    match isolate::update_trusted_run_verification(
         repo_root,
         collab_root,
         task,
@@ -2766,11 +2804,18 @@ fn finalize_attempt_error(
         rec.files_changed.clone(),
         rec.worker_end_fingerprints.clone(),
         Some(false),
-        rec.tampered,
+        isolate::TamperSeen {
+            tampered: rec.tampered,
+            paths: &rec.tampered_paths,
+            check_stopped: false,
+        },
         rec.scope_violations.clone(),
     ) {
-        rec.error = format!("{}; coordinator ledger update failed: {le}", rec.error);
-        eprintln!("{TOOL}: coordinator ledger update failed on artifact_error: {le}");
+        Ok(paths) => rec.tampered_paths = paths,
+        Err(le) => {
+            rec.error = format!("{}; coordinator ledger update failed: {le}", rec.error);
+            eprintln!("{TOOL}: coordinator ledger update failed on artifact_error: {le}");
+        }
     }
     if !conflicting_public {
         match record::admission_lock_in(work_root) {
@@ -3133,6 +3178,14 @@ pub fn run(mut o: Options) -> i32 {
     }
     if o.confirm_no_worker && !o.reconcile {
         return refuse("--confirm-no-worker belongs to --reconcile --id <run>; nothing was done.");
+    }
+    if let Some(code) = o.own_changes.as_deref() {
+        if !o.apply || o.id.trim().is_empty() {
+            return refuse("--own-changes belongs to --apply --id <run>; nothing was done.");
+        }
+        if code.trim().is_empty() {
+            return refuse("--own-changes needs the code that the refusal of --apply printed; nothing was done.");
+        }
     }
     if o.status || o.wait {
         return detach::query(&o);
@@ -4145,6 +4198,7 @@ fn resume_once(
     } else {
         String::new()
     };
+    let mut check_stopped = false;
     if final_status == "done" && !nrec.tampered && !renv.check_cmd.trim().is_empty() {
         if let Err(e) = isolate::set_trusted_run_session_id_if_empty(
             &renv.repo_root,
@@ -4196,9 +4250,12 @@ fn resume_once(
             before_fps: &before_fps,
             live_before: live_before.as_ref(),
         };
-        if let Err(e) =
-            run_check_and_self_fix(&ctx, &mut nrec, &mut events_text, &mut deferred_temps)
-        {
+        let checked =
+            run_check_and_self_fix(&ctx, &mut nrec, &mut events_text, &mut deferred_temps);
+        if let Ok(stopped) = checked {
+            check_stopped = stopped;
+        }
+        if let Err(e) = checked {
             let _ = finalize_attempt_error(
                 &renv.repo_root,
                 &renv.collab_root,
@@ -4251,7 +4308,7 @@ fn resume_once(
         && nrec.scope_violations.is_empty()
         && check_ok;
     // Keep apply_eligible = false until final run.json persistence succeeds (`F14-14`).
-    if let Err(e) = isolate::update_trusted_run_verification(
+    let ledger = isolate::update_trusted_run_verification(
         &renv.repo_root,
         &renv.collab_root,
         &nrec.task,
@@ -4264,9 +4321,17 @@ fn resume_once(
         nrec.files_changed.clone(),
         nrec.worker_end_fingerprints.clone(),
         nrec.check.as_ref().map(|c| c.passed),
-        nrec.tampered,
+        isolate::TamperSeen {
+            tampered: nrec.tampered,
+            paths: &nrec.tampered_paths,
+            check_stopped,
+        },
         nrec.scope_violations.clone(),
-    ) {
+    );
+    if let Ok(paths) = &ledger {
+        nrec.tampered_paths = paths.clone();
+    }
+    if let Err(e) = ledger {
         let _ = finalize_attempt_error(
             &renv.repo_root,
             &renv.collab_root,
@@ -4346,7 +4411,7 @@ fn resume_once(
     remove_captures(&renv.run_key(), &deferred_temps);
     print_run_line(&nrec);
     if nrec.tampered {
-        print_tampered(&nrec);
+        print_tampered(&nrec, &renv.collab_dir);
         return Ok("tampered".to_string());
     }
     Ok(final_status)
@@ -5019,13 +5084,21 @@ fn run_isolation_tx(o: &Options) -> i32 {
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_string();
-        return match isolate::apply_run(&repo_root, &collab_root, task, &run_id) {
+        let cli = task_cli(task, &o.collab_dir);
+        let own = o.own_changes.as_deref();
+        return match isolate::apply_run(&repo_root, &collab_root, task, &run_id, own, &cli) {
             Ok(rec) => {
                 println!(
                     "{TOOL}: applied isolated work run {} ({} file(s))",
                     rec.id,
                     rec.files_changed.len()
                 );
+                if let Some(own) = rec.own_changes.as_ref().filter(|_| own.is_some()) {
+                    println!(
+                        "{TOOL}: you confirmed the changes in the live checkout as your own: {}",
+                        own.paths.join(", ")
+                    );
+                }
                 0
             }
             Err(why) => refuse(&why),
@@ -5548,15 +5621,20 @@ struct CheckCtx<'a> {
     live_before: Option<&'a isolate::WorkerLiveSnapshot>,
 }
 
+/// Run the `--check` (and the self-fix turns it allows). `Ok(true)`: a change in the live checkout
+/// stopped it while the check that ran last had passed - the only `check_failed` that
+/// `--apply --own-changes` may take up again (own-changes).
 fn run_check_and_self_fix(
     ctx: &CheckCtx<'_>,
     rec: &mut RunRecord,
     events_text: &mut String,
     deferred_temps: &mut Vec<DeferredTemp>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let log_rel = "check.log".to_string();
     let (mut passed, mut exit_code, mut duration_ms, mut output) =
         run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
+    // what the check command itself said the last time it ran (a tamper stop overrides `passed`)
+    let mut last_check_passed = passed;
     write_contained_file(ctx.rec_root, &log_rel, output.as_bytes())?;
 
     let max_fix = ctx.max_self_fix.min(3);
@@ -5828,6 +5906,8 @@ fn run_check_and_self_fix(
                 )?;
                 drop(renv);
 
+                // the self-fix turn changed the worktree: the check has not passed on it yet
+                last_check_passed = false;
                 rec.turns = updated.turns;
                 rec.tool_calls = updated.tool_calls;
                 rec.files_changed = updated.files_changed;
@@ -5900,6 +5980,7 @@ fn run_check_and_self_fix(
 
                 let (p, ec, ms, out) = run_check_cmd(ctx.check_cmd, ctx.work_dir, ctx.wt_root);
                 passed = p;
+                last_check_passed = p;
                 exit_code = ec;
                 duration_ms = duration_ms.saturating_add(ms);
                 output = out;
@@ -5989,10 +6070,14 @@ fn run_check_and_self_fix(
         log_path: log_rel,
         weakened_tests,
     });
+    let stopped_by_tamper = rec
+        .check
+        .as_ref()
+        .is_some_and(|c| c.stop_reason == "tampered");
     if !passed || rec.tampered {
         rec.status = "check_failed".to_string();
     }
-    Ok(())
+    Ok(stopped_by_tamper && last_check_passed)
 }
 
 fn populate_arena_record(

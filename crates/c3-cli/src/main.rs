@@ -348,6 +348,23 @@ mod child_gate_tests {
         (&["work", "--task", "t", "--resume"], Refused("c3 work")),
         (&["work", "--task", "t", "--kick"], Refused("c3 work")),
         (&["work", "--task", "t", "--apply"], Refused("c3 work")),
+        (
+            &[
+                "work",
+                "--task",
+                "t",
+                "--id",
+                "01",
+                "--apply",
+                "--own-changes",
+                "0123456789ab",
+            ],
+            Refused("c3 work"),
+        ),
+        (
+            &["work", "--task", "t", "--status", "--own-changes", "x"],
+            Refused("c3 work"),
+        ),
         (&["work", "--task", "t", "--revert"], Refused("c3 work")),
         (
             &[

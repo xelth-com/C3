@@ -9,6 +9,16 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Added
+
+- **`c3 work --apply --id <run> --own-changes <code>`: apply an isolated run whose live checkout you changed
+  yourself.** An edit, a commit or a branch change of yours while an isolated worker runs marks the run `tampered`, and
+  `--apply` refused it; the only way was to take the work over by hand. Now the refusal lists the paths, marks those the
+  worker changed too, and prints a command with a code that fits this list only. With it the run goes through every
+  other check of `--apply`; a skipped or stopped `--check` runs once first. It does not cover `.git/hooks`, snapshot
+  errors, changes C3 could not attribute or a failed check, it is not offered through MCP or to a C3 child, and
+  `--resume` and `--kick` still refuse the run. The arena counts a confirmed run as applied, not as tampered.
+
 ### Changed
 
 - **Telemetry is give and take, and C3 says so.** With `CODEX_CONSULT_TELEMETRY=off` C3 has never fetched the ratings

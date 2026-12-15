@@ -112,6 +112,12 @@ pub struct WorkArgs {
     /// a process that IS found, or a live coordinator, still refuses.
     #[arg(long)]
     pub confirm_no_worker: bool,
+    /// With --apply --id <run>: the code that the refusal of a run marked tampered printed. It says
+    /// that every change it listed is your own; the run then goes through all other checks of
+    /// --apply (a skipped or stopped --check is run once first). Not for git hooks, snapshot errors
+    /// or unattributed changes; never offered through MCP.
+    #[arg(long, value_name = "CODE")]
+    pub own_changes: Option<String>,
     /// Post-run verification gate command (and optional pre-run baseline check).
     #[arg(long, default_value = "")]
     pub check: String,
@@ -175,6 +181,7 @@ impl WorkArgs {
             && !self.revert
             && !self.discard
             && !self.reconcile
+            && self.own_changes.is_none()
             && self.resume.is_none()
             && !self.kick
             && !self.board_read
@@ -238,6 +245,7 @@ pub fn run(args: WorkArgs) -> i32 {
         discard_reason: args.discard_reason,
         reconcile: args.reconcile,
         confirm_no_worker: args.confirm_no_worker,
+        own_changes: args.own_changes,
         check: args.check,
         max_self_fix: args.max_self_fix,
         json: args.json,
