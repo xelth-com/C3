@@ -103,6 +103,10 @@ pub struct WorkArgs {
     /// Required reason for --discard (operator | superseded | bad_code | tampered | check_failed | out_of_scope).
     #[arg(long, default_value = "")]
     pub discard_reason: String,
+    /// Close a run whose launch was interrupted (needs --id): looks for a worker it may have left,
+    /// refuses while there is one, else records the run as died; then --discard removes it.
+    #[arg(long)]
+    pub reconcile: bool,
     /// Post-run verification gate command (and optional pre-run baseline check).
     #[arg(long, default_value = "")]
     pub check: String,
@@ -158,13 +162,14 @@ pub struct WorkArgs {
 
 impl WorkArgs {
     /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): only `--status` without
-    /// mutations/waits/resumes/apply/revert/discard is a local read; everything else is refused as `c3 work`.
+    /// mutations/waits/resumes/apply/revert/discard/reconcile is a local read; everything else is refused as `c3 work`.
     pub fn child_gate(&self) -> super::ChildGate {
         if self.status
             && !self.wait
             && !self.apply
             && !self.revert
             && !self.discard
+            && !self.reconcile
             && self.resume.is_none()
             && !self.kick
             && !self.board_read
@@ -226,6 +231,7 @@ pub fn run(args: WorkArgs) -> i32 {
         revert: args.revert,
         discard: args.discard,
         discard_reason: args.discard_reason,
+        reconcile: args.reconcile,
         check: args.check,
         max_self_fix: args.max_self_fix,
         json: args.json,

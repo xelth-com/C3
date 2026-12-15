@@ -457,7 +457,7 @@ impl ThrowawayWorktree {
     }
 
     /// Create an isolated worker worktree under the system temp directory using
-    /// [`WORKER_WORKTREE_PREFIX`]. Removal on `Drop` stays armed until [`Self::disarm_drop`] is
+    /// [`WORKER_WORKTREE_PREFIX`]. Removal on `Drop` stays armed until [`Self::into_retained_root`] is
     /// called after overlay staging completes.
     pub(crate) fn create_worker_base(
         repo: &Path,
@@ -577,10 +577,15 @@ impl ThrowawayWorktree {
         })
     }
 
-    /// Prevent [`Drop`] from deleting this worktree directory (used once an isolated worker run
-    /// marks its git admin directory with `c3-work-keep`).
-    pub(crate) fn disarm_drop(&mut self) {
+    /// Hand the worktree over as a retained one (`F25-5`): the caller gets the very handle that was
+    /// opened right after the checkout, and dropping `self` removes nothing any more.
+    pub(crate) fn into_retained_root(mut self) -> Result<Root, String> {
+        let root = self
+            .root
+            .take()
+            .ok_or_else(|| "the worktree has no open directory handle".to_string())?;
         self.keep_on_drop = true;
+        Ok(root)
     }
 
     /// Contained [`Root`] handle for this worktree.

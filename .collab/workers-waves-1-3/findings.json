@@ -13844,7 +13844,7 @@
                                             "F21-1"
                                         ],
                          "superseded_by":  [
-
+                                               "F25-1"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -13931,7 +13931,7 @@
                                             "F21-7"
                                         ],
                          "superseded_by":  [
-
+                                               "F25-3"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -14023,7 +14023,7 @@
                                             "F21-16"
                                         ],
                          "superseded_by":  [
-
+                                               "F25-4"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -14110,7 +14110,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F25-5"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -14198,7 +14198,7 @@
                                             "F21-8"
                                         ],
                          "superseded_by":  [
-
+                                               "F25-6"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -14286,7 +14286,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F25-8"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -14553,7 +14553,7 @@
                                             "F21-13"
                                         ],
                          "superseded_by":  [
-
+                                               "F25-13"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -14641,7 +14641,7 @@
                                             "F21-14"
                                         ],
                          "superseded_by":  [
-
+                                               "F25-7"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -14733,7 +14733,7 @@
                                             "F21-15"
                                         ],
                          "superseded_by":  [
-
+                                               "F25-17"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -14825,7 +14825,7 @@
                                             "F21-10"
                                         ],
                          "superseded_by":  [
-
+                                               "F25-11"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -14917,7 +14917,7 @@
                                             "F21-17"
                                         ],
                          "superseded_by":  [
-
+                                               "F25-12"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -15000,7 +15000,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F25-15"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -15083,7 +15083,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F25-1"
                                            ],
                          "source":  {
                                         "consult":  14,
@@ -15193,6 +15193,1620 @@
                                              "evidence":  "crates/c3/src/contain.rs::RACE_LOG_HOOK records positive hook execution outcomes; crates/c3-cli/tests/work_isolate.rs asserts st2 exit on r5_rc4 pinned branch and verifies RACE_LOG_HOOK output on r6_rc1 and r7_rc1",
                                              "base_commit":  "cbbbb4be3f31ce3a962439cccfd70c5c27e740dd",
                                              "tree_sha256":  "4facfd1949322e95a6e1c6a201e9d2603332dd5e9b531febf0788bbc21729e91"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-1",
+                         "status":  "wontfix",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1721
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1725
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1729
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1168
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2612
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2341
+                                           }
+                                       ],
+                         "claim":  "Unix verified deletion still destroys a competing entry installed after the last descriptor check. Exchange settlement, staged deletion and attempt cleanup inherit this defect.",
+                         "trigger":  "Rename a sentinel over slot_os immediately after the final file_nlink checks and before dir.remove_file(slot_os). The original inode loses its last link during replacement.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1693-1735",
+                                              "observation":  "Both descriptors identify the original inode. The unlink independently resolves the current directory entry. The subsequent zero-link and byte checks inspect the original inode."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1167-1176 and crates/c3/src/work/isolate.rs:2610-2625",
+                                              "observation":  "Displaced exchange cleanup and staged live deletion use this primitive and interpret its result as preservation or successful removal."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Unix rename-over followed by pathname unlink",
+                                              "observation":  "The replacement can be deleted while the original descriptor reports zero links and unchanged bytes, satisfying the success predicate."
+                                          }
+                                      ],
+                         "verification":  "Insert a barrier directly before line 1725, rename an independent sentinel over the verified slot, resume deletion and inspect both the return value and surviving sentinel bytes.",
+                         "remedy":  "Require an exclusion guarantee extending through destructive removal. Where the platform cannot conditionally unlink the authenticated entry, retain it in protected, durably tracked storage and refuse unsafe cleanup.",
+                         "supersedes":  [
+                                            "F23-1",
+                                            "F23-15"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:36+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "POSIX boundary, documented at contain.rs::remove_file_if_verified_with_slot_in and in docs/work-mode.md: unlinkat and renameat2 resolve the NAME again; no call acts on a verified descriptor. What remains is a process that may write to the directory and swaps one of C3\u0027s own names between two adjacent system calls. Delete stages, apply backup, ledger and runtime storage are 0o700 and used under the flock, so there it must be the SAME UID, which can write the ledger anyway. NOT private are a publication temporary beside its destination (for --apply a directory of the checkout) and the run record directory; their names are unique to a transaction or, for attempt output, predictable. Done: the last identity check is the statement before the unlink, a live file is first renamed without replacing into a private delete stage, and an exchange that leaves the verified file another name is an error. NOT detected: a file renamed OVER the slot in that one step is removed and the call reports success. Windows deletes the verified handle and has no such gap.",
+                                             "evidence":  "contain.rs::tests (slot replaced at contain-after-verify-before-unlink: the sentinel survives and the removal returns false), Windows and WSL. NOT covered: a replacement after the last check itself, which still loses the sentinel.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-2",
+                         "status":  "wontfix",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1904
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1930
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1931
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1952
+                                           }
+                                       ],
+                         "claim":  "The Unix duplicate-link cleanup can delete a substituted staging entry and report success.",
+                         "trigger":  "Use the existing contain-dup-after-live-check-before-unlink hook to replace slot_os with an independent sentinel while the original live link remains.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1904-1952",
+                                              "observation":  "The last slot identity check occurs before reading the snapshot and invoking the hook. Cleanup then removes the current slot by name. Any positive remaining link count on the original inode returns true."
+                                          }
+                                      ],
+                         "verification":  "Extend the duplicate-link fixture with a replace action at the existing hook targeting the staged slot and assert that the replacement survives.",
+                         "remedy":  "Protect ownership of the duplicate entry through retirement or preserve the uncertain slot for reconciliation. Never treat a remaining link on another inode handle as proof of which entry was removed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:36+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "POSIX boundary, documented at contain.rs::remove_file_if_verified_with_slot_in and in docs/work-mode.md: unlinkat and renameat2 resolve the NAME again; no call acts on a verified descriptor. What remains is a process that may write to the directory and swaps one of C3\u0027s own names between two adjacent system calls. Delete stages, apply backup, ledger and runtime storage are 0o700 and used under the flock, so there it must be the SAME UID, which can write the ledger anyway. NOT private are a publication temporary beside its destination (for --apply a directory of the checkout) and the run record directory; their names are unique to a transaction or, for attempt output, predictable. Done: the slot is looked at again after the hook the finding names, so its own trigger no longer deletes the replacement; the link count is compared before and after the unlink. NOT detected: a file renamed OVER the slot between that look and the unlinkat is removed and the call reports success.",
+                                             "evidence":  "contain.rs::tests::f25_2_a_file_that_takes_the_name_of_a_duplicate_link_survives (replace at contain-dup-after-live-check-before-unlink, with and without a detach slot on Unix), Windows and WSL. NOT covered: a replacement between that look and unlinkat.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-3",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1927
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1931
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1937
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1940
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2589
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2600
+                                           }
+                                       ],
+                         "claim":  "Recovery of the last competing copy occurs after destructive unlink and silently ignores failures, so competing bytes can still be lost.",
+                         "trigger":  "Remove the restored live link at the new hook, then interrupt the process immediately after unlink or force recovery creation, write, sync or permission restoration to fail.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1924-1950",
+                                              "observation":  "The recovery snapshot exists in memory only. Both recovery creation attempts may fail, and write_all, sync_all and set_permissions errors are discarded."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2580-2601",
+                                              "observation":  "The caller converts helper errors to false and still describes the competing version as restored."
+                                          }
+                                      ],
+                         "verification":  "Inject a process termination immediately after line 1931 with the live link removed, then inspect the filesystem for the exact competing bytes after restart.",
+                         "remedy":  "Establish an independently authenticated durable recovery copy before relinquishing the last protected link. Propagate every recovery failure and report the actual surviving location.",
+                         "supersedes":  [
+                                            "F23-2"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Remainder: the process being killed between the unlink and the write-back loses the bytes only if a same-UID process also removed the restored file in that very step - part of the F25-1 boundary, not tested.",
+                                             "evidence":  "contain.rs::recreate_from_open: read-back, create, write, chmod and sync errors are all returned, with the name that holds the bytes or the statement that none does; both Unix callers propagate it. contain.rs::tests::f25_3_a_failed_recovery_of_the_last_copy_is_reported (Unix only, run on WSL).",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-4",
+                         "status":  "wontfix",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  654
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  658
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  814
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  953
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  957
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1028
+                                           }
+                                       ],
+                         "claim":  "Publication still allows staged bytes or the staged entry to change after successful verification and before the actual rename or exchange.",
+                         "trigger":  "Modify the staged inode through an existing writable descriptor, or replace its directory entry after verify_staged_temp_in returns and before the publication operation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:694-739 and 793-829",
+                                              "observation":  "The new verification reads bytes, identity and optional mode. Both the staging descriptor and the verification descriptor are released before publication."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:650-663, 950-965 and 1019-1028",
+                                              "observation":  "Ordinary rename, no-replace rename and exchange independently resolve the temporary name after verification. The retry verification has the same gap."
+                                          }
+                                      ],
+                         "verification":  "Add a hook after successful verification on each publication path, replace or mutate the staged entry there and assert that unauthorized bytes never become the published destination.",
+                         "remedy":  "Use a staging namespace protected against competing modification through publication, or a suitable handle-bound publication protocol. Preserve uncertain staged entries and verify the resulting published identity and content before declaring success.",
+                         "supersedes":  [
+                                            "F23-3"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:37+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "POSIX boundary, documented at contain.rs::remove_file_if_verified_with_slot_in and in docs/work-mode.md: unlinkat and renameat2 resolve the NAME again; no call acts on a verified descriptor. What remains is a process that may write to the directory and swaps one of C3\u0027s own names between two adjacent system calls. Delete stages, apply backup, ledger and runtime storage are 0o700 and used under the flock, so there it must be the SAME UID, which can write the ledger anyway. NOT private are a publication temporary beside its destination (for --apply a directory of the checkout) and the run record directory; their names are unique to a transaction or, for attempt output, predictable. Done: the verified handle is held through the publication, and on both platforms the published identity, bytes and mode are read back: a difference is an error instead of a success, and the uncertain file is left as it is. On Windows the handle also forbids writes to the staged file (until the moment of ReplaceFileW). Not fixed: a swapped name is detected, not prevented, so foreign bytes can stand at the destination when the error is reported - the finding asks that they never do.",
+                                             "evidence":  "contain.rs::{open_staged_in, verify_staged_temp_in, share_staged, verify_published_in}; tests f25_4_a_staged_file_swapped_after_its_check_is_not_a_success (Windows and WSL), f25_4_the_verified_staged_file_cannot_be_written_to (Windows).",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-5",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3798
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3906
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3908
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1239
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1266
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/worktree.rs",
+                                               "line":  883
+                                           }
+                                       ],
+                         "claim":  "The authenticated worktree handle is lost at the registration boundary. A replacement directory opened immediately afterward can receive staged files and be recursively deleted on prelaunch failure.",
+                         "trigger":  "Exchange the newly registered worktree for an ordinary nonempty directory between create_worker_worktree returning and Root::open(\u0026iso.path). Force prompt staging or subsequent preparation to fail.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3795-3799 and 3878-3914",
+                                              "observation":  "Creation has the original Root, registers the run, disarms the guard and returns a structure containing the pathname and baseline data without the original Root or its identity."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1239-1280",
+                                              "observation":  "The caller opens the current pathname without comparison to the creation handle. The resulting Root is passed directly into recursive cleanup."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/worktree.rs:861-885 and 1028-1031",
+                                              "observation":  "The supplied Root is recursively emptied without another worktree ownership check."
+                                          }
+                                      ],
+                         "verification":  "Pause after registration, substitute a directory containing a sentinel and a prompt-staging obstruction, then require both the sentinel and replacement directory to survive refusal.",
+                         "remedy":  "Transfer ownership of the original authenticated Root from ThrowawayWorktree into IsolatedWorktree and retain it throughout preparation. Bind any necessary reopening to a trusted directory identity before writing or deleting.",
+                         "supersedes":  [
+                                            "F23-4"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "engines/worktree.rs hands the Root it opened to work/isolate.rs::IsolatedWorktree.root; work/mod.rs::run_prepared uses it for preparation, launch and abort and never reopens the path. work/isolate/tests_r10.rs::f25_5_the_launch_keeps_the_handle_of_the_worktree_it_made (Windows: the rename is blocked by the handle; WSL: the substituted directory and its sentinel survive).",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-6",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  129
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  887
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6234
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6241
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6294
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6423
+                                           }
+                                       ],
+                         "claim":  "An initial worker surviving a coordinator crash under the previous version remains vulnerable to destructive discard after upgrade.",
+                         "trigger":  "Load an existing v5 isolated running row created by cbbbb4b with no active_child_pid, a dead coordinator and a surviving initial worker. Invoke explicit discard.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "git grep against cbbbb4b for LEDGER_VERSION, active_child_pid, initial outcome and on_running",
+                                              "observation":  "The previous version also used ledger version 5, registered initial runs as running and supplied on_running: None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:884-897 and 6233-6302",
+                                              "observation":  "Migration reclassifies ambiguous claiming rows only. Discard refuses a known live child or launching outcome, then checks public coordinator liveness. A legacy running row without child identity satisfies neither trusted refusal."
+                                          }
+                                      ],
+                         "verification":  "Start a long-lived initial mock with the previous binary, kill only its coordinator, then invoke the new binary\u0027s discard command and inspect the worker and worktree.",
+                         "remedy":  "Persist initial-launch protocol provenance and conservatively classify legacy running rows without trustworthy child identity as uncertain. Require authenticated reconciliation before cleanup.",
+                         "supersedes":  [
+                                            "F23-5"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The test makes the old row by removing the new fields from a real ledger; the previous binary itself was not run.",
+                                             "evidence":  "TrustedRunRecord.initial_launch_v2 + work/isolate/reconcile.rs::launch_is_uncertain. tests_r10.rs::f25_6_a_running_row_of_an_earlier_version_is_an_uncertain_launch; crates/c3-cli/tests/work_isolate.rs::r10_an_interrupted_launch_is_reconciled_and_discarded_without_its_record (--discard and --resume refuse, the worktree stays).",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-7",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  695
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  735
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  738
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2278
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1065
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mimo.rs",
+                                               "line":  785
+                                           }
+                                       ],
+                         "claim":  "Generation-named runtime storage has no persisted directory identity. A substituted ordinary directory can be adopted for a later engine turn or recursively erased during cleanup.",
+                         "trigger":  "Between turns replace mimo-home with a different private directory containing a valid-looking data directory and session state. Separately replace the generation directory with a nonempty sentinel directory before discard.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:671-704 and 2274-2295",
+                                              "observation":  "Generation and subdirectory names are derived from strings. Existing ordinary directories are accepted without a stored creation identity."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:770-789",
+                                              "observation":  "private_home_ready validates data-directory properties and configuration layers. It does not authenticate the original home identity."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:727-740",
+                                              "observation":  "Cleanup reopens the current generation directory by name and recursively removes its contents without comparing it to the originally allocated directory."
+                                          }
+                                      ],
+                         "verification":  "Replace the generation directory with a separate nonempty real directory before discard and verify that cleanup refuses without modifying the replacement.",
+                         "remedy":  "Exclusively allocate runtime directories, persist authenticated identities in coordinator state, verify them before reuse and cleanup, and preserve unknown replacements. Keep the existing Mimo configuration checks.",
+                         "supersedes":  [
+                                            "F23-10"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "work/isolate/runtime.rs: directories are created exclusively, their FileIds are stored in TrustedRunRecord.runtime_dirs and compared before use and before removal. tests_r10.rs::f25_7_runtime_storage_is_used_and_removed_only_while_it_is_the_recorded_one, f25_7_a_directory_that_was_there_before_is_never_adopted; crates/c3-cli/tests/work_isolate.rs::r10_a_replaced_private_home_is_preserved_and_its_cleanup_stays_owed.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-8",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  963
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  965
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1519
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1678
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2191
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2233
+                                           }
+                                       ],
+                         "claim":  "The unsupported-platform publication fallback still creates an untracked duplicate hard link that can prevent automatic recovery.",
+                         "trigger":  "Force rename_noreplace_in to return Unsupported and interrupt immediately after hard_link succeeds, or retain both links following cleanup failure.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:956-988 and 1511-1523",
+                                              "observation":  "The fallback creates the destination hard link before duplicate cleanup. Unsupported platforms explicitly return Unsupported."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2191-2206 and 2233-2237",
+                                              "observation":  "The temporary name contains an unrecorded UUID. Cleanup failure is now propagated, but the transaction gains no recovery identity for that name."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1672-1685",
+                                              "observation":  "Ordinary verified deletion still requires exactly one link."
+                                          }
+                                      ],
+                         "verification":  "Force the fallback, terminate after hard-link creation and run revert twice without manually removing the temporary link.",
+                         "remedy":  "Refuse unsupported publication before any mutation or persist an authenticated publication slot and reconcile it before fingerprint-based recovery.",
+                         "supersedes":  [
+                                            "F23-6"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A file system without a no-replace rename is now refused; there is no hard-link fallback any more.",
+                                             "evidence":  "contain.rs (creation path). contain.rs::tests::f25_8_a_creation_without_a_no_replace_rename_leaves_nothing.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-9",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1673
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3405
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4772
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1107
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6241
+                                           }
+                                       ],
+                         "claim":  "An interrupted launching state has no supported reconciliation path even after the operator has established that no child remains. The recovery message directs the operator to a discard operation that always refuses.",
+                         "trigger":  "Terminate the coordinator after the durable launching transition and before child registration, then allow any child to exit and retry resume and discard.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1644-1682",
+                                              "observation":  "Initial launching is persisted separately from the child callback. The callback also discards registration errors."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3405-3409 and 4772-4776",
+                                              "observation":  "Resume rejects launching and recommends inspection, waiting or discard."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6241-6245",
+                                              "observation":  "Discard rejects every launching row regardless of owner or child liveness. The inspected work commands expose no transition for an abandoned uncertain launch."
+                                          }
+                                      ],
+                         "verification":  "Create an interrupted launching row with a dead owner and no surviving processes, then exercise every documented recovery command without directly editing the ledger.",
+                         "remedy":  "Provide an explicit authenticated reconciliation procedure that accounts for possible launch, validates process absence and permits safe retirement. Surface initial child-registration failures and correct the recovery guidance.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Limit: the search goes by recorded pids, their children and command lines that name the worktree, the private storage or the session; on Linux also by working directory. A detached grandchild on Windows that names none of them is not found.",
+                                             "evidence":  "New command `c3 work --reconcile --id \u003cid\u003e` (work/isolate/reconcile.rs::reconcile_run, possible_workers; MCP action `reconcile`); refusals name it; a first child the ledger could not record makes the attempt an artifact_error. tests_r10.rs::f25_9_* (3 tests); crates/c3-cli/tests/work_isolate.rs::r10_an_interrupted_launch_is_reconciled_and_discarded_without_its_record.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-10",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2209
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  749
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  758
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  97
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1298
+                                           }
+                                       ],
+                         "claim":  "Parallel admission and live-run mutation checks ignore the newly registered trusted child when its coordinator has died.",
+                         "trigger":  "Kill an initial coordinator after child registration while the child continues running, then start a conflicting same-task worker or attempt a conflicting mutation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1296-1300",
+                                              "observation":  "The new initial callback persists the worker child identity."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2209-2230 and crates/c3/src/work/record.rs:749-762",
+                                              "observation":  "Parallel admission obtains its live set exclusively from public pending records with live coordinator PIDs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:97-122",
+                                              "observation":  "The mutation conflict check uses the same public-only live set."
+                                          }
+                                      ],
+                         "verification":  "Keep a registered child alive after killing its coordinator and attempt a second overlapping work run under the same task.",
+                         "remedy":  "Include trusted live children and unresolved launches in admission and mutation conflict detection under the same locking protocol used for launch transitions.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The live child in the tests is a live pid written into the ledger, not a worker that outlived a killed coordinator.",
+                                             "evidence":  "work/isolate/reconcile.rs::trusted_busy_runs, used by work/mod.rs::{check_parallel_admission, claim_start} and the live-run conflict check of apply/revert. tests_r10.rs::f25_10_the_ledger_counts_live_workers_and_uncertain_launches; work/mod.rs::tests::f25_10_a_run_the_ledger_knows_to_work_refuses_another; crates/c3-cli/tests/work_isolate.rs::r10_a_live_trusted_worker_refuses_new_runs_and_mutations.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-11",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2443
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2507
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3798
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4619
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4640
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4781
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  768
+                                           }
+                                       ],
+                         "claim":  "Definite alarm failures before claim creation can still leave an unrecoverable waiting_quota or reader-generated died record.",
+                         "trigger":  "Hold the repository mutation lock beyond its ten-second timeout while a parked alarm wakes. Alternatively force admission refusal before the trusted claim is created or fail the new normalization write.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2437-2467, 2507-2513 and 2543-2555",
+                                              "observation":  "Several fallible operations precede the trusted claim, including acquiring the repository lock and checking parallel admission."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4601-4643",
+                                              "observation":  "Normalization occurs only in the resume_env error branch, and its write result is ignored. A resume_once error exits directly."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4778-4786 and crates/c3/src/work/record.rs:476-486",
+                                              "observation":  "Foreground resume excludes waiting_quota and died without a recoverable claim. A dead waiting owner can become died."
+                                          }
+                                      ],
+                         "verification":  "Hold the mutation lock for longer than ten seconds during alarm wakeup, release it after alarm exit and attempt foreground resume by ID.",
+                         "remedy":  "Centralize definite preclaim alarm recovery, including claim setup failures, with generation and owner checks. Propagate persistence failures and make a dead parked alarm recoverable from trusted state.",
+                         "supersedes":  [
+                                            "F23-12"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "work/mod.rs::{run_alarm, alarm_loop, update_parked, is_dead_parked_alarm, pick_resumable}: one hand-back for every exit before a claim, and a dead alarm is resumable. work/mod.rs::tests::f25_11_* (2 tests); crates/c3-cli/tests/work_isolate.rs::r10_an_alarm_that_cannot_lock_the_ledger_hands_the_run_back (lock held for more than 10 s), r10_an_alarm_refused_before_its_claim_hands_the_run_back, r10_a_run_whose_alarm_died_is_continued.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-12",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4897
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5225
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  722
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6253
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6289
+                                           }
+                                       ],
+                         "claim":  "Trusted-only prelaunch cleanup is unreachable through the CLI when run.json is absent, and the synthesized reconciliation result is never persisted.",
+                         "trigger":  "Retain a discarded trusted row with cleanup_complete false and a remaining worktree, then remove or lose the public run.json before invoking discard with its exact ID.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4897-4925 and 5209-5235",
+                                              "observation":  "Discard must first select a run through pick_run_matching, including explicit-ID requests."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:719-724",
+                                              "observation":  "The scanner emits only directories containing a readable public record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6251-6289",
+                                              "observation":  "The new branch accepts rec_opt None internally, marks cleanup complete and returns a synthesized record without writing it."
+                                          }
+                                      ],
+                         "verification":  "Construct a retained prelaunch row with a valid registered worktree and a missing public record, then invoke the actual CLI discard command with the full run ID.",
+                         "remedy":  "Allow explicit-ID selection of authenticated incomplete prelaunch rows independently of public scanning. Persist a coherent terminal record or an explicit trusted-only retirement receipt before reporting success.",
+                         "supersedes":  [
+                                            "F23-13"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Remainder: when the whole .collab/\u003ctask\u003e directory is gone, not just the run directory, --discard still says it is not there.",
+                                             "evidence":  "work/mod.rs::pick_discardable + work/isolate.rs::discard_trusted_only write a closing run.json. work/mod.rs::tests::f25_12_a_run_is_selected_by_one_id_only; crates/c3-cli/tests/work_isolate.rs::r10_an_interrupted_launch_is_reconciled_and_discarded_without_its_record (the run directory is deleted before --discard --id 01).",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-13",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3927
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1263
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1383
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3489
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3544
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  217
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  699
+                                           }
+                                       ],
+                         "claim":  "File-consuming engines still receive prompt paths inside the mutable worktree or public record, allowing substituted prompt content to be consumed.",
+                         "trigger":  "Replace .c3-work-prompt/brief.md, .resume-prompt.md or their child directory after staging and before a file-consuming launcher opens its argument.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3916-3934",
+                                              "observation":  "Prompt staging returns a worktree-relative or absolute pathname and releases the prompt child-directory handle."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1383-1427 and 3487-3545",
+                                              "observation":  "Initial and resumed file-consuming engines receive those paths. The new runtime rewrite changes Vibe output and Mcode configuration only."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:685-703",
+                                              "observation":  "Unix fchdir authenticates the worktree root while child path components remain independently resolved."
+                                          }
+                                      ],
+                         "verification":  "Use a prompt-consuming mock that waits before opening its argument, replace the prompt leaf and assert that it consumes only the coordinator\u0027s expected bytes or refuses.",
+                         "remedy":  "Stage prompt-file inputs in protected per-attempt storage outside mutable worktree and public-record namespaces, or use inherited handles where supported. Apply the same mechanism to initial, resume and self-fix turns.",
+                         "supersedes":  [
+                                            "F23-9"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The self-fix turn shares the staging function and the check before the spawn with resume; the end-to-end test covers the initial and the resumed turn.",
+                                             "evidence":  "work/isolate/runtime.rs::{stage_private_prompt, StagedPrompt::verify}: a new file per turn under run-rt/\u003ckey\u003e-\u003cgeneration\u003e/prompts, checked right before the spawn. tests_r10.rs::f25_13_a_prompt_file_is_private_and_checked_before_the_launch; crates/c3-cli/tests/work_isolate.rs::r10_prompt_files_lie_outside_the_worktree_and_the_public_record.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-14",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  731
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  738
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1586
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5681
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6202
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6425
+                                           }
+                                       ],
+                         "claim":  "Private runtime artifacts can outlive terminal runs without a recoverable cleanup obligation, and cleanup failures are silently treated as success.",
+                         "trigger":  "Complete a non-isolated Mimo, Mcode or Vibe run, successfully apply an isolated run without later reverting it, or deny removal of a private runtime file during discard.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:727-740",
+                                              "observation":  "Failed runtime-root opens return success, and both recursive removal results are discarded."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1580-1591 and 5674-5682",
+                                              "observation":  "Live terminal verification marks cleanup complete without retiring runtime storage. Successful apply removes only the worktree."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6199-6209 and 6422-6446",
+                                              "observation":  "Revert and discard ignore runtime cleanup results before recording completion."
+                                          }
+                                      ],
+                         "verification":  "Complete live and isolated runs using all three runtime-producing engines, force one cleanup failure and compare private runtime contents with trusted cleanup_complete and eviction state.",
+                         "remedy":  "Track runtime retirement explicitly, invoke it on every terminal path once session continuation is no longer needed, propagate failures and retain authenticated retry state until absence is confirmed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "TrustedRunRecord.runtime_cleanup_pending/_error, work/isolate/runtime.rs::{retire_row_runtime, retry_owed_runtime_cleanups}; a row that owes a removal is not evicted. tests_r10.rs::f25_14_* (2 tests); crates/c3-cli/tests/work_isolate.rs::r10_a_finished_live_run_keeps_no_private_storage (vibe, mcode, mimo), r10_a_replaced_private_home_is_preserved_and_its_cleanup_stays_owed, r10_prompt_files_lie_outside_the_worktree_and_the_public_record (after --apply).",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-15",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3687
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3695
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3805
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5593
+                                           }
+                                       ],
+                         "claim":  "Fresh-attempt preparation still deletes arbitrary existing regular files at predictable attempt names without proving that C3 created them.",
+                         "trigger":  "Place an unrelated single-link sentinel at the next .events-resume-N.jsonl, .stderr-resume-N or corresponding self-fix name before preparation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3681-3710",
+                                              "observation":  "The helper reads the current occupant\u0027s own bytes, mode and identity and immediately uses those values as the authorization for deletion. No prior ownership record is consulted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3804-3808 and 5593-5596",
+                                              "observation":  "The attempt filenames are deterministic and reused by retry paths."
+                                          }
+                                      ],
+                         "verification":  "Prepopulate the next attempt\u0027s output filename with a distinct regular sentinel and invoke resume, requiring preservation or explicit refusal.",
+                         "remedy":  "Use exclusively created private attempt storage with durable ownership metadata. Refuse or quarantine unknown leftovers instead of authorizing deletion from their current contents.",
+                         "supersedes":  [
+                                            "F23-14"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "work/attempt.rs::AttemptFile::create_fresh moves an unknown file aside as \u003cname\u003e.unknown-\u003cid\u003e and says so. attempt.rs::tests::an_unknown_file_under_an_attempt_name_is_kept; crates/c3-cli/tests/work_isolate.rs::r10_an_attempt_keeps_the_unknown_files_under_its_names.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-16",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1730
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3009
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4027
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4052
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4132
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5794
+                                           }
+                                       ],
+                         "claim":  "Attempt output identity is captured for cleanup but is not enforced when consuming events and stderr for classification, reporting and session extraction.",
+                         "trigger":  "Replace an attempt\u0027s events file after the launcher writes it and before the coordinator reads it. Supply a successful terminal event for a process that exited zero without reporting success.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3009-3020 and 4027-4059",
+                                              "observation":  "The events reader reopens the current name and checks file containment without comparing the captured file identity. Classification and append occur before deferred cleanup snapshots."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2756-2789",
+                                              "observation":  "A successful terminal event combined with exit zero determines done."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5784-5797",
+                                              "observation":  "Self-fix takes an optional cleanup snapshot and independently reopens the output names for consumption even when the snapshot could not authenticate them."
+                                          }
+                                      ],
+                         "verification":  "Have a zero-exit mock produce no terminal event, replace its events leaf with a successful terminal stream before collection and require an artifact-integrity refusal.",
+                         "remedy":  "Retain authenticated output handles through consumption, derive classification and cleanup from the same authenticated bytes, and fail closed on identity changes across initial, resume and self-fix attempts.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "work/attempt.rs::AttemptFile::finish compares the name with the file the attempt made; a mismatch is artifact_error. attempt.rs::tests::a_file_that_took_the_name_of_an_attempt_output_is_never_read; crates/c3-cli/tests/work_isolate.rs::r10_an_attempt_is_judged_by_its_own_output_files_only (initial, resume and self-fix).",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-17",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2954
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3046
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3055
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3318
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4764
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5597
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6178
+                                           }
+                                       ],
+                         "claim":  "Temporary journal authentication still permits representations impossible for the durable transaction phase, authorizing removal of competing files.",
+                         "trigger":  "Place an empty journal temporary during preparing, or place a rolled_back journal temporary for a reverting plan with matching entries and populated postimages.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2954-2956 and 3022-3056",
+                                              "observation":  "Empty bytes return true before phase checks. A reverting plan explicitly admits rolled_back with either cleared or populated postimages."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5596-5608 and 6178-6188",
+                                              "observation":  "The apply rollback path persists the rolled_back ledger phase before writing that journal. Successful revert instead persists reverted before its terminal journal."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3311-3329 and 4762-4773",
+                                              "observation":  "Passing the candidate predicate authorizes verified destructive temporary cleanup."
+                                          }
+                                      ],
+                         "verification":  "Extend the journal fixture with a preparing empty temporary and a reverting plan containing a complete rolled_back temporary and its distinguishing prefixes. Require preservation.",
+                         "remedy":  "Generate candidates from actual durable publication transitions, including the correct predecessor journal and target state. Admit empty prefixes only if a candidate can legitimately be staged in that phase.",
+                         "supersedes":  [
+                                            "F23-11"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "work/isolate.rs::is_valid_or_prefix_journal_for_plan(plan, bytes) takes its candidates from the transitions the phase really makes. tests_r10.rs::f25_17_a_journal_temp_is_taken_for_ours_only_where_this_phase_makes_one, f25_17_an_unknown_journal_temp_stays_and_stops_the_publication.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-18",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4643
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4692
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6035
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6187
+                                           }
+                                       ],
+                         "claim":  "Published non-applied journals can retain divergent actual postimage fields and propagate them into later durable journal publications.",
+                         "trigger":  "Alter post_live_hash or post_live_fp in an otherwise valid published applying or reverting journal and invoke revert.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:4643-4654 and 4692-4711",
+                                              "observation":  "The published-journal validator checks actual postimages only for applied. Its subsequent comparison against the trusted plan omits both actual postimage fields."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6034-6037 and 6187-6188",
+                                              "observation":  "Revert changes the journal state and republishes the existing entries without reconstructing their actual postimages from trusted data."
+                                          }
+                                      ],
+                         "verification":  "Inject divergent actual hashes into a published reverting journal and verify that reconciliation refuses before any live mutation or further journal publication.",
+                         "remedy":  "Validate the complete phase-specific entry representation for published journals as well as temporaries. Reconstruct valid transition journals from authenticated plan data.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Three older CLI fixtures put finished postimages into an `applying` journal, a state C3 never writes; they were corrected and the refusal of that state is now asserted.",
+                                             "evidence":  "work/isolate.rs::{validate_journal_against_plan, journal_for_phase, write_journal_under_root}. tests_r10.rs::f25_18_every_published_journal_state_is_checked_for_its_postimages; crates/c3-cli/tests/work_isolate.rs::r10_a_divergent_published_journal_stops_the_revert_untouched.",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F25-19",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4392
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4407
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4410
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4432
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4517
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  1256
+                                           }
+                                       ],
+                         "claim":  "The isolated patch generator silently omits empty-file creation or deletion and mode-only changes, allowing patch.diff to disagree with the verified changed-file set.",
+                         "trigger":  "Delete a clean tracked empty file, add an empty file, or change only a tracked file\u0027s executable bit on Unix.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:4392-4412 and 4420-4434",
+                                              "observation":  "Equal blob IDs are skipped. Missing sides use the empty blob, and an empty textual hunk set is also skipped. File mode is used for fingerprint verification but is never emitted into the patch."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:4481-4528",
+                                              "observation":  "Changed-file collection can include these paths independently of textual blob changes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:1256-1257",
+                                              "observation":  "The documented work patch represents every changed file from its baseline."
+                                          }
+                                      ],
+                         "verification":  "Generate an isolated fixture containing empty-file addition, empty-file deletion and executable-bit-only modification. Compare patch.diff against the expected Git metadata changes and files_changed.",
+                         "remedy":  "Represent file existence and old/new modes explicitly and emit Git-compatible metadata for changes without textual hunks. Add coverage for these cases alongside the new three-path baseline fixture.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/25-codex-codex-reply-r10.md",
+                                        "thread":  "01a274c2-d44d-7641-8370-8595b50c625d",
+                                        "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                        "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-14T14:41:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "fcb91a23617f19660b4fc038935437fa46312845efbbf1e072fb904822129432"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T11:54:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Isolated runs only, as the finding says: work/record.rs::file_patch (runs in the live checkout) has the same gap and was not changed.",
+                                             "evidence":  "work/isolate.rs::{run_patch_in_root, patch_section, git_mode_of_fingerprint}. tests_r10.rs::f25_19_patch_sections_have_the_headers_git_needs, f25_19_git_applies_the_patch_to_exactly_the_changed_files; crates/c3-cli/tests/work_isolate.rs::r10_the_patch_names_every_changed_file (the mode-only change runs on WSL).",
+                                             "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
+                                             "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -15476,6 +17090,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797255201
+                    },
+                    {
+                        "n":  15,
+                        "consult_id":  "cdf974f1-4bbc-4c07-8b27-d40883d1c163",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-14T14:34:14+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T11:54:42+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797332082
                     }
                 ]
 }

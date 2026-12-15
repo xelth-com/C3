@@ -30,6 +30,17 @@ use super::record::{
     write_record_in, RunRecord, StatusEntry,
 };
 
+mod reconcile;
+mod runtime;
+
+pub(crate) use reconcile::{
+    is_discardable, launch_is_uncertain, live_child, live_owner, reconcile_run, trusted_busy_runs,
+    trusted_run_ids, uncertain_launch_advice, Reconciled, TrustedBusyRun,
+};
+pub(crate) use runtime::{open_private_run_runtime_root, stage_private_prompt, StagedPrompt};
+use runtime::{retire_row_runtime, retire_trusted_run_runtime};
+pub use runtime::{TrustedDirId, TrustedRuntimeDirs};
+
 /// Closed set of allowed reasons for `c3 work --discard --discard-reason <reason>`.
 pub const DISCARD_REASONS: &[&str] = &[
     "operator",
@@ -94,18 +105,26 @@ pub fn scopes_disjoint(a: &[String], b: &[String]) -> bool {
     true
 }
 
+/// Refuse a mutation of the live checkout for run `rec_id` while another run may be at work in it, or
+/// while the run itself is: by the public records (a live coordinator) AND by the trusted ledger (a
+/// worker that outlived its coordinator, a launch nobody can account for, `F25-10`). The caller holds
+/// the repository's mutation lock, under which every launch transition is written.
+#[allow(clippy::too_many_arguments)]
 fn ensure_no_conflicting_live_runs_for_mutation(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
     work_root: &Root,
     rec_id: &str,
     changed_paths: &[String],
     op_name: &str,
 ) -> Result<(), String> {
+    let apart = |isolated: bool, scope: &[String]| {
+        isolated && (changed_paths.is_empty() || scopes_disjoint(changed_paths, scope))
+    };
     if !other_live_runs_in(work_root, Some(rec_id))?
         .into_iter()
-        .all(|other| {
-            other.isolated
-                && (changed_paths.is_empty() || scopes_disjoint(changed_paths, &other.scope))
-        })
+        .all(|other| apart(other.isolated, &other.scope))
     {
         return Err(format!(
             "task has a live work run that overlaps or is non-isolated; cannot {op_name} {rec_id} yet"
@@ -118,6 +137,20 @@ fn ensure_no_conflicting_live_runs_for_mutation(
         return Err(format!(
             "work run {rec_id} is still live; wait for it first"
         ));
+    }
+    for busy in trusted_busy_runs(repo_root, collab_root, task, None)? {
+        if busy.run_id == rec_id {
+            return Err(format!(
+                "cannot {op_name} work run {rec_id} yet: {}",
+                busy.why
+            ));
+        }
+        if !apart(busy.isolated, &busy.scope) {
+            return Err(format!(
+                "task has a live work run that overlaps or is non-isolated ({}: {}); cannot {op_name} {rec_id} yet",
+                busy.run_id, busy.why
+            ));
+        }
     }
     Ok(())
 }
@@ -605,6 +638,42 @@ pub struct TrustedRunRecord {
     pub tx_plan: Option<TrustedTxPlan>,
     #[serde(default)]
     pub cleanup_complete: bool,
+    /// (`F25-6`) The run was registered by a version that records its FIRST child too: `running`
+    /// without a child then means that none was started yet. `false` (a row of an earlier version)
+    /// means that it says nothing: such a row is an uncertain launch ([`launch_is_uncertain`]).
+    #[serde(default)]
+    pub initial_launch_v2: bool,
+    /// (`F25-9`, `F25-10`) The coordinator that last started (or claimed) a turn of the run. Unlike
+    /// the pid in the public `run.json`, a worker cannot rewrite it.
+    #[serde(default)]
+    pub owner_pid: Option<i64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub owner_start: String,
+    /// (`F25-7`) The identities of the private runtime directories made for the run.
+    #[serde(default)]
+    pub runtime_dirs: TrustedRuntimeDirs,
+    /// (`F25-14`) The private runtime storage still has to be removed (set before the first
+    /// directory is made, cleared when its absence was confirmed) ...
+    #[serde(default)]
+    pub runtime_cleanup_pending: bool,
+    /// ... and why the last attempt to do so failed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub runtime_cleanup_error: String,
+}
+
+/// Whether `r` is the ledger row of exactly this run and generation.
+fn row_is(
+    r: &TrustedRunRecord,
+    collab_id: &str,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+) -> bool {
+    !r.collab_id.is_empty()
+        && r.collab_id == collab_id
+        && r.task == task
+        && r.run_id == run_id
+        && r.generation == generation
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -663,81 +732,6 @@ fn repo_ledger_paths(repo_root: &Path) -> Result<(PathBuf, PathBuf), String> {
         base.join(format!("{key}.lock")),
         base.join(format!("{key}.json")),
     ))
-}
-
-/// Open or create a generation-bound private (`0o700`) runtime subdirectory under coordinator-owned
-/// private state (`<work-ledger>/run-rt/<repo_key>-<generation>/<sub>`) outside both the mutable
-/// worktree and public `.collab/` (`F23-9`, `F23-10`).
-pub(crate) fn open_private_run_runtime_root(
-    repo_root: &Path,
-    generation: &str,
-    sub: &str,
-) -> Result<Root, String> {
-    if generation.trim().is_empty()
-        || !generation
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
-        return Err("invalid run generation for private runtime directory".into());
-    }
-    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
-    let base = ledger_path
-        .parent()
-        .ok_or_else(|| "private ledger directory has no parent".to_string())?;
-    let key = ledger_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("repo");
-    let rt_parent = base.join("run-rt");
-    crate::state_dir::ensure_private_dir(&rt_parent)?;
-    let rt_parent_root = Root::open(&rt_parent)
-        .map_err(|e| format!("failed to open private runtime parent: {}", e.words()))?;
-    let gen_name = format!("{key}-{generation}");
-    let _gen_dir = open_or_create_private_child(rt_parent_root.dir(), OsStr::new(&gen_name))?;
-    let gen_root = rt_parent_root
-        .open_child_root(Path::new(&gen_name), false)
-        .map_err(|e| format!("failed to open private runtime root: {}", e.why))?;
-    let _sub_dir = open_or_create_private_child(gen_root.dir(), OsStr::new(sub))?;
-    gen_root
-        .open_child_root(Path::new(sub), false)
-        .map_err(|e| format!("failed to open private runtime subdir `{sub}`: {}", e.why))
-}
-
-/// Safely remove the generation-bound coordinator-owned runtime directory tree on terminal cleanup
-/// using descriptor-pinned `contain::remove_contents` + `contain::remove_root` (`F23-10`).
-pub(crate) fn cleanup_private_run_runtime_roots(
-    repo_root: &Path,
-    generation: &str,
-) -> Result<(), String> {
-    if generation.trim().is_empty()
-        || !generation
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
-        return Ok(());
-    }
-    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
-    let Some(base) = ledger_path.parent() else {
-        return Ok(());
-    };
-    let key = ledger_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("repo");
-    let rt_parent = base.join("run-rt");
-    if !rt_parent.exists() {
-        return Ok(());
-    }
-    let Ok(rt_parent_root) = Root::open(&rt_parent) else {
-        return Ok(());
-    };
-    let gen_name = format!("{key}-{generation}");
-    let Ok(gen_root) = rt_parent_root.open_child_root(Path::new(&gen_name), false) else {
-        return Ok(());
-    };
-    let _ = contain::remove_contents(&gen_root, contain::remove_link, None);
-    let _ = contain::remove_root(gen_root);
-    Ok(())
 }
 
 /// Repo-wide exclusive mutation lock shared across `--apply`, `--revert`, `--discard`, and
@@ -914,7 +908,9 @@ fn is_terminal_evictable_run(r: &TrustedRunRecord) -> bool {
     let terminal_lifecycle = (matches!(r.lifecycle.as_str(), "reverted" | "discarded")
         && r.cleanup_complete)
         || (!r.isolated && r.lifecycle == "live_terminal");
+    // (`F25-14`) a row that still owes the removal of its runtime storage is the only record of it
     terminal_lifecycle
+        && !r.runtime_cleanup_pending
         && !r.tx_plan.as_ref().is_some_and(|p| {
             matches!(
                 p.phase.as_str(),
@@ -931,6 +927,7 @@ pub fn register_trusted_run(repo_root: &Path, mut rec: TrustedRunRecord) -> Resu
     if rec.lifecycle.is_empty() {
         rec.lifecycle = "active".to_string();
     }
+    runtime::retry_owed_runtime_cleanups(&ledger_path, &mut ledger);
     if let Some(existing) = ledger.runs.iter().find(|r| {
         r.collab_id == rec.collab_id
             && r.task == rec.task
@@ -1106,16 +1103,15 @@ pub(crate) fn record_trusted_resume_claim_locked(
     }
     if row.outcome == "launching" {
         return Err(format!(
-            "work run {run_id} died in 'launching' state (uncertain child launch; attempt {} already charged); inspect/wait or --discard instead of duplicate resume",
-            row.attempt
+            "work run {run_id} died in 'launching' state (uncertain child launch; attempt {} already charged); it is not resumed: {}",
+            row.attempt,
+            uncertain_launch_advice(task, run_id)
         ));
     }
-    if let Some(cpid) = row.active_child_pid {
-        if is_owner_alive(cpid, &row.active_child_start) {
-            return Err(format!(
-                "work run {run_id} worker child pid {cpid} is still alive; refusing concurrent launch"
-            ));
-        }
+    if let Some(cpid) = live_child(row) {
+        return Err(format!(
+            "work run {run_id} worker child pid {cpid} is still alive; refusing concurrent launch"
+        ));
     }
     if row.outcome == "claiming" {
         if let Some(pc) = row.pending_claim.take() {
@@ -1173,6 +1169,8 @@ pub(crate) fn record_trusted_resume_claim_locked(
         row.resumes + 1
     };
     let new_attempt = row.attempt + 1;
+    row.owner_pid = Some(owner_pid);
+    row.owner_start = owner_start.to_string();
     row.pending_claim = Some(TrustedPendingClaim {
         prev_outcome: row.outcome.clone(),
         prev_attempt: row.attempt,
@@ -1218,15 +1216,15 @@ pub(crate) fn abort_unlaunched_trusted_run(
     row.pending_claim = None;
     row.active_child_pid = None;
     row.active_child_start.clear();
-    if row.isolated {
-        row.lifecycle = "discarded".to_string();
-        row.cleanup_complete = worktree_removed;
+    row.lifecycle = if row.isolated {
+        "discarded".to_string()
     } else {
-        row.lifecycle = "live_terminal".to_string();
-        row.cleanup_complete = true;
-    }
-    let _ = cleanup_private_run_runtime_roots(repo_root, generation);
-    write_trusted_ledger(&ledger_path, &ledger)
+        "live_terminal".to_string()
+    };
+    let retired = retire_row_runtime(&ledger_path, row);
+    row.cleanup_complete = retired.is_ok() && (worktree_removed || !row.isolated);
+    write_trusted_ledger(&ledger_path, &ledger)?;
+    retired
 }
 
 /// Transition a newly registered run into durable `"launching"` right before spawning its initial
@@ -1269,7 +1267,8 @@ pub(crate) fn mark_trusted_initial_launching(
 }
 
 /// Record the spawned initial worker child PID/start-time and transition `"launching"` -> `"running"`
-/// inside the `on_running` callback (`F23-5`).
+/// inside the `on_running` callback (`F23-5`). A row that is gone or not in the launch this process
+/// began is an `Err`, which the caller reports (`F25-9`): the child would otherwise run unrecorded.
 pub(crate) fn set_trusted_initial_active_child(
     repo_root: &Path,
     collab_root: &Path,
@@ -1284,15 +1283,21 @@ pub(crate) fn set_trusted_initial_active_child(
     let mut ledger = read_trusted_ledger(&ledger_path)?;
     ledger.version = LEDGER_VERSION;
     let cid = collab_identity(repo_root, collab_root);
-    let Some(row) = ledger.runs.iter_mut().find(|r| {
-        !r.collab_id.is_empty()
-            && r.collab_id == cid
-            && r.task == task
-            && r.run_id == run_id
-            && r.generation == generation
-    }) else {
-        return Ok(());
+    let Some(row) = ledger
+        .runs
+        .iter_mut()
+        .find(|r| row_is(r, &cid, task, run_id, generation))
+    else {
+        return Err(format!(
+            "the worker of run {run_id} was started (pid {child_pid}), but the run's trusted ledger entry is gone"
+        ));
     };
+    if row.outcome != "launching" {
+        return Err(format!(
+            "the worker of run {run_id} was started (pid {child_pid}), but the ledger has the run as '{}', not 'launching'",
+            row.outcome
+        ));
+    }
     row.outcome = "running".to_string();
     row.pending_claim = None;
     row.active_child_pid = Some(child_pid);
@@ -1585,7 +1590,17 @@ pub fn update_trusted_run_verification(
                 || (matches!(outcome, "quota" | "timeout") && row.resumes >= base_cap);
         if terminal_outcome {
             row.lifecycle = "live_terminal".to_string();
-            row.cleanup_complete = true;
+            // (`F25-14`) no later turn needs the runtime storage. A removal that fails (a process
+            // still has a file open) does not make the run's result worse: it is said here, stays
+            // owed in the ledger, and is tried again by the next run and by `--reconcile`.
+            let retired = retire_row_runtime(&ledger_path, row);
+            row.cleanup_complete = retired.is_ok();
+            if let Err(why) = retired {
+                eprintln!(
+                    "{}: {why}; it is tried again by the next run and by `c3 work --task {task} --id {run_id} --reconcile`",
+                    super::TOOL
+                );
+            }
         }
     }
     write_trusted_ledger(&ledger_path, &ledger)
@@ -1645,6 +1660,8 @@ fn clear_trusted_tx_plan(
     write_trusted_ledger(&ledger_path, &ledger)
 }
 
+/// The worktree of a finished run is gone: retire its private runtime storage too, and only then
+/// record the cleanup as complete (`F25-14`). An `Err` leaves the run with a cleanup to repeat.
 fn mark_trusted_run_cleanup_complete(
     repo_root: &Path,
     collab_root: &Path,
@@ -1668,8 +1685,10 @@ fn mark_trusted_run_cleanup_complete(
         .ok_or_else(|| {
             format!("trusted run record missing for {task}/{run_id} while marking cleanup_complete")
         })?;
-    row.cleanup_complete = true;
-    write_trusted_ledger(&ledger_path, &ledger)
+    let retired = retire_row_runtime(&ledger_path, row);
+    row.cleanup_complete = retired.is_ok();
+    write_trusted_ledger(&ledger_path, &ledger)?;
+    retired
 }
 
 fn set_trusted_tx_plan(
@@ -1970,9 +1989,13 @@ pub fn detect_live_tamper(
 }
 
 /// Result of creating and overlaying a worker's isolated worktree.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct IsolatedWorktree {
     pub path: PathBuf,
+    /// (`F25-5`) The worktree's directory, opened once right after the checkout and held since: all
+    /// that is staged into it, started in it or removed of it goes through this handle, never
+    /// through `path` again.
+    pub(crate) root: Root,
     pub base_head: String,
     pub overlay_hashes: BTreeMap<String, String>,
     pub overlay_fingerprints: BTreeMap<String, String>,
@@ -2577,35 +2600,31 @@ fn delete_live_staged(
     let mode_matches = expected_live_mode
         .is_none_or(|em| staged_mode.is_none_or(|am| (am & 0o7777) == (em & 0o7777)));
     if staged_bytes != expected_live_bytes || !mode_matches {
-        match stage_dir.hard_link(staged_leaf, &dir, &leaf) {
-            Ok(()) => {
-                let removed = contain::remove_duplicate_link_if_id_matches_in(
-                    &stage_dir,
-                    staged_leaf,
-                    staged_id,
-                    Some(vdel_leaf),
-                    Some((&dir, &leaf)),
-                )
-                .unwrap_or(false);
-                if removed {
-                    let _ = retire_owned_stage_dir(
+        // Put the competing version back by ONE no-replace rename (`F25-2`, `F25-3`): at every
+        // moment it has exactly one name, so there is no second link to retire and no moment in
+        // which an unlink could take its last copy.
+        return Err(DeleteStageError::AfterAcquire(
+            match restore_staged_item(&stage_dir, staged_leaf, &dir, &leaf, staged_id) {
+                Ok(()) => {
+                    let left = match retire_owned_stage_dir(
                         &dir,
                         stage_os,
                         stage_dir,
                         owner_os,
                         owner_txt.as_bytes(),
-                    );
+                    ) {
+                        Ok(()) => String::new(),
+                        Err(why) => format!("; its staging directory stays: {why}"),
+                    };
+                    format!(
+                        "concurrent external edit on `{rel}` blocked deletion; competing version restored{left}"
+                    )
                 }
-                return Err(DeleteStageError::AfterAcquire(format!(
-                    "concurrent external edit on `{rel}` blocked deletion; competing version restored"
-                )));
-            }
-            Err(_) => {
-                return Err(DeleteStageError::AfterAcquire(format!(
-                    "concurrent external edit on `{rel}` blocked deletion (competing version kept in `{stage_dir_name}/item`)"
-                )));
-            }
-        }
+                Err(why) => format!(
+                    "concurrent external edit on `{rel}` blocked deletion; the competing version could not be put back ({why}): look at `{rel}` and at `{stage_dir_name}/item` beside it"
+                ),
+            },
+        ));
     }
     contain::race_point("work-del-after-verify");
 
@@ -2631,6 +2650,26 @@ fn delete_live_staged(
     }
     retire_owned_stage_dir(&dir, stage_os, stage_dir, owner_os, owner_txt.as_bytes())
         .map_err(DeleteStageError::AfterAcquire)
+}
+
+/// Move the staged file `item` of `stage_dir` back to its live name by one atomic no-replace rename,
+/// and confirm that the file there is the one that was staged (`expected_id`). `Err`: it was not
+/// moved (`item` still holds it), or what arrived is another file - which is left where it is.
+fn restore_staged_item(
+    stage_dir: &cap_std::fs::Dir,
+    item: &OsStr,
+    dir: &cap_std::fs::Dir,
+    leaf: &OsStr,
+    expected_id: contain::FileId,
+) -> Result<(), String> {
+    contain::race_point("work-del-before-restore");
+    contain::rename_noreplace_in(stage_dir, item, dir, leaf)
+        .map_err(|e| format!("the rename back failed: {e}"))?;
+    match contain::open_read_and_id_in(dir, leaf) {
+        Ok((_, _, id)) if id == expected_id => Ok(()),
+        Ok(_) => Err("another file had taken the staged name".to_string()),
+        Err(e) => Err(format!("the restored file {e}")),
+    }
 }
 
 /// Reconcile a transaction-owned staged deletion directory (or interrupted `.retire` / `.vdel-item`
@@ -2794,22 +2833,9 @@ fn recover_staged_delete_if_matching(
         .map_err(|e| format!("cannot inspect `{rel}` during stage recovery ({e})"))?;
     match (restore_to_leaf, leaf_entry) {
         (true, None) => {
-            stage_dir.hard_link(active_leaf, &dir, &leaf).map_err(|e| {
+            restore_staged_item(&stage_dir, active_leaf, &dir, &leaf, staged_id).map_err(|e| {
                 format!("could not restore `{rel}` from staged delete `{st}` ({e})")
             })?;
-            let removed = contain::remove_duplicate_link_if_id_matches_in(
-                &stage_dir,
-                active_leaf,
-                staged_id,
-                next_slot,
-                Some((&dir, &leaf)),
-            )
-            .map_err(|e| format!("cannot unlink `{st}` item after restore ({e})"))?;
-            if !removed {
-                return Err(format!(
-                    "staged item `{st}` changed concurrently during restore of `{rel}`"
-                ));
-            }
             retire_owned_stage_dir(
                 &dir,
                 stage_os,
@@ -2946,232 +2972,92 @@ fn tx_vdel2_suffix_for_plan(plan_opt: Option<&TrustedTxPlan>, generation: &str) 
     }
 }
 
-fn is_valid_or_prefix_journal_for_plan(
-    plan_opt: Option<&TrustedTxPlan>,
-    sample: Option<&ApplyJournal>,
-    bytes: &[u8],
-) -> bool {
-    if bytes.is_empty() {
-        return true;
-    }
-    let (task, run_id, generation, base_head) = if let Some(p) = plan_opt {
-        (
-            p.task.as_str(),
-            p.run_id.as_str(),
-            p.generation.as_str(),
-            p.base_head.as_str(),
-        )
-    } else if let Some(s) = sample {
-        (
-            s.task.as_str(),
-            s.run_id.as_str(),
-            s.generation.as_str(),
-            s.base_head.as_str(),
-        )
-    } else {
-        return false;
-    };
-
-    // Build exact phase-valid `(state, entries)` candidates (`F21-4`, `F21-15`, `F23-11`):
-    // - Never take a Cartesian product of states and entry variants.
-    // - `"applied"` requires populated postimages matching the trusted plan.
-    // - `"preparing"` permits no published/terminal journal candidates.
-    // - A `sample` journal is only admitted when its entries and postimages match the trusted plan.
-    let mut candidates: Vec<(&str, Vec<ApplyEntry>)> = Vec::new();
-    let mut push_cand = |state: &'static str, entries: Vec<ApplyEntry>| {
-        if !candidates.iter().any(|(s, e)| *s == state && e == &entries) {
-            candidates.push((state, entries));
-        }
-    };
-
-    let entries_all_post_populated = |es: &[ApplyEntry]| -> bool {
-        es.iter()
-            .all(|e| !e.post_live_hash.is_empty() && !e.post_live_fp.is_empty())
-    };
-
-    if let Some(p) = plan_opt {
-        let plan_with_post: Vec<ApplyEntry> = p
+/// Whether every entry of the plan carries the verified state after the apply.
+fn plan_has_post(plan: &TrustedTxPlan) -> bool {
+    !plan.entries.is_empty()
+        && plan
             .entries
             .iter()
-            .map(|pe| ApplyEntry {
-                path: pe.path.clone(),
-                kind: pe.kind.clone(),
-                pre_live_hash: pe.pre_live_hash.clone(),
-                pre_live_fp: pe.pre_live_fp.clone(),
-                intended_post_hash: pe.intended_post_hash.clone(),
-                intended_post_fp: pe.intended_post_fp.clone(),
-                post_live_hash: pe.post_live_hash.clone(),
-                post_live_fp: pe.post_live_fp.clone(),
-                backup_rel: pe.backup_rel.clone(),
-                backup_sha256: pe.backup_sha256.clone(),
-                pre_mode: pe.pre_mode,
-                post_mode: pe.post_mode,
-                delete_stage_name: pe.delete_stage_name.clone(),
-            })
-            .collect();
-        let plan_without_post: Vec<ApplyEntry> = plan_with_post
+            .all(|e| !e.post_live_hash.is_empty() && !e.post_live_fp.is_empty())
+}
+
+/// The journal of `plan` in `state`, every entry taken from the coordinator's plan (`F25-18`): a
+/// journal is never made from what an earlier journal FILE said. `with_post`: with the verified
+/// state after the apply, else with those two fields empty.
+fn journal_of_plan(plan: &TrustedTxPlan, state: &str, with_post: bool) -> ApplyJournal {
+    ApplyJournal {
+        version: JOURNAL_VERSION,
+        task: plan.task.clone(),
+        run_id: plan.run_id.clone(),
+        generation: plan.generation.clone(),
+        state: state.to_string(),
+        base_head: plan.base_head.clone(),
+        entries: plan
+            .entries
             .iter()
-            .cloned()
-            .map(|mut e| {
-                e.post_live_hash.clear();
-                e.post_live_fp.clear();
-                e
+            .map(|e| ApplyEntry {
+                path: e.path.clone(),
+                kind: e.kind.clone(),
+                pre_live_hash: e.pre_live_hash.clone(),
+                pre_live_fp: e.pre_live_fp.clone(),
+                intended_post_hash: e.intended_post_hash.clone(),
+                intended_post_fp: e.intended_post_fp.clone(),
+                post_live_hash: if with_post {
+                    e.post_live_hash.clone()
+                } else {
+                    String::new()
+                },
+                post_live_fp: if with_post {
+                    e.post_live_fp.clone()
+                } else {
+                    String::new()
+                },
+                backup_rel: e.backup_rel.clone(),
+                backup_sha256: e.backup_sha256.clone(),
+                pre_mode: e.pre_mode,
+                post_mode: e.post_mode,
+                delete_stage_name: e.delete_stage_name.clone(),
             })
-            .collect();
-        let has_complete_post = entries_all_post_populated(&plan_with_post);
-        match p.phase.as_str() {
-            "preparing" => {
-                // No apply.json is published during `preparing` (`F23-11`).
-            }
-            "prepared" | "cancelling" => {
-                push_cand("applying", plan_without_post);
-            }
-            "applying" => {
-                push_cand("applying", plan_without_post.clone());
-                push_cand("reverting", plan_without_post.clone());
-                push_cand("rolled_back", plan_without_post);
-                if has_complete_post {
-                    push_cand("applied", plan_with_post.clone());
-                    push_cand("reverting", plan_with_post.clone());
-                    push_cand("rolled_back", plan_with_post);
-                }
-            }
-            "applied" => {
-                if has_complete_post {
-                    push_cand("applied", plan_with_post.clone());
-                    push_cand("reverting", plan_with_post.clone());
-                    push_cand("reverted", plan_with_post);
-                }
-            }
-            "reverting" => {
-                push_cand("applying", plan_without_post.clone());
-                push_cand("reverting", plan_without_post.clone());
-                push_cand("reverted", plan_without_post.clone());
-                push_cand("rolled_back", plan_without_post);
-                if has_complete_post {
-                    push_cand("applied", plan_with_post.clone());
-                    push_cand("reverting", plan_with_post.clone());
-                    push_cand("reverted", plan_with_post.clone());
-                    push_cand("rolled_back", plan_with_post);
-                }
-            }
-            "reverted" => {
-                push_cand("reverted", plan_without_post);
-                if has_complete_post {
-                    push_cand("reverted", plan_with_post);
-                }
-            }
-            "rolled_back" => {
-                push_cand("rolled_back", plan_without_post);
-                if has_complete_post {
-                    push_cand("rolled_back", plan_with_post);
-                }
-            }
-            _ => {}
-        }
-        // Authenticate `sample` strictly against `p` (rejecting divergent postimages, `F23-11`).
-        if let Some(s) = sample {
-            let sample_matches_plan = s.version == JOURNAL_VERSION
-                && s.task == p.task
-                && s.run_id == p.run_id
-                && s.generation == p.generation
-                && s.base_head == p.base_head
-                && s.entries.len() == p.entries.len()
-                && s.entries.iter().zip(p.entries.iter()).all(|(se, pe)| {
-                    let post_ok = (se.post_live_hash.is_empty() && se.post_live_fp.is_empty())
-                        || (se.post_live_hash == pe.post_live_hash
-                            && se.post_live_fp == pe.post_live_fp);
-                    se.path == pe.path
-                        && se.kind == pe.kind
-                        && se.pre_live_hash == pe.pre_live_hash
-                        && se.pre_live_fp == pe.pre_live_fp
-                        && se.intended_post_hash == pe.intended_post_hash
-                        && se.intended_post_fp == pe.intended_post_fp
-                        && se.backup_rel == pe.backup_rel
-                        && se.backup_sha256 == pe.backup_sha256
-                        && se.pre_mode == pe.pre_mode
-                        && se.post_mode == pe.post_mode
-                        && se.delete_stage_name == pe.delete_stage_name
-                        && post_ok
-                });
-            let state_ok = match s.state.as_str() {
-                "applying" => s
-                    .entries
-                    .iter()
-                    .all(|e| e.post_live_hash.is_empty() && e.post_live_fp.is_empty()),
-                "applied" => {
-                    !matches!(p.phase.as_str(), "preparing" | "prepared" | "cancelling")
-                        && entries_all_post_populated(&s.entries)
-                }
-                "reverting" | "reverted" | "rolled_back" => p.phase != "preparing",
-                _ => false,
-            };
-            if sample_matches_plan && state_ok {
-                let st: &'static str = match s.state.as_str() {
-                    "applying" => "applying",
-                    "applied" => "applied",
-                    "reverting" => "reverting",
-                    "reverted" => "reverted",
-                    "rolled_back" => "rolled_back",
-                    _ => "",
-                };
-                if !st.is_empty() {
-                    push_cand(st, s.entries.clone());
-                }
-            }
-        }
-    } else if let Some(s) = sample {
-        let state_ok = match s.state.as_str() {
-            "applying" => s
-                .entries
-                .iter()
-                .all(|e| e.post_live_hash.is_empty() && e.post_live_fp.is_empty()),
-            "applied" => entries_all_post_populated(&s.entries),
-            "reverting" | "reverted" | "rolled_back" => true,
-            _ => false,
-        };
-        if s.version == JOURNAL_VERSION && state_ok {
-            let st: &'static str = match s.state.as_str() {
-                "applying" => "applying",
-                "applied" => "applied",
-                "reverting" => "reverting",
-                "reverted" => "reverted",
-                "rolled_back" => "rolled_back",
-                _ => "",
-            };
-            if !st.is_empty() {
-                push_cand(st, s.entries.clone());
-            }
-        }
+            .collect(),
     }
+}
 
-    if candidates.is_empty() {
-        return false;
+/// The one journal that is published when the transaction is in `plan.phase` (the ledger always
+/// moves first, the journal follows): `None` in a phase that publishes none.
+///
+/// | ledger phase             | journal       | state after the apply              |
+/// |--------------------------|---------------|------------------------------------|
+/// | `preparing`              | none          |                                    |
+/// | `prepared`, `cancelling` | `applying`    | not known yet: empty               |
+/// | `applying`               | none          | (`applying` was published before)  |
+/// | `applied`                | `applied`     | the plan's                         |
+/// | `rolled_back`            | `rolled_back` | nothing was applied: empty         |
+/// | `reverting`, `reverted`  | the same      | the plan's, empty when it has none |
+fn journal_for_phase(plan: &TrustedTxPlan) -> Option<ApplyJournal> {
+    let has_post = plan_has_post(plan);
+    match plan.phase.as_str() {
+        "prepared" | "cancelling" => Some(journal_of_plan(plan, "applying", false)),
+        "applied" if has_post => Some(journal_of_plan(plan, "applied", true)),
+        "rolled_back" => Some(journal_of_plan(plan, "rolled_back", false)),
+        "reverting" => Some(journal_of_plan(plan, "reverting", has_post)),
+        "reverted" => Some(journal_of_plan(plan, "reverted", has_post)),
+        _ => None,
     }
+}
 
-    let parsed_opt = serde_json::from_slice::<ApplyJournal>(bytes).ok();
-    for (state, entries) in candidates {
-        let cand = ApplyJournal {
-            version: JOURNAL_VERSION,
-            task: task.to_string(),
-            run_id: run_id.to_string(),
-            generation: generation.to_string(),
-            state: state.to_string(),
-            base_head: base_head.to_string(),
-            entries,
-        };
-        if let Some(ref parsed) = parsed_opt {
-            if parsed == &cand {
-                return true;
-            }
-        }
-        if serde_json::to_vec_pretty(&cand).is_ok_and(|v| v.starts_with(bytes))
-            || serde_json::to_vec(&cand).is_ok_and(|v| v.starts_with(bytes))
-        {
-            return true;
-        }
+/// Whether `bytes` may be the (possibly cut off) temporary file of a journal publication of `plan`
+/// in its present phase, and so may be removed (`F21-4`, `F21-15`, `F23-11`, `F25-17`). The
+/// candidates are the journal this phase publishes ([`journal_for_phase`]) and, in `reverting`, the
+/// `applied` one whose publication was interrupted before the revert began. An empty file counts
+/// only in a phase that has a candidate at all: elsewhere C3 never made that file.
+fn is_valid_or_prefix_journal_for_plan(plan: &TrustedTxPlan, bytes: &[u8]) -> bool {
+    let mut candidates: Vec<ApplyJournal> = journal_for_phase(plan).into_iter().collect();
+    if plan.phase == "reverting" && plan_has_post(plan) {
+        candidates.push(journal_of_plan(plan, "applied", true));
     }
-    false
+    candidates
+        .iter()
+        .any(|cand| serde_json::to_vec_pretty(cand).is_ok_and(|v| v.starts_with(bytes)))
 }
 
 fn is_valid_or_prefix_backup_for_plan(
@@ -3315,7 +3201,7 @@ fn collect_verified_backup_storage_under_root(
         {
             let (bytes, mode, file_id) = contain::open_read_and_id_in(&bkp_dir, name)
                 .map_err(|e| format!("cannot verify tx temp `.apply-backup/{s}` ({e})"))?;
-            if !is_valid_or_prefix_journal_for_plan(Some(plan), expected_journal, &bytes) {
+            if !is_valid_or_prefix_journal_for_plan(plan, &bytes) {
                 return Err(format!(
                     "unauthenticated bytes in journal temporary file `.apply-backup/{s}`; preserving intact"
                 ));
@@ -3791,8 +3677,7 @@ pub fn create_worker_worktree(
     baseline_red: bool,
 ) -> Result<IsolatedWorktree, String> {
     let base_head = resolve_commit(repo_root, "HEAD")?;
-    let mut wt =
-        ThrowawayWorktree::create_worker_base(repo_root, &base_head).map_err(|e| e.words())?;
+    let wt = ThrowawayWorktree::create_worker_base(repo_root, &base_head).map_err(|e| e.words())?;
     let live_root = Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
     let wt_path_owned = wt.path().to_path_buf();
     let wt_root = wt.root_handle()?;
@@ -3873,6 +3758,7 @@ pub fn create_worker_worktree(
     let owner_body = format!("{task}\n{run_id}\n{generation}\n");
     publish_under_root(&admin_root, WORKTREE_OWNER_FILE, owner_body.as_bytes())?;
 
+    let (owner_pid, owner_start) = super::record::self_owner();
     let canon_wt = std::fs::canonicalize(&wt_path_owned).unwrap_or_else(|_| wt_path_owned.clone());
     let canon_admin = std::fs::canonicalize(&wt_admin_dir).unwrap_or_else(|_| wt_admin_dir.clone());
     register_trusted_run(
@@ -3899,47 +3785,23 @@ pub fn create_worker_worktree(
             lifecycle: "active".to_string(),
             overlay_hashes: overlay_hashes.clone(),
             overlay_fingerprints: overlay_fingerprints.clone(),
+            initial_launch_v2: true,
+            owner_pid: Some(owner_pid),
+            owner_start,
             ..Default::default()
         },
     )?;
 
-    wt.disarm_drop();
+    let root = wt.into_retained_root()?;
+    contain::race_point("work-isolated-registered");
 
     Ok(IsolatedWorktree {
         path: wt_path_owned,
+        root,
         base_head,
         overlay_hashes,
         overlay_fingerprints,
     })
-}
-
-/// Write a prompt/brief file safely inside `<wt>/.c3-work-prompt/<name>` using an already-verified
-/// worktree [`Root`] descriptor (`F19-15`). Returns a worktree-relative path on Unix (for
-/// descriptor-bound `fchdir` launches) and an absolute path on non-Unix platforms.
-pub(crate) fn stage_prompt_file_in(
-    wt_root: &Root,
-    name: &str,
-    content: &str,
-) -> Result<PathBuf, String> {
-    if name.is_empty() || name.contains('/') || name.contains('\\') || name == ".." || name == "." {
-        return Err(format!("invalid staged prompt filename '{name}'"));
-    }
-    let _prompt_dir = open_or_create_private_child(wt_root.dir(), OsStr::new(PROMPT_STAGE_DIR))?;
-    let rel = format!("{PROMPT_STAGE_DIR}/{name}");
-    publish_under_root(wt_root, &rel, content.as_bytes())?;
-    if cfg!(unix) {
-        Ok(PathBuf::from(PROMPT_STAGE_DIR).join(name))
-    } else {
-        Ok(wt_root.path().join(PROMPT_STAGE_DIR).join(name))
-    }
-}
-
-/// Write a prompt/brief file safely inside `<wt>/.c3-work-prompt/<name>`.
-pub fn stage_prompt_file(wt_path: &Path, name: &str, content: &str) -> Result<PathBuf, String> {
-    let root = Root::open(wt_path)
-        .map_err(|e| format!("worker worktree {} {}", wt_path.display(), e.words()))?;
-    stage_prompt_file_in(&root, name, content)?;
-    Ok(wt_path.join(PROMPT_STAGE_DIR).join(name))
 }
 
 /// Validate that `worktree_path` matches C3 worker worktree shape AND sits directly under OS temp.
@@ -4345,10 +4207,16 @@ fn store_blob_bytes_in(root: &Root, rel: Option<&str>, bytes: &[u8]) -> Result<S
 /// pinned `read_bytes_and_mode_under_root` + `build_git_cmd_in_root`), preserving overlay/absent/
 /// base-commit baseline semantics (`F21-12`, `F23-7`) and verifying every file's raw fingerprint
 /// matches `expected_end_fps` before promotion.
+///
+/// Every path of `changed` is named in the result (`F25-19`): a creation, a deletion and a change of
+/// the executable bit by git's extended header lines, also when the file is empty or its content is
+/// the same; a change git has no notation for (other permission bits, bytes git normalizes away) by a
+/// comment line, which `git apply` skips.
 pub(crate) fn run_patch_in_root(
     wt_root: &Root,
     base_head: &str,
     before_hashes: &BTreeMap<String, String>,
+    before_fps: &BTreeMap<String, String>,
     changed: &[String],
     expected_end_fps: &BTreeMap<String, String>,
 ) -> Result<String, String> {
@@ -4358,42 +4226,34 @@ pub(crate) fn run_patch_in_root(
     let empty = store_blob_bytes_in(wt_root, None, b"")?;
     let mut out = String::new();
     for path in changed {
-        let before: Option<String> = match before_hashes.get(path).map(|s| s.as_str()) {
+        let in_base = tree_entry_in(wt_root, base_head, path)?;
+        let before: Option<PatchSide> = match before_hashes.get(path).map(|s| s.as_str()) {
             Some("<absent>") => None,
-            Some(h) if !h.is_empty() => Some(h.to_string()),
-            _ => {
-                if base_head.trim().is_empty() {
-                    None
-                } else {
-                    let spec = format!("{base_head}:{path}");
-                    let rev =
-                        run_git_in_root(wt_root, &["rev-parse", "--verify", "--quiet", &spec])?;
-                    if rev.status.success() {
-                        let h = String::from_utf8_lossy(&rev.stdout).trim().to_string();
-                        if h.is_empty() {
-                            None
-                        } else {
-                            Some(h)
-                        }
-                    } else if rev.status.code() == Some(1)
-                        && String::from_utf8_lossy(&rev.stderr).trim().is_empty()
-                    {
-                        None
-                    } else {
-                        return Err(format!(
-                            "git rev-parse {spec} failed ({}): {}",
-                            rev.status,
-                            String::from_utf8_lossy(&rev.stderr).trim()
-                        ));
-                    }
-                }
-            }
+            Some(h) if !h.is_empty() => Some(PatchSide {
+                blob: h.to_string(),
+                // the overlaid file's own bits (Unix), else those of the base commit
+                mode: before_fps
+                    .get(path)
+                    .and_then(|fp| git_mode_of_fingerprint(fp))
+                    .or_else(|| in_base.as_ref().map(|b| b.mode.clone()))
+                    .unwrap_or_else(|| "100644".to_string()),
+            }),
+            _ => in_base.clone(),
         };
         let (after, actual_fp) = match read_bytes_and_mode_under_root(wt_root, path)? {
             Some((bytes, mode)) => {
                 let fp = format_raw_fingerprint(&bytes, mode);
                 let blob = store_blob_bytes_in(wt_root, Some(path), &bytes)?;
-                (Some(blob), fp)
+                // Without permission bits (Windows) the file keeps what it had, as git has it.
+                let mode = git_mode_of_fingerprint(&fp)
+                    .or_else(|| {
+                        before
+                            .as_ref()
+                            .map(|b| b.mode.clone())
+                            .filter(|m| m.starts_with("100"))
+                    })
+                    .unwrap_or_else(|| "100644".to_string());
+                (Some(PatchSide { blob, mode }), fp)
             }
             None => (None, "<absent>".to_string()),
         };
@@ -4404,49 +4264,164 @@ pub(crate) fn run_patch_in_root(
                 ));
             }
         }
-        if (before.is_none() && after.is_none()) || before.as_deref() == after.as_deref() {
-            continue;
-        }
-        let a = before.as_deref().unwrap_or(&empty);
-        let b = after.as_deref().unwrap_or(&empty);
-        let diff_out = run_git_in_root(wt_root, &["diff", "--no-color", "--no-ext-diff", a, b])?;
-        if !diff_out.status.success() {
-            return Err(format!(
-                "git diff failed for `{path}` ({}): {}",
-                diff_out.status,
-                String::from_utf8_lossy(&diff_out.stderr).trim()
-            ));
-        }
-        let raw_diff = String::from_utf8_lossy(&diff_out.stdout);
-        let mut hunks = String::new();
-        let mut in_hunk = false;
-        for line in raw_diff.lines() {
-            if line.starts_with("@@ ") || line.starts_with("Binary files ") {
-                in_hunk = true;
-            }
-            if in_hunk {
-                hunks.push_str(line);
-                hunks.push('\n');
-            }
-        }
-        if hunks.is_empty() {
-            continue;
-        }
-        let from = if before.is_some() {
-            format!("a/{path}")
+        // Another kind of file (a symbolic link replaced by a regular file): git writes it as a
+        // deletion and a creation.
+        let retyped = before
+            .as_ref()
+            .zip(after.as_ref())
+            .is_some_and(|(b, a)| b.mode.get(..3) != a.mode.get(..3));
+        let steps: Vec<(Option<&PatchSide>, Option<&PatchSide>)> = if retyped {
+            vec![(before.as_ref(), None), (None, after.as_ref())]
         } else {
-            "/dev/null".to_string()
+            vec![(before.as_ref(), after.as_ref())]
         };
-        let to = if after.is_some() {
-            format!("b/{path}")
-        } else {
-            "/dev/null".to_string()
-        };
-        out.push_str(&format!(
-            "diff --git a/{path} b/{path}\n--- {from}\n+++ {to}\n{hunks}"
-        ));
+        for (before, after) in steps {
+            let a = before.map_or(empty.as_str(), |s| s.blob.as_str());
+            let b = after.map_or(empty.as_str(), |s| s.blob.as_str());
+            let raw_diff = if a == b {
+                String::new()
+            } else {
+                let diff_out =
+                    run_git_in_root(wt_root, &["diff", "--no-color", "--no-ext-diff", a, b])?;
+                if !diff_out.status.success() {
+                    return Err(format!(
+                        "git diff failed for `{path}` ({}): {}",
+                        diff_out.status,
+                        String::from_utf8_lossy(&diff_out.stderr).trim()
+                    ));
+                }
+                String::from_utf8_lossy(&diff_out.stdout).into_owned()
+            };
+            out.push_str(&patch_section(path, before, after, &raw_diff));
+        }
     }
     Ok(out)
+}
+
+/// One side of a file's change as git names it: the blob and the tree mode (`100644`, `100755`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PatchSide {
+    blob: String,
+    mode: String,
+}
+
+/// The git file mode of a raw fingerprint (`sha256:<hex>:mode:<octal>`); `None` where the platform
+/// has no permission bits (the fingerprint then says `0000`).
+fn git_mode_of_fingerprint(fp: &str) -> Option<String> {
+    let bits = u32::from_str_radix(fp.rsplit_once(":mode:")?.1, 8).ok()?;
+    let mode = if bits & 0o100 != 0 {
+        "100755"
+    } else {
+        "100644"
+    };
+    (bits != 0).then(|| mode.to_string())
+}
+
+/// The entry `path` of commit `rev` (`None`: it has none, or there is no commit).
+fn tree_entry_in(wt_root: &Root, rev: &str, path: &str) -> Result<Option<PatchSide>, String> {
+    if rev.trim().is_empty() {
+        return Ok(None);
+    }
+    let out = run_git_in_root(
+        wt_root,
+        &[
+            "--literal-pathspecs",
+            "ls-tree",
+            "-z",
+            "--full-tree",
+            rev,
+            "--",
+            path,
+        ],
+    )?;
+    if !out.status.success() {
+        return Err(format!(
+            "git ls-tree {rev} -- {path} failed ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    Ok(text.split('\0').find_map(|line| {
+        let (meta, name) = line.split_once('\t')?;
+        let mut f = meta.split(' ');
+        let (mode, kind, blob) = (f.next()?, f.next()?, f.next()?);
+        (name == path && kind == "blob").then(|| PatchSide {
+            blob: blob.to_string(),
+            mode: mode.to_string(),
+        })
+    }))
+}
+
+/// `path` as git writes it in a patch header: C-quoted when it has a character that would end or
+/// break the line.
+fn patch_name(prefix: &str, path: &str) -> String {
+    let name = format!("{prefix}{path}");
+    if !name
+        .chars()
+        .any(|c| c.is_control() || c == '"' || c == '\\')
+    {
+        return name;
+    }
+    let mut quoted = String::from("\"");
+    for b in name.bytes() {
+        match b {
+            b'"' | b'\\' => {
+                quoted.push('\\');
+                quoted.push(char::from(b));
+            }
+            0x20..=0x7e => quoted.push(char::from(b)),
+            _ => quoted.push_str(&format!("\\{b:03o}")),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// The section of one file in `patch.diff`: git's headers for what happened to the file, then the
+/// hunks of `raw_diff` (`git diff <blob> <blob>`, whose own headers name blobs, not the path).
+fn patch_section(
+    path: &str,
+    before: Option<&PatchSide>,
+    after: Option<&PatchSide>,
+    raw_diff: &str,
+) -> String {
+    let (a, b) = (patch_name("a/", path), patch_name("b/", path));
+    let from = if before.is_some() { &a } else { "/dev/null" };
+    let to = if after.is_some() { &b } else { "/dev/null" };
+    let mut meta = String::new();
+    match (before, after) {
+        (None, None) => return String::new(),
+        (None, Some(new)) => meta.push_str(&format!("new file mode {}\n", new.mode)),
+        (Some(old), None) => meta.push_str(&format!("deleted file mode {}\n", old.mode)),
+        (Some(old), Some(new)) if old.mode != new.mode => {
+            meta.push_str(&format!("old mode {}\nnew mode {}\n", old.mode, new.mode));
+        }
+        _ => {}
+    }
+    let mut body = String::new();
+    let mut in_body = false;
+    for line in raw_diff.lines() {
+        if !in_body && line.starts_with("Binary files ") {
+            body.push_str(&format!("Binary files {from} and {to} differ\n"));
+            break;
+        }
+        if !in_body && line.starts_with("@@ ") {
+            in_body = true;
+            body.push_str(&format!("--- {from}\n+++ {to}\n"));
+        }
+        if in_body {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if meta.is_empty() && body.is_empty() {
+        return format!(
+            "# {}: changed only in what git does not record (other permission bits, or bytes it normalizes)\n",
+            patch_name("", path)
+        );
+    }
+    format!("diff --git {a} {b}\n{meta}{body}")
 }
 
 /// Changed path list, git hashes, and raw byte+mode fingerprints returned by [`compute_isolated_changed`].
@@ -4690,6 +4665,23 @@ fn validate_journal_against_plan(
         ));
     }
     for (je, pe) in j.entries.iter().zip(p.entries.iter()) {
+        // (`F25-18`) the state after the apply, in the one or two forms this journal state can have:
+        // never a value the coordinator's plan does not have
+        let cleared = je.post_live_hash.is_empty() && je.post_live_fp.is_empty();
+        let of_the_plan =
+            je.post_live_hash == pe.post_live_hash && je.post_live_fp == pe.post_live_fp;
+        let post_ok = match j.state.as_str() {
+            "applying" | "rolled_back" => cleared,
+            "applied" => of_the_plan && !cleared,
+            // (cleared also when the plan has it: the revert began before `applied` was published)
+            _ => of_the_plan || cleared,
+        };
+        if !post_ok {
+            return Err(format!(
+                "apply journal entry `{}` has a state after the apply that the coordinator transaction plan does not have",
+                je.path
+            ));
+        }
         if je.path != pe.path
             || je.kind != pe.kind
             || je.pre_live_hash != pe.pre_live_hash
@@ -4711,11 +4703,7 @@ fn validate_journal_against_plan(
     Ok(())
 }
 
-fn reconcile_stale_journal_tmp(
-    rec_root: &Root,
-    plan: Option<&TrustedTxPlan>,
-    journal: &ApplyJournal,
-) -> Result<(), String> {
+fn reconcile_stale_journal_tmp(rec_root: &Root, plan: &TrustedTxPlan) -> Result<(), String> {
     let bkp_dir = match contain::open_child(rec_root.dir(), OsStr::new(BACKUP_DIR_NAME), false) {
         Ok(d) => d,
         Err(contain::Step::Missing) => return Ok(()),
@@ -4725,9 +4713,9 @@ fn reconcile_stale_journal_tmp(
             ))
         }
     };
-    let tmp_suffix = tx_tmp_suffix_for_plan(plan, &journal.generation);
-    let vdel_suffix = tx_vdel_suffix_for_plan(plan, &journal.generation);
-    let vdel2_suffix = tx_vdel2_suffix_for_plan(plan, &journal.generation);
+    let tmp_suffix = tx_tmp_suffix_for_plan(Some(plan), &plan.generation);
+    let vdel_suffix = tx_vdel_suffix_for_plan(Some(plan), &plan.generation);
+    let vdel2_suffix = tx_vdel2_suffix_for_plan(Some(plan), &plan.generation);
     let tmp_name = format!("{JOURNAL_FILE_NAME}{tmp_suffix}");
     let tmp_vdel_name = format!("{tmp_name}{vdel_suffix}");
     let tmp_vdel2_name = format!("{tmp_name}{vdel2_suffix}");
@@ -4761,7 +4749,7 @@ fn reconcile_stale_journal_tmp(
         }
         let (bytes, mode, fid) = contain::open_read_and_id_in(&bkp_dir, cos)
             .map_err(|e| format!("cannot verify {label} `{candidate_name}` ({e})"))?;
-        if !is_valid_or_prefix_journal_for_plan(plan, Some(journal), &bytes) {
+        if !is_valid_or_prefix_journal_for_plan(plan, &bytes) {
             return Err(format!(
                 "refusing to remove unauthenticated {label} `.apply-backup/{candidate_name}`; preserving competing bytes"
             ));
@@ -4785,19 +4773,31 @@ fn reconcile_stale_journal_tmp(
     Ok(())
 }
 
-fn write_journal_under_root(
-    rec_root: &Root,
-    plan: Option<&TrustedTxPlan>,
-    journal: &ApplyJournal,
-) -> Result<(), String> {
-    reconcile_stale_journal_tmp(rec_root, plan, journal)?;
+/// Publish the journal of the transaction's present phase ([`journal_for_phase`]), built from the
+/// coordinator's plan alone.
+fn write_journal_under_root(rec_root: &Root, plan: &TrustedTxPlan) -> Result<(), String> {
+    let journal = journal_for_phase(plan).ok_or_else(|| {
+        format!(
+            "internal error: no apply journal is published in transaction phase '{}'",
+            plan.phase
+        )
+    })?;
+    reconcile_stale_journal_tmp(rec_root, plan)?;
     let rel = format!("{BACKUP_DIR_NAME}/{JOURNAL_FILE_NAME}");
     let tmp = format!(
         "{JOURNAL_FILE_NAME}{}",
-        tx_tmp_suffix_for_plan(plan, &journal.generation)
+        tx_tmp_suffix_for_plan(Some(plan), &plan.generation)
     );
-    let json = serde_json::to_vec_pretty(journal).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec_pretty(&journal).map_err(|e| e.to_string())?;
     publish_under_root_with_tmp(rec_root, &rel, &tmp, &json, None)
+}
+
+/// The plan as the ledger has it after the transition to `phase`.
+fn plan_in_phase(plan: &TrustedTxPlan, phase: &str) -> TrustedTxPlan {
+    TrustedTxPlan {
+        phase: phase.to_string(),
+        ..plan.clone()
+    }
 }
 
 fn check_no_symlink_along(root: &Path, rel: &str) -> Result<(), String> {
@@ -4986,6 +4986,9 @@ pub fn apply_run(
     verify_rec_matches_trusted(&rec, &trusted, expected_task, expected_run_id, "--apply")?;
 
     ensure_no_conflicting_live_runs_for_mutation(
+        repo_root,
+        collab_root,
+        expected_task,
         &work_root_handle,
         expected_run_id,
         &trusted.verified_files,
@@ -5163,13 +5166,16 @@ pub fn apply_run(
                 arena.apply_state = "applied".to_string();
             }
             write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
-            if !trusted.worktree_path.is_empty() {
+            let worktree = if trusted.worktree_path.is_empty() {
+                Ok(())
+            } else {
                 safely_cleanup_verified_worktree(
                     repo_root,
                     &trusted,
                     Path::new(&trusted.worktree_path),
-                )?;
-            }
+                )
+            };
+            finish_applied_run(repo_root, collab_root, &trusted, worktree)?;
             return Ok(rec);
         }
         return Err(format!(
@@ -5341,15 +5347,6 @@ pub fn apply_run(
     // then write & verify backups -> `"prepared"` -> journal (`"applying"`) -> `"applying"`.
     ensure_clean_backup_storage_for_apply(&rec_root)?;
 
-    let mut journal = ApplyJournal {
-        version: JOURNAL_VERSION,
-        task: expected_task.to_string(),
-        run_id: expected_run_id.to_string(),
-        generation: trusted.generation.clone(),
-        state: "applying".to_string(),
-        base_head: trusted.base_head.clone(),
-        entries: Vec::with_capacity(ops.len()),
-    };
     let mut plan_entries: Vec<TrustedTxEntry> = Vec::with_capacity(ops.len());
     for (idx, op) in ops.iter().enumerate() {
         let (backup_rel, backup_sha256) = if let Some(bytes) = &op.live_bytes {
@@ -5361,21 +5358,6 @@ pub fn apply_run(
             (None, String::new())
         };
         plan_entries.push(TrustedTxEntry {
-            path: op.rel.clone(),
-            kind: op.kind.clone(),
-            pre_live_hash: op.pre_live_hash.clone(),
-            pre_live_fp: op.pre_live_fp.clone(),
-            intended_post_hash: op.intended_post_hash.clone(),
-            intended_post_fp: op.intended_post_fp.clone(),
-            post_live_hash: String::new(),
-            post_live_fp: String::new(),
-            backup_rel: backup_rel.clone(),
-            backup_sha256: backup_sha256.clone(),
-            pre_mode: op.pre_mode,
-            post_mode: op.post_mode,
-            delete_stage_name: op.delete_stage_name.clone(),
-        });
-        journal.entries.push(ApplyEntry {
             path: op.rel.clone(),
             kind: op.kind.clone(),
             pre_live_hash: op.pre_live_hash.clone(),
@@ -5459,7 +5441,7 @@ pub fn apply_run(
             e,
         ));
     }
-    if let Err(e) = write_journal_under_root(&rec_root, Some(&tx_plan), &journal) {
+    if let Err(e) = write_journal_under_root(&rec_root, &tx_plan) {
         return Err(cleanup_unstarted_backup_and_plan(
             repo_root,
             collab_root,
@@ -5604,8 +5586,7 @@ pub fn apply_run(
                     None,
                 )
                 .map_err(|pe| format!("--apply failed on `{}` ({err}) and could not persist rolled_back ledger phase ({pe}); run --revert --id {} to recover", op.rel, rec.id))?;
-                journal.state = "rolled_back".to_string();
-                write_journal_under_root(&rec_root, Some(&tx_plan), &journal).map_err(|je| {
+                write_journal_under_root(&rec_root, &plan_in_phase(&tx_plan, "rolled_back")).map_err(|je| {
                     format!("--apply failed on `{}` ({err}) and could not persist rolled_back journal ({je}); run --revert --id {} to recover", op.rel, rec.id)
                 })?;
                 return Err(format!(
@@ -5638,15 +5619,12 @@ pub fn apply_run(
                 op.rel, op.intended_post_fp, post_fp, rec.id
             ));
         }
-        journal.entries[idx].post_live_hash = post_h.clone();
-        journal.entries[idx].post_live_fp = post_fp.clone();
         plan_entries[idx].post_live_hash = post_h;
         plan_entries[idx].post_live_fp = post_fp;
     }
 
     let applied_at = super::iso_now();
-    let ledger_entries: Vec<(String, String, String)> = journal
-        .entries
+    let ledger_entries: Vec<(String, String, String)> = plan_entries
         .iter()
         .map(|e| {
             (
@@ -5668,8 +5646,12 @@ pub fn apply_run(
         &plan_entries,
     )?;
 
-    journal.state = "applied".to_string();
-    write_journal_under_root(&rec_root, Some(&tx_plan), &journal)?;
+    let applied_plan = TrustedTxPlan {
+        phase: "applied".to_string(),
+        entries: plan_entries,
+        ..tx_plan
+    };
+    write_journal_under_root(&rec_root, &applied_plan)?;
 
     rec.apply_state = "applied".to_string();
     rec.applied_at = applied_at;
@@ -5678,8 +5660,41 @@ pub fn apply_run(
     }
     write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
 
-    safely_cleanup_verified_worktree_root(repo_root, wt_root)?;
+    finish_applied_run(
+        repo_root,
+        collab_root,
+        &trusted,
+        safely_cleanup_verified_worktree_root(repo_root, wt_root),
+    )?;
     Ok(rec)
+}
+
+/// The run is applied (ledger, journal and `run.json` say so) and no later turn needs its storage:
+/// retire the private runtime directories too (`F25-14`). An error says that the apply itself
+/// stands and how the rest is done again.
+fn finish_applied_run(
+    repo_root: &Path,
+    collab_root: &Path,
+    trusted: &TrustedRunRecord,
+    worktree: Result<(), String>,
+) -> Result<(), String> {
+    let (task, run_id) = (&trusted.task, &trusted.run_id);
+    let runtime =
+        retire_trusted_run_runtime(repo_root, collab_root, task, run_id, &trusted.generation)
+            .map_err(|e| {
+                format!("{e}; `c3 work --task {task} --id {run_id} --reconcile` tries it again")
+            });
+    let left: Vec<String> = [worktree.err(), runtime.err()]
+        .into_iter()
+        .flatten()
+        .collect();
+    if left.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "work run {run_id} IS applied, but its storage could not be removed: {}",
+        left.join("; ")
+    ))
 }
 
 /// Verify coordinator transaction plan + backups + fingerprints first, persist durable `"reverting"`,
@@ -5738,7 +5753,7 @@ pub fn revert_run(
         return Ok(rec);
     }
 
-    let mut journal = journal_opt.ok_or_else(|| {
+    let journal = journal_opt.ok_or_else(|| {
         format!(
             "cannot find apply journal under {}",
             rec_root.path().display()
@@ -5777,8 +5792,7 @@ pub fn revert_run(
                 ));
             }
         }
-        journal.state = "rolled_back".to_string();
-        write_journal_under_root(&rec_root, Some(auth_plan), &journal)?;
+        write_journal_under_root(&rec_root, auth_plan)?;
         return Ok(rec);
     }
 
@@ -5819,8 +5833,7 @@ pub fn revert_run(
             Some("reverted"),
         )?;
         if journal.state != "reverted" {
-            journal.state = "reverted".to_string();
-            write_journal_under_root(&rec_root, Some(auth_plan), &journal)?;
+            write_journal_under_root(&rec_root, auth_plan)?;
         }
         if rec.apply_state != "reverted" {
             rec.apply_state = "reverted".to_string();
@@ -5839,7 +5852,6 @@ pub fn revert_run(
                 Path::new(&trusted.worktree_path),
             )?;
         }
-        let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
         if !trusted.cleanup_complete {
             mark_trusted_run_cleanup_complete(
                 repo_root,
@@ -5866,6 +5878,9 @@ pub fn revert_run(
 
     let changed: Vec<String> = auth_plan.entries.iter().map(|e| e.path.clone()).collect();
     ensure_no_conflicting_live_runs_for_mutation(
+        repo_root,
+        collab_root,
+        expected_task,
         &work_root_handle,
         expected_run_id,
         &changed,
@@ -6032,8 +6047,7 @@ pub fn revert_run(
         None,
     )?;
     if journal.state != "reverting" {
-        journal.state = "reverting".to_string();
-        write_journal_under_root(&rec_root, Some(auth_plan), &journal)?;
+        write_journal_under_root(&rec_root, &plan_in_phase(auth_plan, "reverting"))?;
     }
 
     let rev_owner = (expected_task, expected_run_id, trusted.generation.as_str());
@@ -6184,8 +6198,7 @@ pub fn revert_run(
         "reverted",
         Some("reverted"),
     )?;
-    journal.state = "reverted".to_string();
-    write_journal_under_root(&rec_root, Some(auth_plan), &journal)?;
+    write_journal_under_root(&rec_root, &plan_in_phase(auth_plan, "reverted"))?;
 
     rec.apply_state = "reverted".to_string();
     if let Some(arena) = rec.arena.as_mut() {
@@ -6199,7 +6212,6 @@ pub fn revert_run(
     if !trusted.worktree_path.is_empty() {
         safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
     }
-    let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
     mark_trusted_run_cleanup_complete(
         repo_root,
         collab_root,
@@ -6208,6 +6220,78 @@ pub fn revert_run(
         &trusted.generation,
     )?;
     Ok(rec)
+}
+
+/// Discard a run only the trusted ledger knows (`F25-12`): remove its verified worktree, and leave a
+/// complete terminal `run.json` in place of the missing or unfinished one. The ledger's
+/// `cleanup_complete` comes last, so an interruption anywhere is finished by the same command.
+fn discard_trusted_only(
+    repo_root: &Path,
+    collab_root: &Path,
+    rec_root: &Root,
+    trusted: &TrustedRunRecord,
+    rec_opt: Option<RunRecord>,
+    reason: &str,
+) -> Result<RunRecord, String> {
+    if !trusted.worktree_path.is_empty() {
+        safely_cleanup_verified_worktree(repo_root, trusted, Path::new(&trusted.worktree_path))?;
+    }
+    if trusted.lifecycle != "discarded" {
+        update_trusted_tx_phase_and_lifecycle(
+            repo_root,
+            collab_root,
+            &trusted.task,
+            &trusted.run_id,
+            &trusted.generation,
+            "none",
+            Some("discarded"),
+        )?;
+    }
+    let mut synth = rec_opt.unwrap_or_default();
+    if synth.status.is_empty() || matches!(synth.status.as_str(), "running" | "starting") {
+        synth.status = "refused".to_string();
+    }
+    if synth.error.is_empty() {
+        synth.error = "discarded from the coordinator's trusted ledger entry: its run.json was missing or unfinished".to_string();
+    }
+    synth.id = trusted.run_id.clone();
+    synth.task = trusted.task.clone();
+    if synth.seq == 0 {
+        let digits = trusted.run_id.split('-').next().unwrap_or_default();
+        synth.seq = digits.parse().unwrap_or(0);
+    }
+    if synth.engine.is_empty() {
+        synth.engine = trusted.engine.clone();
+        synth.provider = trusted.provider.clone();
+        synth.model = trusted.model.clone();
+    }
+    synth.ended.get_or_insert_with(super::iso_now);
+    synth.pid = None;
+    synth.isolated = true;
+    synth.generation = trusted.generation.clone();
+    synth.worktree_path = trusted.worktree_path.clone();
+    synth.base_head = trusted.base_head.clone();
+    synth.scope = trusted.scope.clone();
+    synth.check_cmd = trusted.check_cmd.clone();
+    synth.baseline_red = trusted.baseline_red;
+    if !trusted.started.is_empty() {
+        synth.started = trusted.started.clone();
+    }
+    synth.apply_state = "discarded".to_string();
+    if let Some(arena) = synth.arena.as_mut() {
+        arena.apply_state = "discarded".to_string();
+        arena.discard_reason = reason.to_string();
+    }
+    write_record_in(rec_root.dir(), rec_root.path(), &synth)?;
+    contain::race_point("work-discard-before-cleanup-complete");
+    mark_trusted_run_cleanup_complete(
+        repo_root,
+        collab_root,
+        &trusted.task,
+        &trusted.run_id,
+        &trusted.generation,
+    )?;
+    Ok(synth)
 }
 
 /// Discard an unapplied isolated work run, remove its verified retained worktree, and record reason.
@@ -6226,21 +6310,23 @@ pub fn discard_run(
     }
     let _repo_lock = repo_mutation_lock(repo_root)?;
     let work_root_handle = open_contained_work_root(repo_root, collab_root, expected_task)?;
-    let rec_root = work_root_handle
-        .open_child_root(Path::new(expected_run_id), false)
-        .map_err(|e| format!("refusing unsafe work record `{expected_run_id}`: {}", e.why))?;
     let _lock = admission_lock_in(&work_root_handle)?;
     let mut trusted = load_trusted_run(repo_root, collab_root, expected_task, expected_run_id)?;
-    if let Some(cpid) = trusted.active_child_pid {
-        if is_owner_alive(cpid, &trusted.active_child_start) {
-            return Err(format!(
-                "work run {expected_run_id} still has a live trusted worker child (pid {cpid}); wait or terminate it before --discard"
-            ));
-        }
-    }
-    if trusted.outcome == "launching" {
+    // (`F25-12`) The ledger knows the run, so its record directory is C3's to make again when it is
+    // gone: the terminal record is written into it.
+    let rec_root = work_root_handle
+        .open_child_root(Path::new(expected_run_id), true)
+        .map_err(|e| format!("refusing unsafe work record `{expected_run_id}`: {}", e.why))?;
+    if let Some(cpid) = live_child(&trusted) {
         return Err(format!(
-            "work run {expected_run_id} is in uncertain 'launching' state (child liveness unverified); wait or reconcile before --discard"
+            "work run {expected_run_id} still has a live trusted worker child (pid {cpid}); wait or terminate it before --discard"
+        ));
+    }
+    if launch_is_uncertain(&trusted) {
+        return Err(format!(
+            "work run {expected_run_id} is in uncertain '{}' state (child liveness unverified); not discarded: {}",
+            trusted.outcome,
+            uncertain_launch_advice(expected_task, expected_run_id)
         ));
     }
     if !trusted.isolated {
@@ -6248,45 +6334,24 @@ pub fn discard_run(
             "work run {expected_run_id} was not started with --isolate"
         ));
     }
-    // Trusted-only reconciliation when a prelaunch failure retired the trusted row before initial
-    // `run.json` publication established generation/isolated metadata (`F23-13`).
+    // Trusted-only reconciliation: the launch failed (or its coordinator died) before the public
+    // `run.json` had the run's generation and isolation, or `run.json` is gone (`F23-13`, `F25-12`).
+    // The coordinator's row alone says what there is to remove.
     let rec_opt = read_record_for_root(&rec_root, expected_task, expected_run_id)?;
-    let trusted_only_reconcile = trusted.lifecycle == "discarded"
-        && !trusted.cleanup_complete
-        && rec_opt
-            .as_ref()
-            .is_none_or(|r| r.generation.is_empty() || !r.isolated);
-    if trusted_only_reconcile {
-        if !trusted.worktree_path.is_empty() {
-            safely_cleanup_verified_worktree(
-                repo_root,
-                &trusted,
-                Path::new(&trusted.worktree_path),
-            )?;
+    let never_published = rec_opt
+        .as_ref()
+        .is_none_or(|r| r.generation.is_empty() || !r.isolated);
+    let retired_unfinished = trusted.lifecycle == "discarded" && !trusted.cleanup_complete;
+    let active_unpublished = trusted.lifecycle == "active"
+        && trusted.tx_plan.is_none()
+        && read_journal_under_root(&rec_root)?.is_none();
+    if never_published && (retired_unfinished || active_unpublished) {
+        if let Some(pid) = live_owner(&trusted) {
+            return Err(format!(
+                "work run {expected_run_id} is still being started by pid {pid}; wait for it first"
+            ));
         }
-        let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
-        mark_trusted_run_cleanup_complete(
-            repo_root,
-            collab_root,
-            expected_task,
-            expected_run_id,
-            &trusted.generation,
-        )?;
-        let mut synth = rec_opt.unwrap_or_else(|| RunRecord {
-            id: expected_run_id.to_string(),
-            task: expected_task.to_string(),
-            engine: trusted.engine.clone(),
-            provider: trusted.provider.clone(),
-            model: trusted.model.clone(),
-            status: "refused".to_string(),
-            worktree_path: trusted.worktree_path.clone(),
-            base_head: trusted.base_head.clone(),
-            ..RunRecord::default()
-        });
-        synth.isolated = true;
-        synth.generation = trusted.generation.clone();
-        synth.apply_state = "discarded".to_string();
-        return Ok(synth);
+        return discard_trusted_only(repo_root, collab_root, &rec_root, &trusted, rec_opt, reason);
     }
     let mut rec =
         rec_opt.ok_or_else(|| format!("no work record in {}", rec_root.path().display()))?;
@@ -6324,7 +6389,6 @@ pub fn discard_run(
                 Path::new(&trusted.worktree_path),
             )?;
         }
-        let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
         if trusted.lifecycle != "discarded" {
             update_trusted_tx_phase_and_lifecycle(
                 repo_root,
@@ -6422,7 +6486,6 @@ pub fn discard_run(
     if !trusted.worktree_path.is_empty() {
         safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
     }
-    let _ = cleanup_private_run_runtime_roots(repo_root, &trusted.generation);
     update_trusted_tx_phase_and_lifecycle(
         repo_root,
         collab_root,
@@ -6452,6 +6515,9 @@ pub fn discard_run(
     )?;
     Ok(rec)
 }
+
+#[cfg(test)]
+mod tests_r10;
 
 #[cfg(test)]
 mod tests {
@@ -6550,6 +6616,15 @@ mod tests {
         );
 
         legacy.version = JOURNAL_VERSION;
+        // (`F25-18`) `applying` is published before anything is applied: a state after the apply in
+        // it was not written by C3, even when it is the one the plan has
+        assert!(
+            validate_journal_against_plan(&legacy, Some(&plan), "t", "01-r", "g1", "abc")
+                .unwrap_err()
+                .contains("state after the apply")
+        );
+        legacy.entries[0].post_live_hash.clear();
+        legacy.entries[0].post_live_fp.clear();
         assert!(
             validate_journal_against_plan(&legacy, Some(&plan), "t", "01-r", "g1", "abc").is_ok()
         );
@@ -7164,11 +7239,12 @@ mod tests {
         // 3. Initial prepared journal temp (`F19-1`) + `write_journal_under_root` transition retry (`F19-1`):
         let j_prefix = serde_json::to_vec_pretty(&full_j).unwrap();
         std::fs::write(&top_jtmp, &j_prefix[..24]).unwrap();
-        let mut transition_j = full_j.clone();
-        transition_j.state = "reverting".into();
         // `write_journal_under_root` reconciles stale valid prefix and succeeds cleanly:
-        write_journal_under_root(&rec_root, Some(&plan), &transition_j).unwrap();
-        assert!(j_path.exists());
+        write_journal_under_root(&rec_root, &plan).unwrap();
+        assert_eq!(
+            read_journal_under_root(&rec_root).unwrap().as_ref(),
+            Some(&full_j)
+        );
         assert!(!top_jtmp.exists());
 
         // Restore `prepared` with ONLY stale `journal.json.c3tmp-*` (before final rename) -> `cancel_unstarted_tx` succeeds (`F19-1`):
@@ -7421,8 +7497,7 @@ mod tests {
         // F21-4: Truncated applied-journal prefix ending inside populated post_live_hash beside
         // prior `applying` journal must be accepted by `is_valid_or_prefix_journal_for_plan`:
         assert!(is_valid_or_prefix_journal_for_plan(
-            Some(&applied_plan),
-            Some(&applying_j),
+            &applied_plan,
             &applied_bytes[..post_pos + 20]
         ));
 
@@ -7434,8 +7509,7 @@ mod tests {
         bogus_j.entries[0].post_live_hash = "EVIL_HASH".into();
         let bogus_bytes = serde_json::to_vec_pretty(&bogus_j).unwrap();
         assert!(!is_valid_or_prefix_journal_for_plan(
-            Some(&prepared_plan),
-            None,
+            &prepared_plan,
             &bogus_bytes
         ));
 
@@ -7445,15 +7519,13 @@ mod tests {
         applied_empty_post.state = "applied".into();
         let applied_empty_bytes = serde_json::to_vec_pretty(&applied_empty_post).unwrap();
         assert!(!is_valid_or_prefix_journal_for_plan(
-            Some(&applied_plan),
-            None,
+            &applied_plan,
             &applied_empty_bytes
         ));
         let mut preparing_plan = applied_plan.clone();
         preparing_plan.phase = "preparing".into();
         assert!(!is_valid_or_prefix_journal_for_plan(
-            Some(&preparing_plan),
-            None,
+            &preparing_plan,
             &applied_bytes
         ));
         let mut div_sample = applied_j.clone();
@@ -7461,8 +7533,7 @@ mod tests {
         div_sample.entries[0].post_live_hash = "DIVERGENT_SAMPLE_HASH".into();
         let div_sample_bytes = serde_json::to_vec_pretty(&div_sample).unwrap();
         assert!(!is_valid_or_prefix_journal_for_plan(
-            Some(&applied_plan),
-            Some(&div_sample),
+            &applied_plan,
             &div_sample_bytes
         ));
 

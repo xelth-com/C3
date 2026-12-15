@@ -149,6 +149,16 @@ fn write_codex_script(dir: &Path, name: &str, body: &str) -> PathBuf {
     p
 }
 
+/// Turn a finished journal into the one C3 writes in `state` while nothing is confirmed as applied
+/// (`applying`, `rolled_back`): the hashes of the state after the apply are empty then.
+fn journal_before_the_apply(journal: &mut Value, state: &str) {
+    journal["state"] = Value::String(state.into());
+    for entry in journal["entries"].as_array_mut().unwrap() {
+        entry["post_live_hash"] = Value::String(String::new());
+        entry["post_live_fp"] = Value::String(String::new());
+    }
+}
+
 #[cfg(windows)]
 fn launcher_dirty_to_clean_and_env(dir: &Path) -> PathBuf {
     write_codex_script(
@@ -1984,7 +1994,19 @@ fn transaction_guards_drift_scope_applying_recovery_and_corrupt_backup() {
     )
     .unwrap();
     let mut jj: Value = serde_json::from_str(&j_orig).unwrap();
+    // (`F25-18`) with the hashes of the finished apply it is no journal C3 writes: refused untouched
     jj["state"] = Value::String("applying".into());
+    std::fs::write(&j_path, serde_json::to_string_pretty(&jj).unwrap()).unwrap();
+    let live_before = std::fs::read(e.repo.join("app.txt")).unwrap();
+    let forged = e.run_c3(&["work", "--task", "trecov", "--revert"], &[]);
+    assert!(!forged.status.success());
+    assert!(
+        String::from_utf8_lossy(&forged.stderr).contains("state after the apply"),
+        "{}",
+        String::from_utf8_lossy(&forged.stderr)
+    );
+    assert_eq!(std::fs::read(e.repo.join("app.txt")).unwrap(), live_before);
+    journal_before_the_apply(&mut jj, "applying");
     std::fs::write(&j_path, serde_json::to_string_pretty(&jj).unwrap()).unwrap();
     assert!(!e
         .run_c3(&["work", "--task", "trecov", "--apply"], &[])
@@ -4431,7 +4453,7 @@ fn r5_rc2_tx_crash_matrix_and_reconciliation() {
     let jp_rev = rec_rev.join(".apply-backup").join("journal.json");
     let mut jv_rev: Value =
         serde_json::from_str(&std::fs::read_to_string(&jp_rev).unwrap()).unwrap();
-    jv_rev["state"] = Value::String("applying".into());
+    journal_before_the_apply(&mut jv_rev, "applying");
     std::fs::write(&jp_rev, serde_json::to_string_pretty(&jv_rev).unwrap()).unwrap();
     for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
         let lp = ent.path();
@@ -4630,7 +4652,7 @@ fn r5_rc2_tx_crash_matrix_and_reconciliation() {
     // Already rolled_back plan + journal -> --revert refuses clearly pointing to --discard (F15-7):
     let jp_p2 = rec_p2.join(".apply-backup").join("journal.json");
     let mut jv_p2: Value = serde_json::from_str(&std::fs::read_to_string(&jp_p2).unwrap()).unwrap();
-    jv_p2["state"] = Value::String("rolled_back".into());
+    journal_before_the_apply(&mut jv_p2, "rolled_back");
     std::fs::write(&jp_p2, serde_json::to_string_pretty(&jv_p2).unwrap()).unwrap();
     for ent in std::fs::read_dir(&ledger_dir).unwrap().flatten() {
         let lp = ent.path();
@@ -6870,4 +6892,857 @@ fn r9_rc_patch_baselines_tampered_resume_baseline_uncertain_discard_and_mimo_pla
         !m_t2.exists(),
         "mimo launcher must never execute when mimo-home has a planted config layer"
     );
+}
+
+// ---------------------------------------------------------------- Round 10 (`F25-5` .. `F25-19`)
+
+const R10_DEAD_PID: i64 = 99_999_999;
+const R10_DEAD_START: &str = "2020-01-01T00:00:00Z";
+const R10_RUN: &str = "01-openai-gpt-6.1-sol";
+
+fn read_json(p: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap()
+}
+
+fn write_json(p: &Path, v: &Value) {
+    std::fs::write(p, serde_json::to_vec_pretty(v).unwrap()).unwrap();
+}
+
+fn stderr_of(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+fn r10_rec_dir(e: &IsoEnv, task: &str) -> PathBuf {
+    first_run_dir(&e.repo.join(".collab").join(task).join("work"))
+}
+
+/// Change the trusted ledger rows of `task`.
+fn edit_rows(e: &IsoEnv, task: &str, f: impl Fn(&mut Value)) {
+    let p = find_ledger_json(&e.work);
+    let mut v = read_json(&p);
+    for r in v["runs"].as_array_mut().unwrap() {
+        if r["task"] == task {
+            f(r);
+        }
+    }
+    write_json(&p, &v);
+}
+
+fn row_of(e: &IsoEnv, task: &str) -> Value {
+    read_json(&find_ledger_json(&e.work))["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["task"] == task)
+        .cloned()
+        .unwrap()
+}
+
+/// A worker that meets its usage limit the first time (no `TEST_R10_S1` flag file yet) and then
+/// writes `second.txt` and is done.
+fn r10_quota_then_done(e: &IsoEnv) -> String {
+    write_codex_script(
+        &e.work,
+        "codex-r10",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R10_S1%\" (\r\n  echo 1>\"%TEST_R10_S1%\"\r\n  @echo {\"type\":\"thread.started\",\"thread_id\":\"aaaaaa10-1111-4111-8111-111111111111\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho second>second.txt\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R10_S1\" ]; then\n  touch \"$TEST_R10_S1\"\n  echo '{\"type\":\"thread.started\",\"thread_id\":\"aaaaaa10-1111-4111-8111-111111111111\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho second >second.txt\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    )
+    .to_string_lossy()
+    .into_owned()
+}
+
+/// The environment of one task's worker.
+fn r10_env<'a>(exe: &'a str, flag: &'a str) -> Vec<(&'a str, &'a str)> {
+    vec![
+        ("CODEX_CONSULT_EXE", exe),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R10_"),
+        ("TEST_R10_S1", flag),
+    ]
+}
+
+fn r10_start(e: &IsoEnv, task: &str, more: &[&str], env: &[(&str, &str)]) -> Output {
+    let bs = e.brief.to_string_lossy().to_string();
+    let mut args = vec![
+        "work",
+        "--task",
+        task,
+        "--brief",
+        &bs,
+        "--provider",
+        "openai",
+        "--isolate",
+    ];
+    args.extend(more);
+    e.run_c3(&args, env)
+}
+
+/// (`F25-6`, `F25-9`, `F25-12`) A run of an earlier version that stopped as `running` may have a
+/// worker: neither `--discard` nor `--resume` guesses. `--reconcile` closes it after looking for
+/// one, and then `--discard --id` removes it, although nothing of its public record is left.
+#[test]
+fn r10_an_interrupted_launch_is_reconciled_and_discarded_without_its_record() {
+    let e = IsoEnv::new("r10-rec");
+    let exe = r10_quota_then_done(&e);
+    let flag = e.work.join("s1.flag").to_string_lossy().to_string();
+    let env = r10_env(&exe, &flag);
+    let t = "tr10_rec";
+    assert_eq!(r10_start(&e, t, &[], &env).status.code(), Some(3));
+    let rec_dir = r10_rec_dir(&e, t);
+    let wt = PathBuf::from(row_of(&e, t)["worktree_path"].as_str().unwrap());
+    assert!(wt.is_dir());
+    edit_rows(&e, t, |r| {
+        r["outcome"] = "running".into();
+        let o = r.as_object_mut().unwrap();
+        for k in [
+            "initial_launch_v2",
+            "owner_pid",
+            "owner_start",
+            "active_child_pid",
+        ] {
+            o.remove(k);
+        }
+    });
+    let mut rj = read_json(&rec_dir.join("run.json"));
+    rj["status"] = "running".into();
+    rj["pid"] = R10_DEAD_PID.into();
+    rj["pid_start"] = R10_DEAD_START.into();
+    write_json(&rec_dir.join("run.json"), &rj);
+
+    let discard = |more: &[&str]| {
+        let mut args = vec![
+            "work",
+            "--task",
+            t,
+            "--discard",
+            "--discard-reason",
+            "operator",
+        ];
+        args.extend(more);
+        e.run_c3(&args, &[])
+    };
+    let advice = format!("--id {R10_RUN} --reconcile");
+    for out in [
+        discard(&[]),
+        discard(&["--id", "01"]),
+        e.run_c3(&["work", "--task", t, "--resume", "--id", "01"], &env),
+    ] {
+        assert!(!out.status.success());
+        assert!(stderr_of(&out).contains(&advice), "{}", stderr_of(&out));
+    }
+    assert!(wt.is_dir(), "an uncertain run keeps its worktree");
+
+    // Its public record disappears altogether; the ledger still knows it, and still does not guess.
+    std::fs::remove_dir_all(&rec_dir).unwrap();
+    let out = discard(&["--id", "01"]);
+    assert!(stderr_of(&out).contains(&advice), "{}", stderr_of(&out));
+    assert!(wt.is_dir());
+
+    let no_id = e.run_c3(&["work", "--task", t, "--reconcile"], &[]);
+    assert!(stderr_of(&no_id).contains("requires --id"));
+    let two = e.run_c3(
+        &["work", "--task", t, "--reconcile", "--resume", "--id", "01"],
+        &[],
+    );
+    assert!(stderr_of(&two).contains("cannot be combined"));
+    let rc = e.run_c3(&["work", "--task", t, "--reconcile", "--id", "01"], &[]);
+    assert!(rc.status.success(), "{}", stderr_of(&rc));
+    assert!(String::from_utf8_lossy(&rc.stdout).contains("recorded as died"));
+    assert_eq!(row_of(&e, t)["outcome"], "died");
+    assert!(wt.is_dir(), "the worktree stays for a look");
+
+    let out = discard(&["--id", "01"]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert!(!wt.exists());
+    let row = row_of(&e, t);
+    assert_eq!(row["lifecycle"], "discarded");
+    assert_eq!(row["cleanup_complete"], true);
+    let end = read_json(&rec_dir.join("run.json"));
+    assert_eq!(end["id"], R10_RUN);
+    assert_eq!(end["apply_state"], "discarded");
+    let st = e.run_c3(&["work", "--task", t, "--status", "--json"], &[]);
+    let j: Value = serde_json::from_slice(&st.stdout).unwrap();
+    assert_eq!(j["runs"][0]["apply_state"], "discarded");
+    let again = discard(&["--id", "01"]);
+    assert!(!again.status.success(), "there is nothing left to discard");
+}
+
+/// (`F25-10`) A worker outlives its coordinator: the public record is finished, the ledger names the
+/// live child. No second run beside it, and no change of the live checkout under it.
+#[test]
+fn r10_a_live_trusted_worker_refuses_new_runs_and_mutations() {
+    let e = IsoEnv::new("r10-busy");
+    let exe = r10_quota_then_done(&e);
+    let flag = e.work.join("s1.flag").to_string_lossy().to_string();
+    std::fs::write(&flag, "1").unwrap(); // the worker is done in its first turn
+    let env = r10_env(&exe, &flag);
+    let t = "tr10_busy";
+    assert!(r10_start(&e, t, &[], &env).status.success());
+    let me = std::process::id();
+    edit_rows(&e, t, |r| {
+        r["active_child_pid"] = me.into();
+        r["active_child_start"] = "".into();
+    });
+    let pid = format!("pid {me}");
+    for out in [
+        r10_start(&e, t, &[], &env),
+        e.run_c3(&["work", "--task", t, "--apply"], &[]),
+    ] {
+        assert!(!out.status.success());
+        assert!(stderr_of(&out).contains(&pid), "{}", stderr_of(&out));
+    }
+    assert!(!e.repo.join("second.txt").exists());
+    let work_dir = e.repo.join(".collab").join(t).join("work");
+    assert!(!work_dir.join("02-openai-gpt-6.1-sol").exists());
+
+    // a launch nobody can account for refuses as well, and says the way out
+    edit_rows(&e, t, |r| {
+        r["active_child_pid"] = Value::Null;
+        r["outcome"] = "launching".into();
+        r["owner_pid"] = R10_DEAD_PID.into();
+        r["owner_start"] = R10_DEAD_START.into();
+    });
+    let out = r10_start(&e, t, &[], &env);
+    assert!(!out.status.success());
+    assert!(
+        stderr_of(&out).contains("--reconcile"),
+        "{}",
+        stderr_of(&out)
+    );
+
+    edit_rows(&e, t, |r| r["outcome"] = "done".into());
+    let ok = e.run_c3(&["work", "--task", t, "--apply"], &[]);
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert!(e.repo.join("second.txt").exists());
+}
+
+/// (`F25-11`) The process that waited for a usage limit died: the run lost its sleeper, not its
+/// turn. `--resume` and `--kick` continue it, also after a `--status` wrote `died` into the record.
+#[test]
+fn r10_a_run_whose_alarm_died_is_continued() {
+    let e = IsoEnv::new("r10-dead");
+    let exe = r10_quota_then_done(&e);
+    for (t, how, status_first) in [
+        ("tr10_da", "--resume", false),
+        ("tr10_db", "--kick", true),
+        ("tr10_dc", "--resume", true),
+    ] {
+        let flag = e
+            .work
+            .join(format!("{t}.flag"))
+            .to_string_lossy()
+            .to_string();
+        let env = r10_env(&exe, &flag);
+        assert_eq!(r10_start(&e, t, &[], &env).status.code(), Some(3), "{t}");
+        let rp = r10_rec_dir(&e, t).join("run.json");
+        let mut rj = read_json(&rp);
+        rj["status"] = "waiting_quota".into();
+        rj["pid"] = R10_DEAD_PID.into();
+        rj["pid_start"] = R10_DEAD_START.into();
+        write_json(&rp, &rj);
+        if status_first {
+            let _ = e.run_c3(&["work", "--task", t, "--status"], &[]);
+            assert_eq!(read_json(&rp)["status"], "died", "{t}");
+        }
+        let out = e.run_c3(&["work", "--task", t, how], &env);
+        assert!(out.status.success(), "{t}: {}", stderr_of(&out));
+        assert_eq!(read_json(&rp)["status"], "done", "{t}");
+        assert_eq!(row_of(&e, t)["resumes"], 1, "{t}");
+    }
+}
+
+/// Wait until the task's first run has the status `want`.
+fn r10_wait_for(e: &IsoEnv, task: &str, want: &str) {
+    let t0 = std::time::Instant::now();
+    loop {
+        let st = e.run_c3(&["work", "--task", task, "--status", "--json"], &[]);
+        let now = serde_json::from_slice::<Value>(&st.stdout)
+            .map(|v| v["runs"][0]["status"].clone())
+            .unwrap_or_default();
+        if now == want {
+            return;
+        }
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(60),
+            "still {now}, expected {want}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+/// (`F25-11`) A live alarm whose turn is refused before it is claimed (here: another worker of the
+/// task) gives the run back as `quota` instead of leaving it `waiting_quota` without a sleeper.
+#[test]
+fn r10_an_alarm_refused_before_its_claim_hands_the_run_back() {
+    let e = IsoEnv::new("r10-alarm");
+    let exe = r10_quota_then_done(&e);
+    let flag = e.work.join("s1.flag").to_string_lossy().to_string();
+    let env = r10_env(&exe, &flag);
+    let t = "tr10_alarm";
+    let out = r10_start(
+        &e,
+        t,
+        &[
+            "--quota-window-sec",
+            "600",
+            "--max-resumes",
+            "2",
+            "--detach",
+        ],
+        &env,
+    );
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let wait_for = |want: &str| r10_wait_for(&e, t, want);
+    wait_for("waiting_quota");
+    // another run of the task, known to the ledger only, has a live worker
+    let p = find_ledger_json(&e.work);
+    let mut v = read_json(&p);
+    let mut other = row_of(&e, t);
+    other["run_id"] = "02-other".into();
+    other["generation"] = "r10othergeneration".into();
+    other["worktree_path"] = "".into();
+    other["worktree_git_admin"] = "".into();
+    other["outcome"] = "running".into();
+    other["active_child_pid"] = std::process::id().into();
+    other["active_child_start"] = "".into();
+    v["runs"].as_array_mut().unwrap().push(other);
+    write_json(&p, &v);
+
+    let kick = e.run_c3(&["work", "--task", t, "--kick", "--id", "01"], &env);
+    assert!(kick.status.success(), "{}", stderr_of(&kick));
+    wait_for("quota");
+    let rp = r10_rec_dir(&e, t).join("run.json");
+    assert_eq!(read_json(&rp)["pid"], Value::Null);
+    let first = read_json(&p)["runs"][0].clone();
+    assert_eq!(first["outcome"], "quota");
+    assert_eq!(first["resumes"], 0, "no turn was charged");
+
+    // with the other worker gone the run continues
+    let mut v = read_json(&p);
+    v["runs"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|r| r["run_id"] != "02-other");
+    write_json(&p, &v);
+    let ok = e.run_c3(&["work", "--task", t, "--resume", "--id", "01"], &env);
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert_eq!(read_json(&rp)["status"], "done");
+}
+
+/// (`F25-11`) The repository lock stays busy for longer than the alarm waits for it: no turn is
+/// claimed, the alarm ends, and the run is resumable by its id as soon as the lock is free.
+#[test]
+fn r10_an_alarm_that_cannot_lock_the_ledger_hands_the_run_back() {
+    let e = IsoEnv::new("r10-lock");
+    let exe = r10_quota_then_done(&e);
+    let flag = e.work.join("s1.flag").to_string_lossy().to_string();
+    let env = r10_env(&exe, &flag);
+    let t = "tr10_lock";
+    let out = r10_start(&e, t, &["--quota-window-sec", "600", "--detach"], &env);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    r10_wait_for(&e, t, "waiting_quota");
+
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(find_ledger_json(&e.work).with_extension("lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let t0 = std::time::Instant::now();
+    let kick = e.run_c3(&["work", "--task", t, "--kick", "--id", "01"], &env);
+    assert!(kick.status.success(), "{}", stderr_of(&kick));
+    r10_wait_for(&e, t, "quota");
+    assert!(
+        t0.elapsed() >= std::time::Duration::from_secs(10),
+        "the alarm waited for the lock first"
+    );
+    drop(lock);
+    let rp = r10_rec_dir(&e, t).join("run.json");
+    assert_eq!(read_json(&rp)["pid"], Value::Null);
+    assert_eq!(row_of(&e, t)["resumes"], 0, "no turn was charged");
+
+    let ok = e.run_c3(&["work", "--task", t, "--resume", "--id", "01"], &env);
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert_eq!(read_json(&rp)["status"], "done");
+    assert_eq!(row_of(&e, t)["resumes"], 1);
+}
+
+const R10_FORGED: &str =
+    r#"{"type":"turn.completed","usage":{"input_tokens":900,"output_tokens":900}}"#;
+
+/// The race hook that renames another file over the attempt output `name` before C3 reads it.
+fn r10_forge(rec: &Path, name: &str) -> String {
+    format!(
+        "work-attempt-before-read|replace:{}|{R10_FORGED}",
+        rec.join(name).display()
+    )
+}
+
+fn r10_run_dir(e: &IsoEnv, task: &str) -> PathBuf {
+    e.repo.join(".collab").join(task).join("work").join(R10_RUN)
+}
+
+/// (`F25-15`) What somebody else left under the names of the next attempt's output is kept.
+#[test]
+fn r10_an_attempt_keeps_the_unknown_files_under_its_names() {
+    let e = IsoEnv::new("r10-seed");
+    let exe = r10_quota_then_done(&e);
+    let t = "tr10_seed";
+    let flag = e.work.join("seed.flag").to_string_lossy().to_string();
+    let env = r10_env(&exe, &flag);
+    assert_eq!(r10_start(&e, t, &[], &env).status.code(), Some(3));
+    let rec = r10_rec_dir(&e, t);
+    let seeds = [".events-resume-1.jsonl", ".stderr-resume-1"];
+    for n in seeds {
+        std::fs::write(rec.join(n), format!("sentinel of {n}")).unwrap();
+    }
+    let out = e.run_c3(&["work", "--task", t, "--resume"], &env);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let names: Vec<String> = std::fs::read_dir(&rec)
+        .unwrap()
+        .map(|x| x.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    for n in seeds {
+        let kept = names
+            .iter()
+            .find(|x| x.starts_with(&format!("{n}.unknown-")))
+            .unwrap_or_else(|| panic!("{n} was not kept: {names:?}"));
+        assert_eq!(
+            std::fs::read_to_string(rec.join(kept)).unwrap(),
+            format!("sentinel of {n}")
+        );
+        assert!(!rec.join(n).exists(), "the attempt's own file is removed");
+        assert!(stderr_of(&out).contains(kept.as_str()));
+    }
+    let events = std::fs::read_to_string(rec.join("events.jsonl")).unwrap();
+    assert!(!events.contains("sentinel"), "{events}");
+}
+
+/// (`F25-16`) A file that takes the name of an attempt's output is never read as its result: in the
+/// first turn, in a resumed one and in a self-fix.
+#[test]
+fn r10_an_attempt_is_judged_by_its_own_output_files_only() {
+    let e = IsoEnv::new("r10-forge");
+    let exe = r10_quota_then_done(&e);
+    let judged = |t: &str, name: &str, out: &Output| {
+        assert!(!out.status.success(), "{t}");
+        let rec = r10_run_dir(&e, t);
+        let rj = read_json(&rec.join("run.json"));
+        assert_eq!(rj["status"], "artifact_error", "{t}: {rj}");
+        assert!(
+            rj["error"]
+                .as_str()
+                .unwrap()
+                .contains("is not the file this attempt wrote"),
+            "{t}: {rj}"
+        );
+        assert_eq!(std::fs::read_to_string(rec.join(name)).unwrap(), R10_FORGED);
+        assert_ne!(row_of(&e, t)["apply_eligible"], true, "{t}");
+        let ap = e.run_c3(&["work", "--task", t, "--apply"], &[]);
+        assert!(!ap.status.success(), "{t}: such a run cannot be applied");
+    };
+    for (t, name, resumed) in [
+        ("tr10_fa", "events.jsonl", false),
+        ("tr10_fb", ".events-resume-1.jsonl", true),
+        ("tr10_fc", ".stderr-resume-1", true),
+    ] {
+        let flag = e
+            .work
+            .join(format!("{t}.flag"))
+            .to_string_lossy()
+            .to_string();
+        let spec = r10_forge(&r10_run_dir(&e, t), name);
+        let env = r10_env(&exe, &flag);
+        let mut hooked = env.clone();
+        hooked.push(("CODEX_CONSULT_TEST_CONTAIN_RACE", spec.as_str()));
+        let out = if resumed {
+            assert_eq!(r10_start(&e, t, &[], &env).status.code(), Some(3));
+            e.run_c3(&["work", "--task", t, "--resume"], &hooked)
+        } else {
+            std::fs::write(&flag, "1").unwrap();
+            r10_start(&e, t, &[], &hooked)
+        };
+        judged(t, name, &out);
+    }
+
+    let t = "tr10_fs";
+    let name = ".events-resume-sf-1.jsonl";
+    let sf = launcher_selffix(&e.work).to_string_lossy().to_string();
+    let spec = r10_forge(&r10_run_dir(&e, t), name);
+    let check_cmd = if cfg!(windows) {
+        "if exist fixed.txt (exit /b 0) else if exist buggy.txt (exit /b 1) else (exit /b 0)"
+    } else {
+        "if [ -f fixed.txt ]; then exit 0; elif [ -f buggy.txt ]; then exit 1; else exit 0; fi"
+    };
+    let out = r10_start(
+        &e,
+        t,
+        &["--check", check_cmd, "--max-self-fix", "2"],
+        &[
+            ("CODEX_CONSULT_EXE", &sf),
+            ("CODEX_CONSULT_TEST_MODE", "1"),
+            ("CODEX_CONSULT_TEST_CONTAIN_RACE", &spec),
+        ],
+    );
+    judged(t, name, &out);
+}
+
+/// (`F25-7`, `F25-14`) The private home of an engine: another directory in its place is neither used
+/// nor emptied, the removal stays owed, and is done once the recorded directory is back.
+#[test]
+fn r10_a_replaced_private_home_is_preserved_and_its_cleanup_stays_owed() {
+    let e = IsoEnv::new("r10-home");
+    let ran = e.work.join("second-turn.ran");
+    let script = write_codex_script(
+        &e.work,
+        "mimo-r10",
+        if cfg!(windows) {
+            "@echo off\r\nif not exist \"%TEST_R10_S1%\" (\r\n  echo 1>\"%TEST_R10_S1%\"\r\n  @echo {\"type\":\"text\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"text\":\"quota\"}}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho 1>\"%TEST_R10_RAN%\"\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -f \"$TEST_R10_S1\" ]; then\n  touch \"$TEST_R10_S1\"\n  echo '{\"type\":\"text\",\"sessionID\":\"ses_ffe5daa82d862ffeBSdHMey04f\",\"part\":{\"text\":\"quota\"}}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\ntouch \"$TEST_R10_RAN\"\nexit 0\n"
+        },
+    )
+    .to_string_lossy()
+    .into_owned();
+    let flag = e.work.join("s1.flag").to_string_lossy().to_string();
+    let ran_s = ran.to_string_lossy().to_string();
+    let env = [
+        ("CODEX_CONSULT_MIMO_EXE", script.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R10_"),
+        ("TEST_R10_S1", flag.as_str()),
+        ("TEST_R10_RAN", ran_s.as_str()),
+    ];
+    let t = "tr10_home";
+    let bs = e.brief.to_string_lossy().to_string();
+    let q = e.run_c3(
+        &[
+            "work",
+            "--task",
+            t,
+            "--brief",
+            &bs,
+            "--provider",
+            "xiaomi",
+            "--isolate",
+        ],
+        &env,
+    );
+    assert_eq!(q.status.code(), Some(3), "{}", stderr_of(&q));
+    let gen = std::fs::read_dir(
+        e.work
+            .join("codexhome")
+            .join("c3")
+            .join("work-ledger")
+            .join("run-rt"),
+    )
+    .unwrap()
+    .map(|x| x.unwrap().path())
+    .find(|p| p.join("mimo-home").is_dir())
+    .unwrap();
+    assert_eq!(row_of(&e, t)["runtime_cleanup_pending"], true);
+
+    let aside = e.work.join("gen-aside");
+    std::fs::rename(&gen, &aside).unwrap();
+    std::fs::create_dir_all(gen.join("mimo-home")).unwrap();
+    let sentinel = gen.join("mimo-home").join("sentinel.txt");
+    std::fs::write(&sentinel, "not C3's").unwrap();
+    let re = e.run_c3(&["work", "--task", t, "--resume"], &env);
+    assert!(!re.status.success());
+    assert!(
+        stderr_of(&re).contains("not the private runtime directory made for this run"),
+        "{}",
+        stderr_of(&re)
+    );
+    assert!(!ran.exists(), "no worker is started on a foreign home");
+    let discard = || {
+        e.run_c3(
+            &[
+                "work",
+                "--task",
+                t,
+                "--id",
+                "01",
+                "--discard",
+                "--discard-reason",
+                "operator",
+            ],
+            &[],
+        )
+    };
+    let d = discard();
+    assert!(!d.status.success());
+    assert!(
+        stderr_of(&d).contains("could not be removed"),
+        "{}",
+        stderr_of(&d)
+    );
+    assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "not C3's");
+    let row = row_of(&e, t);
+    assert_eq!(row["runtime_cleanup_pending"], true);
+    assert_ne!(row["cleanup_complete"], true);
+
+    std::fs::remove_dir_all(&gen).unwrap();
+    std::fs::rename(&aside, &gen).unwrap();
+    let d = discard();
+    assert!(d.status.success(), "{}", stderr_of(&d));
+    assert!(!gen.exists());
+    let row = row_of(&e, t);
+    assert_ne!(row["runtime_cleanup_pending"], true);
+    assert_eq!(row["cleanup_complete"], true);
+}
+
+/// (`F25-14`) A run in the live checkout is finished for good when its turn is done: each engine that
+/// keeps private storage had it during the turn, and none is left afterwards.
+#[test]
+fn r10_a_finished_live_run_keeps_no_private_storage() {
+    let e = IsoEnv::new("r10-live");
+    let bs = e.brief.to_string_lossy().to_string();
+    let rt = e
+        .work
+        .join("codexhome")
+        .join("c3")
+        .join("work-ledger")
+        .join("run-rt");
+    let rt_s = rt.to_string_lossy().to_string();
+    let cases: [(&str, &str, &str, &str); 3] = [
+        (
+            "mistral",
+            "CODEX_CONSULT_VIBE_EXE",
+            "vibe-out",
+            r#"{"sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","role":"assistant","content":"ok","outcome":"committed","generationStatus":"completed"}"#,
+        ),
+        (
+            "minimax",
+            "CODEX_CONSULT_MCODE_EXE",
+            "mcode-cfg",
+            r#"{"type":"exec.completed","result":{"sessionId":"mvs_1","status":"succeeded","output":"ok"}}"#,
+        ),
+        (
+            "xiaomi",
+            "CODEX_CONSULT_MIMO_EXE",
+            "mimo-home",
+            r#"{"type":"step_finish","sessionID":"ses_ffe5daa82d862ffeBSdHMey04f","part":{"reason":"stop","tokens":{"input":5,"output":2}}}"#,
+        ),
+    ];
+    for (provider, exe_env, sub, end) in cases {
+        let t = format!("tr10_live_{provider}");
+        let seen = e.work.join(format!("{provider}.seen"));
+        let script = write_codex_script(
+            &e.work,
+            &format!("live-{provider}"),
+            &if cfg!(windows) {
+                format!("@echo off\r\ndir /b /s \"%TEST_R10_RT%\">\"%TEST_R10_SEEN%\"\r\n@echo {end}\r\n@exit /b 0\r\n")
+            } else {
+                format!("#!/bin/sh\ncat >/dev/null\nfind \"$TEST_R10_RT\" >\"$TEST_R10_SEEN\"\nprintf '%s\\n' '{end}'\nexit 0\n")
+            },
+        )
+        .to_string_lossy()
+        .into_owned();
+        let seen_s = seen.to_string_lossy().to_string();
+        let out = e.run_c3(
+            &[
+                "work",
+                "--task",
+                &t,
+                "--brief",
+                &bs,
+                "--provider",
+                provider,
+                "--unrestricted",
+            ],
+            &[
+                (exe_env, script.as_str()),
+                ("CODEX_CONSULT_TEST_MODE", "1"),
+                ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R10_"),
+                ("TEST_R10_RT", rt_s.as_str()),
+                ("TEST_R10_SEEN", seen_s.as_str()),
+            ],
+        );
+        assert!(out.status.success(), "{provider}: {}", stderr_of(&out));
+        let during = std::fs::read_to_string(&seen).unwrap();
+        assert!(during.contains(sub), "{provider}: {during}");
+        let left: Vec<_> = std::fs::read_dir(&rt)
+            .map(|d| d.map(|x| x.unwrap().path()).collect())
+            .unwrap_or_default();
+        assert!(left.is_empty(), "{provider}: {left:?}");
+        let row = row_of(&e, &t);
+        assert_eq!(row["lifecycle"], "live_terminal", "{provider}");
+        assert_ne!(row["runtime_cleanup_pending"], true, "{provider}");
+        assert_eq!(row["cleanup_complete"], true, "{provider}");
+    }
+}
+
+/// (`F25-13`, `F25-14`) An engine that reads its prompt from a file gets one in the run's private
+/// storage, a new one per turn; the storage is gone when the run is applied.
+#[test]
+fn r10_prompt_files_lie_outside_the_worktree_and_the_public_record() {
+    let e = IsoEnv::new("r10-prompt");
+    let seen = e.work.join("seen.txt");
+    let script = write_codex_script(
+        &e.work,
+        "grok-r10",
+        if cfg!(windows) {
+            "@echo off\r\n:next\r\nif \"%~1\"==\"\" goto run\r\nif \"%~1\"==\"--prompt-file\" (\r\n  echo %~2>>\"%TEST_R10_SEEN%\"\r\n  type \"%~2\">>\"%TEST_R10_SEEN%.txt\"\r\n)\r\nshift\r\ngoto next\r\n:run\r\nif not exist \"%TEST_R10_S1%\" (\r\n  echo 1>\"%TEST_R10_S1%\"\r\n  @echo {\"type\":\"error\",\"message\":\"usage limit reached\"}\r\n  @echo {\"type\":\"end\",\"sessionId\":\"grok-r10\",\"stopReason\":\"error\"}\r\n  >&2 echo You've hit your usage limit. Resets Jan 1.\r\n  @exit /b 1\r\n)\r\necho ok>grok.txt\r\n@echo {\"type\":\"text\",\"content\":\"done\"}\r\n@echo {\"type\":\"end\",\"sessionId\":\"grok-r10\",\"stopReason\":\"end_turn\"}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --prompt-file ]; then\n    echo \"$2\" >>\"$TEST_R10_SEEN\"\n    cat \"$2\" >>\"$TEST_R10_SEEN.txt\"\n  fi\n  shift\ndone\nif [ ! -f \"$TEST_R10_S1\" ]; then\n  touch \"$TEST_R10_S1\"\n  echo '{\"type\":\"error\",\"message\":\"usage limit reached\"}'\n  echo '{\"type\":\"end\",\"sessionId\":\"grok-r10\",\"stopReason\":\"error\"}'\n  echo \"You've hit your usage limit. Resets Jan 1.\" >&2\n  exit 1\nfi\necho ok >grok.txt\necho '{\"type\":\"text\",\"content\":\"done\"}'\necho '{\"type\":\"end\",\"sessionId\":\"grok-r10\",\"stopReason\":\"end_turn\"}'\nexit 0\n"
+        },
+    )
+    .to_string_lossy()
+    .into_owned();
+    let flag = e.work.join("s1.flag").to_string_lossy().to_string();
+    let seen_s = seen.to_string_lossy().to_string();
+    let env = [
+        ("CODEX_CONSULT_GROK_EXE", script.as_str()),
+        ("CODEX_CONSULT_TEST_MODE", "1"),
+        ("CODEX_CONSULT_TEST_CHILD_ENV_PASS", "TEST_R10_"),
+        ("TEST_R10_S1", flag.as_str()),
+        ("TEST_R10_SEEN", seen_s.as_str()),
+    ];
+    let t = "tr10_prompt";
+    let bs = e.brief.to_string_lossy().to_string();
+    let q = e.run_c3(
+        &[
+            "work",
+            "--task",
+            t,
+            "--brief",
+            &bs,
+            "--provider",
+            "xai",
+            "--isolate",
+        ],
+        &env,
+    );
+    assert_eq!(q.status.code(), Some(3), "{}", stderr_of(&q));
+    let r = e.run_c3(&["work", "--task", t, "--resume"], &env);
+    assert!(r.status.success(), "{}", stderr_of(&r));
+
+    let text = std::fs::read_to_string(&seen).unwrap();
+    let paths: Vec<PathBuf> = text.lines().map(|l| PathBuf::from(l.trim())).collect();
+    assert_eq!(paths.len(), 2, "{text}");
+    assert_ne!(paths[0], paths[1]);
+    let wt = PathBuf::from(row_of(&e, t)["worktree_path"].as_str().unwrap());
+    for p in &paths {
+        assert!(p.is_absolute());
+        let s = p.to_string_lossy().replace('\\', "/");
+        assert!(s.contains("/work-ledger/run-rt/"), "{s}");
+        assert!(!s.contains("/.collab/"), "{s}");
+        assert!(!s.contains(wt.file_name().unwrap().to_str().unwrap()));
+    }
+    let read = std::fs::read_to_string(format!("{seen_s}.txt")).unwrap();
+    assert!(read.contains("Implement requested edit carefully."));
+    assert!(!wt.join(".c3-work-prompt").exists());
+    assert!(!r10_rec_dir(&e, t).join(".resume-prompt.md").exists());
+
+    let gen = paths[0].parent().unwrap().parent().unwrap().to_path_buf();
+    assert!(gen.is_dir());
+    let ap = e.run_c3(&["work", "--task", t, "--apply"], &[]);
+    assert!(ap.status.success(), "{}", stderr_of(&ap));
+    assert!(!gen.exists(), "an applied run keeps no private storage");
+    assert_ne!(row_of(&e, t)["runtime_cleanup_pending"], true);
+}
+
+/// (`F25-18`) A published `reverting` journal whose state after the apply is not the plan's is
+/// refused before the live checkout or the journal is touched.
+#[test]
+fn r10_a_divergent_published_journal_stops_the_revert_untouched() {
+    let e = IsoEnv::new("r10-journal");
+    let two = launcher_two_files(&e.work).to_string_lossy().to_string();
+    let t = "tr10_journal";
+    let started = r10_start(&e, t, &[], &[("CODEX_CONSULT_EXE", &two)]);
+    assert!(started.status.success(), "{}", stderr_of(&started));
+    let ap = e.run_c3(&["work", "--task", t, "--apply"], &[]);
+    assert!(ap.status.success(), "{}", stderr_of(&ap));
+    let jp = r10_rec_dir(&e, t)
+        .join(".apply-backup")
+        .join("journal.json");
+    let mut good = read_json(&jp);
+    good["state"] = "reverting".into();
+    edit_rows(&e, t, |r| r["tx_plan"]["phase"] = "reverting".into());
+    let live = || {
+        (
+            std::fs::read(e.repo.join("app.txt")).unwrap(),
+            std::fs::read(e.repo.join("other.txt")).unwrap(),
+        )
+    };
+    let applied = live();
+    for field in ["post_live_hash", "post_live_fp"] {
+        let mut bad = good.clone();
+        bad["entries"][0][field] = "sha256:0000:mode:0644".into();
+        write_json(&jp, &bad);
+        let before = std::fs::read(&jp).unwrap();
+        let out = e.run_c3(&["work", "--task", t, "--revert"], &[]);
+        assert!(!out.status.success(), "{field}");
+        assert!(
+            stderr_of(&out).contains("state after the apply"),
+            "{field}: {}",
+            stderr_of(&out)
+        );
+        assert_eq!(live(), applied, "{field}");
+        assert_eq!(std::fs::read(&jp).unwrap(), before, "{field}");
+    }
+    write_json(&jp, &good);
+    let out = e.run_c3(&["work", "--task", t, "--revert"], &[]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    assert_eq!(live().0, b"one\n");
+}
+
+/// (`F25-19`) `patch.diff` names every file of `files_changed`, also the ones without a hunk, and git
+/// accepts it.
+#[test]
+fn r10_the_patch_names_every_changed_file() {
+    let e = IsoEnv::new("r10-patch");
+    std::fs::write(e.repo.join("gone.txt"), "").unwrap();
+    std::fs::write(e.repo.join("tool.sh"), "#!/bin/sh\n").unwrap();
+    git(&e.repo, &["config", "core.autocrlf", "false"]);
+    git(&e.repo, &["add", "gone.txt", "tool.sh"]);
+    git(&e.repo, &["commit", "-q", "-m", "empty file and a script"]);
+    let script = write_codex_script(
+        &e.work,
+        "codex-r10-patch",
+        if cfg!(windows) {
+            "@echo off\r\ntype nul>born.txt\r\ndel /q gone.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"aaaaaa10-2222-4222-8222-222222222222\"}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\n: >born.txt\nrm gone.txt\nchmod 755 tool.sh\necho '{\"type\":\"thread.started\",\"thread_id\":\"aaaaaa10-2222-4222-8222-222222222222\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    )
+    .to_string_lossy()
+    .into_owned();
+    let t = "tr10_patch";
+    let out = r10_start(&e, t, &[], &[("CODEX_CONSULT_EXE", &script)]);
+    assert!(out.status.success(), "{}", stderr_of(&out));
+    let rec = r10_rec_dir(&e, t);
+    let rj = read_json(&rec.join("run.json"));
+    let changed: Vec<&str> = rj["files_changed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let mut expected = vec!["born.txt", "gone.txt"];
+    if cfg!(unix) {
+        expected.push("tool.sh");
+    }
+    assert_eq!(changed, expected);
+    let patch = std::fs::read_to_string(rec.join("patch.diff")).unwrap();
+    for f in &changed {
+        assert!(
+            patch.contains(&format!("diff --git a/{f} b/{f}\n")),
+            "{f}: {patch}"
+        );
+    }
+    assert!(patch.contains("new file mode 100644\n"), "{patch}");
+    assert!(patch.contains("deleted file mode 100644\n"), "{patch}");
+    if cfg!(unix) {
+        assert!(
+            patch.contains("old mode 100644\nnew mode 100755\n"),
+            "{patch}"
+        );
+    }
+    let file = rec.join("patch.diff").to_string_lossy().to_string();
+    git(&e.repo, &["apply", "--check", &file]);
 }

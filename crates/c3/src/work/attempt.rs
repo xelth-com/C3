@@ -1,0 +1,293 @@
+//! The output files of one worker attempt: its event stream and its stderr.
+//!
+//! What a run is reported as (`done`, `quota`, its session, its report) is read from these two files,
+//! and they lie in the public run directory, where anything may rename a file over them. So C3 makes
+//! each of them exclusively, keeps a handle of the very file it made, and reads THAT file when the
+//! worker has ended - after checking that the name still leads to it (`F25-16`). A name that leads
+//! elsewhere is an error, never an input. What was already there under the name is not C3's: it is
+//! moved aside, never deleted (`F25-15`).
+
+use std::ffi::{OsStr, OsString};
+use std::io::Read;
+
+use crate::contain::{self, FileId, Kind, Root};
+
+/// An attempt file that is kept until the run's result is durable, and how it is recognized then.
+pub(super) struct DeferredTemp {
+    name: OsString,
+    id: FileId,
+    bytes: Vec<u8>,
+    mode: Option<u32>,
+}
+
+/// One output file of an attempt, made by this process.
+pub(super) struct AttemptFile {
+    name: OsString,
+    id: FileId,
+    /// The file itself, whatever its name leads to later. Held open, it also keeps its identity from
+    /// being given to another file.
+    file: cap_std::fs::File,
+}
+
+impl AttemptFile {
+    /// Make `name` in `rec_root` new. Returns it and the handle the worker writes to.
+    pub(super) fn create(
+        rec_root: &Root,
+        name: &str,
+    ) -> Result<(AttemptFile, std::fs::File), String> {
+        let name = OsString::from(name);
+        let shown = name.to_string_lossy().to_string();
+        let out = contain::create_new_file_nofollow_in(rec_root.dir(), &name)
+            .map_err(|e| format!("could not create `{shown}` ({e})"))?;
+        let id = out
+            .metadata()
+            .map(|m| contain::identity(&m))
+            .map_err(|e| format!("could not inspect `{shown}` ({e})"))?;
+        // A second open file, not a duplicate of the first: the worker's write position is its own.
+        let file = contain::open_file_in(rec_root.dir(), &name)
+            .map_err(|e| format!("could not open `{shown}` for reading ({e})"))?;
+        let opened = file
+            .metadata()
+            .map(|m| contain::identity(&m))
+            .map_err(|e| format!("could not inspect `{shown}` ({e})"))?;
+        if opened != id {
+            return Err(format!("`{shown}` was exchanged while C3 made it"));
+        }
+        Ok((AttemptFile { name, id, file }, out.into_std()))
+    }
+
+    /// Like [`Self::create`], for a name an earlier attempt or anybody else may have left a file
+    /// under: that file is moved to `<name>.unknown-<random>` first. A link, a directory or a
+    /// hard-linked file refuses the attempt.
+    pub(super) fn create_fresh(
+        rec_root: &Root,
+        name: &str,
+    ) -> Result<(AttemptFile, std::fs::File), String> {
+        set_unknown_aside(rec_root, name)?;
+        AttemptFile::create(rec_root, name)
+    }
+
+    /// The attempt has ended: the content of the file C3 made, and what its later removal needs.
+    /// `Err`: the name does not lead to that file any more; what is there is left as it is.
+    pub(super) fn finish(mut self, rec_root: &Root) -> Result<(String, DeferredTemp), String> {
+        contain::race_point("work-attempt-before-read");
+        let shown = self.name.to_string_lossy().to_string();
+        let refused = |why: String| {
+            format!("attempt output `{shown}` is not the file this attempt wrote ({why}); refusing to take a result from it")
+        };
+        let named = contain::open_file_in(rec_root.dir(), &self.name)
+            .map_err(|e| refused(format!("it {e}")))?;
+        let meta = named
+            .metadata()
+            .map_err(|e| refused(format!("it cannot be inspected: {e}")))?;
+        if contain::identity(&meta) != self.id {
+            return Err(refused("another file has its name".into()));
+        }
+        let mut bytes = Vec::new();
+        self.file
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("could not read attempt output `{shown}` ({e})"))?;
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        Ok((
+            text,
+            DeferredTemp {
+                name: self.name,
+                id: self.id,
+                bytes,
+                mode: file_mode(&meta),
+            },
+        ))
+    }
+}
+
+#[cfg(unix)]
+fn file_mode(meta: &cap_std::fs::Metadata) -> Option<u32> {
+    use cap_std::fs::PermissionsExt;
+    Some(meta.permissions().mode() & 0o7777)
+}
+
+#[cfg(not(unix))]
+fn file_mode(_meta: &cap_std::fs::Metadata) -> Option<u32> {
+    None
+}
+
+fn set_unknown_aside(rec_root: &Root, name: &str) -> Result<(), String> {
+    let (dir, leaf) = (rec_root.dir(), OsStr::new(name));
+    match contain::entry(dir, leaf) {
+        Ok(None) => return Ok(()),
+        Ok(Some(Kind::File)) => {}
+        Ok(Some(_)) => return Err(format!("refusing unsafe non-file `{name}`")),
+        Err(e) => return Err(format!("cannot inspect `{name}` ({e})")),
+    }
+    let links = contain::open_file_in(dir, leaf)
+        .map_err(|e| format!("could not inspect existing `{name}` ({e})"))
+        .and_then(|f| {
+            contain::file_nlink(&f)
+                .map_err(|e| format!("could not inspect existing `{name}` ({e})"))
+        })?;
+    if links != 1 {
+        return Err(format!(
+            "refusing existing `{name}` (link count {links} != 1)"
+        ));
+    }
+    let aside = format!("{name}.unknown-{}", uuid::Uuid::new_v4().simple());
+    contain::rename_noreplace_in(dir, leaf, dir, OsStr::new(&aside)).map_err(|e| {
+        format!("`{name}` exists, was not made by this attempt and could not be moved aside ({e}); look at it and move it away")
+    })?;
+    eprintln!(
+        "{}: `{name}` was there before this attempt; it is kept as `{aside}` in {}",
+        super::TOOL,
+        rec_root.path().display()
+    );
+    Ok(())
+}
+
+/// Remove attempt files whose content is safely in the run's record. One that is not the file of the
+/// attempt any more stays.
+pub(super) fn cleanup(rec_root: &Root, temps: &[DeferredTemp]) {
+    for t in temps {
+        contain::race_point("work-before-attempt-temp-cleanup");
+        let _ = contain::remove_file_if_verified_with_slot_in(
+            rec_root.dir(),
+            &t.name,
+            t.id,
+            &t.bytes,
+            t.mode,
+            None,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::path::PathBuf;
+
+    const NAME: &str = ".events-resume-1.jsonl";
+
+    fn scratch(tag: &str) -> (PathBuf, Root) {
+        let tmp = std::env::temp_dir().join(format!(
+            "c3-attempt-{tag}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let root = Root::open(&tmp).unwrap();
+        (tmp, root)
+    }
+
+    fn names(dir: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn an_attempt_is_read_from_the_file_it_made_and_that_file_is_removed() {
+        let (tmp, root) = scratch("ok");
+        let (f, mut out) = AttemptFile::create_fresh(&root, NAME).unwrap();
+        out.write_all(b"{\"a\":1}\n").unwrap();
+        drop(out);
+        let (text, temp) = f.finish(&root).unwrap();
+        assert_eq!(text, "{\"a\":1}\n");
+        assert!(tmp.join(NAME).exists(), "kept until the result is durable");
+        cleanup(&root, &[temp]);
+        assert!(names(&tmp).is_empty());
+        drop(root);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// (`F25-15`) What already has the name is not C3's, whatever it contains: it is kept.
+    #[test]
+    fn an_unknown_file_under_an_attempt_name_is_kept() {
+        let (tmp, root) = scratch("unknown");
+        std::fs::write(tmp.join(NAME), "somebody's notes").unwrap();
+        // the first launch makes its files in a new directory: there nothing is moved
+        assert!(AttemptFile::create(&root, NAME).is_err());
+        assert_eq!(names(&tmp), [NAME]);
+
+        let (f, out) = AttemptFile::create_fresh(&root, NAME).unwrap();
+        drop(out);
+        let aside: Vec<String> = names(&tmp).into_iter().filter(|n| n != NAME).collect();
+        assert_eq!(aside.len(), 1, "{aside:?}");
+        assert!(
+            aside[0].starts_with(&format!("{NAME}.unknown-")),
+            "{aside:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(tmp.join(&aside[0])).unwrap(),
+            "somebody's notes"
+        );
+        let (text, temp) = f.finish(&root).unwrap();
+        assert_eq!(text, "");
+        cleanup(&root, &[temp]);
+        assert_eq!(names(&tmp), aside, "only the attempt's own file is removed");
+
+        // a second link of some other file, and a directory: the attempt is refused
+        let other = tmp.join("other.txt");
+        std::fs::write(&other, "other").unwrap();
+        std::fs::hard_link(&other, tmp.join(NAME)).unwrap();
+        assert!(AttemptFile::create_fresh(&root, NAME)
+            .err()
+            .unwrap()
+            .contains("link count"));
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "other");
+        std::fs::remove_file(tmp.join(NAME)).unwrap();
+        std::fs::create_dir(tmp.join(NAME)).unwrap();
+        assert!(AttemptFile::create_fresh(&root, NAME)
+            .err()
+            .unwrap()
+            .contains("non-file"));
+        drop(root);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// (`F25-16`) Another file renamed over the attempt's output is an error, not a result.
+    #[test]
+    fn a_file_that_took_the_name_of_an_attempt_output_is_never_read() {
+        let (tmp, root) = scratch("taken");
+        let (f, mut out) = AttemptFile::create_fresh(&root, NAME).unwrap();
+        out.write_all(b"the worker's own").unwrap();
+        drop(out);
+        let hook = format!(
+            "work-attempt-before-read|replace:{}|FORGED",
+            tmp.join(NAME).display()
+        );
+        let err = {
+            let _g = c3_core::test_hooks::set_thread_hook(contain::RACE_HOOK, &hook);
+            f.finish(&root).err().unwrap()
+        };
+        assert!(err.contains("is not the file this attempt wrote"), "{err}");
+        assert_eq!(std::fs::read_to_string(tmp.join(NAME)).unwrap(), "FORGED");
+
+        // and one that is gone
+        let (f, out) = AttemptFile::create(&root, ".stderr-resume-1").unwrap();
+        drop(out);
+        std::fs::remove_file(tmp.join(".stderr-resume-1")).unwrap();
+        assert!(f.finish(&root).is_err());
+        drop(root);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A file that took the name after the result was read stays as well.
+    #[test]
+    fn the_cleanup_leaves_a_file_that_is_not_the_attempts() {
+        let (tmp, root) = scratch("clean");
+        let (f, mut out) = AttemptFile::create(&root, NAME).unwrap();
+        out.write_all(b"same bytes").unwrap();
+        drop(out);
+        let (_, temp) = f.finish(&root).unwrap();
+        std::fs::write(tmp.join("new"), "same bytes").unwrap();
+        std::fs::rename(tmp.join("new"), tmp.join(NAME)).unwrap();
+        cleanup(&root, &[temp]);
+        assert_eq!(
+            std::fs::read_to_string(tmp.join(NAME)).unwrap(),
+            "same bytes"
+        );
+        drop(root);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

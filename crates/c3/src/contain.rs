@@ -647,21 +647,77 @@ impl PublishFailure {
 /// the directory entry - a link at the destination is replaced, never written through (the caller's
 /// check refuses one anyway). On any failure the temporary file is removed through the same handle;
 /// a removal that fails is reported in [`PublishFailure::cleanup`].
+///
+/// (`F25-4`) The verified staged file stays OPEN through the rename (on Windows without
+/// `FILE_SHARE_WRITE`, so nothing can write to it), and success is declared only after the
+/// destination was read back as that very file with exactly `p.bytes`. Anything else is an `Err`
+/// that leaves what is there untouched. A rename goes by name, so a process that may write to the
+/// directory and swaps `p.tmp` between the last check and the rename is DETECTED here, not prevented,
+/// on Windows as well (see "The POSIX name-resolution boundary" on
+/// [`remove_file_if_verified_with_slot_in`]).
 pub(crate) fn publish(p: &Publish<'_>) -> Result<(), PublishFailure> {
     let staged_id = stage_temp(p)?;
     let exp_mode = expected_mode_of(&p.permissions);
     race_point(&format!("{}-publish", p.race));
-    if let Err(e) = verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, exp_mode) {
+    let staged = match verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, exp_mode) {
+        Ok(f) => f,
         // Staged temporary file was substituted, mutated, or disappeared; preserve any replacement untouched (`F21-16`, `F23-3`).
-        return Err(failure(p, PublishError::Rename(e), None));
-    }
-    p.dir.rename(p.tmp, p.dir, p.leaf).map_err(|e| {
-        failure(
+        Err(e) => return Err(failure(p, PublishError::Rename(e), None)),
+    };
+    race_point(&format!("{}-verified", p.race));
+    if let Err(e) = p.dir.rename(p.tmp, p.dir, p.leaf) {
+        drop(staged);
+        return Err(failure(
             p,
             PublishError::Rename(e),
             remove_temp_verified(p, staged_id),
+        ));
+    }
+    verify_published_in(p, staged_id, exp_mode)
+        .map_err(|e| failure(p, PublishError::Rename(e), None))?;
+    drop(staged);
+    Ok(())
+}
+
+/// (`F25-4`) After a publication: whether `p.leaf` is the staged file `staged_id` with exactly
+/// `p.bytes` (and `expected_mode`). A destination that is already gone again is `Ok`: the rename
+/// had succeeded and a consumer took the file (a `.kick` marker) - a swapped staged name never
+/// leaves the destination absent. The caller keeps the staged file open, so its id cannot have
+/// been reused.
+fn verify_published_in(
+    p: &Publish<'_>,
+    staged_id: FileId,
+    expected_mode: Option<u32>,
+) -> io::Result<()> {
+    let refused = |why: String| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "`{}` is not the version C3 staged after the publication ({why}); it was left as it is",
+                p.leaf.to_string_lossy()
+            ),
         )
-    })
+    };
+    match open_read_and_id_in(p.dir, p.leaf) {
+        Err(Step::Missing) => Ok(()),
+        Err(Step::Io(e)) => Err(refused(format!("it could not be read back: {e}"))),
+        Err(other) => Err(refused(format!("it {other}"))),
+        Ok((_, _, id)) if id != staged_id => Err(refused(
+            "another file took the staged name or the destination during the write".to_string(),
+        )),
+        Ok((bytes, _, _)) if bytes != p.bytes => Err(refused(
+            "its bytes were changed during the write".to_string(),
+        )),
+        Ok((_, mode, _))
+            if !expected_mode
+                .is_none_or(|em| mode.is_none_or(|am| (am & 0o7777) == (em & 0o7777))) =>
+        {
+            Err(refused(
+                "its permission bits were changed during the write".to_string(),
+            ))
+        }
+        Ok(_) => Ok(()),
+    }
 }
 
 /// Extract Unix permission mode bits from optional `Permissions` (`F23-3`).
@@ -689,16 +745,17 @@ fn failure(p: &Publish<'_>, error: PublishError, cleanup: Option<io::Error>) -> 
 
 /// Verify that `tmp` in `dir` still refers to the exact unlinked (`nlink == 1`) staged inode
 /// `staged_id` with exact `expected_bytes` and optional `expected_mode` without following links
-/// (`F21-16`, `F23-3`).
+/// (`F21-16`, `F23-3`). Returns the OPEN verified file: the caller holds it through the publication
+/// (`F25-4`), on Windows without `FILE_SHARE_WRITE` ([`open_staged_in`]).
 fn verify_staged_temp_in(
     dir: &Dir,
     tmp: &OsStr,
     staged_id: FileId,
     expected_bytes: &[u8],
     expected_mode: Option<u32>,
-) -> io::Result<()> {
+) -> io::Result<File> {
     use std::io::Read;
-    match open_file_in(dir, tmp) {
+    match open_staged_in(dir, tmp) {
         Ok(mut f) => {
             let m = f.metadata()?;
             let nlink = file_nlink(&f)?;
@@ -726,7 +783,7 @@ fn verify_staged_temp_in(
                     "staged temporary file bytes were mutated concurrently",
                 ));
             }
-            Ok(())
+            Ok(f)
         }
         Err(Step::Missing) => Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -737,6 +794,72 @@ fn verify_staged_temp_in(
             io::ErrorKind::PermissionDenied,
             format!("staged temporary file became unsafe ({other})"),
         )),
+    }
+}
+
+/// Open the staged file `tmp` for its last verification, not followed. On Windows the handle
+/// shares reading and deletion (the rename needs it) but NOT writing (`F25-4`): while it is held
+/// nothing can change the bytes, and a file somebody holds open for writing cannot be verified - a
+/// short-lived one (a scanner) is waited out for about a second.
+fn open_staged_in(dir: &Dir, tmp: &OsStr) -> Result<File, Step> {
+    #[cfg(windows)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        let mut attempt = 0u32;
+        loop {
+            // the plain no-follow open first: it names a link or a directory as what it is
+            drop(open_file_in(dir, tmp)?);
+            let mut o = OpenOptions::new();
+            o.read(true)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+                .follow(FollowSymlinks::No);
+            match dir.open_with(tmp, &o) {
+                Ok(f) => return Ok(f),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(Step::Missing),
+                Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) && attempt < 20 => {
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => return Err(Step::Io(e)),
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        open_file_in(dir, tmp)
+    }
+}
+
+/// (Windows) Trade the handle of [`open_staged_in`] for one `ReplaceFileW` works beside: measured,
+/// it fails with a sharing violation while ANY data handle of the staged file is open, whatever that
+/// handle shares. One for the attributes only takes no part in sharing and still pins the file's
+/// identity; a write in the moment of the exchange is found by [`verify_published_in`]. Elsewhere
+/// the handle stays the one it is.
+fn share_staged(p: &Publish<'_>, held: File, staged_id: FileId) -> io::Result<File> {
+    #[cfg(windows)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_READ_ATTRIBUTES;
+        let mut o = OpenOptions::new();
+        o.read(true)
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .follow(FollowSymlinks::No);
+        let shared = p.dir.open_with(p.tmp, &o)?;
+        if identity(&shared.metadata()?) != staged_id {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "staged temporary file was exchanged before publish",
+            ));
+        }
+        drop(held);
+        Ok(shared)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (p, staged_id);
+        Ok(held)
     }
 }
 
@@ -840,8 +963,9 @@ pub(crate) enum Publication {
     /// Atomically exchanged with the version it displaced: Windows `ReplaceFileW`, Linux
     /// `renameat2(RENAME_EXCHANGE)`, macOS `renamex_np(RENAME_SWAP)`.
     Exchange,
-    /// The file was not there: published without replacing anything (a hard link to the new
-    /// name, which fails when a file appeared meanwhile - then the exchange is tried again).
+    /// The file was not there: published without replacing anything (an atomic no-replace rename,
+    /// which fails when a file appeared meanwhile - then the exchange is tried again). A system
+    /// without that rename is refused before anything is published (`F25-8`).
     Created,
 }
 
@@ -937,7 +1061,10 @@ pub(crate) fn publish_exchange(p: &Publish<'_>, basis: &[u8]) -> Result<Exchange
 }
 
 /// Strict compare-and-exchange publication (`F10-5`, `F10-6`):
-/// - `ExchangeExpect::MustNotExist`: creates `p.leaf` only via exclusive hard link (never swaps).
+/// - `ExchangeExpect::MustNotExist`: creates `p.leaf` only via the atomic no-replace rename (never
+///   swaps). Where there is none the publication is REFUSED with nothing published (`F25-8`): a
+///   hard link and a later removal of the staged name could leave an untracked second link behind,
+///   and no recovery would touch a file with two links.
 /// - `ExchangeExpect::MustExist`: refuses `Exchange::Missing` (never falls back to creation).
 /// - Compares both `basis` bytes and optional `expected_mode` against the displaced inode on the
 ///   same handle before deciding whether it was modified concurrently.
@@ -950,53 +1077,35 @@ pub(crate) fn publish_exchange_strict(
     let staged_id = stage_temp(p)?;
     let staged_mode = expected_mode_of(&p.permissions);
     race_point(&format!("{}-publish", p.race));
-    if let Err(e) = verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, staged_mode) {
-        return Err(failure(p, PublishError::Rename(e), None));
-    }
-    let publish_create_noreplace = || -> Result<Exchanged, io::Error> {
-        match rename_noreplace_in(p.dir, p.tmp, p.dir, p.leaf) {
+    // (`F25-4`) the verified staged file stays open until the publication was checked
+    let mut staged = match verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, staged_mode) {
+        Ok(f) => Some(f),
+        Err(e) => return Err(failure(p, PublishError::Rename(e), None)),
+    };
+    race_point(&format!("{}-verified", p.race));
+    // `Ok(Err(failure))`: it was published, but what is there now is not the staged version
+    let publish_create_noreplace = || -> io::Result<Result<Exchanged, PublishFailure>> {
+        rename_noreplace_in(p.dir, p.tmp, p.dir, p.leaf)?;
+        Ok(match verify_published_in(p, staged_id, staged_mode) {
             Ok(()) => Ok(Exchanged {
                 how: Publication::Created,
                 kept: None,
                 cleanup: None,
             }),
-            Err(e) if e.kind() == io::ErrorKind::Unsupported => {
-                // Fallback only on platforms without atomic no-replace rename (`F23-6`).
-                p.dir.hard_link(p.tmp, p.dir, p.leaf)?;
-                let cleanup = match remove_duplicate_link_if_id_matches_in(
-                    p.dir,
-                    p.tmp,
-                    staged_id,
-                    None,
-                    Some((p.dir, p.leaf)),
-                ) {
-                    Ok(true) => None,
-                    Ok(false) => Some(format!(
-                        "its temporary name {} changed concurrently and was preserved",
-                        p.tmp.to_string_lossy()
-                    )),
-                    Err(e) => Some(format!(
-                        "its temporary name {} could not be removed ({e})",
-                        p.tmp.to_string_lossy()
-                    )),
-                };
-                Ok(Exchanged {
-                    how: Publication::Created,
-                    kept: None,
-                    cleanup,
-                })
-            }
-            Err(e) => Err(e),
-        }
+            Err(e) => Err(failure(p, PublishError::Rename(e), None)),
+        })
     };
     if expect == ExchangeExpect::MustNotExist {
         return match publish_create_noreplace() {
-            Ok(ex) => Ok(ex),
-            Err(e) => Err(failure(
-                p,
-                PublishError::Rename(e),
-                remove_temp_verified(p, staged_id),
-            )),
+            Ok(done) => done,
+            Err(e) => {
+                drop(staged.take());
+                Err(failure(
+                    p,
+                    PublishError::Rename(e),
+                    remove_temp_verified(p, staged_id),
+                ))
+            }
         };
     }
     // no atomic exchange: never a rename - it could lose an edit saved during the write
@@ -1018,13 +1127,19 @@ pub(crate) fn publish_exchange_strict(
     // a file that disappears and reappears between the tries is given three rounds
     for attempt in 0..3 {
         if attempt > 0 {
-            if let Err(e) = verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, staged_mode) {
-                return Err(failure(p, PublishError::Rename(e), None));
+            match verify_staged_temp_in(p.dir, p.tmp, staged_id, p.bytes, staged_mode) {
+                Ok(f) => staged = Some(f),
+                Err(e) => return Err(failure(p, PublishError::Rename(e), None)),
             }
         }
         let tried = if no_exchange {
             Exchange::Unsupported("the exchange is switched off by a test hook".to_string())
         } else {
+            staged = match staged.take().map(|f| share_staged(p, f, staged_id)) {
+                Some(Ok(f)) => Some(f),
+                Some(Err(e)) => return Err(failure(p, PublishError::Rename(e), None)),
+                None => None,
+            };
             exchange(p.dir, p.tmp, p.leaf, &backup)
         };
         let tried = match tried {
@@ -1038,14 +1153,34 @@ pub(crate) fn publish_exchange_strict(
         };
         match tried {
             Exchange::Swapped(at) => {
+                if let Err(e) = verify_published_in(p, staged_id, staged_mode) {
+                    // (`F25-4`) not our version: the one it displaced is KEPT under a lasting name,
+                    // whatever it holds - it may be the only good copy
+                    let kept = match place_displaced(p.dir, &at, &displaced_name(p.leaf), true) {
+                        Ok(name) => name,
+                        Err(_) => at,
+                    };
+                    return Err(failure(
+                        p,
+                        PublishError::Rename(io::Error::new(
+                            e.kind(),
+                            format!(
+                                "{e}; the version it displaced is kept as {}",
+                                kept.to_string_lossy()
+                            ),
+                        )),
+                        None,
+                    ));
+                }
                 return Ok(Exchanged {
                     how: Publication::Exchange,
                     kept: settle_displaced(p.dir, &at, p.leaf, Some(basis), expected_mode),
                     cleanup: None,
-                })
+                });
             }
             Exchange::Missing => {
                 if expect == ExchangeExpect::MustExist {
+                    drop(staged.take());
                     return Err(failure(
                         p,
                         PublishError::Rename(io::Error::new(
@@ -1056,17 +1191,22 @@ pub(crate) fn publish_exchange_strict(
                     ));
                 }
                 match publish_create_noreplace() {
-                    Ok(ex) => return Ok(ex),
+                    Ok(done) => return done,
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                     Err(e) => {
+                        drop(staged.take());
                         return refuse(format!(
                             "the file was not there and no-replace creation failed ({e})"
-                        ))
+                        ));
                     }
                 }
             }
-            Exchange::Unsupported(why) => return refuse(why),
+            Exchange::Unsupported(why) => {
+                drop(staged.take());
+                return refuse(why);
+            }
             Exchange::Failed(e, left) => {
+                drop(staged.take());
                 let kept = left.and_then(|at| settle_displaced(p.dir, &at, p.leaf, None, None));
                 let e = match kept.map(|k| k.name) {
                     Some(name) => io::Error::new(
@@ -1086,6 +1226,7 @@ pub(crate) fn publish_exchange_strict(
             }
         }
     }
+    drop(staged.take());
     Err(failure(
         p,
         PublishError::Rename(io::Error::other(
@@ -1200,14 +1341,15 @@ pub(crate) fn displaced_name(leaf: &OsStr) -> String {
 }
 
 /// (F62-4) The displaced version at `at` given its lasting name WITHOUT replacing anything, and
-/// the name it got. The name is taken by a HARD LINK - which fails when the name exists, whoever
-/// made it and whenever - first `stem`, then `stem-2`, `stem-3` ...; the temporary name is removed
-/// only after the link exists. So two writes of one file in the same millisecond can never get
-/// one name, and a file that already has a name (an earlier displaced edit) is never overwritten:
-/// before this the name was looked for and then taken by a REPLACING rename, and the search gave
-/// its last candidate back without looking at it.
+/// the name it got. The name is taken by an atomic NO-REPLACE rename - which fails when the name
+/// exists, whoever made it and whenever - first `stem`, then `stem-2`, `stem-3` ... So two writes
+/// of one file in the same millisecond can never get one name, and a file that already has a name
+/// (an earlier displaced edit) is never overwritten: before this the name was looked for and then
+/// taken by a REPLACING rename, and the search gave its last candidate back without looking at it.
+/// There is never a second hard link of the version that an interruption could strand (`F23-15`,
+/// `F25-8`).
 ///
-/// Where no hard link can be made (`links` false in a test; a file system without them), and
+/// Where there is no such rename (`noreplace` false in a test; a file system without it), and
 /// after a thousand taken names, the name gets 32 random hex digits - a name no other write can
 /// have - is checked to be free and is taken by rename; that one step is a look followed by a
 /// rename, the limit that remains there. `Err`: the name that was tried and why; the version is
@@ -1216,39 +1358,17 @@ fn place_displaced(
     dir: &Dir,
     at: &OsStr,
     stem: &str,
-    links: bool,
+    noreplace: bool,
 ) -> Result<OsString, (OsString, io::Error)> {
-    if links {
-        let orig_id = open_file_in(dir, at)
-            .ok()
-            .and_then(|f| f.metadata().ok())
-            .map(|m| identity(&m));
+    if noreplace {
         for n in 1..=1000 {
             let name = if n == 1 {
                 OsString::from(stem)
             } else {
                 OsString::from(format!("{stem}-{n}"))
             };
-            // Prefer atomic no-replace rename so no duplicate link or post-link cleanup race exists (`F23-15`).
             match rename_noreplace_in(dir, at, dir, &name) {
                 Ok(()) => return Ok(name),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) if e.kind() == io::ErrorKind::Unsupported => {}
-                Err(_) => break,
-            }
-            match dir.hard_link(at, dir, &name) {
-                Ok(()) => {
-                    if let Some(id) = orig_id {
-                        let _ = remove_duplicate_link_if_id_matches_in(
-                            dir,
-                            at,
-                            id,
-                            None,
-                            Some((dir, name.as_os_str())),
-                        );
-                    }
-                    return Ok(name);
-                }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(_) => break,
             }
@@ -1465,15 +1585,26 @@ pub(crate) fn remove_link(dir: &Dir, name: &OsStr, dir_attr: bool) -> io::Result
     }
 }
 
+/// (`F25-8`) The test hook that makes [`rename_noreplace_in`] answer as a system without an atomic
+/// no-replace rename (`CODEX_CONSULT_TEST_CONTAIN_NO_NOREPLACE`, any value).
+pub(crate) const NO_NOREPLACE_HOOK: &str = "CODEX_CONSULT_TEST_CONTAIN_NO_NOREPLACE";
+
 /// Atomically rename `src` in `src_dir` to `dst` in `dst_dir` WITHOUT replacing an existing `dst`
 /// (`MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` on Windows; `renameat2(RENAME_NOREPLACE)` /
-/// `renamex_np(RENAME_EXCL)` on Linux/macOS) (`F14-9`).
+/// `renamex_np(RENAME_EXCL)` on Linux/macOS) (`F14-9`). A file system that does not know the flag
+/// (`EINVAL` from `renameat2`) answers [`io::ErrorKind::Unsupported`], like a system without it.
 pub(crate) fn rename_noreplace_in(
     src_dir: &Dir,
     src: &OsStr,
     dst_dir: &Dir,
     dst: &OsStr,
 ) -> io::Result<()> {
+    if c3_core::test_hooks::hook(NO_NOREPLACE_HOOK).is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the atomic no-replace rename is switched off by a test hook",
+        ));
+    }
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -1506,7 +1637,20 @@ pub(crate) fn rename_noreplace_in(
             dst,
             rustix::fs::RenameFlags::NOREPLACE,
         )
-        .map_err(|e| io::Error::from_raw_os_error(e.raw_os_error()))
+        .map_err(|e| {
+            use rustix::io::Errno;
+            if e == Errno::INVAL || e == Errno::NOSYS || e == Errno::NOTSUP || e == Errno::OPNOTSUPP
+            {
+                return io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    format!(
+                        "the file system has no atomic no-replace rename ({})",
+                        io::Error::from(e)
+                    ),
+                );
+            }
+            io::Error::from_raw_os_error(e.raw_os_error())
+        })
     }
     #[cfg(not(any(
         windows,
@@ -1528,7 +1672,7 @@ pub(crate) fn rename_noreplace_in(
 /// When `detach_slot` is `Some`, Unix uses that tracked slot name in `dir` instead of a random UUID
 /// so interrupted detachment remains recoverable/reconcilable by durable transaction state. Returns
 /// `Ok(false)` when a competing entry or concurrent mutation is detected (leaving it untouched), or
-/// `Ok(true)` once verified-deleted.
+/// `Ok(true)` once verified-deleted. See [`remove_file_if_verified_with_slot_in`].
 #[cfg(test)]
 pub(crate) fn remove_file_if_verified_in(
     dir: &Dir,
@@ -1547,6 +1691,85 @@ pub(crate) fn remove_file_if_verified_in(
     )
 }
 
+/// (Unix) Write the bytes of the still-open file `f`, whose last name is gone, into a NEW file of
+/// `dir` - under the first of `names` that is free and can be written - synced and with `mode`.
+/// Returns the name that holds them. `Err` says that the bytes are in NO complete file, and names
+/// every attempt: the caller reports it, never a success (`F25-3`).
+#[cfg(not(windows))]
+fn recreate_from_open(
+    dir: &Dir,
+    names: &[&OsStr],
+    f: &mut File,
+    mode: u32,
+) -> io::Result<OsString> {
+    use cap_std::fs::PermissionsExt;
+    use std::io::{Read, Seek, SeekFrom};
+    let mut bytes = Vec::new();
+    f.seek(SeekFrom::Start(0))
+        .and_then(|_| f.read_to_end(&mut bytes))
+        .map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("the last copy could not be read back from its open handle ({e})"),
+            )
+        })?;
+    let mut tried: Vec<String> = Vec::new();
+    for name in names {
+        let mut rf = match create_new_file_nofollow_in(dir, name) {
+            Ok(rf) => rf,
+            Err(e) => {
+                tried.push(format!("`{}` not created: {e}", name.to_string_lossy()));
+                continue;
+            }
+        };
+        let written = write_hook(&mut rf, &bytes)
+            .and_then(|()| rf.set_permissions(cap_std::fs::Permissions::from_mode(mode)))
+            .and_then(|()| rf.sync_all());
+        match written {
+            Ok(()) => return Ok(name.to_os_string()),
+            Err(e) => tried.push(format!("`{}` is incomplete: {e}", name.to_string_lossy())),
+        }
+    }
+    Err(io::Error::other(format!(
+        "the last copy of a concurrently changed file ({} bytes) could NOT be put back: {}",
+        bytes.len(),
+        tried.join("; ")
+    )))
+}
+
+/// Remove regular file `leaf` of `dir` ONLY if it is still the verified file (see
+/// [`remove_file_if_verified_in`] for the arguments).
+///
+/// # The POSIX name-resolution boundary (`F25-1`, `F25-2`, `F25-4`)
+///
+/// Windows deletes the very handle that was verified (`share_mode(0)` + `FileDispositionInfo`), so
+/// nothing can come between the check and the removal. POSIX has no such call: `unlinkat`,
+/// `renameat` and `renameat2` resolve the NAME again, and there is no "unlink this descriptor" and
+/// no "rename only if the name still is inode N". Between the last identity check here and the
+/// `unlinkat` after it there is therefore one step in which another process that can write to the
+/// same directory could put a different file under the name. What C3 does about it:
+///
+/// - the last check is the statement before the `unlinkat`;
+/// - a file of the LIVE tree is never unlinked by its live name: it is first renamed, without
+///   replacing, into a delete stage and verified THERE. A tool that replaces the live name
+///   meanwhile is not affected, and what it wrote is kept;
+/// - the delete stages, the apply backup, the ledger and the runtime storage are directories C3 made
+///   `0o700` for itself and uses under the repository's lock;
+/// - the directories that are NOT private hold only names of C3's own: a publication's temporary (and
+///   the version it displaced), which has to lie beside its destination - for an `--apply` in the
+///   user's checkout - has a name unique to its transaction, and the output files of an attempt lie
+///   in the run's record directory. No editor or build tool takes such a name by accident. Who may
+///   write there at all is decided by the user's own directory modes.
+///
+/// After the `unlinkat` the link count of the verified file is read again. That finds an exchange
+/// which left the verified file another name. It does NOT find a file that was renamed OVER the slot
+/// in that one step: the verified file lost its last link to it, so the removal of the other file
+/// looks like the intended one, and its bytes are gone without a message.
+///
+/// What remains is a process that may write to the directory and swaps one of these names between
+/// two adjacent system calls. In a private directory only a process of the SAME user can, and that
+/// one can already write everything the coordinator can, its ledger included. It is outside what
+/// this code can defend.
 pub(crate) fn remove_file_if_verified_with_slot_in(
     dir: &Dir,
     leaf: &OsStr,
@@ -1628,7 +1851,7 @@ pub(crate) fn remove_file_if_verified_with_slot_in(
     }
     #[cfg(not(windows))]
     {
-        use std::io::{Read, Seek, SeekFrom, Write};
+        use std::io::{Read, Seek, SeekFrom};
         // When `detach_slot` is `Some(s)`, atomically detach `leaf -> s` first; when `None`,
         // `leaf` is already a terminal/tracked slot and is verified and unlinked idempotently in
         // place without ever generating an untracked UUID name (`F21-2`).
@@ -1649,20 +1872,26 @@ pub(crate) fn remove_file_if_verified_with_slot_in(
             if !detached {
                 return Ok(());
             }
-            match rename_noreplace_in(dir, slot_os, dir, leaf) {
-                Ok(()) => Ok(()),
-                Err(_) => dir
-                    .hard_link(slot_os, dir, leaf)
-                    .and_then(|()| dir.remove_file(slot_os)),
-            }
+            rename_noreplace_in(dir, slot_os, dir, leaf).map_err(|e| {
+                io::Error::new(
+                    e.kind(),
+                    format!(
+                        "`{}` changed concurrently and could not be put back ({e}); it is kept as `{}`",
+                        leaf.to_string_lossy(),
+                        slot_os.to_string_lossy()
+                    ),
+                )
+            })
         };
         let mut f = match open_file_in(dir, slot_os) {
             Ok(f) => f,
             Err(Step::Missing) => return Ok(false),
             Err(Step::Link { .. } | Step::NotFile) => return Ok(false),
             Err(Step::Io(e)) => {
-                let _ = restore_detached(None);
-                return Err(e);
+                return Err(match restore_detached(None) {
+                    Ok(()) => e,
+                    Err(re) => io::Error::new(e.kind(), format!("{e}; {re}")),
+                });
             }
             Err(_) => {
                 restore_detached(None)?;
@@ -1724,21 +1953,25 @@ pub(crate) fn remove_file_if_verified_with_slot_in(
         }
         dir.remove_file(slot_os)?;
         drop(f2);
-        // 3) Verify our open inode `f` was actually the entry unlinked (`nlink == 0`, `F21-1`) and
-        // was not mutated across `unlink` by an existing writable descriptor.
+        // 3) Verify that our open inode `f` has no name left (`nlink == 0`, `F21-1`; a file renamed
+        // over the slot in the step before looks the same, see the boundary above) and was not
+        // mutated across `unlink` by an existing writable descriptor.
         if file_nlink(&f)? != 0 {
-            return Ok(false);
+            // the verified file still has a name: the entry removed was another one (`F25-1`)
+            return Err(io::Error::other(format!(
+                "`{}` was exchanged for another file during its removal; the verified file still exists under another name",
+                slot_os.to_string_lossy()
+            )));
         }
         let mut post_buf = Vec::new();
         f.seek(SeekFrom::Start(0))?;
         f.read_to_end(&mut post_buf)?;
         if post_buf != expected_bytes {
-            let mut rf = match create_new_file_nofollow_in(dir, leaf) {
-                Ok(rf) => rf,
-                Err(_) => return Ok(false),
-            };
-            let _ = rf.write_all(&post_buf);
-            let _ = rf.sync_all();
+            // changed through a descriptor that was open before: put the changed bytes back, and
+            // say so when that fails (`F25-3`)
+            use cap_std::fs::MetadataExt;
+            let mode = f.metadata()?.mode() & 0o7777;
+            recreate_from_open(dir, &[leaf, slot_os], &mut f, mode)?;
             return Ok(false);
         }
         drop(f);
@@ -1750,6 +1983,13 @@ pub(crate) fn remove_file_if_verified_with_slot_in(
 /// elsewhere (`nlink >= 2`, matching `expected_id`, and optional `restored_live` confirmed to share
 /// `expected_id`). Uses handle-based `FileDispositionInfo` on Windows and holds the verified handle
 /// open across removal on Unix (`F21-7`). Refuses `nlink < 2` so the sole copy is never unlinked.
+///
+/// C3 itself no longer makes such a second link: a staged file goes back to its place by one
+/// no-replace rename (`F25-2`, `F25-3`). This retires the duplicate an EARLIER version left when it
+/// was interrupted. On Unix the slot and the restored file are checked again right before the
+/// `unlinkat`; when the restored file disappears in that very step, the bytes are written back from
+/// the still-open handle, and a failure of that is an `Err`, never a quiet `false` (`F25-3`). The
+/// rest is the boundary described at [`remove_file_if_verified_with_slot_in`].
 pub(crate) fn remove_duplicate_link_if_id_matches_in(
     dir: &Dir,
     leaf: &OsStr,
@@ -1846,7 +2086,6 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
     #[cfg(not(windows))]
     {
         use cap_std::fs::MetadataExt;
-        use std::io::{Read, Seek, SeekFrom, Write};
         let (slot_os, detached) = match detach_slot {
             Some(s) if s != leaf => {
                 match rename_noreplace_in(dir, leaf, dir, s) {
@@ -1868,10 +2107,19 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
         };
         let restore_slot = |f_opt: Option<File>| -> io::Result<()> {
             drop(f_opt);
-            if detached {
-                let _ = rename_noreplace_in(dir, slot_os, dir, leaf);
+            if !detached {
+                return Ok(());
             }
-            Ok(())
+            rename_noreplace_in(dir, slot_os, dir, leaf).map_err(|e| {
+                io::Error::new(
+                    e.kind(),
+                    format!(
+                        "the second link `{}` could not be put back ({e}); it is kept as `{}`",
+                        leaf.to_string_lossy(),
+                        slot_os.to_string_lossy()
+                    ),
+                )
+            })
         };
         let mut f = match open_file_in(dir, slot_os) {
             Ok(f) => f,
@@ -1901,52 +2149,43 @@ pub(crate) fn remove_duplicate_link_if_id_matches_in(
             return Ok(false);
         }
         race_point("contain-after-verify-before-unlink");
-        let f2 = match open_file_in(dir, slot_os) {
+        race_point("contain-dup-after-live-check-before-unlink");
+        // The last look at the slot AND the restored file, right before the unlink: a file that took
+        // the slot's name is not ours and stays, and a restored file that is gone makes the slot the
+        // only copy (`F23-2`, `F25-2`).
+        match open_file_in(dir, slot_os) {
             Ok(f2) => {
                 let m2 = f2.metadata()?;
-                let n2 = file_nlink(&f2)?;
-                if kind_of(&m2) != Kind::File
-                    || identity(&m2) != expected_id
-                    || n2 < 2
-                    || !check_live_target()?
-                {
-                    restore_slot(Some(f))?;
+                if kind_of(&m2) != Kind::File || identity(&m2) != expected_id {
                     return Ok(false);
                 }
-                f2
             }
-            Err(Step::Missing) => return Ok(false),
-            Err(
-                Step::Link { .. } | Step::NotFile | Step::NotDir | Step::BadPath | Step::Create(_),
-            ) => return Ok(false),
             Err(Step::Io(e)) => return Err(e),
-        };
-        // Snapshot the open inode's bytes before unlink so if `restored_live` vanishes in the
-        // unlink window (`file_nlink(&f) == 0`), we immediately recreate the sole surviving copy
-        // from the still-open descriptor `f` (`F23-2`).
-        let mut orig_bytes = Vec::new();
-        f.seek(SeekFrom::Start(0))?;
-        f.read_to_end(&mut orig_bytes)?;
-        race_point("contain-dup-after-live-check-before-unlink");
-        dir.remove_file(slot_os)?;
-        drop(f2);
-        let post_nlink = file_nlink(&f)?;
-        if post_nlink == 0 {
-            // Restored live copy vanished concurrently; immediately recover from open descriptor `f`
-            // so the competing edit bytes are never lost (`F23-2`).
-            let recover_target = create_new_file_nofollow_in(dir, leaf)
-                .or_else(|_| create_new_file_nofollow_in(dir, slot_os));
-            if let Ok(mut rf) = recover_target {
-                let _ = rf.write_all(&orig_bytes);
-                let _ = rf.sync_all();
-                #[cfg(unix)]
-                {
-                    use cap_std::fs::PermissionsExt;
-                    let _ = rf.set_permissions(cap_std::fs::Permissions::from_mode(orig_mode));
-                }
-            }
-            drop(f);
+            Err(_) => return Ok(false),
+        }
+        if !check_live_target()? {
+            restore_slot(Some(f))?;
             return Ok(false);
+        }
+        let links_before = file_nlink(&f)?;
+        if links_before < 2 {
+            restore_slot(Some(f))?;
+            return Ok(false);
+        }
+        dir.remove_file(slot_os)?;
+        race_point("contain-dup-after-unlink");
+        let links_after = file_nlink(&f)?;
+        if links_after == 0 {
+            // The restored file vanished in that very step: write the bytes back from the open
+            // handle so the competing edit is not lost (`F23-2`); a failure is reported (`F25-3`).
+            recreate_from_open(dir, &[leaf, slot_os], &mut f, orig_mode)?;
+            return Ok(false);
+        }
+        if links_after >= links_before {
+            return Err(io::Error::other(format!(
+                "`{}` was exchanged for another file during its removal",
+                slot_os.to_string_lossy()
+            )));
         }
         drop(f);
         Ok(true)
@@ -3782,6 +4021,234 @@ pub(crate) mod tests {
         let f6 = open_file_in(root.dir(), OsStr::new("new6.txt")).unwrap();
         assert_eq!(file_nlink(&f6).unwrap(), 1);
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn staged_publish<'a>(
+        root: &'a Root,
+        leaf: &'a str,
+        tmp: &'a str,
+        bytes: &'a [u8],
+        race: &'static str,
+    ) -> Publish<'a> {
+        Publish {
+            dir: root.dir(),
+            leaf: OsStr::new(leaf),
+            tmp: OsStr::new(tmp),
+            bytes,
+            permissions: None,
+            check: &|_| Ok(()),
+            race,
+        }
+    }
+
+    // (F25-8) Without an atomic no-replace rename a creation is refused BEFORE anything is
+    // published: no file under the final name, no second link, no temporary file.
+    #[test]
+    fn f25_8_a_creation_without_a_no_replace_rename_leaves_nothing() {
+        let (base, root_p, _outside) = scratch("norepl");
+        let root = Root::open(&root_p.join("inner")).unwrap();
+        let before = names(&root_p.join("inner"));
+        {
+            let _g = c3_core::test_hooks::set_thread_hook(NO_NOREPLACE_HOOK, "1");
+            for expect in [ExchangeExpect::MustNotExist, ExchangeExpect::Any] {
+                let err = publish_exchange_strict(
+                    &staged_publish(&root, "new.txt", ".new.tmp", b"NEW", "f25-8"),
+                    b"",
+                    None,
+                    expect,
+                )
+                .unwrap_err();
+                match &err.error {
+                    PublishError::Rename(e) => {
+                        assert_eq!(e.kind(), io::ErrorKind::Unsupported, "{e}");
+                    }
+                    other => panic!("{other:?}"),
+                }
+                assert!(err.cleanup.is_none(), "{:?}", err.cleanup);
+                assert_eq!(names(&root_p.join("inner")), before);
+            }
+        }
+        let made = publish_exchange_strict(
+            &staged_publish(&root, "new.txt", ".new.tmp", b"NEW", "f25-8"),
+            b"",
+            None,
+            ExchangeExpect::MustNotExist,
+        )
+        .unwrap();
+        assert_eq!(made.how, Publication::Created);
+        let f = open_file_in(root.dir(), OsStr::new("new.txt")).unwrap();
+        assert_eq!(file_nlink(&f).unwrap(), 1);
+        drop((f, root));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // (F25-4) A file that takes the staged name between the last check and the publication is never
+    // reported as published, is left as it is, and the version it displaced is kept.
+    #[test]
+    fn f25_4_a_staged_file_swapped_after_its_check_is_not_a_success() {
+        let (base, root_p, _outside) = scratch("swapped");
+        let dir_p = root_p.join("inner");
+        let root = Root::open(&dir_p).unwrap();
+        let hook = |tmp: &str| {
+            c3_core::test_hooks::set_thread_hook(
+                RACE_HOOK,
+                &format!(
+                    "f25-4-verified|replace:{}|FOREIGN",
+                    dir_p.join(tmp).display()
+                ),
+            )
+        };
+        let all = || -> Vec<Vec<u8>> {
+            names(&dir_p)
+                .iter()
+                .map(|n| std::fs::read(dir_p.join(n)).unwrap())
+                .collect()
+        };
+        let refused = |e: &PublishFailure| match &e.error {
+            PublishError::Rename(e) => e.to_string(),
+            other => panic!("{other:?}"),
+        };
+
+        // a plain publication
+        let r = {
+            let _g = hook(".a.tmp");
+            publish(&staged_publish(&root, "a.txt", ".a.tmp", b"OURS", "f25-4"))
+        };
+        let why = refused(&r.unwrap_err());
+        assert!(why.contains("not the version C3 staged"), "{why}");
+        assert!(
+            all().iter().any(|b| b == b"FOREIGN"),
+            "left as it is: {why}"
+        );
+
+        // a creation that must not replace
+        let r = {
+            let _g = hook(".b.tmp");
+            publish_exchange_strict(
+                &staged_publish(&root, "b.txt", ".b.tmp", b"OURS", "f25-4"),
+                b"",
+                None,
+                ExchangeExpect::MustNotExist,
+            )
+        };
+        let why = refused(&r.unwrap_err());
+        assert!(why.contains("not the version C3 staged"), "{why}");
+
+        // an exchange: the old version survives under a name of its own
+        if can_exchange(&dir_p) {
+            std::fs::write(dir_p.join("c.txt"), "OLD VERSION").unwrap();
+            let r = {
+                let _g = hook(".c.tmp");
+                publish_exchange_strict(
+                    &staged_publish(&root, "c.txt", ".c.tmp", b"OURS", "f25-4"),
+                    b"OLD VERSION",
+                    None,
+                    ExchangeExpect::MustExist,
+                )
+            };
+            refused(&r.unwrap_err());
+            assert!(all().iter().any(|b| b == b"OLD VERSION"));
+        }
+        drop(root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // (F25-4, Windows) While the verified staged file is held, nothing can write to it.
+    #[cfg(windows)]
+    #[test]
+    fn f25_4_the_verified_staged_file_cannot_be_written_to() {
+        let (base, root_p, _outside) = scratch("held");
+        let root = Root::open(&root_p.join("inner")).unwrap();
+        let own = root_p.join("inner").join("own.txt");
+        let held = open_staged_in(root.dir(), OsStr::new("own.txt")).unwrap();
+        assert!(std::fs::OpenOptions::new().write(true).open(&own).is_err());
+        assert_eq!(std::fs::read(&own).unwrap(), b"INSIDE\n");
+        drop(held);
+        assert!(std::fs::OpenOptions::new().write(true).open(&own).is_ok());
+        drop(root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // (F25-2) Another file takes the name of the duplicate link after the last look at the restored
+    // file: it is not ours, so it is not removed, and the removal is not called a success.
+    #[test]
+    fn f25_2_a_file_that_takes_the_name_of_a_duplicate_link_survives() {
+        for detach in [None, Some("aside.txt")] {
+            if cfg!(windows) && detach.is_some() {
+                continue; // Windows removes the link by its handle and needs no slot
+            }
+            let (base, root_p, _outside) = scratch("dupslot");
+            let dir_p = root_p.join("inner");
+            let root = Root::open(&dir_p).unwrap();
+            let (dup, live) = (dir_p.join("dup.txt"), dir_p.join("live.txt"));
+            let slot = dir_p.join(detach.unwrap_or("dup.txt"));
+            std::fs::write(&dup, "RESTORED").unwrap();
+            std::fs::hard_link(&dup, &live).unwrap();
+            let (_, _, id) = open_read_and_id_in(root.dir(), OsStr::new("dup.txt")).unwrap();
+            let removed = {
+                let _g = c3_core::test_hooks::set_thread_hook(
+                    RACE_HOOK,
+                    &format!(
+                        "contain-dup-after-live-check-before-unlink|replace:{}|SENTINEL",
+                        slot.display()
+                    ),
+                );
+                remove_duplicate_link_if_id_matches_in(
+                    root.dir(),
+                    OsStr::new("dup.txt"),
+                    id,
+                    detach.map(OsStr::new),
+                    Some((root.dir(), OsStr::new("live.txt"))),
+                )
+                .unwrap()
+            };
+            assert_eq!(std::fs::read(&live).unwrap(), b"RESTORED");
+            assert!(!removed, "{detach:?}");
+            assert_eq!(std::fs::read(&slot).unwrap(), b"SENTINEL", "{detach:?}");
+            drop(root);
+            let _ = std::fs::remove_dir_all(&base);
+        }
+    }
+
+    // (F25-3) The last name of a file disappears while C3 removes its duplicate link: the bytes are
+    // written back from the open handle, and when that fails it is an error, not a quiet `false`.
+    #[cfg(unix)]
+    #[test]
+    fn f25_3_a_failed_recovery_of_the_last_copy_is_reported() {
+        let (base, root_p, _outside) = scratch("recreate");
+        let dir_p = root_p.join("inner");
+        let root = Root::open(&dir_p).unwrap();
+        let (slot, live) = (dir_p.join("slot.txt"), dir_p.join("live.txt"));
+        let race = format!("contain-dup-after-unlink|remove:{}|x", live.display());
+        let run = || {
+            let (_, _, id) = open_read_and_id_in(root.dir(), OsStr::new("slot.txt")).unwrap();
+            let _g = c3_core::test_hooks::set_thread_hook(RACE_HOOK, &race);
+            remove_duplicate_link_if_id_matches_in(
+                root.dir(),
+                OsStr::new("slot.txt"),
+                id,
+                None,
+                Some((root.dir(), OsStr::new("live.txt"))),
+            )
+        };
+        std::fs::write(&slot, "THE ONLY COPY").unwrap();
+        std::fs::hard_link(&slot, &live).unwrap();
+        assert!(!run().unwrap());
+        assert!(!live.exists());
+        assert_eq!(std::fs::read(&slot).unwrap(), b"THE ONLY COPY");
+
+        std::fs::hard_link(&slot, &live).unwrap();
+        let err = {
+            let _w = c3_core::test_hooks::set_thread_hook(WRITE_FAIL_HOOK, "1");
+            run().unwrap_err()
+        };
+        assert!(err.to_string().contains("could NOT be put back"), "{err}");
+        assert!(
+            err.to_string().contains("injected write failure"),
+            "every failed step is named: {err}"
+        );
+        drop(root);
         let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -14,6 +14,7 @@
 //! [`crate::engines::subprocess::run_turn`].
 
 pub mod arena;
+mod attempt;
 pub mod board;
 pub mod detach;
 pub mod engines;
@@ -30,6 +31,7 @@ use crate::engines::claude_auth;
 use crate::engines::subprocess::SpawnRequest;
 use crate::engines::ChildRole;
 use crate::providers;
+use attempt::{AttemptFile, DeferredTemp};
 use chrono::{DateTime, Utc};
 use engines::WorkerEngine;
 use record::{
@@ -136,6 +138,9 @@ pub struct Options {
     pub discard: bool,
     /// Reason passed to `--discard`.
     pub discard_reason: String,
+    /// `--reconcile --id <run>`: close a run whose launch was interrupted, after verifying that no
+    /// worker of it is running.
+    pub reconcile: bool,
     /// Post-run verification gate command (`--check`).
     pub check: String,
     /// Maximum bounded self-fix resumes when `--check` fails (`--max-self-fix`, capped at 3).
@@ -971,14 +976,25 @@ fn prepare_engine_runtime(
     engine: WorkerEngine,
     entry: &RosterEntry,
     repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
     generation: &str,
-    _rec_root: &crate::contain::Root,
-    _wt_root: Option<&crate::contain::Root>,
     model: &str,
     effort: Option<&str>,
     launcher: &str,
     argv: Vec<String>,
 ) -> Result<PreparedRuntime, String> {
+    let private_dir = |sub: &str| {
+        isolate::open_private_run_runtime_root(
+            repo_root,
+            collab_root,
+            task,
+            run_id,
+            generation,
+            sub,
+        )
+    };
     let mut eff_launcher = launcher.to_string();
     let mut eff_argv = argv;
     let mut extra_env: Vec<(String, String)> = Vec::new();
@@ -987,8 +1003,7 @@ fn prepare_engine_runtime(
     let mut runtime_dirs: Vec<crate::contain::Root> = Vec::new();
     match engine {
         WorkerEngine::Vibe => {
-            let out_root =
-                isolate::open_private_run_runtime_root(repo_root, generation, "vibe-out")?;
+            let out_root = private_dir("vibe-out")?;
             let out_s = out_root.path().to_string_lossy().to_string();
             rewrite_flag_value(&mut eff_argv, "--output-dir", &out_s);
             runtime_dirs.push(out_root);
@@ -1032,8 +1047,7 @@ fn prepare_engine_runtime(
                 .ok()
                 .is_some_and(|v| !v.trim().is_empty());
             let yaml = engines::render_mcode_worker_yaml(has_key);
-            let cfg_root =
-                isolate::open_private_run_runtime_root(repo_root, generation, "mcode-cfg")?;
+            let cfg_root = private_dir("mcode-cfg")?;
             let leaf = std::ffi::OsStr::new(".mcode-worker.yaml");
             let tmp_name = format!(".mcode-worker.yaml.c3tmp-{}", uuid::Uuid::new_v4().simple());
             crate::contain::publish(&crate::contain::Publish {
@@ -1061,8 +1075,7 @@ fn prepare_engine_runtime(
             // Allocate a persistent, generation-bound private `0o700` home under coordinator
             // control and validate it with `private_home_ready` before every launch (`F21-14`,
             // `F23-10`).
-            let mimo_root =
-                isolate::open_private_run_runtime_root(repo_root, generation, "mimo-home")?;
+            let mimo_root = private_dir("mimo-home")?;
             crate::engines::mimo::private_home_ready(mimo_root.path())?;
             extra_env.extend(crate::engines::mimo::mimo_base_env(mimo_root.path()));
             for (k, v) in crate::engines::mimo::MIMO_ISOLATION_ENV {
@@ -1124,6 +1137,60 @@ fn refuse_record_in(
         }
     }
     refuse(why)
+}
+
+/// A launch that has the run's directory, worktree and trusted row, but has not started its worker.
+struct Prelaunch<'a> {
+    repo_root: &'a Path,
+    collab_root: &'a Path,
+    task: &'a str,
+    id: &'a str,
+    generation: &'a str,
+    isolated: bool,
+    rec_root: &'a crate::contain::Root,
+}
+
+impl Prelaunch<'_> {
+    /// Give the launch up: remove the worktree through the handle it was made with, retire the
+    /// trusted row and its runtime storage, mark the record `refused`. What cannot be removed is
+    /// named, and stays owed in the ledger (`--discard` removes it). Every other handle into the
+    /// run's private storage must be closed by now.
+    fn abort(&self, wt_root: Option<crate::contain::Root>, why: &str) -> i32 {
+        let mut msg = why.to_string();
+        let wt_removed = match wt_root {
+            Some(wtr) => {
+                crate::setup::branches::clear_worker_keep(wtr.path());
+                match crate::engines::worktree::remove_throwaway_worktree_root(self.repo_root, wtr)
+                {
+                    Ok(()) => true,
+                    Err(e) => {
+                        msg.push_str(&format!(" (the worktree could not be removed: {e})"));
+                        false
+                    }
+                }
+            }
+            None => !self.isolated,
+        };
+        if let Err(ae) = isolate::abort_unlaunched_trusted_run(
+            self.repo_root,
+            self.collab_root,
+            self.task,
+            self.id,
+            self.generation,
+            wt_removed,
+        ) {
+            msg.push_str(&format!(" (trusted abort failed: {ae})"));
+        }
+        refuse_record_in(Some(self.rec_root), self.task, self.id, &msg)
+    }
+}
+
+/// Whether the engine reads its prompt from a file.
+fn reads_prompt_file(engine: WorkerEngine) -> bool {
+    matches!(
+        engine.prompt_delivery(),
+        c3_core::engine::PromptDelivery::PromptFile
+    )
 }
 
 fn append_board_context(pre: &mut Prepared, task: &str) -> Result<(), String> {
@@ -1197,8 +1264,8 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
     }
 
-    // brief.md: the prompt as sent (non-isolated muse reads this copy directly).
-    let brief_md = rec_dir.join("brief.md");
+    // brief.md: the prompt as sent, for whoever reads the record. The worker never reads this copy
+    // (`F25-13`): a file-consuming engine gets one from the run's private storage.
     if let Err(why) = write_contained_file(&rec_root_handle, "brief.md", pre.prompt.as_bytes()) {
         return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why);
     }
@@ -1211,15 +1278,16 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     let generation = uuid::Uuid::new_v4().simple().to_string();
     let rec_started = initial_rec.started.clone();
     let max_resumes = eff_max_resumes(&o);
-    let (
-        work_dir,
-        wt_root,
-        base_head,
-        overlay_hashes,
-        overlay_fps,
-        live_before,
-        prompt_file_for_muse,
-    ) = if o.isolate {
+    let prelaunch = Prelaunch {
+        repo_root: &pre.repo_root,
+        collab_root: &pre.collab_root,
+        task: &task_slug,
+        id,
+        generation: &generation,
+        isolated: o.isolate,
+        rec_root: &rec_root_handle,
+    };
+    let (work_dir, wt_root, base_head, overlay_hashes, overlay_fps, live_before) = if o.isolate {
         let iso = match isolate::create_worker_worktree(
             &pre.repo_root,
             &pre.collab_root,
@@ -1236,86 +1304,25 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             Ok(i) => i,
             Err(why) => return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &why),
         };
-        let wt_root_handle = match crate::contain::Root::open(&iso.path) {
-            Ok(r) => r,
-            Err(why) => {
-                // Never reopen an unverified ambient pathname for recursive deletion (`F23-4`);
-                // retire the trusted row with `worktree_removed = false` so `--discard` can safely
-                // reconcile or preserve any replacement (`F23-13`).
-                let mut msg = format!(
-                    "unsafe isolated worktree `{}`: {}",
-                    iso.path.display(),
-                    why.words()
-                );
-                if let Err(ae) = isolate::abort_unlaunched_trusted_run(
-                    &pre.repo_root,
-                    &pre.collab_root,
-                    &task_slug,
-                    id,
-                    &generation,
-                    false,
-                ) {
-                    msg.push_str(&format!(" (trusted abort failed: {ae})"));
-                }
-                return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &msg);
-            }
-        };
-        let staged = match isolate::stage_prompt_file_in(&wt_root_handle, "brief.md", &pre.prompt) {
-            Ok(p) => p,
-            Err(why) => {
-                crate::setup::branches::clear_worker_keep(wt_root_handle.path());
-                let wt_removed = crate::engines::worktree::remove_throwaway_worktree_root(
-                    &pre.repo_root,
-                    wt_root_handle,
-                )
-                .is_ok();
-                let mut msg = why;
-                if let Err(ae) = isolate::abort_unlaunched_trusted_run(
-                    &pre.repo_root,
-                    &pre.collab_root,
-                    &task_slug,
-                    id,
-                    &generation,
-                    wt_removed,
-                ) {
-                    msg.push_str(&format!(" (trusted abort failed: {ae})"));
-                }
-                return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &msg);
-            }
-        };
         let snap = match isolate::capture_live_snapshot(&pre.repo_root, &pre.collab_root) {
             Ok(s) => s,
             Err(why) => {
-                crate::setup::branches::clear_worker_keep(wt_root_handle.path());
-                let wt_removed = crate::engines::worktree::remove_throwaway_worktree_root(
-                    &pre.repo_root,
-                    wt_root_handle,
-                )
-                .is_ok();
-                let mut msg = format!("live tamper pre-snapshot failed: {why}");
-                if let Err(ae) = isolate::abort_unlaunched_trusted_run(
-                    &pre.repo_root,
-                    &pre.collab_root,
-                    &task_slug,
-                    id,
-                    &generation,
-                    wt_removed,
-                ) {
-                    msg.push_str(&format!(" (trusted abort failed: {ae})"));
-                }
-                return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &msg);
+                return prelaunch.abort(
+                    Some(iso.root),
+                    &format!("live tamper pre-snapshot failed: {why}"),
+                );
             }
         };
         (
             iso.path,
-            Some(wt_root_handle),
+            Some(iso.root),
             iso.base_head,
             iso.overlay_hashes,
             iso.overlay_fingerprints,
             Some(snap),
-            staged,
         )
     } else {
+        let (owner_pid, owner_start) = record::self_owner();
         // Register live runs too so coordinator-owned identity & policy authorize resume (`F12-1`, `F12-2`).
         if let Err(why) = isolate::register_trusted_run(
             &pre.repo_root,
@@ -1339,6 +1346,9 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 outcome: "running".to_string(),
                 apply_eligible: false,
                 lifecycle: "active".to_string(),
+                initial_launch_v2: true,
+                owner_pid: Some(owner_pid),
+                owner_start,
                 ..Default::default()
             },
         ) {
@@ -1351,8 +1361,25 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             std::collections::BTreeMap::new(),
             std::collections::BTreeMap::new(),
             None,
-            brief_md.clone(),
         )
+    };
+    // (`F25-13`) The prompt of a file-consuming engine lies in the run's private storage, outside the
+    // worktree and the public run directory, and is checked again right before the spawn.
+    let staged_prompt = if reads_prompt_file(pre.engine) {
+        match isolate::stage_private_prompt(
+            &pre.repo_root,
+            &pre.collab_root,
+            &task_slug,
+            id,
+            &generation,
+            "initial",
+            &pre.prompt,
+        ) {
+            Ok(p) => Some(p),
+            Err(why) => return prelaunch.abort(wt_root, &why),
+        }
+    } else {
+        None
     };
 
     let work_dir_s = work_dir.to_string_lossy().to_string();
@@ -1380,7 +1407,10 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 .to_string(),
         )
     };
-    let prompt_file_s = prompt_file_for_muse.to_string_lossy().to_string();
+    let prompt_file_s = staged_prompt
+        .as_ref()
+        .map(|p| p.path().to_string_lossy().to_string())
+        .unwrap_or_default();
     let raw_argv = match pre.engine {
         WorkerEngine::Claude => claude::work_args(&ClaudeWorkArgs {
             model: pre.model.clone(),
@@ -1431,9 +1461,10 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         pre.engine,
         &pre.entry,
         &pre.repo_root,
+        &pre.collab_root,
+        &task_slug,
+        id,
         &generation,
-        &rec_root_handle,
-        wt_root.as_ref(),
         &pre.model,
         effort.as_deref(),
         &pre.launcher,
@@ -1441,25 +1472,8 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     ) {
         Ok(x) => x,
         Err(why) => {
-            let wt_removed = if let Some(wtr) = wt_root {
-                crate::setup::branches::clear_worker_keep(wtr.path());
-                crate::engines::worktree::remove_throwaway_worktree_root(&pre.repo_root, wtr)
-                    .is_ok()
-            } else {
-                !o.isolate
-            };
-            let mut msg = why;
-            if let Err(ae) = isolate::abort_unlaunched_trusted_run(
-                &pre.repo_root,
-                &pre.collab_root,
-                &task_slug,
-                id,
-                &generation,
-                wt_removed,
-            ) {
-                msg.push_str(&format!(" (trusted abort failed: {ae})"));
-            }
-            return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &msg);
+            drop(staged_prompt);
+            return prelaunch.abort(wt_root, &why);
         }
     };
     let before = if o.isolate {
@@ -1496,24 +1510,8 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         effort.as_deref().unwrap_or(""),
         baseline_red,
     ) {
-        let wt_removed = if let Some(wtr) = wt_root {
-            crate::setup::branches::clear_worker_keep(wtr.path());
-            crate::engines::worktree::remove_throwaway_worktree_root(&pre.repo_root, wtr).is_ok()
-        } else {
-            !o.isolate
-        };
-        let mut msg = why;
-        if let Err(ae) = isolate::abort_unlaunched_trusted_run(
-            &pre.repo_root,
-            &pre.collab_root,
-            &task_slug,
-            id,
-            &generation,
-            wt_removed,
-        ) {
-            msg.push_str(&format!(" (trusted abort failed: {ae})"));
-        }
-        return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &msg);
+        drop((rt, staged_prompt));
+        return prelaunch.abort(wt_root, &why);
     }
 
     initial_rec.argv = clean_raw_argv;
@@ -1548,27 +1546,14 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     if let Err(e) =
         record::write_record_in(rec_root_handle.dir(), rec_root_handle.path(), &initial_rec)
     {
-        let wt_removed = if let Some(wtr) = wt_root {
-            crate::setup::branches::clear_worker_keep(wtr.path());
-            crate::engines::worktree::remove_throwaway_worktree_root(&pre.repo_root, wtr).is_ok()
-        } else {
-            !o.isolate
-        };
-        let mut msg = format!(
-            "the work run could not report to {} ({e}); nothing was started.",
-            rec_dir.join("run.json").display()
+        drop((rt, staged_prompt));
+        return prelaunch.abort(
+            wt_root,
+            &format!(
+                "the work run could not report to {} ({e}); nothing was started.",
+                rec_dir.join("run.json").display()
+            ),
         );
-        if let Err(ae) = isolate::abort_unlaunched_trusted_run(
-            &pre.repo_root,
-            &pre.collab_root,
-            &task_slug,
-            id,
-            &generation,
-            wt_removed,
-        ) {
-            msg.push_str(&format!(" (trusted abort failed: {ae})"));
-        }
-        return refuse(&msg);
     }
 
     println!(
@@ -1578,54 +1563,34 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         pre.engine.as_str(),
         work_dir.display()
     );
-    let events_name = std::ffi::OsStr::new("events.jsonl");
-    let stderr_name = std::ffi::OsStr::new(".stderr");
-    let stdout_file =
-        match crate::contain::create_new_file_nofollow_in(rec_root_handle.dir(), events_name) {
-            Ok(f) => f.into_std(),
-            Err(e) => {
-                return finalize_attempt_error(
-                    &pre.repo_root,
-                    &pre.collab_root,
-                    &work_root_handle,
-                    &rec_root_handle,
-                    &fallback_rec,
-                    &task_slug,
-                    id,
-                    &generation,
-                    &rec_started,
-                    &pre.scope,
-                    (!session_id.trim().is_empty()).then_some(session_id.as_str()),
-                    live_before.as_ref(),
-                    run_start,
-                    None,
-                    &format!("could not open contained events.jsonl ({e})"),
-                );
-            }
-        };
-    let stderr_file =
-        match crate::contain::create_new_file_nofollow_in(rec_root_handle.dir(), stderr_name) {
-            Ok(f) => f.into_std(),
-            Err(e) => {
-                return finalize_attempt_error(
-                    &pre.repo_root,
-                    &pre.collab_root,
-                    &work_root_handle,
-                    &rec_root_handle,
-                    &fallback_rec,
-                    &task_slug,
-                    id,
-                    &generation,
-                    &rec_started,
-                    &pre.scope,
-                    (!session_id.trim().is_empty()).then_some(session_id.as_str()),
-                    live_before.as_ref(),
-                    run_start,
-                    None,
-                    &format!("could not open contained .stderr ({e})"),
-                );
-            }
-        };
+    let fail_attempt = |session: &str, exit_code: Option<i32>, why: &str| {
+        finalize_attempt_error(
+            &pre.repo_root,
+            &pre.collab_root,
+            &work_root_handle,
+            &rec_root_handle,
+            &fallback_rec,
+            &task_slug,
+            id,
+            &generation,
+            &rec_started,
+            &pre.scope,
+            (!session.trim().is_empty()).then_some(session),
+            live_before.as_ref(),
+            run_start,
+            exit_code,
+            why,
+        )
+    };
+    let made = AttemptFile::create(&rec_root_handle, "events.jsonl")
+        .and_then(|ev| AttemptFile::create(&rec_root_handle, ".stderr").map(|er| (ev, er)));
+    let ((events_file, stdout_file), (stderr_out, stderr_file)) = match made {
+        Ok(x) => x,
+        Err(why) => {
+            drop((rt, staged_prompt));
+            return fail_attempt(&session_id, None, &why);
+        }
+    };
     let events_path = rec_dir.join("events.jsonl");
     let stderr_path = rec_dir.join(".stderr");
     let agy_stdin = (pre.engine == WorkerEngine::Agy)
@@ -1650,27 +1615,13 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         init_owner_pid,
         &init_owner_start,
     ) {
-        let wt_removed = if let Some(wtr) = wt_root {
-            crate::setup::branches::clear_worker_keep(wtr.path());
-            crate::engines::worktree::remove_throwaway_worktree_root(&pre.repo_root, wtr).is_ok()
-        } else {
-            !o.isolate
-        };
-        let mut msg = why;
-        if let Err(ae) = isolate::abort_unlaunched_trusted_run(
-            &pre.repo_root,
-            &pre.collab_root,
-            &task_slug,
-            id,
-            &generation,
-            wt_removed,
-        ) {
-            msg.push_str(&format!(" (trusted abort failed: {ae})"));
-        }
-        return refuse_record_in(Some(&rec_root_handle), &task_slug, id, &msg);
+        drop((rt, staged_prompt));
+        return prelaunch.abort(wt_root, &why);
     }
+    // (`F25-9`) A child the ledger could not be told about is an error of the attempt, not a detail.
+    let child_unrecorded: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     let init_on_running = |child_pid: u32, child_start: String| {
-        let _ = isolate::set_trusted_initial_active_child(
+        if let Err(e) = isolate::set_trusted_initial_active_child(
             &pre.repo_root,
             &pre.collab_root,
             &task_slug,
@@ -1678,7 +1629,12 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             &generation,
             child_pid as i64,
             &child_start,
-        );
+        ) {
+            eprintln!("{TOOL}: {e}");
+            if let Ok(mut g) = child_unrecorded.lock() {
+                *g = Some(e);
+            }
+        }
     };
     let spawn = SpawnRequest {
         launcher: &rt.launcher,
@@ -1713,7 +1669,10 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         if cur_rr.id() != rec_root_handle.id() {
             return Err(format!("work run `{id}` changed identity before spawn"));
         }
-        Ok(())
+        match staged_prompt.as_ref() {
+            Some(p) => p.verify(),
+            None => Ok(()),
+        }
     };
     let result = crate::engines::subprocess::run_turn_as_with_handles(
         &spawn,
@@ -1725,10 +1684,16 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             before_spawn: Some(&before_spawn_init),
         }),
     );
-    drop(rt);
+    drop((rt, staged_prompt));
 
-    let events_text = read_events_strict_in(&rec_root_handle, events_name).unwrap_or_default();
-    let stderr_text = read_contained_string(&rec_root_handle, ".stderr").unwrap_or_default();
+    // (`F25-16`) Everything the run is judged by comes from the two files this attempt made.
+    let collected = events_file
+        .finish(&rec_root_handle)
+        .and_then(|(ev, _)| stderr_out.finish(&rec_root_handle).map(|(er, _)| (ev, er)));
+    let (mut events_text, stderr_text) = match collected {
+        Ok(x) => x,
+        Err(why) => return fail_attempt(&session_id, result.exit_code, &why),
+    };
     if session_id.trim().is_empty() {
         let mut parsed = engines::session_from_events(pre.engine, &events_text);
         if parsed.is_empty() && pre.engine == WorkerEngine::Mimo {
@@ -1737,6 +1702,15 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         if !parsed.is_empty() {
             session_id = parsed;
         }
+    }
+
+    let unrecorded = child_unrecorded.lock().ok().and_then(|g| g.clone());
+    if let Some(why) = unrecorded.filter(|_| result.started) {
+        return fail_attempt(
+            &session_id,
+            result.exit_code,
+            &format!("the ledger could not record the worker while it ran: {why}"),
+        );
     }
 
     let (status, quota_text, reset_at, reason) = classify_attempt(
@@ -1757,6 +1731,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     };
     let mut rec = match refresh_artifacts_for_run(
         pre.engine,
+        &events_text,
         &rec_root_handle,
         &pre.repo_root,
         &pre.collab_root,
@@ -1768,25 +1743,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         Some(trusted_exec),
     ) {
         Ok(r) => r,
-        Err(e) => {
-            return finalize_attempt_error(
-                &pre.repo_root,
-                &pre.collab_root,
-                &work_root_handle,
-                &rec_root_handle,
-                &fallback_rec,
-                &task_slug,
-                id,
-                &generation,
-                &rec_started,
-                &pre.scope,
-                (!session_id.trim().is_empty()).then_some(session_id.as_str()),
-                live_before.as_ref(),
-                run_start,
-                result.exit_code,
-                &e,
-            );
-        }
+        Err(e) => return fail_attempt(&session_id, result.exit_code, &e),
     };
     if let Some(snap_before) = live_before.as_ref() {
         match isolate::capture_live_snapshot(&pre.repo_root, &pre.collab_root) {
@@ -1950,7 +1907,9 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             before_fps: &overlay_fps,
             live_before: live_before.as_ref(),
         };
-        if let Err(e) = run_check_and_self_fix(&ctx, &mut rec, &mut deferred_sf_temps) {
+        if let Err(e) =
+            run_check_and_self_fix(&ctx, &mut rec, &mut events_text, &mut deferred_sf_temps)
+        {
             return finalize_attempt_error(
                 &pre.repo_root,
                 &pre.collab_root,
@@ -2078,7 +2037,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
             &e,
         );
     }
-    cleanup_temp_files_in(&rec_root_handle, &deferred_sf_temps);
+    attempt::cleanup(&rec_root_handle, &deferred_sf_temps);
     print_run_line(&rec);
 
     if rec.tampered {
@@ -2207,60 +2166,75 @@ fn eff_window_rec(o: &Options, rec: &RunRecord, entry_window: i64) -> i64 {
 /// be the `running` placeholder this process owns. Writes pid + start + attempt 0 durably before
 /// the caller spawns.
 fn check_parallel_admission_in(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
     work_root: &crate::contain::Root,
     self_id: Option<&str>,
     isolated: bool,
     scope: &[String],
 ) -> Result<Option<String>, String> {
     let live = record::other_live_runs_in(work_root, self_id)?;
-    if live.is_empty() {
-        return Ok(None);
-    }
-    if !isolated || scope.is_empty() {
-        return Ok(Some(live[0].id.clone()));
-    }
-    for other in live {
-        if !other.isolated
-            || other.scope.is_empty()
-            || !isolate::scopes_disjoint(scope, &other.scope)
-        {
-            return Ok(Some(other.id));
-        }
-    }
-    Ok(None)
+    let busy = isolate::trusted_busy_runs(repo_root, collab_root, task, self_id)?;
+    Ok(first_conflict(live, busy, isolated, scope))
 }
 
+/// [`check_parallel_admission_in`] for a caller that has the work directory by its path.
 fn check_parallel_admission(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
     work_root: &Path,
     exclude: Option<&Path>,
     isolated: bool,
     scope: &[String],
 ) -> Result<Option<String>, String> {
     let live = record::other_live_runs(work_root, exclude)?;
-    if live.is_empty() {
-        return Ok(None);
-    }
-    if !isolated || scope.is_empty() {
-        return Ok(Some(live[0].id.clone()));
-    }
-    for other in live {
-        if !other.isolated
-            || other.scope.is_empty()
-            || !isolate::scopes_disjoint(scope, &other.scope)
-        {
-            return Ok(Some(other.id));
-        }
-    }
-    Ok(None)
+    let self_id = exclude.and_then(|d| d.file_name()).and_then(|n| n.to_str());
+    let busy = isolate::trusted_busy_runs(repo_root, collab_root, task, self_id)?;
+    Ok(first_conflict(live, busy, isolated, scope))
 }
 
-fn claim_start(work_root: &Path, rec_dir: &Path) -> Result<RunRecord, String> {
+/// The first run a new one cannot run beside: one the public records show as live, or one the
+/// trusted ledger knows to have a worker, or cannot exclude to have one (`F25-10`). Two runs go
+/// together only when both are isolated and their scopes are provably disjoint.
+fn first_conflict(
+    live: Vec<RunRecord>,
+    busy: Vec<isolate::TrustedBusyRun>,
+    isolated: bool,
+    scope: &[String],
+) -> Option<String> {
+    let apart = |other_isolated: bool, other_scope: &[String]| {
+        isolated
+            && !scope.is_empty()
+            && other_isolated
+            && !other_scope.is_empty()
+            && isolate::scopes_disjoint(scope, other_scope)
+    };
+    live.into_iter()
+        .find(|r| !apart(r.isolated, &r.scope))
+        .map(|r| r.id)
+        .or_else(|| {
+            busy.into_iter()
+                .find(|r| !apart(r.isolated, &r.scope))
+                .map(|r| format!("{}: {}", r.run_id, r.why))
+        })
+}
+
+fn claim_start(o: &Options, work_root: &Path, rec_dir: &Path) -> Result<RunRecord, String> {
+    let (repo_root, collab_root, _) = prepare_paths(o)?;
     let _lock = record::admission_lock(work_root)?;
     let mut rec = read_record(rec_dir)?
         .ok_or_else(|| "the work record vanished before it could be claimed".to_string())?;
-    if let Some(other) =
-        check_parallel_admission(work_root, Some(rec_dir), rec.isolated, &rec.scope)?
-    {
+    if let Some(other) = check_parallel_admission(
+        &repo_root,
+        &collab_root,
+        o.task.trim(),
+        work_root,
+        Some(rec_dir),
+        rec.isolated,
+        &rec.scope,
+    )? {
         return Err(format!(
             "task already has a live work run ({other}); parallel runs require --isolate with provably disjoint --scope"
         ));
@@ -2328,44 +2302,6 @@ fn read_contained_string(rec_root: &crate::contain::Root, name: &str) -> Result<
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-struct DeferredTemp {
-    name: std::ffi::OsString,
-    id: crate::contain::FileId,
-    bytes: Vec<u8>,
-    mode: Option<u32>,
-}
-
-fn cleanup_temp_files_in(rec_root: &crate::contain::Root, temps: &[DeferredTemp]) {
-    for t in temps {
-        crate::contain::race_point("work-before-attempt-temp-cleanup");
-        let _ = crate::contain::remove_file_if_verified_with_slot_in(
-            rec_root.dir(),
-            &t.name,
-            t.id,
-            &t.bytes,
-            t.mode,
-            None,
-        );
-    }
-}
-
-fn snapshot_attempt_temp_for_cleanup(
-    rec_root: &crate::contain::Root,
-    name: &std::ffi::OsStr,
-    expected_id: crate::contain::FileId,
-) -> Option<DeferredTemp> {
-    let (bytes, mode, id) = crate::contain::open_read_and_id_in(rec_root.dir(), name).ok()?;
-    if id != expected_id {
-        return None;
-    }
-    Some(DeferredTemp {
-        name: name.to_os_string(),
-        id,
-        bytes,
-        mode,
-    })
-}
-
 fn is_reader_dead_claiming(rec: &RunRecord, trusted: &isolate::TrustedRunRecord) -> bool {
     trusted.outcome == "claiming"
         && trusted.pending_claim.as_ref().is_some_and(|pc| {
@@ -2373,6 +2309,23 @@ fn is_reader_dead_claiming(rec: &RunRecord, trusted: &isolate::TrustedRunRecord)
         })
         && !record::is_live(rec)
         && (rec.status == "running"
+            || (rec.status == "died"
+                && rec
+                    .death
+                    .as_ref()
+                    .is_some_and(|d| d.recorded_by == "reader")))
+}
+
+/// Whether the run is parked on its usage limit by an alarm that is gone (`F25-11`): the trusted
+/// ledger has it as `quota` (what its last attempt ended with), and the public record still says
+/// `waiting_quota`, or the `died` a reader wrote when it found that process dead. Such a run lost
+/// its sleeper, not its turn: `--resume` and `--kick` continue it.
+fn is_dead_parked_alarm(rec: &RunRecord, trusted: &isolate::TrustedRunRecord) -> bool {
+    matches!(trusted.outcome.as_str(), "quota" | "waiting_quota")
+        && trusted.lifecycle == "active"
+        && rec.quota.is_some()
+        && !record::is_live(rec)
+        && (rec.status == "waiting_quota"
             || (rec.status == "died"
                 && rec
                     .death
@@ -2465,6 +2418,7 @@ fn claim_resume(
         isolate::load_trusted_run(&renv.repo_root, &renv.collab_root, &renv.task, &renv.run_id)?;
     verify_rec_matches_trusted_resume(&rec, &trusted, &renv.task, &renv.run_id)?;
     let dead_claiming_recovery = is_reader_dead_claiming(&rec, &trusted);
+    let dead_alarm_recovery = is_dead_parked_alarm(&rec, &trusted);
     let mut rollback_rec = rec.clone();
     if dead_claiming_recovery {
         if let Some(pc) = trusted.pending_claim.as_ref() {
@@ -2480,7 +2434,9 @@ fn claim_resume(
                 q.exhausted = false;
             }
         }
-    } else if mode == ResumeMode::Alarm && rollback_rec.status == "waiting_quota" {
+    } else if dead_alarm_recovery
+        || (mode == ResumeMode::Alarm && rollback_rec.status == "waiting_quota")
+    {
         // When a detached alarm launch fails pre-spawn, the alarm process exits immediately;
         // normalize rollback to `quota` with cleared owner metadata so foreground `--resume` can
         // recover cleanly (`F21-10`).
@@ -2504,17 +2460,24 @@ fn claim_resume(
             ));
         }
     }
-    if let Some(other) =
-        check_parallel_admission_in(&fresh_work, Some(&rec.id), trusted.isolated, &trusted.scope)?
-    {
+    if let Some(other) = check_parallel_admission_in(
+        &renv.repo_root,
+        &renv.collab_root,
+        &renv.task,
+        &fresh_work,
+        Some(&rec.id),
+        trusted.isolated,
+        &trusted.scope,
+    )? {
         return Err(format!(
             "task already has a live work run ({other}); parallel runs require --isolate with provably disjoint --scope"
         ));
     }
-    let dead_claiming_recovery = is_reader_dead_claiming(&rec, &trusted);
     let rec_status_ok = match mode {
         ResumeMode::Foreground => {
-            matches!(rec.status.as_str(), "quota" | "timeout") || dead_claiming_recovery
+            matches!(rec.status.as_str(), "quota" | "timeout")
+                || dead_claiming_recovery
+                || dead_alarm_recovery
         }
         ResumeMode::Alarm => {
             matches!(rec.status.as_str(), "quota" | "waiting_quota") || dead_claiming_recovery
@@ -2565,7 +2528,7 @@ fn claim_resume(
         // Restore the reconstructed resumable public record BEFORE clearing `pending_claim` so a
         // dead-claim or alarm recovery never strands the run in non-resumable `died`/`waiting_quota`
         // (`F21-9`, `F21-10`). If public restoration also fails, retain `pending_claim` for retry.
-        if dead_claiming_recovery || mode == ResumeMode::Alarm {
+        if dead_claiming_recovery || dead_alarm_recovery || mode == ResumeMode::Alarm {
             if let Err(pe) = record::write_record_in(fresh_rec.dir(), fresh_rec.path(), &prev_rec) {
                 return Err(format!(
                     "{e}; public record restore also failed ({pe}); retaining pending claim for retry"
@@ -2811,8 +2774,8 @@ fn build_quota(
     }
 }
 
-/// Recompute `report.md`, `diff.txt` and the summary fields over the WHOLE event stream (every
-/// attempt - the `{"type":"c3","subtype":"resume"}` separators are skipped by the summary) and the
+/// Recompute `report.md`, `diff.txt` and the summary fields over `events_text`, the WHOLE event
+/// stream as this process read it from the files it made (`F25-16`; every attempt - the `{"type":"c3","subtype":"resume"}` separators are skipped by the summary) and the
 /// current git state against `before` (the first launch's baseline). Returns the record with its
 /// summary fields filled; the caller sets `status`, `ended`, `exit_code` and `quota`.
 #[cfg(test)]
@@ -2839,8 +2802,10 @@ fn refresh_artifacts(
         .ok_or_else(|| format!("missing run.json in {}", rec_dir.display()))?;
     let scope = rec0.scope.clone();
     let empty_fps = std::collections::BTreeMap::new();
+    let events_text = read_events_strict_in(&rec_root, std::ffi::OsStr::new("events.jsonl"))?;
     refresh_artifacts_for_run(
         engine,
+        &events_text,
         &rec_root,
         repo_root,
         &collab_root,
@@ -2866,6 +2831,7 @@ struct TrustedExecMeta<'a> {
 #[allow(clippy::too_many_arguments)]
 fn refresh_artifacts_for_run(
     engine: WorkerEngine,
+    events_text: &str,
     rec_root: &crate::contain::Root,
     repo_root: &Path,
     collab_root: &Path,
@@ -2877,8 +2843,7 @@ fn refresh_artifacts_for_run(
     trusted_meta: Option<TrustedExecMeta<'_>>,
 ) -> Result<RunRecord, String> {
     let rec_dir = rec_root.path();
-    let events_text = read_events_strict_in(rec_root, std::ffi::OsStr::new("events.jsonl"))?;
-    let sum = engines::summarize(engine, &events_text);
+    let sum = engines::summarize(engine, events_text);
     write_contained_file(rec_root, "report.md", sanitize(&sum.report).as_bytes())?;
 
     let (after, stat) = if let Some(wt_root) = isolated_wt_root {
@@ -2990,6 +2955,7 @@ fn refresh_artifacts_for_run(
             wt_root,
             eff_base_head,
             before_hashes,
+            before_fps,
             &changed,
             &rec.worker_end_fingerprints,
         )?
@@ -3004,6 +2970,7 @@ fn refresh_artifacts_for_run(
     Ok(rec)
 }
 
+#[cfg(test)]
 /// (0.2.4, F91-3) Read an event file STRICTLY via contained directory handle (`F17-3`): a genuinely
 /// absent file (`Missing`) is an empty stream, while links, directories, or I/O errors fail closed.
 fn read_events_strict_in(
@@ -3067,6 +3034,7 @@ pub fn run(mut o: Options) -> i32 {
         if o.apply
             || o.revert
             || o.discard
+            || o.reconcile
             || o.resume
             || o.kick
             || o.board_read
@@ -3089,6 +3057,7 @@ pub fn run(mut o: Options) -> i32 {
         o.apply,
         o.revert,
         o.discard,
+        o.reconcile,
         o.resume,
         o.kick,
         o.board_read,
@@ -3099,7 +3068,7 @@ pub fn run(mut o: Options) -> i32 {
     .filter(|&&b| b)
     .count();
     if tx_modes > 1 {
-        return refuse("--apply, --revert, --discard, --resume, --kick, and --board-* modes cannot be combined.");
+        return refuse("--apply, --revert, --discard, --reconcile, --resume, --kick, and --board-* modes cannot be combined.");
     }
     if o.board_read || o.board_post || board_resolve_set {
         if o.isolate || o.detach {
@@ -3114,6 +3083,12 @@ pub fn run(mut o: Options) -> i32 {
             );
         }
         return run_isolation_tx(&o);
+    }
+    if o.reconcile {
+        if o.isolate || o.detach {
+            return refuse("--reconcile cannot be combined with --isolate or --detach.");
+        }
+        return run_reconcile(&o);
     }
     if o.resume || o.kick {
         return resume_or_kick(&o);
@@ -3148,7 +3123,15 @@ pub fn run(mut o: Options) -> i32 {
         Ok(l) => l,
         Err(e) => return refuse(&e),
     };
-    match check_parallel_admission(&pre.work_root, None, o.isolate, &pre.scope) {
+    match check_parallel_admission(
+        &pre.repo_root,
+        &pre.collab_root,
+        o.task.trim(),
+        &pre.work_root,
+        None,
+        o.isolate,
+        &pre.scope,
+    ) {
         Ok(Some(id)) => {
             return refuse(&format!(
                 "task '{}' already has a live work run ({id}); parallel runs require --isolate with provably disjoint --scope; c3 work --task {}{} --wait waits for it",
@@ -3310,6 +3293,14 @@ struct ResumeEnv {
     _zcode_guard: Option<crate::engines::zcode::TempZcodeProviderConfig>,
     _mimo_dir: Option<TempPrivateRuntimeDir>,
     _runtime_dirs: Vec<crate::contain::Root>,
+    staged_prompt: Option<isolate::StagedPrompt>,
+}
+
+impl ResumeEnv {
+    /// Right before the spawn: the prompt file still is the one that was staged.
+    fn verify_prompt(&self) -> Result<(), String> {
+        self.staged_prompt.as_ref().map_or(Ok(()), |p| p.verify())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3404,8 +3395,10 @@ fn resume_env_with_prompt(
     }
     if trusted.outcome == "launching" {
         return Err(format!(
-            "work run {} died in 'launching' state (uncertain child launch; attempt {} already charged); inspect/wait or --discard instead of resuming",
-            rec.id, trusted.attempt
+            "work run {} died in 'launching' state (uncertain child launch; attempt {} already charged); it is not resumed: {}",
+            rec.id,
+            trusted.attempt,
+            isolate::uncertain_launch_advice(expected_task, &rec.id)
         ));
     }
     let (eff_outcome, expected_resumes) = if trusted.outcome == "claiming" {
@@ -3480,50 +3473,29 @@ fn resume_env_with_prompt(
     } else {
         session_from_argv(&trusted.launch_argv).unwrap_or_default()
     };
-    let needs_prompt_file = matches!(
-        engine.prompt_delivery(),
-        c3_core::engine::PromptDelivery::PromptFile
-    );
-    let resume_prompt_file = if let Some(wt) = wt_root.as_ref() {
-        if needs_prompt_file {
-            isolate::stage_prompt_file_in(wt, ".resume-prompt.md", prompt_text)?
-        } else if cfg!(unix) {
-            PathBuf::from(isolate::PROMPT_STAGE_DIR).join(".resume-prompt.md")
+    // (`F25-13`) as for the first launch: private storage, a name of its own for this turn
+    let staged_prompt = if reads_prompt_file(engine) {
+        let label = if mode == ResumeMode::SelfFix {
+            "self-fix"
         } else {
-            wt.path()
-                .join(isolate::PROMPT_STAGE_DIR)
-                .join(".resume-prompt.md")
-        }
+            "resume"
+        };
+        Some(isolate::stage_private_prompt(
+            &repo_root,
+            &collab_root,
+            expected_task,
+            dir_id,
+            &generation,
+            label,
+            prompt_text,
+        )?)
     } else {
-        let prompt_name = std::ffi::OsStr::new(".resume-prompt.md");
-        let p = rec_root.path().join(prompt_name);
-        if needs_prompt_file {
-            match crate::contain::entry(rec_root.dir(), prompt_name) {
-                Ok(None | Some(crate::contain::Kind::File)) => {}
-                Ok(Some(_)) => {
-                    return Err("`.resume-prompt.md` is not a regular file; refusing write".into());
-                }
-                Err(e) => {
-                    return Err(format!("cannot inspect `.resume-prompt.md` ({e})"));
-                }
-            }
-            let tmp_name = format!(".resume-prompt-{}.tmp", uuid::Uuid::new_v4().simple());
-            crate::contain::publish(&crate::contain::Publish {
-                dir: rec_root.dir(),
-                leaf: prompt_name,
-                tmp: std::ffi::OsStr::new(&tmp_name),
-                bytes: prompt_text.as_bytes(),
-                permissions: None,
-                check: &|_| Ok(()),
-                race: "work-resume-prompt",
-            })
-            .map_err(|f| {
-                f.with_cleanup("could not write the resume prompt".into())
-                    .to_string()
-            })?;
-        }
-        p
+        None
     };
+    let prompt_path = staged_prompt
+        .as_ref()
+        .map(|p| p.path().to_string_lossy().to_string())
+        .unwrap_or_default();
     let (prompt_delivery, stdin_text) = match engine.prompt_delivery() {
         c3_core::engine::PromptDelivery::PromptFile => {
             (c3_core::engine::PromptDelivery::PromptFile, String::new())
@@ -3541,7 +3513,7 @@ fn resume_env_with_prompt(
         engine,
         &trusted.launch_argv,
         &session_id,
-        &resume_prompt_file.to_string_lossy(),
+        &prompt_path,
     )
     .ok_or_else(|| {
         "the record has no session to resume (no emitted session/thread id in prior attempt)"
@@ -3611,9 +3583,10 @@ fn resume_env_with_prompt(
         engine,
         &entry,
         &repo_root,
+        &collab_root,
+        expected_task,
+        dir_id,
         &generation,
-        rec_root,
-        wt_root.as_ref(),
         &trusted.model,
         eff_effort,
         &launcher,
@@ -3663,6 +3636,7 @@ fn resume_env_with_prompt(
         _zcode_guard: rt._zcode_guard,
         _mimo_dir: rt._mimo_dir,
         _runtime_dirs: rt._runtime_dirs,
+        staged_prompt,
     })
 }
 
@@ -3675,66 +3649,16 @@ fn resume_env(
     resume_env_with_prompt(o, rec, rec_root, RESUME_PROMPT, mode)
 }
 
-/// Exclusively open a fresh per-attempt output/stderr file inside `dir`, removing any verified
-/// unlinked (`nlink == 1`) regular leftover at `name` first while preserving any concurrent
-/// replacement (`F19-6`, `F23-14`). Returns the open file and its authenticated [`FileId`].
-fn prepare_fresh_attempt_file_in(
-    dir: &cap_std::fs::Dir,
-    name: &std::ffi::OsStr,
-) -> Result<(std::fs::File, crate::contain::FileId), String> {
-    match crate::contain::entry(dir, name) {
-        Ok(None) => {}
-        Ok(Some(crate::contain::Kind::File)) => {
-            let (bytes, mode, id) =
-                crate::contain::open_read_and_id_in(dir, name).map_err(|e| {
-                    format!(
-                        "could not inspect existing `{}` ({e})",
-                        name.to_string_lossy()
-                    )
-                })?;
-            let removed = crate::contain::remove_file_if_verified_with_slot_in(
-                dir, name, id, &bytes, mode, None,
-            )
-            .map_err(|e| {
-                format!(
-                    "could not clear leftover `{}` ({e})",
-                    name.to_string_lossy()
-                )
-            })?;
-            if !removed {
-                return Err(format!(
-                    "refusing existing `{}` (link count != 1 or changed concurrently)",
-                    name.to_string_lossy()
-                ));
-            }
-        }
-        Ok(Some(_)) => {
-            return Err(format!(
-                "refusing unsafe non-file `{}`",
-                name.to_string_lossy()
-            ));
-        }
-        Err(e) => {
-            return Err(format!("cannot inspect `{}` ({e})", name.to_string_lossy()));
-        }
-    }
-    let f = crate::contain::create_new_file_nofollow_in(dir, name)
-        .map_err(|e| format!("could not create `{}` ({e})", name.to_string_lossy()))?;
-    let id = f
-        .metadata()
-        .map(|m| crate::contain::identity(&m))
-        .map_err(|e| format!("could not inspect `{}` ({e})", name.to_string_lossy()))?;
-    Ok((f.into_std(), id))
-}
-
 /// Append the resume separator line and this attempt's stream to `events.jsonl` by verifying
 /// `nlink == 1` on any existing file and atomically replacing via contained publish (never mutating
-/// a hard-linked inode in place, `F17-3`, `F19-6`).
+/// a hard-linked inode in place, `F17-3`, `F19-6`). Returns the whole stream as it was written.
+/// `known`: what this process wrote there itself; anything else in its place refuses the append.
 fn append_resume(
     rec_root: &crate::contain::Root,
+    known: Option<&str>,
     n: i64,
     attempt_events: &str,
-) -> Result<(), String> {
+) -> Result<String, String> {
     use std::io::Read;
     let events_name = std::ffi::OsStr::new("events.jsonl");
     let mut combined: Vec<u8> = match crate::contain::open_file_in(rec_root.dir(), events_name) {
@@ -3758,6 +3682,11 @@ fn append_resume(
             ));
         }
     };
+    if known.is_some_and(|k| k != String::from_utf8_lossy(&combined)) {
+        return Err(
+            "events.jsonl is not the stream this run wrote; refusing to append to it".to_string(),
+        );
+    }
     if !combined.is_empty() && !combined.ends_with(b"\n") {
         combined.push(b'\n');
     }
@@ -3771,14 +3700,25 @@ fn append_resume(
         combined.extend_from_slice(trimmed.as_bytes());
         combined.push(b'\n');
     }
-    write_contained_file(rec_root, "events.jsonl", &combined)
+    write_contained_file(rec_root, "events.jsonl", &combined)?;
+    Ok(String::from_utf8_lossy(&combined).into_owned())
+}
+
+/// Remove the output files of an attempt whose worker never started: the ones C3 just made, nothing
+/// that took their names.
+fn discard_attempt_files<const N: usize>(rec_root: &crate::contain::Root, files: [AttemptFile; N]) {
+    for f in files {
+        if let Ok((_, temp)) = f.finish(rec_root) {
+            attempt::cleanup(rec_root, &[temp]);
+        }
+    }
 }
 
 /// Resume the child once: relaunch with `--resume`, append the attempt to `events.jsonl`,
 /// recompute every artifact over the whole record, advance coordinator-owned `resumes`/`attempt`,
 /// and make the record final again (quota, done, died, check_failed, artifact_error, or timeout).
 fn resume_once(
-    renv: &ResumeEnv,
+    mut renv: ResumeEnv,
     work_root: &crate::contain::Root,
     rec_root: &crate::contain::Root,
     mode: ResumeMode,
@@ -3795,7 +3735,7 @@ fn resume_once(
         eff_cap,
         owner_pid,
         owner_start,
-    } = claim_resume(renv, work_root, rec_root, mode)?;
+    } = claim_resume(&renv, work_root, rec_root, mode)?;
     println!(
         "{TOOL}: resuming work run {} ({} :: {}) - resume {}/{}",
         rec.id, rec.provider, rec.model, resumes_n, eff_cap
@@ -3804,8 +3744,6 @@ fn resume_once(
     // (0.2.4, F89-2) Per-attempt file names (never a fixed path two resumes could overwrite).
     let tmp_events_name = format!(".events-resume-{attempt_n}.jsonl");
     let tmp_stderr_name = format!(".stderr-resume-{attempt_n}");
-    let tmp_events_os = std::ffi::OsString::from(&tmp_events_name);
-    let tmp_stderr_os = std::ffi::OsString::from(&tmp_stderr_name);
     let tmp_events = rec_dir.join(&tmp_events_name);
     let tmp_stderr = rec_dir.join(&tmp_stderr_name);
 
@@ -3858,27 +3796,22 @@ fn resume_once(
             return Err(rollback_unspawned(&msg, false));
         }
     }
-    let (stdout_file, tmp_events_id) =
-        match prepare_fresh_attempt_file_in(rec_root.dir(), &tmp_events_os) {
-            Ok(f) => f,
-            Err(e) => {
-                let msg = format!("could not open contained resume events file ({e})");
-                return Err(rollback_unspawned(&msg, false));
-            }
-        };
-    let (stderr_file, tmp_stderr_id) =
-        match prepare_fresh_attempt_file_in(rec_root.dir(), &tmp_stderr_os) {
-            Ok(f) => f,
-            Err(e) => {
-                let msg = format!("could not open contained resume stderr file ({e})");
-                if let Some(dt) =
-                    snapshot_attempt_temp_for_cleanup(rec_root, &tmp_events_os, tmp_events_id)
-                {
-                    cleanup_temp_files_in(rec_root, &[dt]);
-                }
-                return Err(rollback_unspawned(&msg, false));
-            }
-        };
+    let (events_file, stdout_file) = match AttemptFile::create_fresh(rec_root, &tmp_events_name) {
+        Ok(f) => f,
+        Err(e) => {
+            let msg = format!("could not open contained resume events file ({e})");
+            return Err(rollback_unspawned(&msg, false));
+        }
+    };
+    let (stderr_out, stderr_file) = match AttemptFile::create_fresh(rec_root, &tmp_stderr_name) {
+        Ok(f) => f,
+        Err(e) => {
+            let msg = format!("could not open contained resume stderr file ({e})");
+            drop(stdout_file);
+            discard_attempt_files(rec_root, [events_file]);
+            return Err(rollback_unspawned(&msg, false));
+        }
+    };
 
     let entered_launching = std::sync::atomic::AtomicBool::new(false);
     let before_spawn_cb = || -> Result<(), String> {
@@ -3904,6 +3837,7 @@ fn resume_once(
                 renv.run_id
             ));
         }
+        renv.verify_prompt()?;
         let repo_lock = isolate::repo_mutation_lock(&renv.repo_root)?;
         isolate::mark_trusted_resume_launching_locked(
             &renv.repo_root,
@@ -3977,17 +3911,12 @@ fn resume_once(
             before_spawn: Some(&before_spawn_cb),
         }),
     );
+    // The turn has ended: close every handle into the run's private storage, so that a finished run
+    // can retire it (`F25-14`).
+    renv._runtime_dirs.clear();
+    renv.staged_prompt = None;
     if !result.started {
-        let mut to_clean = Vec::new();
-        if let Some(dt) = snapshot_attempt_temp_for_cleanup(rec_root, &tmp_events_os, tmp_events_id)
-        {
-            to_clean.push(dt);
-        }
-        if let Some(dt) = snapshot_attempt_temp_for_cleanup(rec_root, &tmp_stderr_os, tmp_stderr_id)
-        {
-            to_clean.push(dt);
-        }
-        cleanup_temp_files_in(rec_root, &to_clean);
+        discard_attempt_files(rec_root, [events_file, stderr_out]);
         let msg = format!(
             "the {} process did not start ({})",
             renv.engine.as_str(),
@@ -3998,13 +3927,8 @@ fn resume_once(
             entered_launching.load(std::sync::atomic::Ordering::SeqCst),
         ));
     }
-    if !committed.load(std::sync::atomic::Ordering::SeqCst) {
-        let ce = commit_err
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
-            .unwrap_or_else(|| "coordinator claim commit did not complete after spawn".into());
-        let _ = finalize_attempt_error(
+    let fail_attempt = |why: &str| {
+        finalize_attempt_error(
             &renv.repo_root,
             &renv.collab_root,
             work_root,
@@ -4019,35 +3943,31 @@ fn resume_once(
             live_before.as_ref(),
             resume_t0,
             result.exit_code,
-            &ce,
-        );
+            why,
+        )
+    };
+    if !committed.load(std::sync::atomic::Ordering::SeqCst) {
+        let ce = commit_err
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_else(|| "coordinator claim commit did not complete after spawn".into());
+        let _ = fail_attempt(&ce);
         return Err(ce);
     }
 
-    let attempt_events = match read_events_strict_in(rec_root, &tmp_events_os) {
-        Ok(t) => t,
+    // (`F25-16`) The attempt is judged by the two files it made, and by nothing that took their names.
+    let collected = events_file
+        .finish(rec_root)
+        .and_then(|ev| stderr_out.finish(rec_root).map(|er| (ev, er)));
+    let ((attempt_events, events_tmp), (attempt_stderr, stderr_tmp)) = match collected {
+        Ok(x) => x,
         Err(e) => {
-            let _ = finalize_attempt_error(
-                &renv.repo_root,
-                &renv.collab_root,
-                work_root,
-                rec_root,
-                &rec,
-                &rec.task,
-                &rec.id,
-                &renv.generation,
-                &renv.started,
-                &renv.scope,
-                (!rec.session_id.trim().is_empty()).then_some(rec.session_id.as_str()),
-                live_before.as_ref(),
-                resume_t0,
-                result.exit_code,
-                &e,
-            );
+            let _ = fail_attempt(&e);
             return Ok("artifact_error".to_string());
         }
     };
-    let attempt_stderr = read_contained_string(rec_root, &tmp_stderr_name).unwrap_or_default();
+    let mut deferred_temps: Vec<DeferredTemp> = vec![events_tmp, stderr_tmp];
 
     let (status, quota_text, reset_at, reason) = classify_attempt(
         renv.engine,
@@ -4056,26 +3976,13 @@ fn resume_once(
         result.stop == crate::engines::subprocess::TurnStop::Timeout,
         result.exit_code,
     );
-    if let Err(e) = append_resume(rec_root, attempt_n, &attempt_events) {
-        let _ = finalize_attempt_error(
-            &renv.repo_root,
-            &renv.collab_root,
-            work_root,
-            rec_root,
-            &rec,
-            &rec.task,
-            &rec.id,
-            &renv.generation,
-            &renv.started,
-            &renv.scope,
-            (!rec.session_id.trim().is_empty()).then_some(rec.session_id.as_str()),
-            live_before.as_ref(),
-            resume_t0,
-            result.exit_code,
-            &e,
-        );
-        return Ok("artifact_error".to_string());
-    }
+    let mut events_text = match append_resume(rec_root, None, attempt_n, &attempt_events) {
+        Ok(t) => t,
+        Err(e) => {
+            let _ = fail_attempt(&e);
+            return Ok("artifact_error".to_string());
+        }
+    };
 
     let before = rec.baseline.clone();
     // Use coordinator-owned trusted `overlay_hashes` for isolated runs instead of mutable public
@@ -4097,6 +4004,7 @@ fn resume_once(
     });
     let mut nrec = match refresh_artifacts_for_run(
         renv.engine,
+        &events_text,
         rec_root,
         &renv.repo_root,
         &renv.collab_root,
@@ -4109,33 +4017,10 @@ fn resume_once(
     ) {
         Ok(r) => r,
         Err(e) => {
-            let _ = finalize_attempt_error(
-                &renv.repo_root,
-                &renv.collab_root,
-                work_root,
-                rec_root,
-                &rec,
-                &rec.task,
-                &rec.id,
-                &renv.generation,
-                &renv.started,
-                &renv.scope,
-                (!rec.session_id.trim().is_empty()).then_some(rec.session_id.as_str()),
-                live_before.as_ref(),
-                resume_t0,
-                result.exit_code,
-                &e,
-            );
+            let _ = fail_attempt(&e);
             return Ok("artifact_error".to_string());
         }
     };
-    let mut deferred_temps: Vec<DeferredTemp> = Vec::new();
-    if let Some(dt) = snapshot_attempt_temp_for_cleanup(rec_root, &tmp_events_os, tmp_events_id) {
-        deferred_temps.push(dt);
-    }
-    if let Some(dt) = snapshot_attempt_temp_for_cleanup(rec_root, &tmp_stderr_os, tmp_stderr_id) {
-        deferred_temps.push(dt);
-    }
 
     if let Some(snap_before) = live_before.as_ref() {
         match isolate::capture_live_snapshot(&renv.repo_root, &renv.collab_root) {
@@ -4224,7 +4109,9 @@ fn resume_once(
             before_fps: &before_fps,
             live_before: live_before.as_ref(),
         };
-        if let Err(e) = run_check_and_self_fix(&ctx, &mut nrec, &mut deferred_temps) {
+        if let Err(e) =
+            run_check_and_self_fix(&ctx, &mut nrec, &mut events_text, &mut deferred_temps)
+        {
             let _ = finalize_attempt_error(
                 &renv.repo_root,
                 &renv.collab_root,
@@ -4369,7 +4256,7 @@ fn resume_once(
     }
     // Only delete temporary per-attempt files AFTER all verification, ledger, and record writes
     // succeed (`F14-15`).
-    cleanup_temp_files_in(rec_root, &deferred_temps);
+    attempt::cleanup(rec_root, &deferred_temps);
     print_run_line(&nrec);
     if nrec.tampered {
         return Ok("tampered".to_string());
@@ -4409,18 +4296,15 @@ fn foreground_quota(o: &Options, rec_dir: &Path, rec: &RunRecord) -> i32 {
 /// contained handles, never following links), re-authorizes against current coordinator ledger and
 /// contained record handles on EVERY attempt (`F12-3`, `F14-4`, `F14-5`), resumes in-process when
 /// the window resets, and repeats until the cap. Returns the final exit code.
+///
+/// Every way out before an attempt is claimed - a refused re-authorization, a lock that could not be
+/// had, an overlapping run - hands the run back to a foreground `--resume` in this ONE place
+/// (`F25-11`, [`update_parked`]).
 fn run_alarm(
     o: &Options,
     initial_work_root: &crate::contain::Root,
     initial_rec_root: &crate::contain::Root,
 ) -> i32 {
-    let (repo_root, collab_root, _) = match prepare_paths(o) {
-        Ok(p) => p,
-        Err(why) => {
-            eprintln!("{TOOL}: cannot prepare alarm paths ({why})");
-            return 1;
-        }
-    };
     let Some(dir_id) = initial_rec_root
         .path()
         .file_name()
@@ -4429,75 +4313,96 @@ fn run_alarm(
     else {
         return 1;
     };
+    let why = match alarm_loop(o, initial_work_root, initial_rec_root, &dir_id) {
+        Ok(code) => return code,
+        Err(why) => why,
+    };
+    let task = o.task.trim();
+    eprintln!("{TOOL}: the alarm of work run {dir_id} stopped: {why}");
+    match update_parked(initial_work_root, initial_rec_root, task, &dir_id, |rec| {
+        rec.status = "quota".to_string();
+        rec.pid = None;
+        rec.pid_start.clear();
+    }) {
+        Ok(true) => eprintln!(
+            "{TOOL}: continue it with `c3 work --task {task} --resume --id {dir_id}`"
+        ),
+        Ok(false) => {}
+        Err(e) => eprintln!(
+            "{TOOL}: its record could not be handed back ({e}); once this process is gone `c3 work --task {task} --resume --id {dir_id}` continues it all the same"
+        ),
+    }
+    1
+}
+
+/// Change the record of a run THIS process keeps parked (`quota` or `waiting_quota` under its pid):
+/// under the admission lock, on the record as it is now. `Ok(false)`: the run is not parked by this
+/// process any more (it was claimed, finished or handed back), and nothing was written.
+fn update_parked(
+    work_root: &crate::contain::Root,
+    rec_root: &crate::contain::Root,
+    task: &str,
+    id: &str,
+    change: impl FnOnce(&mut RunRecord),
+) -> Result<bool, String> {
+    let _adm = record::admission_lock_in(work_root)?;
+    let mut rec = record::read_record_for_root(rec_root, task, id)?
+        .ok_or_else(|| "its run.json is gone".to_string())?;
+    if !matches!(rec.status.as_str(), "quota" | "waiting_quota")
+        || rec.pid != Some(std::process::id() as i64)
+    {
+        return Ok(false);
+    }
+    change(&mut rec);
+    crate::contain::race_point("work-alarm-before-parked-write");
+    record::write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
+    Ok(true)
+}
+
+/// [`run_alarm`]'s work. `Ok`: the run has ended or its attempt was claimed, with the exit code.
+/// `Err`: nothing was claimed; the caller hands the run back.
+fn alarm_loop(
+    o: &Options,
+    initial_work_root: &crate::contain::Root,
+    initial_rec_root: &crate::contain::Root,
+    dir_id: &str,
+) -> Result<i32, String> {
+    let (repo_root, collab_root, _) =
+        prepare_paths(o).map_err(|why| format!("cannot prepare alarm paths ({why})"))?;
     let expected_task = o.task.trim();
     let expected_work_id = initial_work_root.id();
     let expected_rec_id = initial_rec_root.id();
     let kick_name = std::ffi::OsStr::new(".kick");
     loop {
-        let work_root =
-            match isolate::open_contained_work_root(&repo_root, &collab_root, expected_task) {
-                Ok(r) if r.id() == expected_work_id => r,
-                Ok(_) => {
-                    eprintln!("{TOOL}: work directory changed identity during alarm");
-                    return 1;
-                }
-                Err(why) => {
-                    eprintln!("{TOOL}: unsafe work directory during alarm: {why}");
-                    return 1;
-                }
-            };
-        let rec_root = match work_root.open_child_root(Path::new(&dir_id), false) {
-            Ok(r) if r.id() == expected_rec_id => r,
-            Ok(_) => {
-                eprintln!("{TOOL}: work record `{dir_id}` changed identity during alarm");
-                return 1;
-            }
-            Err(e) => {
-                eprintln!("{TOOL}: unsafe work record during alarm: {}", e.why);
-                return 1;
-            }
-        };
-        let rec = match record::read_record_for_root(&rec_root, expected_task, &dir_id) {
-            Ok(Some(r)) => r,
-            _ => return 1,
-        };
-        let trusted =
-            match isolate::load_trusted_run(&repo_root, &collab_root, expected_task, &dir_id) {
-                Ok(t) => t,
-                Err(why) => {
-                    eprintln!(
-                        "{TOOL}: coordinator ledger missing for alarm on {}: {why}",
-                        rec.id
-                    );
-                    return 1;
-                }
-            };
+        let work_root = open_same(&repo_root, &collab_root, expected_task, expected_work_id)?;
+        let rec_root = open_same_run(&work_root, dir_id, expected_rec_id)?;
+        let rec = record::read_record_for_root(&rec_root, expected_task, dir_id)?
+            .ok_or_else(|| "its run.json is gone".to_string())?;
+        let trusted = isolate::load_trusted_run(&repo_root, &collab_root, expected_task, dir_id)?;
         if rec.tampered || trusted.tampered {
-            eprintln!(
-                "{TOOL}: live-tree tampering detected on {}; stopping alarm",
-                rec.id
-            );
-            return 1;
+            return Err("live-tree tampering was detected".to_string());
         }
         if !record::is_pending(&rec.status) && rec.status != "quota" {
-            return scope_exit(&rec, exit_for(&rec.status));
+            return Ok(scope_exit(&rec, exit_for(&rec.status)));
         }
-        let q = match &rec.quota {
-            Some(q) => q.clone(),
-            None => return 1,
-        };
+        let q = rec
+            .quota
+            .clone()
+            .ok_or_else(|| "its record has no usage limit to wait for".to_string())?;
         if q.exhausted {
-            return 1;
+            return Err("its resume cap is spent".to_string());
         }
         let cap_override = (o.max_resumes > 0).then_some(o.max_resumes);
         let max_resumes = isolate::effective_row_resume_cap(trusted.max_resumes, cap_override);
         let trusted_resumes = trusted.resumes;
         // park the run waiting_quota (the background stays alive; its pid is kept)
         if rec.status != "waiting_quota" {
-            let mut wrec = rec.clone();
-            wrec.status = "waiting_quota".into();
-            if let Ok(_adm) = record::admission_lock_in(&work_root) {
-                let _ = record::write_record_in(rec_root.dir(), rec_root.path(), &wrec);
+            let parked = update_parked(&work_root, &rec_root, expected_task, dir_id, |r| {
+                r.status = "waiting_quota".to_string();
+            })
+            .map_err(|e| format!("it could not be parked ({e})"))?;
+            if !parked {
+                return Err("another process took it over".to_string());
             }
             println!(
                 "{TOOL}: work run {} is waiting for its usage limit to reset, until {} (resume {}/{})",
@@ -4513,19 +4418,9 @@ fn run_alarm(
                 Ok(None) => false,
                 Ok(Some(crate::contain::Kind::File)) => true,
                 Ok(Some(_)) => {
-                    eprintln!(
-                        "{TOOL}: unsafe .kick entry on {}; refusing link/non-file wake marker",
-                        rec.id
-                    );
-                    return 1;
+                    return Err("its .kick entry is not a regular file".to_string());
                 }
-                Err(e) => {
-                    eprintln!(
-                        "{TOOL}: cannot inspect .kick on {} ({e}); stopping alarm",
-                        rec.id
-                    );
-                    return 1;
-                }
+                Err(e) => return Err(format!("its .kick cannot be inspected ({e})")),
             };
             match next_action(
                 Utc::now(),
@@ -4553,96 +4448,83 @@ fn run_alarm(
                     if kick_exists {
                         if let Err(e) = crate::contain::remove_file_in(rec_root.dir(), kick_name) {
                             if e.kind() != std::io::ErrorKind::NotFound {
-                                eprintln!(
-                                    "{TOOL}: could not consume .kick on {} ({e}); stopping alarm",
-                                    rec.id
-                                );
-                                return 1;
+                                return Err(format!("its .kick could not be consumed ({e})"));
                             }
                         }
                     }
                     break;
                 }
                 AlarmAction::GiveUp => {
-                    let mut er = rec.clone();
-                    if let Some(qq) = er.quota.as_mut() {
-                        qq.exhausted = true;
-                        qq.resumes = trusted_resumes;
-                    }
-                    er.status = "quota".into();
-                    if let Ok(_adm) = record::admission_lock_in(&work_root) {
-                        let _ = record::write_record_in(rec_root.dir(), rec_root.path(), &er);
-                    }
-                    return 1;
+                    update_parked(&work_root, &rec_root, expected_task, dir_id, |r| {
+                        r.status = "quota".to_string();
+                        r.pid = None;
+                        r.pid_start.clear();
+                        if let Some(qq) = r.quota.as_mut() {
+                            qq.exhausted = true;
+                            qq.resumes = trusted_resumes;
+                        }
+                    })
+                    .map_err(|e| {
+                        format!("its resume cap is spent, which could not be recorded ({e})")
+                    })?;
+                    eprintln!(
+                        "{TOOL}: work run {} spent its resume cap ({trusted_resumes}/{max_resumes})",
+                        rec.id
+                    );
+                    return Ok(1);
                 }
             }
         }
         // Re-read & re-authorize through contained handles immediately BEFORE launching (`F12-3`, `F14-4`).
-        let fresh_work_root =
-            match isolate::open_contained_work_root(&repo_root, &collab_root, expected_task) {
-                Ok(r) if r.id() == expected_work_id => r,
-                _ => {
-                    eprintln!("{TOOL}: work directory changed before alarm retry");
-                    return 1;
-                }
-            };
-        let fresh_rec_root = match fresh_work_root.open_child_root(Path::new(&dir_id), false) {
-            Ok(r) if r.id() == expected_rec_id => r,
-            _ => {
-                eprintln!("{TOOL}: work record changed before alarm retry");
-                return 1;
-            }
-        };
-        let fresh_rec = match record::read_record_for_root(&fresh_rec_root, expected_task, &dir_id)
-        {
-            Ok(Some(r)) => r,
-            _ => return 1,
-        };
-        let renv = match resume_env(o, &fresh_rec, &fresh_rec_root, ResumeMode::Alarm) {
-            Ok(e) => e,
-            Err(why) => {
-                // Definite pre-claim alarm re-authorization failure: normalize `waiting_quota` back
-                // to foreground-resumable `quota` under the admission lock if we still own the
-                // record (`F23-12`).
-                let my_pid = std::process::id() as i64;
-                if let Ok(_adm) = record::admission_lock_in(&fresh_work_root) {
-                    if let Ok(Some(mut cur)) =
-                        record::read_record_for_root(&fresh_rec_root, expected_task, &dir_id)
-                    {
-                        if cur.status == "waiting_quota"
-                            && cur.generation == fresh_rec.generation
-                            && cur.pid == Some(my_pid)
-                        {
-                            cur.status = "quota".to_string();
-                            cur.pid = None;
-                            cur.pid_start.clear();
-                            let _ = record::write_record_in(
-                                fresh_rec_root.dir(),
-                                fresh_rec_root.path(),
-                                &cur,
-                            );
-                        }
-                    }
-                }
-                eprintln!(
-                    "{TOOL}: alarm re-authorization refused for {}: {why}",
-                    fresh_rec.id
-                );
-                return 1;
-            }
-        };
-        match resume_once(&renv, &fresh_work_root, &fresh_rec_root, ResumeMode::Alarm) {
-            Ok(status) => {
-                if status != "quota" {
-                    return resumed_exit(&fresh_rec_root, expected_task, &dir_id, &status);
-                }
-            }
-            Err(why) => {
-                eprintln!("{TOOL}: resume of work run {} failed: {why}", fresh_rec.id);
-                return 1;
-            }
+        let fresh_work_root = open_same(&repo_root, &collab_root, expected_task, expected_work_id)?;
+        let fresh_rec_root = open_same_run(&fresh_work_root, dir_id, expected_rec_id)?;
+        let fresh_rec = record::read_record_for_root(&fresh_rec_root, expected_task, dir_id)?
+            .ok_or_else(|| "its run.json is gone".to_string())?;
+        let renv = resume_env(o, &fresh_rec, &fresh_rec_root, ResumeMode::Alarm)
+            .map_err(|why| format!("re-authorization refused: {why}"))?;
+        // An error here is before the claim, or after a claim that was rolled back (the record is
+        // `quota` again) or finalized: the hand-back changes only a record that is still parked.
+        let status = resume_once(renv, &fresh_work_root, &fresh_rec_root, ResumeMode::Alarm)
+            .map_err(|why| format!("its resume failed: {why}"))?;
+        if status != "quota" {
+            return Ok(resumed_exit(
+                &fresh_rec_root,
+                expected_task,
+                dir_id,
+                &status,
+            ));
         }
     }
+}
+
+/// The task's work directory, when it still is the one the alarm was started in.
+fn open_same(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    expected: crate::contain::FileId,
+) -> Result<crate::contain::Root, String> {
+    let root = isolate::open_contained_work_root(repo_root, collab_root, task)
+        .map_err(|why| format!("unsafe work directory: {why}"))?;
+    if root.id() != expected {
+        return Err("the work directory changed identity".to_string());
+    }
+    Ok(root)
+}
+
+/// The run's directory, when it still is the one the alarm was started in.
+fn open_same_run(
+    work_root: &crate::contain::Root,
+    dir_id: &str,
+    expected: crate::contain::FileId,
+) -> Result<crate::contain::Root, String> {
+    let root = work_root
+        .open_child_root(Path::new(dir_id), false)
+        .map_err(|e| format!("unsafe work record: {}", e.why))?;
+    if root.id() != expected {
+        return Err("the work record changed identity".to_string());
+    }
+    Ok(root)
 }
 
 /// `--resume`/`--kick`: find the run and act. `--kick` wakes a sleeping detached run (or resumes a
@@ -4656,57 +4538,53 @@ fn resume_or_kick(o: &Options) -> i32 {
     if o.kick {
         return do_kick(o, &repo_root, &collab_root, task);
     }
-    let (work_root, rec_root, rec) =
-        match pick_run(&repo_root, &collab_root, task, &o.id, &["quota", "timeout"]) {
-            Ok(x) => x,
-            Err(why) => {
-                if !o.id.trim().is_empty() {
-                    if let Ok((wr, rr, r)) = pick_run(&repo_root, &collab_root, task, &o.id, &[]) {
-                        if isolate::find_trusted_run(&repo_root, &collab_root, task, &r.id)
-                            .ok()
-                            .flatten()
-                            .is_some_and(|t| t.outcome == "launching")
-                        {
-                            return do_resume_foreground(o, &wr, &rr, &r);
-                        }
-                    }
-                    return refuse(&why);
-                }
-                let Some(wr) =
-                    isolate::open_contained_work_root_if_exists(&repo_root, &collab_root, task)
-                        .ok()
-                        .flatten()
-                else {
-                    return refuse(&why);
-                };
-                let Ok(all) = record::scan_run_dirs_in(&wr, "") else {
-                    return refuse(&why);
-                };
-                let mut dead_claims: Vec<_> = all
-                    .into_iter()
-                    .filter(|(_, _, _, r)| {
-                        isolate::find_trusted_run(&repo_root, &collab_root, task, &r.id)
-                            .ok()
-                            .flatten()
-                            .is_some_and(|t| {
-                                is_reader_dead_claiming(r, &t) || t.outcome == "launching"
-                            })
-                    })
-                    .collect();
-                match dead_claims.len() {
-                    1 => {
-                        let (_, _, rr, r) = dead_claims.remove(0);
-                        (wr, rr, r)
-                    }
-                    _ => return refuse(&why),
-                }
-            }
-        };
-    do_resume_foreground(o, &work_root, &rec_root, &rec)
+    match pick_resumable(&repo_root, &collab_root, task, &o.id, &["quota", "timeout"]) {
+        Ok((work_root, rec_root, rec)) => do_resume_foreground(o, &work_root, &rec_root, &rec),
+        Err(why) => refuse(&why),
+    }
+}
+
+/// [`pick_run`], and without an `--id` also the one run whose process died on the way: before its
+/// spawn, in its alarm, or at an unknown point of a launch (which the resume then explains).
+fn pick_resumable(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    id: &str,
+    want: &[&str],
+) -> Result<(crate::contain::Root, crate::contain::Root, RunRecord), String> {
+    let why = match pick_run(repo_root, collab_root, task, id, want) {
+        Ok(x) => return Ok(x),
+        Err(why) if !id.trim().is_empty() => return Err(why),
+        Err(why) => why,
+    };
+    let Some(work_root) =
+        isolate::open_contained_work_root_if_exists(repo_root, collab_root, task)?
+    else {
+        return Err(why);
+    };
+    let mut dead: Vec<_> = record::scan_run_dirs_in(&work_root, "")?
+        .into_iter()
+        .filter(|(_, _, _, r)| {
+            isolate::find_trusted_run(repo_root, collab_root, task, &r.id)
+                .ok()
+                .flatten()
+                .is_some_and(|t| {
+                    is_reader_dead_claiming(r, &t)
+                        || is_dead_parked_alarm(r, &t)
+                        || isolate::launch_is_uncertain(&t)
+                })
+        })
+        .collect();
+    if dead.len() != 1 {
+        return Err(why);
+    }
+    let (_, _, rec_root, rec) = dead.remove(0);
+    Ok((work_root, rec_root, rec))
 }
 
 fn do_kick(o: &Options, repo_root: &Path, collab_root: &Path, task: &str) -> i32 {
-    let (work_root, rec_root, rec) = match pick_run(
+    let (work_root, rec_root, rec) = match pick_resumable(
         repo_root,
         collab_root,
         task,
@@ -4716,6 +4594,14 @@ fn do_kick(o: &Options, repo_root: &Path, collab_root: &Path, task: &str) -> i32
         Ok(x) => x,
         Err(why) => return refuse(&why),
     };
+    // (`F25-11`) no sleeper is left to wake: the kick itself continues the run
+    let sleeper_gone = isolate::find_trusted_run(repo_root, collab_root, task, &rec.id)
+        .ok()
+        .flatten()
+        .is_some_and(|t| is_dead_parked_alarm(&rec, &t));
+    if sleeper_gone {
+        return do_resume_foreground(o, &work_root, &rec_root, &rec);
+    }
     match rec.status.as_str() {
         "waiting_quota" => {
             let kick_name = std::ffi::OsStr::new(".kick");
@@ -4769,16 +4655,22 @@ fn do_resume_foreground(
     )
     .ok()
     .flatten();
-    if let Some(t) = trusted.as_ref().filter(|t| t.outcome == "launching") {
+    if let Some(t) = trusted
+        .as_ref()
+        .filter(|t| isolate::launch_is_uncertain(t) && !record::is_live(rec))
+    {
         return refuse(&format!(
-            "work run {} died in 'launching' state (uncertain child launch; attempt {} already charged); inspect/wait or --discard instead of resuming",
-            rec.id, t.attempt
+            "work run {} died in '{}' state (uncertain child launch; attempt {} already charged); it is not resumed: {}",
+            rec.id,
+            t.outcome,
+            t.attempt,
+            isolate::uncertain_launch_advice(o.task.trim(), &rec.id)
         ));
     }
-    let trusted_claiming_recovery = trusted
+    let process_died = trusted
         .as_ref()
-        .is_some_and(|t| is_reader_dead_claiming(rec, t));
-    if rec.status != "quota" && rec.status != "timeout" && !trusted_claiming_recovery {
+        .is_some_and(|t| is_reader_dead_claiming(rec, t) || is_dead_parked_alarm(rec, t));
+    if rec.status != "quota" && rec.status != "timeout" && !process_died {
         return refuse(&format!(
             "work run {} is in state {}, not quota or timeout; nothing to resume.",
             rec.id, rec.status
@@ -4788,7 +4680,7 @@ fn do_resume_foreground(
         Ok(e) => e,
         Err(why) => return refuse(&why),
     };
-    match resume_once(&renv, work_root, rec_root, ResumeMode::Foreground) {
+    match resume_once(renv, work_root, rec_root, ResumeMode::Foreground) {
         Ok(status) => {
             if status == "quota" {
                 let nrec = record::read_record_for_root(rec_root, &rec.task, &rec.id)
@@ -4876,6 +4768,106 @@ fn pick_run(
     }
 }
 
+/// The id of the run `--discard` is about: one with a public record, or (`F25-12`) one only the
+/// trusted ledger has - its `run.json` was never written, or is gone.
+fn pick_discardable(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    id: &str,
+) -> Result<String, String> {
+    let public = pick_run_matching(
+        repo_root,
+        collab_root,
+        task,
+        id,
+        "unapplied isolated",
+        |dir_root, r| {
+            let dir_id = dir_root
+                .path()
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            let trusted = isolate::find_trusted_run(repo_root, collab_root, task, dir_id)
+                .ok()
+                .flatten();
+            let is_iso = trusted.as_ref().map(|t| t.isolated).unwrap_or(r.isolated);
+            is_iso && !matches!(r.apply_state.as_str(), "applied" | "reverted" | "discarded")
+        },
+    )
+    .and_then(|(rec_root, _)| {
+        rec_root
+            .path()
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(str::to_string)
+            .ok_or_else(|| "the work run's directory has no usable name".to_string())
+    });
+    if id.trim().is_empty() {
+        return public;
+    }
+    let mut known =
+        isolate::trusted_run_ids(repo_root, collab_root, task, id, isolate::is_discardable)?;
+    match public {
+        // (the run itself says why, when it cannot be discarded)
+        Ok(public_id) => {
+            known.insert(public_id.clone());
+            if known.len() == 1 {
+                return Ok(public_id);
+            }
+        }
+        Err(why) if known.is_empty() => return Err(why),
+        Err(_) => {}
+    }
+    only_run_id(known, id)
+}
+
+/// The one id in `ids`, all starting with `prefix`; the exact id wins over longer ones.
+fn only_run_id(ids: std::collections::BTreeSet<String>, prefix: &str) -> Result<String, String> {
+    let prefix = prefix.trim();
+    if let Some(exact) = ids.iter().find(|i| i.eq_ignore_ascii_case(prefix)) {
+        return Ok(exact.clone());
+    }
+    match ids.len() {
+        0 => Err(format!("no work run has an id starting with '{prefix}'")),
+        1 => Ok(ids.into_iter().next().unwrap_or_default()),
+        n => Err(format!(
+            "'{prefix}' matches {n} work runs; give a longer --id"
+        )),
+    }
+}
+
+/// `--reconcile --id <run>` (`F25-9`): close a run whose launch was interrupted, once no worker of it
+/// is found ([`isolate::reconcile_run`]).
+fn run_reconcile(o: &Options) -> i32 {
+    let (repo_root, collab_root, _task_dir) = match prepare_paths(o) {
+        Ok(p) => p,
+        Err(why) => return refuse(&why),
+    };
+    let task = o.task.trim();
+    if o.id.trim().is_empty() {
+        return refuse("--reconcile requires --id <run>.");
+    }
+    let done = isolate::trusted_run_ids(&repo_root, &collab_root, task, &o.id, |_| true)
+        .and_then(|ids| only_run_id(ids, &o.id))
+        .and_then(|id| {
+            isolate::reconcile_run(&repo_root, &collab_root, task, &id).map(|done| (id, done))
+        });
+    match done {
+        Ok((id, isolate::Reconciled::Closed)) => {
+            println!(
+                "{TOOL}: no worker of work run {id} was found; it is recorded as died (its attempt stays charged). An isolated run is removed with `c3 work --task {task} --id {id} --discard --discard-reason operator`"
+            );
+            0
+        }
+        Ok((id, isolate::Reconciled::RuntimeRetired)) => {
+            println!("{TOOL}: the private runtime storage of work run {id} is removed");
+            0
+        }
+        Err(why) => refuse(&why),
+    }
+}
+
 /// Dispatch `--apply`, `--revert`, or `--discard`.
 fn run_isolation_tx(o: &Options) -> i32 {
     let (repo_root, collab_root, _task_dir) = match prepare_paths(o) {
@@ -4894,34 +4886,10 @@ fn run_isolation_tx(o: &Options) -> i32 {
             ));
         }
         let reason = o.discard_reason.trim();
-        let (rec_root, _) = match pick_run_matching(
-            &repo_root,
-            &collab_root,
-            task,
-            &o.id,
-            "unapplied isolated",
-            |dir_root, r| {
-                let dir_id = dir_root
-                    .path()
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("");
-                let trusted = isolate::find_trusted_run(&repo_root, &collab_root, task, dir_id)
-                    .ok()
-                    .flatten();
-                let is_iso = trusted.as_ref().map(|t| t.isolated).unwrap_or(r.isolated);
-                is_iso && !matches!(r.apply_state.as_str(), "applied" | "reverted" | "discarded")
-            },
-        ) {
-            Ok(x) => x,
+        let run_id = match pick_discardable(&repo_root, &collab_root, task, &o.id) {
+            Ok(id) => id,
             Err(why) => return refuse(&why),
         };
-        let run_id = rec_root
-            .path()
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string();
         return match isolate::discard_run(&repo_root, &collab_root, task, &run_id, reason) {
             Ok(rec) => {
                 println!(
@@ -5483,6 +5451,7 @@ struct CheckCtx<'a> {
 fn run_check_and_self_fix(
     ctx: &CheckCtx<'_>,
     rec: &mut RunRecord,
+    events_text: &mut String,
     deferred_temps: &mut Vec<DeferredTemp>,
 ) -> Result<(), String> {
     let rec_dir = ctx.rec_root.path();
@@ -5592,8 +5561,6 @@ fn run_check_and_self_fix(
                 rec.attempt = attempt_n;
                 let tmp_events_name = format!(".events-resume-sf-{attempt}.jsonl");
                 let tmp_stderr_name = format!(".stderr-resume-sf-{attempt}");
-                let tmp_events_os = std::ffi::OsString::from(&tmp_events_name);
-                let tmp_stderr_os = std::ffi::OsString::from(&tmp_stderr_name);
                 let tmp_events = rec_dir.join(&tmp_events_name);
                 let tmp_stderr = rec_dir.join(&tmp_stderr_name);
 
@@ -5611,8 +5578,8 @@ fn run_check_and_self_fix(
                     )
                 };
 
-                let (stdout_file, tmp_events_id) =
-                    match prepare_fresh_attempt_file_in(ctx.rec_root.dir(), &tmp_events_os) {
+                let (events_file, stdout_file) =
+                    match AttemptFile::create_fresh(ctx.rec_root, &tmp_events_name) {
                         Ok(f) => f,
                         Err(e) => {
                             rollback_sf(false)?;
@@ -5622,18 +5589,13 @@ fn run_check_and_self_fix(
                             break;
                         }
                     };
-                let (stderr_file, tmp_stderr_id) =
-                    match prepare_fresh_attempt_file_in(ctx.rec_root.dir(), &tmp_stderr_os) {
+                let (stderr_out, stderr_file) =
+                    match AttemptFile::create_fresh(ctx.rec_root, &tmp_stderr_name) {
                         Ok(f) => f,
                         Err(e) => {
                             rollback_sf(false)?;
-                            if let Some(dt) = snapshot_attempt_temp_for_cleanup(
-                                ctx.rec_root,
-                                &tmp_events_os,
-                                tmp_events_id,
-                            ) {
-                                cleanup_temp_files_in(ctx.rec_root, &[dt]);
-                            }
+                            drop(stdout_file);
+                            discard_attempt_files(ctx.rec_root, [events_file]);
                             rec.attempt = prev_rec.attempt;
                             passed = false;
                             stop_reason = format!("self_fix_open_error: {e}");
@@ -5668,6 +5630,7 @@ fn run_check_and_self_fix(
                             claimed_rec.id
                         ));
                     }
+                    renv.verify_prompt()?;
                     let repo_lock = isolate::repo_mutation_lock(ctx.repo_root)?;
                     isolate::mark_trusted_resume_launching_locked(
                         ctx.repo_root,
@@ -5742,22 +5705,7 @@ fn run_check_and_self_fix(
                 );
                 let started_copy = renv.started.clone();
                 if !sf_res.started {
-                    let mut to_clean = Vec::new();
-                    if let Some(dt) = snapshot_attempt_temp_for_cleanup(
-                        ctx.rec_root,
-                        &tmp_events_os,
-                        tmp_events_id,
-                    ) {
-                        to_clean.push(dt);
-                    }
-                    if let Some(dt) = snapshot_attempt_temp_for_cleanup(
-                        ctx.rec_root,
-                        &tmp_stderr_os,
-                        tmp_stderr_id,
-                    ) {
-                        to_clean.push(dt);
-                    }
-                    cleanup_temp_files_in(ctx.rec_root, &to_clean);
+                    discard_attempt_files(ctx.rec_root, [events_file, stderr_out]);
                     rollback_sf(entered_launching.load(std::sync::atomic::Ordering::SeqCst))?;
                     drop(renv);
                     rec.attempt = prev_rec.attempt;
@@ -5780,21 +5728,12 @@ fn run_check_and_self_fix(
                     return Err(ce);
                 }
 
-                // Preserve temporary self-fix files until final record + ledger persistence succeeds (`F14-15`, `F23-14`).
-                if let Some(dt) =
-                    snapshot_attempt_temp_for_cleanup(ctx.rec_root, &tmp_events_os, tmp_events_id)
-                {
-                    deferred_temps.push(dt);
-                }
-                if let Some(dt) =
-                    snapshot_attempt_temp_for_cleanup(ctx.rec_root, &tmp_stderr_os, tmp_stderr_id)
-                {
-                    deferred_temps.push(dt);
-                }
-                let att_ev = read_events_strict_in(ctx.rec_root, &tmp_events_os)?;
-                let att_stderr =
-                    read_contained_string(ctx.rec_root, &tmp_stderr_name).unwrap_or_default();
-                append_resume(ctx.rec_root, attempt_n, &att_ev)?;
+                // The attempt is judged by the two files it made (`F25-16`); they are kept until the
+                // final record and ledger are durable (`F14-15`, `F23-14`).
+                let (att_ev, events_tmp) = events_file.finish(ctx.rec_root)?;
+                let (att_stderr, stderr_tmp) = stderr_out.finish(ctx.rec_root)?;
+                deferred_temps.extend([events_tmp, stderr_tmp]);
+                *events_text = append_resume(ctx.rec_root, Some(events_text), attempt_n, &att_ev)?;
 
                 let trusted_arg = ctx.isolated.then_some(TrustedExecMeta {
                     task: rec.task.as_str(),
@@ -5807,6 +5746,7 @@ fn run_check_and_self_fix(
                 });
                 let updated = refresh_artifacts_for_run(
                     ctx.engine,
+                    events_text,
                     ctx.rec_root,
                     ctx.repo_root,
                     ctx.collab_root,
@@ -5952,6 +5892,7 @@ fn run_check_and_self_fix(
         });
         let updated = refresh_artifacts_for_run(
             ctx.engine,
+            events_text,
             ctx.rec_root,
             ctx.repo_root,
             ctx.collab_root,
@@ -6345,5 +6286,149 @@ mod tests {
             drop(guard);
             assert!(!orig_path.exists());
         }
+    }
+
+    fn parked_fixture(tag: &str) -> (PathBuf, crate::contain::Root, crate::contain::Root) {
+        let tmp =
+            std::env::temp_dir().join(format!("c3-parked-{tag}-{}", uuid::Uuid::new_v4().simple()));
+        let rec = tmp.join("01-r");
+        std::fs::create_dir_all(&rec).unwrap();
+        let work_root = crate::contain::Root::open(&tmp).unwrap();
+        let rec_root = crate::contain::Root::open(&rec).unwrap();
+        (tmp, work_root, rec_root)
+    }
+
+    fn parked_record(status: &str, pid: i64) -> RunRecord {
+        RunRecord {
+            id: "01-r".into(),
+            task: "t".into(),
+            seq: 1,
+            status: status.into(),
+            pid: Some(pid),
+            ..Default::default()
+        }
+    }
+
+    /// (`F25-11`) An alarm changes only the record of a run it still keeps itself, and says when it
+    /// could not.
+    #[test]
+    fn f25_11_an_alarm_changes_only_the_run_it_keeps() {
+        let (tmp, work_root, rec_root) = parked_fixture("own");
+        let me = std::process::id() as i64;
+        let write = |r: &RunRecord| {
+            record::write_record_in(rec_root.dir(), rec_root.path(), r).unwrap();
+        };
+        let read = || {
+            record::read_record_for_root(&rec_root, "t", "01-r")
+                .unwrap()
+                .unwrap()
+        };
+        let hand_back = || {
+            update_parked(&work_root, &rec_root, "t", "01-r", |r| {
+                r.status = "quota".into();
+                r.pid = None;
+            })
+        };
+        write(&parked_record("waiting_quota", me));
+        assert_eq!(hand_back(), Ok(true));
+        assert_eq!((read().status.as_str(), read().pid), ("quota", None));
+
+        // claimed by another process, or finished: not touched
+        write(&parked_record("waiting_quota", me + 1));
+        assert_eq!(hand_back(), Ok(false));
+        assert_eq!(read().pid, Some(me + 1));
+        write(&parked_record("done", me));
+        assert_eq!(hand_back(), Ok(false));
+        assert_eq!(read().status, "done");
+
+        // a failure is an error, not a run that silently stays `waiting_quota`
+        write(&parked_record("waiting_quota", me));
+        {
+            let _w = c3_core::test_hooks::set_thread_hook(crate::contain::WRITE_FAIL_HOOK, "1");
+            assert!(hand_back().is_err());
+        }
+        assert_eq!(read().status, "waiting_quota");
+        std::fs::remove_file(tmp.join("01-r").join("run.json")).unwrap();
+        assert!(hand_back().unwrap_err().contains("run.json is gone"));
+        drop((work_root, rec_root));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// (`F25-11`) A run whose alarm died is told from one that was interrupted elsewhere.
+    #[test]
+    fn f25_11_a_dead_alarm_is_recognized() {
+        let quota = record::Quota::default();
+        let trusted = |outcome: &str, lifecycle: &str| isolate::TrustedRunRecord {
+            outcome: outcome.into(),
+            lifecycle: lifecycle.into(),
+            ..Default::default()
+        };
+        let mut rec = parked_record("waiting_quota", 99_999_999);
+        rec.pid_start = "2020-01-01T00:00:00Z".into();
+        rec.quota = Some(quota);
+        assert!(is_dead_parked_alarm(&rec, &trusted("quota", "active")));
+        // a status read found the process dead and wrote it down
+        let mut died = rec.clone();
+        died.status = "died".into();
+        assert!(!is_dead_parked_alarm(&died, &trusted("quota", "active")));
+        died.death = Some(crate::consult::detached::DeathRecord {
+            recorded_by: "reader".into(),
+            ..Default::default()
+        });
+        assert!(is_dead_parked_alarm(&died, &trusted("quota", "active")));
+        // a turn was on its way, the run is over, no limit was met, the alarm lives
+        assert!(!is_dead_parked_alarm(
+            &died,
+            &trusted("launching", "active")
+        ));
+        assert!(!is_dead_parked_alarm(&died, &trusted("quota", "discarded")));
+        let mut no_quota = rec.clone();
+        no_quota.quota = None;
+        assert!(!is_dead_parked_alarm(
+            &no_quota,
+            &trusted("quota", "active")
+        ));
+        rec.pid = Some(std::process::id() as i64);
+        rec.pid_start.clear();
+        assert!(!is_dead_parked_alarm(&rec, &trusted("quota", "active")));
+    }
+
+    /// (`F25-10`) What a new run cannot run beside.
+    #[test]
+    fn f25_10_a_run_the_ledger_knows_to_work_refuses_another() {
+        let busy = |isolated: bool, scope: &[&str]| isolate::TrustedBusyRun {
+            run_id: "02-x".into(),
+            isolated,
+            scope: scope.iter().map(|s| s.to_string()).collect(),
+            why: "its worker, pid 7, is still running".into(),
+        };
+        let mine = ["src/b/**".to_string()];
+        let conflict = |b: isolate::TrustedBusyRun, isolated: bool, scope: &[String]| {
+            first_conflict(Vec::new(), vec![b], isolated, scope)
+        };
+        let why = conflict(busy(true, &["src/b/x.rs"]), true, &mine).unwrap();
+        assert!(why.contains("02-x") && why.contains("pid 7"), "{why}");
+        assert!(conflict(busy(true, &["src/a/**"]), true, &mine).is_none());
+        assert!(conflict(busy(true, &["src/a/**"]), false, &mine).is_some());
+        assert!(conflict(busy(false, &["src/a/**"]), true, &mine).is_some());
+        assert!(conflict(busy(true, &[]), true, &mine).is_some());
+        assert!(conflict(busy(true, &["src/a/**"]), true, &[]).is_some());
+        assert!(first_conflict(Vec::new(), Vec::new(), false, &[]).is_none());
+    }
+
+    /// (`F25-9`, `F25-12`) An id prefix that fits several runs of the ledger is refused.
+    #[test]
+    fn f25_12_a_run_is_selected_by_one_id_only() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+        assert_eq!(only_run_id(ids(&["01-a", "02-b"]), "01-A").unwrap(), "01-a");
+        assert_eq!(
+            only_run_id(ids(&["01-a", "01-ab"]), "01-a").unwrap(),
+            "01-a"
+        );
+        assert_eq!(only_run_id(ids(&["01-ab"]), "01").unwrap(), "01-ab");
+        assert!(only_run_id(ids(&["01-a", "01-b"]), "01")
+            .unwrap_err()
+            .contains("2 work runs"));
+        assert!(only_run_id(ids(&[]), "01").is_err());
     }
 }

@@ -910,6 +910,7 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 "apply",
                 "revert",
                 "discard",
+                "reconcile",
                 "resume",
                 "kick",
                 "board_read",
@@ -995,6 +996,13 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                         v.push("--id".into());
                         v.push(id);
                     }
+                    push_collab(&mut v, args)?;
+                    Ok((v, DEFAULT_TIMEOUT))
+                }
+                "reconcile" => {
+                    v.push("--reconcile".into());
+                    v.push("--id".into());
+                    v.push(req_str(args, "id")?);
                     push_collab(&mut v, args)?;
                     Ok((v, DEFAULT_TIMEOUT))
                 }
@@ -1691,11 +1699,11 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_work",
-            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
+            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | resume | kick | board_read | board_post | board_resolve | arena | recommend (default run)." },
+                    "action": { "type": "string", "description": "run | status | wait | apply | revert | discard | reconcile | resume | kick | board_read | board_post | board_resolve | arena | recommend (default run)." },
                     "task": { "type": "string", "description": "Task slug grouping the work runs." },
                     "id": { "type": "string", "description": "Run id or prefix (or board message id B001 for board_resolve)." },
                     "brief": { "type": "string", "description": "Repo-relative brief file for action=run." },
