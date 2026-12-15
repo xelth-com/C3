@@ -2110,12 +2110,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     print_run_line(&rec);
 
     if rec.tampered {
-        eprintln!(
-            "{TOOL}: live working tree was modified during isolated run {} ({}); --apply is blocked - {}",
-            rec.id,
-            rec.tampered_paths.join(", "),
-            isolate::TAMPERED_ADVICE
-        );
+        print_tampered(&rec);
         return 1;
     }
     if rec.status == "quota" {
@@ -2125,6 +2120,16 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
         return foreground_quota(&o, rec_dir, &rec);
     }
     scope_exit(&rec, exit_for(&rec.status))
+}
+
+/// The last line of a run whose live tree changed while it ran, on its first attempt or a resumed one.
+fn print_tampered(rec: &RunRecord) {
+    eprintln!(
+        "{TOOL}: live working tree was modified during isolated run {} ({}); --apply is blocked - {}",
+        rec.id,
+        rec.tampered_paths.join(", "),
+        isolate::TAMPERED_ADVICE
+    );
 }
 
 /// (0.2.4) A finished run that changed files outside its scope exits 1, whatever its status.
@@ -4341,6 +4346,7 @@ fn resume_once(
     remove_captures(&renv.run_key(), &deferred_temps);
     print_run_line(&nrec);
     if nrec.tampered {
+        print_tampered(&nrec);
         return Ok("tampered".to_string());
     }
     Ok(final_status)

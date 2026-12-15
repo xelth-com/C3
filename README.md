@@ -11,8 +11,9 @@ stands for **C**laude **C**odex **C**onsult: it began with Claude asking Codex f
 - **A second opinion.** Models from other labs read your code and say what they think, one alone or
   several as a panel. Reviewers only read; your assistant checks what they say and decides.
 - **Workers that spare your main subscription.** When your best model is near its limit, an ordinary
-  coding task goes to a cheaper one. It can work in a separate copy of the project: nothing reaches
-  your files until it is applied, and it can be undone.
+  coding task goes to a cheaper one. It can work in a separate copy of the project; its work comes into
+  your files when it is applied, and that can be undone. The copy is a folder of its own, not a locked
+  room: commit what you want to keep before a worker starts.
 - **An eye on the limits.** C3 reads how much of each plan is used and chooses accordingly.
 - **Everything is a file.** Questions, answers and findings lie next to your code.
 
@@ -114,7 +115,8 @@ c3 findings --task <slug> --rate <n> --useful yes|partly|no                     
   the budget left; `--require "<provider> :: <model>"` seats one by name. `--dry-run` prints the
   decision and the command and starts nothing.
 - **What they see:** the repository (an `http` reviewer gets a redacted pack instead of tools);
-  `--rev` reviews a given commit in a throwaway worktree, `--diff` puts the patch into the prompt.
+  `--rev` reviews a given commit in a throwaway worktree, `--diff` writes the patch, redacted, beside
+  the brief and tells the reviewer to read it (an `http` reviewer gets it in its pack).
 - **Afterwards** a finding is verified by the coordinator and moved by hand: a reviewer's word is a
   claim, not a result. `--same-as <id>` and `--odc <tag>` mark a repeated finding and its kind.
 
@@ -310,9 +312,12 @@ c3 work --task <slug> --discard --id <id> --discard-reason bad_code
 ```
 
 - **Isolation.** `--isolate` gives the worker a worktree of its own, made of `HEAD` plus the
-  uncommitted changes. Nothing reaches the checkout before `--apply`, which refuses a run that wrote
-  outside its worktree or `--scope` or failed its check, and keeps a backup for `--revert`. It
-  contains the repository, not the machine: a worker is no sandbox for hostile code.
+  uncommitted changes. What it writes there comes into the checkout only with `--apply`, which refuses
+  a run that wrote outside its worktree or `--scope` or failed its check, and keeps a backup for
+  `--revert`. This is detection, not a barrier: a worker that writes straight into the checkout is
+  noticed after it has written, and neither `--discard` nor `--revert` brings back what it overwrote.
+  Commit valuable changes before you start an engine without a sandbox of its own. Only the repository
+  is watched, not the machine: isolation is no sandbox for hostile code.
 - **Check.** `--check <cmd>` runs after the worker (and before it, as the baseline);
   `--max-self-fix <0..3>` hands a failure back to it and stops when nothing improves.
 - **Several at once.** Workers on one task run in parallel when all are isolated and their scopes
@@ -333,8 +338,8 @@ While an ISOLATED worker runs, leave the repository alone: an edit in the checko
 `.collab/`, and a commit, fetch or branch change in any worktree of it, looks like a worker that
 broke out, and `--apply` refuses the run. If it was you, the work is not lost: take it over by hand,
 then discard the run with `--discard-reason operator`. The run's worktree (named by `--status`) holds
-everything until the discard; `patch.diff` can be applied with `git apply`, but leaves out binary
-files and has secret-shaped values replaced. A worker in the checkout itself has no such guard; there
+everything until the discard; `patch.diff` is a redacted copy for reading, and `git apply` refuses it
+when the run added a binary file. A worker in the checkout itself has no such guard; there
 you may keep working beside it.
 
 **Cross-model tests (`--role tests`, `--of`, `--scope`, `patch.diff`).** Every run's record

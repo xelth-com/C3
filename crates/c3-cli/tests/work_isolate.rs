@@ -566,6 +566,9 @@ fn tamper_guard_blocks_apply_and_allows_discard() {
     let j2: Value = serde_json::from_slice(&st2.stdout).unwrap();
     assert_eq!(j2["runs"][0]["apply_state"], "discarded");
     assert_eq!(j2["runs"][0]["arena"]["discard_reason"], "tampered");
+    // Detection, not a barrier (F06-1): what the worker wrote into the checkout is still there.
+    let live = std::fs::read_to_string(e.repo.join("app.txt")).unwrap();
+    assert!(live.contains("tampered"), "{live}");
 }
 
 #[cfg(windows)]
@@ -3492,6 +3495,10 @@ fn r4_rc1_unregistered_resume_terminal_resume_and_tampered_alarm() {
     assert_eq!(
         rj_alm["tampered"], true,
         "run.json must record tampered=true: {rj_alm}"
+    );
+    assert!(
+        log_alm_dbg.contains("--discard-reason operator"),
+        "a resumed run gives the advice too (F06-6): {log_alm_dbg}"
     );
     assert_eq!(
         rj_alm["quota"]["resumes"], 1,
@@ -7097,6 +7104,8 @@ fn r10_an_interrupted_launch_is_reconciled_and_discarded_without_its_record() {
     let end = read_json(&rec_dir.join("run.json"));
     assert_eq!(end["id"], R10_RUN);
     assert_eq!(end["apply_state"], "discarded");
+    // the rebuilt record keeps the end the ledger knew (F06-3)
+    assert_eq!(end["status"], "died", "{end}");
     let st = e.run_c3(&["work", "--task", t, "--status", "--json"], &[]);
     let j: Value = serde_json::from_slice(&st.stdout).unwrap();
     assert_eq!(j["runs"][0]["apply_state"], "discarded");

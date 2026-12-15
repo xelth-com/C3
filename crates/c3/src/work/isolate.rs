@@ -6325,8 +6325,15 @@ fn discard_trusted_only(
     }
     let mut synth = rec_opt.unwrap_or_default();
     if synth.status.is_empty() || matches!(synth.status.as_str(), "running" | "starting") {
-        synth.status = "refused".to_string();
+        // What the ledger knows of the end stays known (F06-3): a death or a red check is not turned
+        // into a launch that never was.
+        synth.status = match trusted.outcome.as_str() {
+            end @ ("done" | "died" | "timeout" | "exhausted" | "artifact_error"
+            | "check_failed") => end.to_string(),
+            _ => "refused".to_string(),
+        };
     }
+    synth.tampered |= trusted.tampered;
     if synth.error.is_empty() {
         synth.error = "discarded from the coordinator's trusted ledger entry: its run.json was missing or unfinished".to_string();
     }
@@ -6355,6 +6362,12 @@ fn discard_trusted_only(
     }
     synth.apply_state = "discarded".to_string();
     mark_arena_discarded(&mut synth, reason);
+    if let Some(arena) = synth.arena.as_mut() {
+        if arena.task_kind.is_empty() {
+            arena.task_kind = trusted.task_kind.clone();
+        }
+        arena.check_passed = arena.check_passed.or(trusted.check_passed);
+    }
     write_record_in(rec_root.dir(), rec_root.path(), &synth)?;
     contain::race_point("work-discard-before-cleanup-complete");
     mark_trusted_run_cleanup_complete(
@@ -6385,7 +6398,7 @@ fn mark_arena_discarded(rec: &mut RunRecord, reason: &str) {
 
 /// What to do with a run whose live tree changed while it ran: the same words at the end of the run
 /// and where `--apply` refuses it.
-pub(crate) const TAMPERED_ADVICE: &str = "look at the named paths. If the worker changed them, use --discard --discard-reason tampered. If those changes are your own (an edit, a commit or a fetch in this repository while the worker ran), the work is not lost: take it over by hand from the run's worktree (named by --status, kept until the discard) or with `git apply` from the record's `patch.diff` (text files only, secret-shaped values replaced), then discard the run with --discard-reason operator, which does not count against the worker";
+pub(crate) const TAMPERED_ADVICE: &str = "look at the named paths, C3 does not restore them. If the worker changed them, use --discard --discard-reason tampered. If those changes are your own (an edit, a commit or a fetch in this repository while the worker ran), the work is not lost: take it over by hand from the run's worktree (named by --status, kept until the discard; `patch.diff` is a redacted copy for reading), then discard the run with --discard-reason operator, which does not count against the worker";
 
 /// The private storage goes with a discarded run: copy what a worker had left in it into the record
 /// (`F27-10`). Called when nothing refuses the discard any more (`F29-1`) and before anything is

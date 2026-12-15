@@ -8,6 +8,11 @@ repository.
 `grok`, `agy`, `vibe`, `zcode`, `mcode` and `mimo` need `--isolate`, `muse` needs `--unrestricted`.
 `c3 work --recommend` names the cheapest tier that has not caused rework.
 
+**What isolation is.** A separate folder and a check afterwards, not a barrier. A worker that writes
+straight into the checkout is noticed after it has written; `--discard` and `--revert` do not bring back
+what it overwrote. Let the operator commit valuable changes before you start an engine without a sandbox
+of its own (only `codex` brings one).
+
 **While it runs.** Do not edit the checkout (outside `.collab/`) and do not commit, fetch or change a
 branch in any worktree of the repository: C3 takes that for a worker that broke out, marks the run
 `tampered` and refuses `--apply`.
@@ -18,8 +23,8 @@ branch in any worktree of the repository: C3 takes that for a worker that broke 
 is what `--arena` and `--recommend` learn from.
 
 **If the change during the run was yours,** take the work over by hand - from the run's worktree
-(`--status` names it), or with `git apply` from `patch.diff`, which leaves out binary files and has
-secret-shaped values replaced - and only then discard the run with `--discard-reason operator`.
+(`--status` names it; `patch.diff` is a redacted copy for reading, and `git apply` refuses it when the
+run added a binary file) - and only then discard the run with `--discard-reason operator`.
 
 **Several workers.** Isolated workers may share a task when their scopes cannot overlap; they talk over
 the task's board (`--board-read`). Look at the board when the operator asks or when a worker reports a

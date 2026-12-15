@@ -12,8 +12,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 ### Added
 
 - **Isolated workers: `c3 work --isolate`, then `--apply`, `--revert` or `--discard`.** The worker writes into a
-  worktree of its own that starts from `HEAD` plus your uncommitted changes; nothing reaches the checkout before
-  `--apply`. `--apply` refuses a run that wrote outside its worktree or its `--scope`, or that failed its check, and
+  worktree of its own that starts from `HEAD` plus your uncommitted changes; what it writes there comes into the
+  checkout with `--apply`. A write straight into the checkout is detected, not prevented, and not taken back: commit
+  what you want to keep before a worker starts. `--apply` refuses a run that wrote outside its worktree or its `--scope`, or that failed its check, and
   keeps a backup for `--revert`. The idea of an isolated worker with an apply step, and of claims per file, comes from
   [frenemy](https://github.com/noblehacks/frenemy) by Zakariya Syed.
 - **All ten CLI engines as workers:** `claude`, `codex`, `muse`, `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok` and
@@ -43,9 +44,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   tells a coordinator how to run an isolated worker.
 - `c3 --help` says what C3 is today, without the milestones of the port. `c3 panel` no longer calls itself not
   implemented: it names `c3 consult --panel`. (Written by GLM-5.3-flash as the first live isolated worker.)
-- After a change of the live checkout, the end of the run and the refusal of `--apply` both say how to take the work
-  over by hand when the change was your own. A run discarded with `--discard-reason operator` no longer counts in
-  `--arena` and `--recommend` at all, unless it had failed by itself; before, three of them ruled a worker out.
+- After a change of the live checkout, the end of the run (a resumed one too) and the refusal of `--apply` say how to
+  take the work over by hand when the change was your own. A run discarded with `--discard-reason operator` stays in
+  the totals of `--arena`, but is no longer judged there or in `--recommend`, unless it had failed by itself; before,
+  three of them ruled a worker out.
 - The details of isolated workers are in `workers.md` beside the skill `coordinate`: Antigravity takes no skill file
   over 24,000 bytes.
 - The Antigravity model detection of 0.2.20 takes the model only from a transcript line that names `MODEL` as its

@@ -97,7 +97,8 @@ done, then write what you queued. (The `http` engine never touches the machine â
   (optionally ` [<engine>]`), a roster position `#<n>` or a provider label to name the
   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
   refusal), an unparseable value is refused. The value also decides your lab: the draws skip reviewers of
-  that lab unless `--require`, `--provider` or `--model` names one (unset: the host's own lab). Keep the operator's value
+  that lab unless `--require`, `--provider` or `--model` names one (unset: in
+  Antigravity the lab of the model its transcript names, else the host's own lab). Keep the operator's value
   when it is set â€” do not guess your own.
 
 ## The bridge's own background means
@@ -131,8 +132,8 @@ the strongest coding entry the roster offers for complex programs (which entry t
 project's own notes, `.c3/CONTEXT.md`).
 
 **Isolated workers (`c3 work --isolate`) - the default choice for a worker that writes code.** The
-worker gets a worktree of its own; the checkout stays as it is until you land the result with
-`--apply` or drop it with `--discard`. Read **`workers.md` next to this file** before the first one.
+worker gets a worktree of its own; you land its work with `--apply` or drop it with `--discard`. A
+write straight into the checkout is detected, not prevented. Read **`workers.md` next to this file** before the first one.
 While it runs, do not edit the checkout (outside `.collab/`) and do not commit, fetch or change a
 branch in any worktree of the repository: C3 takes that for a worker that broke out and refuses
 `--apply`. Never leave a run neither applied nor discarded.

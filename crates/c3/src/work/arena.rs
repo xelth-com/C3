@@ -179,14 +179,22 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
     let raw_tampered =
         rec.tampered || arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("tampered"));
     let is_tampered = raw_tampered && !operator_discard && is_within_tamper_window(rec);
-    let is_check_failed = rec.check.as_ref().is_some_and(|c| !c.passed)
-        || arena.and_then(|a| a.check_passed) == Some(false)
-        || rec.status == "check_failed";
+    // A changed live tree turns a check that went through into a failed one. When the operator says the
+    // change was theirs, the check's own result counts.
+    let only_the_tree_changed = operator_discard
+        && rec.tampered
+        && rec.check.as_ref().is_some_and(|c| {
+            c.exit_code == Some(0) && !c.weakened_tests && (c.passed || c.stop_reason == "tampered")
+        });
+    let is_check_failed = !only_the_tree_changed
+        && (rec.check.as_ref().is_some_and(|c| !c.passed)
+            || arena.and_then(|a| a.check_passed) == Some(false)
+            || rec.status == "check_failed");
     let own_failure = is_reverted
         || is_check_failed
         || matches!(
             rec.status.as_str(),
-            "died" | "timeout" | "exhausted" | "artifact_error" | "check_failed"
+            "died" | "timeout" | "exhausted" | "artifact_error"
         );
     // A run the operator discarded for a reason of their own says nothing about the worker, good or
     // bad, unless it had failed by itself.
@@ -1030,11 +1038,23 @@ mod tests {
 
         // Operator discards are no rework however many there are (F03-2); a run that had failed by
         // itself still counts.
-        for (id, status) in [
-            ("03-op", "done"),
-            ("04-op", "done"),
-            ("05-op", "done"),
-            ("06-op", "timeout"),
+        let check = |exit_code: i32| {
+            Some(crate::work::record::CheckRecord {
+                exit_code: Some(exit_code),
+                stop_reason: "tampered".into(),
+                ..Default::default()
+            })
+        };
+        for (id, status, check) in [
+            ("03-op", "done", None),
+            ("04-op", "done", None),
+            ("05-op", "done", None),
+            ("06-op", "timeout", None),
+            // (F06-2) the check itself went through, only the operator's edit made it a failure
+            ("07-op", "check_failed", check(0)),
+            ("08-op", "check_failed", check(0)),
+            ("09-op", "check_failed", check(0)),
+            ("10-op", "check_failed", check(1)),
         ] {
             let dir = collab.join("t3").join("work").join(id);
             std::fs::create_dir_all(&dir).unwrap();
@@ -1045,6 +1065,7 @@ mod tests {
                 model: "mimo-v2.6-pro".into(),
                 engine: "mimo".into(),
                 status: status.into(),
+                check,
                 ended: Some(Utc::now().to_rfc3339()),
                 apply_state: "discarded".into(),
                 tampered: true,
@@ -1053,6 +1074,7 @@ mod tests {
                     isolated: true,
                     apply_state: "discarded".into(),
                     discard_reason: "operator".into(),
+                    check_passed: (status == "check_failed").then_some(false),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -1060,11 +1082,14 @@ mod tests {
             crate::work::record::write_record(&dir, &rec).unwrap();
         }
         let after_operator =
-            recommend_worker(&collab, None, Some("docs"), &roster, &HashSet::new()).unwrap();
+            recommend_worker(&collab, Some("t3"), Some("docs"), &roster, &HashSet::new()).unwrap();
         assert_eq!(after_operator.chosen.as_ref().unwrap().provider, "xiaomi");
         let report = aggregate_arena(&collab, Some("t3"), None).unwrap();
-        assert_eq!(report.models[0].discarded, 4);
-        assert_eq!(report.models[0].evaluated_runs, 1);
+        assert_eq!(report.models[0].discarded, 8);
+        assert_eq!(
+            report.models[0].evaluated_runs, 2,
+            "the timeout and the red check"
+        );
         assert_eq!(report.models[0].tampered, 0);
 
         // 3 `timeout` runs on a fresh roleless->worker entry trigger 100% rework auto-escalation.
