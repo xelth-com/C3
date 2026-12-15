@@ -43,8 +43,13 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   tells a coordinator how to run an isolated worker.
 - `c3 --help` says what C3 is today, without the milestones of the port. `c3 panel` no longer calls itself not
   implemented: it names `c3 consult --panel`. (Written by GLM-5.3-flash as the first live isolated worker.)
-- The refusal of `--apply` after a change of the live checkout says how to take the work over by hand when the change
-  was your own.
+- After a change of the live checkout, the end of the run and the refusal of `--apply` both say how to take the work
+  over by hand when the change was your own. A run discarded with `--discard-reason operator` no longer counts in
+  `--arena` and `--recommend` at all, unless it had failed by itself; before, three of them ruled a worker out.
+- The details of isolated workers are in `workers.md` beside the skill `coordinate`: Antigravity takes no skill file
+  over 24,000 bytes.
+- The Antigravity model detection of 0.2.20 takes the model only from a transcript line that names `MODEL` as its
+  source. A line without a source was accepted too.
 
 Details and limits: [`docs/work-mode.md`](docs/work-mode.md).
 

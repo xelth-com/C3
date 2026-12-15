@@ -45,7 +45,7 @@ fn help_says_what_the_program_is_today() {
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(
         out.contains(
-            "C3 — AI models from other labs for your coding assistant: reviewers, panels and workers"
+            "C3 (Claude Codex Consult) — AI models from other labs for your coding assistant: reviewers, panels and workers"
         ),
         "{out}"
     );

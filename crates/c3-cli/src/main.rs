@@ -1,4 +1,4 @@
-//! C3 — AI models from other labs for your coding assistant.
+//! C3 (Claude Codex Consult) — AI models from other labs for your coding assistant.
 //!
 //! The consultation bridge: a coordinator (Claude Code, Codex CLI, any shell)
 //! asks a roster of read-only reviewers from different labs to look at a
@@ -22,7 +22,7 @@ use c3::providers;
     // `C3_VERSION` is stamped by build.rs: `0.2.3 (035d386)` (`-dirty` when tracked files differ
     // from HEAD at build time), or the plain `CARGO_PKG_VERSION` when git/.git is absent.
     version = env!("C3_VERSION"),
-    about = "C3 — AI models from other labs for your coding assistant: reviewers, panels and workers",
+    about = "C3 (Claude Codex Consult) — AI models from other labs for your coding assistant: reviewers, panels and workers",
     disable_help_subcommand = true
 )]
 struct Cli {

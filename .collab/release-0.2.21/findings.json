@@ -1,0 +1,477 @@
+{
+    "task_id":  "release-0.2.21",
+    "findings":  [
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2114
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5090
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  181
+                                           }
+                                       ],
+                         "claim":  "When an isolated run ends tampered, the printed line tells the operator to discard with reason tampered. That reason, together with rec.tampered, increments the arena tamper counter, and a tamper count above zero escalates the worker on the next recommend. The apply refusal and the release docs tell the operator to use reason operator when the edit was theirs.",
+                         "trigger":  "An isolated run sets tampered, the operator follows the end-of-run stderr, and c3 work --recommend runs within 30 days.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2112-2118",
+                                              "observation":  "The finish line says to use --discard --discard-reason tampered and does not mention the worktree, patch.diff, or reason operator."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5088-5097",
+                                              "observation":  "apply_run refuses and, for the operator\u0027s own edit, says to take the work from the worktree or patch.diff and then discard with reason operator."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:178-181 and 214 and 503-506",
+                                              "observation":  "is_tampered is true when rec.tampered or the discard reason is tampered, unless the reason is operator. tampered \u003e 0 escalates immediately."
+                                          }
+                                      ],
+                         "verification":  "Finish one tampered isolated run, follow the printed discard reason, then run c3 work --recommend for that worker: tampered is 1 and the worker is escalated.",
+                         "remedy":  "Make the end-of-run line match apply_run: keep the worktree until discard, point at patch.diff, and say to use --discard-reason operator when the edit was the operator\u0027s.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "isolate::TAMPERED_ADVICE is printed at the end of the run and by apply_run; tamper_guard_blocks_apply_and_allows_discard asserts both. cargo test on Windows: c3-core host 17, c3 work 100, work_isolate tamper/discard/arena 13, clippy -D warnings clean",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  191
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  335
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4283
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  1004
+                                           }
+                                       ],
+                         "claim":  "An operator discard does not clear the worker\u0027s score. push_kind exempts reason operator from the tamper counter only; a discarded run is still rework, so three done runs discarded as operator reach a rework rate of 1.0 and escalate (minimum evaluated runs is 3). The unit test plants only two runs, so it stays under that minimum. If the run never stored arena (a quota finish skips populate_arena_record, and the resume finish skips it while tampered), discard writes the reason only when arena is Some, and rec.tampered still increments the tamper counter.",
+                         "trigger":  "Three false-positive tampers are discarded with --discard-reason operator, or one tampered run whose run.json has no arena object is discarded that way, then --recommend runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:172-197 and 17-18",
+                                              "observation":  "operator_discard suppresses is_tampered only. is_discarded still sets is_rework_run. MIN_EVALUATED_FOR_ESCALATION is 3 and the rework threshold is 0.45."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/work-mode.md:335",
+                                              "observation":  "The release text says discard with --discard-reason operator, which does not count against the worker."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2059-2072 and 4283-4299 and isolate.rs:6500-6505",
+                                              "observation":  "The first finish skips arena population when status is quota. The resume finish skips it when tampered. discard_run sets discard_reason only inside if let Some(arena)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:1004-1031",
+                                              "observation":  "The test that says operator discards do not escalate writes one old tampered run and one operator run, then expects xiaomi still chosen. Two evaluated discards cannot trip a threshold of 3."
+                                          }
+                                      ],
+                         "verification":  "Write three done runs for one worker, each with apply_state discarded and arena.discard_reason operator, and run recommend: the worker is escalated for high rework. Repeat with one tampered run that has no arena object and an operator discard: tampered stays 1.",
+                         "remedy":  "Exclude an operator discard from rework_runs and from the tamper counter, and persist the discard reason even when arena was missing. Extend the test to three operator discards and to a record with no arena.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "arena.rs push_kind leaves an operator discard out of evaluated and rework runs unless the run failed by itself; mark_arena_discarded keeps the reason for a run without an arena part; the resume finish fills the arena part of a tampered run. Unit tests added. cargo test on Windows: c3-core host 17, c3 work 100, work_isolate tamper/discard/arena 13, clippy -D warnings clean",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  489
+                                           }
+                                       ],
+                         "claim":  "last_model_in_transcript_tail treats a JSON object with no source field as a MODEL turn. The latest such object whose model string passes the id grammar becomes the coordinator model, including a non-model record that simply has a model field.",
+                         "trigger":  "The last 1 MiB of transcript.jsonl ends with an object that has a valid model string and no source field, and CODEX_CONSULT_COORDINATOR is unset.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:488-500",
+                                              "observation":  "source_ok is true when source is absent or the string MODEL. USER_EXPLICIT and TOOL are rejected. The unit test covers those two sources and does not cover a missing source."
+                                          }
+                                      ],
+                         "verification":  "Call last_model_in_transcript_tail on a tail whose last object is {\"model\":\"gemini-2.5-pro\"} with no source; it returns that id.",
+                         "remedy":  "Accept a line only when source is the string MODEL.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "host.rs accepts a line only when source is the string MODEL; all 11204 model-turn lines in 101 real transcripts on this machine carry it. cargo test on Windows: c3-core host 17, c3 work 100, work_isolate tamper/discard/arena 13, clippy -D warnings clean",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  467
+                                           }
+                                       ],
+                         "claim":  "A MODEL id that carries the Claude [1m] suffix is rejected by valid_host_model_id because brackets are not allowed. The explicit coordinator parser strips that suffix. If no earlier plain id is in the tail, host-model fails closed and the session keeps the google host lab.",
+                         "trigger":  "The latest MODEL line\u0027s model is a claude id ending in [1m], and CODEX_CONSULT_COORDINATOR is unset.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:461-469",
+                                              "observation":  "The id charset is ASCII alphanumerics plus dot, underscore, hyphen and slash. [ and ] fail the check, so the line is skipped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:621-625",
+                                              "observation":  "resolve_coordinator_match strips a trailing [1m] from a claude model before identity checks."
+                                          }
+                                      ],
+                         "verification":  "Pass a one-line tail whose model is claude-opus-4-6[1m] through last_model_in_transcript_tail; the result is None.",
+                         "remedy":  "Strip a trailing [1m] from a claude id before the charset check, matching the explicit coordinator parser.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:35+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Antigravity\u0027s own ids never carry [1m]: the 3344 ids in 101 real transcripts are five plain ones (gemini-4-hydrogen-high, gemini-4-neon-high, gemini-4-neon-medium, gemini-3.8-flash-high, claude-opus-5-5-high). The case fails closed to the old behaviour.",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  129
+                                           }
+                                       ],
+                         "claim":  "The engine table says the agy engine runs Gemini. This release reads an Antigravity transcript so a Claude model in that CLI is the coordinator, and the worker column (needs --isolate) is the part that matches launch_requirement.",
+                         "trigger":  "A reader uses README lines 1-140 to decide what an agy roster entry runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:123-137",
+                                              "observation":  "The agy row\u0027s Runs cell is Google Antigravity CLI: Gemini, and the worker cell is needs --isolate."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:73-88",
+                                              "observation":  "agy is isolate_or_unrestricted, with claude and codex at none and muse at unrestricted, matching the rest of the table."
+                                          }
+                                      ],
+                         "verification":  "Compare the agy row with a roster entry whose engine is agy and whose model id starts with claude-.",
+                         "remedy":  "Say the agy CLI runs the roster\u0027s model (Gemini or Claude), and keep the worker requirement as --isolate or --unrestricted.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27b4b-943e-7ce3-8eb6-c1b972f379a6",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:13:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "README engine table: agy runs Gemini, and the Claude models its plan offers; read again after the edit",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F04-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  489
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  121
+                                           }
+                                       ],
+                         "claim":  "A transcript line whose JSON has no `source` member but a charset-valid `model` string is accepted as a MODEL turn (`source_ok` is true for `None`), so content echoed into the transcript as its own line (e.g. a tool result) can be taken for the model\u0027s name; the worst a wrong name causes is a wrong coordinator lab (reviewers of that lab skipped as the coordinator\u0027s own, own-model warnings misattributed), because the model charset blocks matcher-grammar injection and the provider comes from the roster or the fixed vendor table.",
+                         "trigger":  "An Antigravity session with `CODEX_CONSULT_COORDINATOR` unset whose transcript tail contains a line like `{\"model\":\"claude-opus-5-5-high\"}` without a `source` key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:474-503 (last_model_in_transcript_tail)",
+                                              "observation":  "`None =\u003e true` accepts lines with absent source; only explicit non-\"MODEL\" sources are skipped; `valid_host_model_id` restricts charset."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:122-146",
+                                              "observation":  "provider is taken from the unique matching roster entry or from `model_lab` (fixed table) / \"antigravity\", so a forged model name cannot smuggle a provider."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:226-243 + crates/c3-core/src/ledger.rs:487-490",
+                                              "observation":  "the wrong model flows into `coordinator_lab_in` via `named()` and can only suppress one lab\u0027s reviewers, with a printed note; source stays `host-model` in the ledger."
+                                          }
+                                      ],
+                         "verification":  "Write a transcript whose last line is `{\"model\":\"gemini-4-neon-high\"}` with no `source` key, run `c3 consult --dry-run` with Antigravity markers set, and observe the `coordinator :` line naming gemini-4-neon-high with `source host-model` (proves an absent-source line is taken).",
+                         "remedy":  "Require `source == \"MODEL\"` strictly (drop the `None =\u003e true` arm) unless a real Antigravity transcript shows MODEL lines without `source`; if kept, note the trust assumption in the doc comment.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-vibe-diff-review-mistral.md",
+                                        "thread":  "22d223c5-a705-8876-924f-12f6dd5a8ea2",
+                                        "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                        "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30",
+                                        "live_head":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T21:20:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "85acba7ad31f44c9496c65907e57907ff52ced8fc56fa4991867339e0a45df30"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T21:32:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "same fix as F03-3. cargo test on Windows: c3-core host 17, c3 work 100, work_isolate tamper/discard/arena 13, clippy -D warnings clean",
+                                             "base_commit":  "036bdf0361b642bc86ef35df68d1d0d67dd8dacc",
+                                             "tree_sha256":  "a420efdea5fd315be109bb58322f857077cd0e7da9332ed42717721d31b5fd02"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F03-3"
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "a1cbf58c-bfe9-4a1d-8de7-e803ca721ad5",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T21:01:17+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T21:32:36+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-5",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797366756
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "cba616be-bcd4-4438-8da1-0a5fa946a4f9",
+                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-large-4",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T21:01:17+01:00",
+                        "useful":  "partly",
+                        "note":  "",
+                        "when":  "2026-12-15T21:32:37+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-5",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797366757
+                    }
+                ]
+}

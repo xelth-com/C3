@@ -2111,9 +2111,10 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
 
     if rec.tampered {
         eprintln!(
-            "{TOOL}: live working tree was modified during isolated run {} ({}); --apply is blocked (use --discard --discard-reason tampered)",
+            "{TOOL}: live working tree was modified during isolated run {} ({}); --apply is blocked - {}",
             rec.id,
-            rec.tampered_paths.join(", ")
+            rec.tampered_paths.join(", "),
+            isolate::TAMPERED_ADVICE
         );
         return 1;
     }
@@ -4280,16 +4281,18 @@ fn resume_once(
         );
         return Ok("artifact_error".to_string());
     }
-    if final_status != "quota" && final_status != "artifact_error" && !nrec.tampered {
-        let _ = board::harvest_worker_directives(
-            &renv.repo_root,
-            &renv.collab_root,
-            &nrec.task,
-            &nrec.id,
-            &nrec.provider,
-            &nrec.engine,
-            &report_of(renv.engine, &events_text),
-        );
+    if final_status != "quota" && final_status != "artifact_error" {
+        if !nrec.tampered {
+            let _ = board::harvest_worker_directives(
+                &renv.repo_root,
+                &renv.collab_root,
+                &nrec.task,
+                &nrec.id,
+                &nrec.provider,
+                &nrec.engine,
+                &report_of(renv.engine, &events_text),
+            );
+        }
         let fake_opts = Options {
             task_kind: renv.task_kind.clone(),
             ..Default::default()

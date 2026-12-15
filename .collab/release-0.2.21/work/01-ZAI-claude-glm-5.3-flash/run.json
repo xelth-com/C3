@@ -130,9 +130,9 @@
     "lines_removed": 30,
     "substantive_added": 55,
     "revert_count": 0,
-    "survived_to_finish": null,
-    "survival_ratio": null,
-    "post_finish_edit_ratio": null,
+    "survived_to_finish": true,
+    "survival_ratio": 1.0,
+    "post_finish_edit_ratio": 0.0,
     "schema_version": 1
   },
   "check_cmd": "cargo test -p c3-cli --test help_text -j 2",

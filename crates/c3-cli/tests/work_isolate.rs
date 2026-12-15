@@ -526,6 +526,10 @@ fn tamper_guard_blocks_apply_and_allows_discard() {
         ],
     );
     assert!(!out.status.success(), "tampered run must exit non-zero");
+    // the end of the run and the refusal of --apply give the same advice (F03-1)
+    let advice = "--discard-reason operator";
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains(advice), "{err}");
 
     let st = e.run_c3(&["work", "--task", "ttamper", "--status", "--json"], &[]);
     let j: Value = serde_json::from_slice(&st.stdout).unwrap();
@@ -544,6 +548,8 @@ fn tamper_guard_blocks_apply_and_allows_discard() {
         !app.status.success(),
         "--apply must be blocked on tampered run"
     );
+    let err = String::from_utf8_lossy(&app.stderr);
+    assert!(err.contains(advice), "{err}");
     let disc = e.run_c3(
         &[
             "work",

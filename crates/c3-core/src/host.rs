@@ -485,12 +485,8 @@ pub fn last_model_in_transcript_tail(text: &str, starts_mid_line: bool) -> Optio
         else {
             continue;
         };
-        let source_ok = match obj.get("source") {
-            None => true,
-            Some(serde_json::Value::String(s)) => s == "MODEL",
-            Some(_) => false,
-        };
-        if !source_ok {
+        // Every line Antigravity writes names its source; one without it is not a model turn.
+        if obj.get("source").and_then(|s| s.as_str()) != Some("MODEL") {
             continue;
         }
         if let Some(serde_json::Value::String(model)) = obj.get("model") {
@@ -2234,6 +2230,8 @@ mod tests {
             "{\"source\":\"MODEL\",\"model\":\"a b\"}\n",
             "{\"source\":\"MODEL\",\"model\":\"x::y\"}\n",
             "{\"source\":\"MODEL\",\"model\":\"claude-opus-5-5-high\"}\n",
+            "{\"model\":\"ignored-no-source\"}\n",
+            "{\"source\":7,\"model\":\"ignored-odd-source\"}\n",
             "{\"source\":\"MODEL\",\"model\":\"",
         );
         assert_eq!(

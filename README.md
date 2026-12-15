@@ -5,7 +5,8 @@
 ## For humans
 
 C3 is a small program that your coding assistant uses to work with AI models from other labs, on the
-subscriptions you already have. You talk to your assistant as before; it runs C3 for you.
+subscriptions you already have. You talk to your assistant as before; it runs C3 for you. The name
+stands for **C**laude **C**odex **C**onsult: it began with Claude asking Codex for a second opinion.
 
 - **A second opinion.** Models from other labs read your code and say what they think, one alone or
   several as a panel. Reviewers only read; your assistant checks what they say and decides.
@@ -126,7 +127,7 @@ keep the tree still during a review is the skill `coordinate`.
 | --- | --- | --- | --- |
 | `codex` | Codex CLI: GPT models, or any `[model_providers.<name>]` | ChatGPT plan, or a key variable | workspace sandbox, or `--isolate` |
 | `claude` | Claude Code headless: Claude models, or an Anthropic-compatible endpoint (GLM, DeepSeek, ...) | Claude subscription, API key or a coding plan's key | allow list, or `--isolate` |
-| `agy` | Google Antigravity CLI: Gemini | Google sign-in | needs `--isolate` |
+| `agy` | Google Antigravity CLI: Gemini, and the Claude models its plan offers | Google sign-in | needs `--isolate` |
 | `muse` | Meta Muse Code CLI | Muse sign-in | needs `--unrestricted` |
 | `grok` | xAI Grok Build CLI | SuperGrok | needs `--isolate` |
 | `kimi` | Moonshot Kimi Code CLI | Kimi Code plan | needs `--isolate` |

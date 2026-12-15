@@ -5087,7 +5087,7 @@ pub fn apply_run(
     }
     if rec.tampered || trusted.tampered {
         return Err(format!(
-            "work run {} detected live-tree tampering ({}); apply is blocked - inspect and use --discard --discard-reason tampered. If those changes are your own (an edit, a commit or a fetch in this repository while the worker ran), the work is not lost: take it over by hand from the run's worktree (named by --status, kept until the discard) or with `git apply` from the record's `patch.diff` (text files only, secret-shaped values replaced), then discard the run with --discard-reason operator",
+            "work run {} detected live-tree tampering ({}); apply is blocked - {TAMPERED_ADVICE}",
             rec.id,
             if rec.tampered_paths.is_empty() {
                 "working tree modified during worker execution".to_string()
@@ -6354,10 +6354,7 @@ fn discard_trusted_only(
         synth.started = trusted.started.clone();
     }
     synth.apply_state = "discarded".to_string();
-    if let Some(arena) = synth.arena.as_mut() {
-        arena.apply_state = "discarded".to_string();
-        arena.discard_reason = reason.to_string();
-    }
+    mark_arena_discarded(&mut synth, reason);
     write_record_in(rec_root.dir(), rec_root.path(), &synth)?;
     contain::race_point("work-discard-before-cleanup-complete");
     mark_trusted_run_cleanup_complete(
@@ -6369,6 +6366,26 @@ fn discard_trusted_only(
     )?;
     Ok(synth)
 }
+
+/// Note the discard and its reason in the arena part of the record. A run that ended without one (a
+/// usage limit, a reconciled launch) gets one here: without it the reason was lost, and a run the
+/// operator discarded for a reason of their own still counted against the worker.
+fn mark_arena_discarded(rec: &mut RunRecord, reason: &str) {
+    let isolated = rec.isolated;
+    let arena = rec
+        .arena
+        .get_or_insert_with(|| super::record::WorkArenaRecord {
+            isolated,
+            schema_version: 1,
+            ..Default::default()
+        });
+    arena.apply_state = "discarded".to_string();
+    arena.discard_reason = reason.to_string();
+}
+
+/// What to do with a run whose live tree changed while it ran: the same words at the end of the run
+/// and where `--apply` refuses it.
+pub(crate) const TAMPERED_ADVICE: &str = "look at the named paths. If the worker changed them, use --discard --discard-reason tampered. If those changes are your own (an edit, a commit or a fetch in this repository while the worker ran), the work is not lost: take it over by hand from the run's worktree (named by --status, kept until the discard) or with `git apply` from the record's `patch.diff` (text files only, secret-shaped values replaced), then discard the run with --discard-reason operator, which does not count against the worker";
 
 /// The private storage goes with a discarded run: copy what a worker had left in it into the record
 /// (`F27-10`). Called when nothing refuses the discard any more (`F29-1`) and before anything is
@@ -6499,10 +6516,7 @@ pub fn discard_run(
         }
         if rec.apply_state != "discarded" {
             rec.apply_state = "discarded".to_string();
-            if let Some(arena) = rec.arena.as_mut() {
-                arena.apply_state = "discarded".to_string();
-                arena.discard_reason = reason.to_string();
-            }
+            mark_arena_discarded(&mut rec, reason);
             write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
         }
         contain::race_point("work-discard-before-cleanup-complete");
@@ -6594,10 +6608,7 @@ pub fn discard_run(
         Some("discarded"),
     )?;
     rec.apply_state = "discarded".to_string();
-    if let Some(arena) = rec.arena.as_mut() {
-        arena.apply_state = "discarded".to_string();
-        arena.discard_reason = reason.to_string();
-    }
+    mark_arena_discarded(&mut rec, reason);
     write_record_in(rec_root.dir(), rec_root.path(), &rec)?;
     contain::race_point("work-discard-before-cleanup-complete");
     mark_trusted_run_cleanup_complete(
@@ -6647,6 +6658,20 @@ mod tests {
         assert!(validate_safe_rel_path(".c3-work-prompt/brief.md", ".collab/").is_err());
         assert!(validate_safe_rel_path(".collab/t/run.json", ".collab/").is_err());
         assert!(validate_safe_rel_path("a\\b.rs", ".collab/").is_err());
+    }
+
+    #[test]
+    fn a_discard_reason_is_kept_for_a_run_without_an_arena_part() {
+        let mut rec = RunRecord {
+            isolated: true,
+            tampered: true,
+            ..Default::default()
+        };
+        mark_arena_discarded(&mut rec, "operator");
+        let arena = rec.arena.as_ref().unwrap();
+        assert_eq!(arena.discard_reason, "operator");
+        assert_eq!(arena.apply_state, "discarded");
+        assert!(arena.isolated);
     }
 
     #[test]
