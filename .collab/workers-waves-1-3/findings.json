@@ -19057,6 +19057,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ]
                      },
@@ -19140,6 +19156,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ]
                      },
@@ -19223,6 +19255,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ]
                      },
@@ -19310,6 +19358,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ]
                      },
@@ -19388,6 +19452,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Confirmed in crates/c3/src/work/attempt.rs:155-162; error cleanup still reopens by name and calls unchecked contain::remove_file_in. Recorded follow-up.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ]
                      },
@@ -19672,6 +19752,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ],
                          "same_as":  "F32-3"
@@ -19773,6 +19869,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ],
                          "same_as":  "F32-1"
@@ -19870,6 +19982,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ],
                          "same_as":  "F32-4"
@@ -19967,6 +20095,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Confirmed in crates/c3/src/work/attempt.rs:146-172; keep_public_copy still does not read back or verify the published name after sync_all. Recorded follow-up.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ]
                      },
@@ -20063,6 +20207,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ]
                      },
@@ -20154,6 +20314,22 @@
                                                      "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
                                                      "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
                                                      "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
                                                  }
                                              ]
                      },
@@ -20316,7 +20492,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Untouched by ed33101..3085c1a; publish_exchange_strict still calls verify_published_in directly. Recorded follow-up.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 }
                                              ]
                      },
                      {
@@ -20586,7 +20777,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  24,
+                                                     "when":  "2026-12-15T18:18:17+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Excluded from this delta review.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 },
+                                                 {
+                                                     "consult":  23,
+                                                     "when":  "2026-12-15T18:19:42+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Confirmed in crates/c3/src/contain.rs:1691-1694; readback verification still does not revalidate the directory entry after reading. Recorded follow-up.",
+                                                     "base_commit":  "3085c1a0acf0ea8f3d2f2b1a29e50c51d9a3dd22",
+                                                     "tree_sha256":  "a05c8ab8dcfa7b50b2a9a1d5c9a9058624509902cb8c6cd334d774238fbe6963"
+                                                 }
                                              ]
                      },
                      {
@@ -21141,6 +21347,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797353478
+                    },
+                    {
+                        "n":  23,
+                        "consult_id":  "f539ed20-2197-4f42-af58-d7d5c9987a0b",
+                        "lineage":  "gemini :: gemini-4-neon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T18:16:00+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T18:19:59+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797355200
+                    },
+                    {
+                        "n":  24,
+                        "consult_id":  "2432a2c9-dd73-44c9-81b0-71512c9a8ba8",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T18:15:44+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T18:20:00+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797355200
                     }
                 ]
 }

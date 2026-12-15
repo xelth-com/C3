@@ -1,0 +1,122 @@
+diff --git a/crates/c3/src/contain.rs b/crates/c3/src/contain.rs
+index 0900a99e..ab94874c 100644
+--- a/crates/c3/src/contain.rs
++++ b/crates/c3/src/contain.rs
+@@ -289,8 +289,22 @@ pub(crate) fn file_nlink(f: &File) -> io::Result<u64> {
+ /// Exclusively create a new regular file `name` inside `dir` WITHOUT following symlinks/reparse
+ /// points (`O_CREAT | O_EXCL`), never opening or truncating an existing file or hard link (`F19-6`).
+ pub(crate) fn create_new_file_nofollow_in(dir: &Dir, name: &OsStr) -> Result<File, Step> {
++    create_new_in(dir, name, false)
++}
++
++/// [`create_new_file_nofollow_in`] for a file C3 writes itself where others may write too
++/// (`F35-1` = `F36-1`): everything goes to the END of the file. The new name is visible at once, and
++/// what another program saves in the file before C3's first write is not overwritten by it.
++pub(crate) fn create_new_file_to_append_in(dir: &Dir, name: &OsStr) -> Result<File, Step> {
++    create_new_in(dir, name, true)
++}
++
++fn create_new_in(dir: &Dir, name: &OsStr, append: bool) -> Result<File, Step> {
+     let mut opts = OpenOptions::new();
+-    opts.write(true).create_new(true).follow(FollowSymlinks::No);
++    opts.write(true)
++        .append(append)
++        .create_new(true)
++        .follow(FollowSymlinks::No);
+     let f = dir
+         .open_with(name, &opts)
+         .map_err(|e| classify(dir, name, e, false))?;
+@@ -704,7 +718,9 @@ fn publish_with(p: &Publish<'_>, gone: Gone) -> Result<(), PublishFailure> {
+ /// [`verify_published_in`] with the staged file still open - and once more with it closed when the
+ /// destination is not there. On a Windows drive mounted into WSL a file that was renamed while it was
+ /// open cannot be found under its new name until it is closed; every publication failed there. The
+-/// second look asks for the same file id and the same bytes, so what it accepts is what was staged.
++/// second look asks for the same file id, bytes and mode. The id is not held any more by then: a file
++/// somebody made in between under a reused id, with the same bytes and mode, cannot be told from the
++/// staged one, and is as good.
+ fn verify_published_held(
+     p: &Publish<'_>,
+     staged: File,
+@@ -728,8 +744,8 @@ fn verify_published_held(
+ 
+ /// (`F25-4`, `F27-5`) After a publication: whether `p.leaf` is the staged file `staged_id` with
+ /// exactly `p.bytes` (and `expected_mode`). An absent destination is a failure unless `gone` says
+-/// that a reader consumes the file. The caller keeps the staged file open, so its id cannot have
+-/// been reused.
++/// that a reader consumes the file. While the caller keeps the staged file open its id cannot have
++/// been reused; the second look of [`verify_published_held`] is the exception.
+ fn verify_published_in(
+     p: &Publish<'_>,
+     staged_id: FileId,
+@@ -1646,7 +1662,7 @@ pub(crate) fn extend_in_place(
+     let changed =
+         || format!("{shown} was changed while C3 added to it; it is left as it is and not used");
+     let mut f = match basis {
+-        None => create_new_file_nofollow_in(dir, name).map_err(|e| format!("{shown} {e}"))?,
++        None => create_new_file_to_append_in(dir, name).map_err(|e| format!("{shown} {e}"))?,
+         Some(basis) => {
+             // refuses anything but a regular file before it is opened for writing
+             drop(open_file_in(dir, name).map_err(|e| format!("{shown} {e}"))?);
+@@ -1828,7 +1844,7 @@ fn recreate_from_open(
+         })?;
+     let mut tried: Vec<String> = Vec::new();
+     for name in names {
+-        let mut rf = match create_new_file_nofollow_in(dir, name) {
++        let mut rf = match create_new_file_to_append_in(dir, name) {
+             Ok(rf) => rf,
+             Err(e) => {
+                 tried.push(format!("`{}` not created: {e}", name.to_string_lossy()));
+diff --git a/crates/c3/src/work/attempt.rs b/crates/c3/src/work/attempt.rs
+index 8c575021..e1634b56 100644
+--- a/crates/c3/src/work/attempt.rs
++++ b/crates/c3/src/work/attempt.rs
+@@ -143,11 +143,11 @@ pub(super) fn keep_public_copy(rec_root: &Root, name: &OsStr, bytes: &[u8]) -> R
+         )
+     };
+     let mut at = name.to_os_string();
+-    let mut f = match contain::create_new_file_nofollow_in(dir, &at) {
++    let mut f = match contain::create_new_file_to_append_in(dir, &at) {
+         Ok(f) => f,
+         Err(_) => {
+             at.push(format!(".kept-{}", uuid::Uuid::new_v4().simple()));
+-            contain::create_new_file_nofollow_in(dir, &at).map_err(|e| refused(e.to_string()))?
++            contain::create_new_file_to_append_in(dir, &at).map_err(|e| refused(e.to_string()))?
+         }
+     };
+     let made = f.metadata().map(|m| contain::identity(&m));
+diff --git a/crates/c3/src/work/isolate/tests_r13.rs b/crates/c3/src/work/isolate/tests_r13.rs
+index d4117bce..3e9794ab 100644
+--- a/crates/c3/src/work/isolate/tests_r13.rs
++++ b/crates/c3/src/work/isolate/tests_r13.rs
+@@ -109,6 +109,23 @@ fn f33_2_without_an_exchange_nothing_is_replaced() {
+     }
+     assert_eq!(now(&rec), edit);
+ 
++    // ... or the file C3 has just made was written to before C3 wrote (`F35-1`), by less or by more
++    // than the attempt holds
++    for (run, attempt) in [
++        ("06-r", &b"{}\n"[..]),
++        ("07-r", &b"{\"much\":\"longer than the edit\"}\n"[..]),
++    ] {
++        let (row, rec) = at(run);
++        let k = key(&fx, &row);
++        let err = {
++            let _g = hook("write", "work-events-in-place", &rec);
++            append_attempt(&k, &rec, None, attempt).unwrap_err()
++        };
++        assert!(err.contains("was changed while"), "{run}: {err}");
++        assert!(now(&rec).starts_with(edit), "{run}: {}", now(&rec));
++        assert!(append_attempt(&k, &rec, None, attempt).is_err());
++    }
++
+     // a later one, after the last comparison: another file under the name, or other content in it
+     for (run, how) in [("03-r", "replace"), ("04-r", "write")] {
+         if cfg!(windows) && how == "replace" {
+@@ -135,4 +152,7 @@ fn f33_2_without_an_exchange_nothing_is_replaced() {
+     let _f = set_thread_hook(contain::WRITE_FAIL_HOOK, "1");
+     contain::extend_in_place(dir.dir(), name, Some(b"old\n"), b"12345678", "x").unwrap_err();
+     assert_eq!(now(&dir), "old\n1234");
++    let new = std::ffi::OsStr::new("new.jsonl");
++    contain::extend_in_place(dir.dir(), new, None, b"12345678", "x").unwrap_err();
++    assert_eq!(std::fs::read(dir.path().join(new)).unwrap(), b"1234");
+ }

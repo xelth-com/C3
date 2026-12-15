@@ -1,0 +1,224 @@
+codex-consult: detached run 125171c4 (detach id 125171c4-5dae-4be0-82c0-2bd39e3b97a7) - pid 12436 on LAPTOP-9SGIHQ03, started 2026-12-15T18:14:24+01:00; status file C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\.consult.detached-125171c4.status.json
+Panel cf244491: 2 of 32 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id cf244491-736b-4263-b2b8-b9d19307ec23)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - member, n=23, handoff 38, required, acceptor
+  #2 openai :: gpt-6.3-astra - member, n=24, handoff 39, required, acceptor
+  #3 openai :: gpt-6.2-sol - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #4 zai :: GLM-5.4 [zcode] - not picked: panel size 2
+  #5 zai :: GLM-5.3-Flash [zcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - not picked: panel size 2
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 2
+  #13 mistral :: mistral-large-4 [vibe] - not picked: panel size 2
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #15 minimax :: MiniMax-M4 [mcode] - not picked: panel size 2
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - not picked: panel size 2
+  #18 alibaba-claude :: qwen4-max [claude] - not picked: panel size 2
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: coordinator's lab (anthropic) - name it with --require
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: stand-in for #4; it runs when #4 is out (name it to run it now)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+Routing: routed by the ratings - size 2 (-PanelSize); seed 5761a94b4a98 (nonce 2026-12-15 from date); exploration 0.2 per slot
+  eligible: #1 gemini :: gemini-4-neon-high [agy] (lab google by vendor; score 1.611 purpose of 7; required), #2 openai :: gpt-6.3-astra (lab openai by vendor; score 1.891 purpose of 14; required), #4 zai :: GLM-5.4 [zcode] (lab zhipu by vendor; score 1.125 neutral), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.772 all-purpose of 21), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 0.95 purpose of 3), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.125 neutral), #15 minimax :: MiniMax-M4 [mcode] (lab minimax by vendor; score 1.708 all-purpose of 4), #17 mimo-claude :: mimo-v2.6-pro [claude] (lab xiaomi by vendor; score 1.65 all-purpose of 3), #18 alibaba-claude :: qwen4-max [claude] (lab alibaba by vendor; score 1.781 all-purpose of 10), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral)
+  picked  : 1. #1 gemini :: gemini-4-neon-high [agy] (required), 2. #2 openai :: gpt-6.3-astra (required)
+  required: gemini :: gemini-4-neon-high [agy], openai :: gpt-6.3-astra
+1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require
+Concurrency: at once - endpoint groups: gemini x1, openai x1; -PanelConcurrency 0 (no cap)
+Timeout: 3600 s per member (the default of purpose acceptance); continuation after a timeout kill: up to 900 s on the same thread
+Range: ed33101..3085c1a - the range changes 12 files, 3569 lines (3550 insertions, 19 deletions)
+  panel member 2 of 2 finished: openai :: gpt-6.3-astra - usable reply (212 s)
+  panel member 1 of 2 finished: gemini :: gemini-4-neon-high [agy] - usable reply (296.9 s)
+
+=== panel cf244491 member 1 of 2: gemini :: gemini-4-neon-high [agy] (roster #1) ===
+codex-consult: usable reply - gemini :: gemini-4-neon-high [agy], mode new, thread 914c64a2-3d29-4fc1-bfbc-02c9e0136308 (source: events), wall 207 s
+verdict    : ACCEPT - The delta ed33101..3085c1a cleanly fixes the sole Round-14 blocker (F35-1 = F36-1) with falsifiable tests, updates the verify_published comments (F35-3 = F36-3), uses append handles safely at all three callers on Unix and Windows, and introduces no new defects.
+findings   : none
+prior      : F32-1 still-open, F32-2 still-open, F32-3 still-open, F32-4 still-open, F32-5 still-open, F33-3 still-open, F33-4 still-open, F33-5 still-open, F33-6 still-open, F33-7 still-open, F33-8 still-open, F35-2 still-open, F36-2 still-open
+reply file : C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\38-agy-acceptance-r15-gemini.md
+reply json : C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\38-agy-acceptance-r15-gemini.reply.json
+events file: C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\38-agy-acceptance-r15-gemini.events.jsonl
+
+## Verdict: ACCEPT
+
+`feat/workers-wave1a` at `3085c1a` cleanly resolves the sole Round-14 blocker (`F35-1` = `F36-1`) and the doc-comment accuracy note (`F35-3` = `F36-3`) without introducing regressions.
+
+### 1. Is `F35-1` = `F36-1` fixed, and would `f33_2_*` fail without `append`?
+
+**Yes to both.**
+
+- **Fix:** `contain.rs::create_new_file_to_append_in` delegates to `create_new_in(dir, name, true)`, opening with `write(true).append(true).create_new(true).follow(FollowSymlinks::No)` while preserving the regular-file (`Kind::File`) and `file_nlink == 1` handle checks. `extend_in_place` uses it for the `basis == None` (first-stream) path (`contain.rs:1665`). On Unix this sets `O_WRONLY | O_APPEND | O_CREAT | O_EXCL | O_NOFOLLOW`; on Windows `cap-std`/`std` maps `append(true)` (even alongside `write(true)`) to `FILE_GENERIC_WRITE & !FILE_WRITE_DATA` (`FILE_APPEND_DATA` without `FILE_WRITE_DATA`), `CREATE_NEW`, and `FILE_FLAG_OPEN_REPARSE_POINT`. Any competing write that lands between exclusive creation and `write_hook(&mut f, more)` is therefore preserved at the head of the file, C3's bytes land at EOF, and the readback (`bytes == whole`) rejects the file as concurrently modified.
+- **Test falsifiability:** In `tests_r13.rs:114-127`, `hook("write", "work-events-in-place", &rec)` writes `edit` (`{"edited":1}`, 12 bytes) after `create_new_file_to_append_in` and before `write_hook`. Without `append`, writes land at offset 0:
+  - `"06-r"` (`"{}\n"`, 3 bytes) overwrites the prefix of `edit` to `"{}\nedited\":1}"`, failing `assert!(now(&rec).starts_with(edit))`.
+  - `"07-r"` (`"{\"much\":\"longer than the edit\"}\n"`, 32 bytes) completely overwrites `edit` so readback sees `bytes == whole` and returns `Ok`, failing `unwrap_err()`.
+  - Lines `155-157` also exercise a partial write on `basis == None` under `WRITE_FAIL_HOOK`.
+
+### 2. Is `create_new_file_to_append_in` right at `keep_public_copy` and `recreate_from_open` (Windows and Unix)?
+
+**Yes.**
+
+- **`work/attempt.rs::keep_public_copy` (Unix & Windows):** Performs only `f.metadata()` (both inside `create_new_in` via `metadata()`/`file_nlink()` and at line 153 for `identity`), `write_hook(&mut f, bytes)`, and `f.sync_all()`. It never reads, seeks, truncates (`set_len`), or calls `set_permissions` on `f`. On Unix `fstat`, `write`, and `fsync`/`F_FULLFSYNC` all work on `O_WRONLY | O_APPEND`. On Windows `GetFileInformationByHandle`, `WriteFile`, and `FlushFileBuffers` all work on `FILE_GENERIC_WRITE & !FILE_WRITE_DATA` (as also exercised by `extend_in_place` in the Windows test run). Pre-existing follow-ups `F32-5` (error cleanup) and `F33-6` (no post-write readback) are unchanged.
+- **`contain.rs::recreate_from_open` (Unix only, `#[cfg(not(windows))]`):** Performs `metadata()`/`file_nlink()` inside `create_new_in`, then `write_hook(&mut rf, &bytes)`, `rf.set_permissions(Permissions::from_mode(mode))`, and `rf.sync_all()`. On Unix `fstat`, `write`, `fchmod` (checked against inode ownership, not open flags), and `fsync`/`F_FULLFSYNC` (even after `fchmod` to a read-only mode, since the fd is already open writable) all succeed on an `O_WRONLY | O_APPEND` descriptor. `rf` is never read or seeked.
+
+### 3. Does this delta introduce a defect?
+
+**No.** Every hunk in `ed33101..3085c1a` was checked:
+- `create_new_file_nofollow_in` passes `append = false`, keeping identical behavior for private-storage callers (`AttemptFile::create`, staged temps).
+- The doc-comment updates at `verify_published_held` and `verify_published_in` (`contain.rs:718-748`) accurately address `F35-3` = `F36-3` with no code change.
+- No new failure mode or platform hazard is introduced at `extend_in_place`, `keep_public_copy`, `recreate_from_open`, or `tests_r13.rs`.
+
+### Scope Read / Not Read
+
+- **Read:** Handoff 37, full diff `ed33101..3085c1a`, touched sections of `crates/c3/src/contain.rs`, `crates/c3/src/work/attempt.rs`, `crates/c3/src/work/isolate/events.rs`, `crates/c3/src/work/isolate/tests_r13.rs`, and `crates/c3/Cargo.toml`.
+- **Not read:** Unchanged files outside the delta (covered in prior rounds). No commands were executed (read-only consultation).
+
+### Findings
+
+_(none)_
+
+### Prior findings
+
+- F32-1 - still-open - Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.
+- F32-2 - still-open - Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.
+- F32-3 - still-open - Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.
+- F32-4 - still-open - Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.
+- F32-5 - still-open - Confirmed in crates/c3/src/work/attempt.rs:155-162; error cleanup still reopens by name and calls unchecked contain::remove_file_in. Recorded follow-up.
+- F33-3 - still-open - Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.
+- F33-4 - still-open - Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.
+- F33-5 - still-open - Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.
+- F33-6 - still-open - Confirmed in crates/c3/src/work/attempt.rs:146-172; keep_public_copy still does not read back or verify the published name after sync_all. Recorded follow-up.
+- F33-7 - still-open - Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.
+- F33-8 - still-open - Untouched by ed33101..3085c1a; recorded as tech-debt follow-up in Handoff 37.
+- F35-2 - still-open - Untouched by ed33101..3085c1a; publish_exchange_strict still calls verify_published_in directly. Recorded follow-up.
+- F36-2 - still-open - Confirmed in crates/c3/src/contain.rs:1691-1694; readback verification still does not revalidate the directory entry after reading. Recorded follow-up.
+
+## Verdict: ACCEPT
+
+The delta ed33101..3085c1a cleanly fixes the sole Round-14 blocker (F35-1 = F36-1) with falsifiable tests, updates the verify_published comments (F35-3 = F36-3), uses append handles safely at all three callers on Unix and Windows, and introduces no new defects.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- No commands or cargo tests were executed in this read-only consultation; build and test pass claims rely on Handoff 37.
+- macOS was neither compiled nor tested in Handoff 37 (O_WRONLY | O_APPEND with fchmod and F_FULLFSYNC is verified by POSIX/macOS semantics and code inspection, not execution).
+- keep_public_copy and recreate_from_open do not have dedicated competing-write race tests of their own (they rely on the shared create_new_file_to_append_in tested via extend_in_place in f33_2_*).
+- The work_isolate CLI integration suite was not run on WSL DrvFs in Handoff 37.
+- Files outside the 3-file source delta ed33101..3085c1a were not re-read in this review.
+
+### First-run checklist (observable)
+
+- [ ] Run a real `c3 work` attempt on a task and confirm `<collab>/<task>/work/<run_id>/events.jsonl` is created with the worker's JSONL stream and no leftover temporary or displaced files remain in the record directory.
+- [ ] Run a `--resume` on the same run and confirm `events.jsonl` preserves the prior stream, appends the `{"type":"c3","subtype":"resume",...}` separator and new attempt lines, and updates the trusted ledger digest with exit code 0.
+- [ ] Exercise a failed live-checkout attempt or discard with leftover captures and confirm `keep_public_copy` writes the capture file into `<collab>/<task>/work/<run_id>/` (or logs the `.kept-<uuid>` fallback path on stderr if the name was already present) without overwriting existing bytes.
+- [ ] On every supported target (including macOS if shipped there), confirm `cargo test` passes `f33_2_without_an_exchange_nothing_is_replaced` and `c3 work --reconcile` reports clean state after completion.
+
+=== panel cf244491 member 2 of 2: openai :: gpt-6.3-astra (roster #2) ===
+codex-consult: usable reply - openai :: gpt-6.3-astra, mode new, thread 01a27ab3-fc33-7af2-b4ce-0acf2c12a904 (source: events), wall 153 s
+quota      : 5h 3% until 23:15; wk 51% until Dec 19; this run 556206 input tokens (517012 cached) in 21 calls, max 39134 per call of 258400; sub-agents 0
+verdict    : ACCEPT - The delta fixes the first-stream overwrite, adds a meaningful regression test, and introduces no identified defect meeting the acceptance bar.
+findings   : none
+prior      : F35-1 fixed, F36-1 fixed, F35-3 fixed, F36-3 fixed, F32-1 not-checked, F32-2 not-checked, F32-3 not-checked, F32-4 not-checked, F32-5 not-checked, F33-3 not-checked, F33-4 not-checked, F33-5 not-checked, F33-6 not-checked, F33-7 not-checked, F33-8 not-checked, F35-2 not-checked, F36-2 not-checked
+unknown ids: F35-1, F36-1, F35-3, F36-3 (not in findings.json; ignored)
+reply file : C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\39-codex-acceptance-r15-openai.md
+reply json : C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\39-codex-acceptance-r15-openai.reply.json
+events file: C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\39-codex-acceptance-r15-openai.events.jsonl
+
+**ACCEPT — mergeable as submitted.** No blockers.
+
+1. **F35-1 = F36-1 is fixed.** `contain.rs:1665` now requests append access on exclusive creation, before the competing write at line 1686. Without append, the short attempt overwrites the beginning of the edit, failing `starts_with(edit)`. The long attempt overwrites the entire edit, making readback match the attempted bytes and failing `unwrap_err()`. Both cases independently distinguish the fix. The partial-write assertion also covers exclusive creation.
+
+2. **Both other callers are appropriate.** I checked the pinned `cap-primitives` 4.0.3 implementation. Unix uses `O_WRONLY | O_APPEND`, which preserves metadata queries, `sync_all`, and descriptor-based permission changes. `recreate_from_open` reads from the original handle and sets permissions on the new handle. It is excluded on Windows by `#[cfg(not(windows))]` at `contain.rs:1827`.
+
+   Windows requests `FILE_GENERIC_WRITE & !FILE_WRITE_DATA`, retaining `FILE_APPEND_DATA` and preventing overwrites on local files. The metadata and link-count queries remain compatible. `keep_public_copy` needs no seek or read through that handle. The reported Windows tests exercise the shared creation, metadata, write and sync sequence. One qualification is that Microsoft's [FlushFileBuffers documentation](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers) specifies generic write access more broadly than this mask. I found no demonstrated sync failure. [Windows append rights](https://learn.microsoft.com/en-us/windows/win32/fileio/file-access-rights-constants) and [Rust append semantics](https://doc.rust-lang.org/std/fs/struct.OpenOptions.html#method.append) support the overwrite fix.
+
+3. **No new defect identified.** Exclusive creation, no-follow behavior, and regular-file and link-count checks are preserved. The private-output helper retains its previous access mode. The publication comment corrections accurately describe the second lookup.
+
+I matched all three supplied source patch sections against Git and inspected the relevant caller and test paths. I excluded the nine collaboration-history files and unrelated code as requested. This was a read-only review. I did not independently run the tests or the mutation without append.
+
+### Findings
+
+_(none)_
+
+### Prior findings
+
+- F35-1 - fixed - Exclusive first-stream creation now requests append access.
+- F36-1 - fixed - Same fix as F35-1, with short and long competing-write regression cases.
+- F35-3 - fixed - The comments now explicitly describe the unheld identity during the second lookup.
+- F36-3 - fixed - Same documentation correction as F35-3.
+- F32-1 - not-checked - Excluded from this delta review.
+- F32-2 - not-checked - Excluded from this delta review.
+- F32-3 - not-checked - Excluded from this delta review.
+- F32-4 - not-checked - Excluded from this delta review.
+- F32-5 - not-checked - Excluded from this delta review.
+- F33-3 - not-checked - Excluded from this delta review.
+- F33-4 - not-checked - Excluded from this delta review.
+- F33-5 - not-checked - Excluded from this delta review.
+- F33-6 - not-checked - Excluded from this delta review.
+- F33-7 - not-checked - Excluded from this delta review.
+- F33-8 - not-checked - Excluded from this delta review.
+- F35-2 - not-checked - Excluded from this delta review.
+- F36-2 - not-checked - Excluded from this delta review.
+
+## Verdict: ACCEPT
+
+The delta fixes the first-stream overwrite, adds a meaningful regression test, and introduces no identified defect meeting the acceptance bar.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- The regression test's failure without append was established by code inspection, without executing the mutation.
+- Competing writes at keep_public_copy and recreate_from_open were not independently exercised.
+- Native Windows append-handle flushing, macOS behavior and DrvFs integration were not independently run in this review.
+
+### First-run checklist (observable)
+
+- [ ] On a fallback first publication, verify events.jsonl contains exactly the first attempt's events and subsequent resume preserves that prefix.
+- [ ] With the competing-write fixture, observe the changed-stream refusal for both attempt lengths, the complete edit retained as a prefix, and retry refused.
+- [ ] Inspect the partial-write fixture for exactly 1234 in new.jsonl.
+- [ ] On Windows, verify a newly created public capture contains the expected bytes with no metadata, access-denied or flush error. On Unix recovery, verify the recreated file's bytes and expected mode.
+
+Panel cf244491: 2 of 32 entries ran (asked 2, started 2, usable 2; wall clock 297 s; at once)
+  gemini :: gemini-4-neon-high [agy]             ACCEPT   0 blocker, 0 major, 0 minor  prior: 13 still-open            207 s  handoffs/38-agy-acceptance-r15-gemini.md
+  openai :: gpt-6.3-astra                        ACCEPT   0 blocker, 0 major, 0 minor  prior: 4 fixed, 13 not-checked  153 s  handoffs/39-codex-acceptance-r15-openai.md
+  openai :: gpt-6.2-sol                          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  zai :: GLM-5.3-Flash [zcode]                   skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  gemini :: gemini-4-hydrogen-high [agy]         skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  mistral :: deepseek-v4-1-flash-1017 [vibe]     skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  minimax :: MiniMax-M3.1-Flash [mcode]          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  coordinator's lab (anthropic) - name it with --require
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-claude :: qwen3.8-flash [claude]       skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  stand-in for #4; it runs when #4 is out (name it to run it now)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): zai :: GLM-5.4 [zcode], meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok], mistral :: mistral-large-4 [vibe], minimax :: MiniMax-M4 [mcode], mimo-claude :: mimo-v2.6-pro [claude], alibaba-claude :: qwen4-max [claude], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], mimo :: mimo-v2.6-pro [mimo]
