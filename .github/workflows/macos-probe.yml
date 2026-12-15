@@ -1,0 +1,105 @@
+# A measuring tool: do C3's build and its tests work on macOS at all?
+#
+# C3 was never run on a Mac. This runs the suite once on GitHub's macOS runner and lists what
+# fails. It is not part of `ci` and blocks nothing: it starts only on a push to the branch
+# `probe/macos` or by hand, it uses no cache (it must not push the caches of `ci` out), and the
+# job ends green - its summary is the result.
+#
+# Every test binary gets a time limit of its own, so that one hung binary does not hide the rest.
+# macOS has no `timeout`; perl's `alarm` survives the `exec` and does the same.
+name: macos-probe
+
+on:
+  push:
+    branches: ["probe/macos"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 0
+
+jobs:
+  probe:
+    name: macos-latest / probe
+    runs-on: macos-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version && cargo --version && sw_vers && uname -m && git --version
+          mkdir -p logs
+      - name: Build c3
+        id: build
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          cargo build -p c3-cli --keep-going 2>&1 | tee logs/build.txt
+          ./target/debug/c3 --version
+      - name: Clippy
+        id: clippy
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          cargo clippy -p c3 -p c3-core -p c3-cli --all-targets --keep-going -- -D warnings 2>&1 | tee logs/clippy.txt
+      - name: Build the tests
+        id: tests
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          cargo test -p c3 -p c3-core -p c3-cli --no-run --keep-going 2>&1 | tee logs/tests-build.txt
+      - name: Run the tests, one binary at a time
+        if: steps.tests.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 80
+        run: |
+          set +e +o pipefail # a failed binary is a result here, not the end of the step
+          run() { # name, limit in seconds, cargo arguments
+            local name=$1 limit=$2 start=$SECONDS code; shift 2
+            perl -e 'alarm shift; exec @ARGV' "$limit" cargo test "$@" > "logs/$name.txt" 2>&1
+            code=$?
+            if [ $code -eq 142 ]; then
+              pkill -9 -f target/debug/deps || true
+              echo "HUNG after $limit s" >> "logs/$name.txt"
+            fi
+            printf '%-34s exit %-4s %4s s  %s\n' "$name" "$code" "$((SECONDS - start))" \
+              "$(grep -h '^test result' "logs/$name.txt" | cut -c1-70 | tr '\n' ' ')" | tee -a logs/table.txt
+          }
+          run c3-core 900 -p c3-core --no-fail-fast
+          run c3 1200 -p c3 --no-fail-fast
+          run c3-cli-bin 300 -p c3-cli --bins
+          for f in crates/c3-cli/tests/*.rs; do
+            t=$(basename "$f" .rs)
+            run "cli-$t" 600 -p c3-cli --test "$t"
+          done
+      - name: Summary
+        if: always()
+        run: |
+          set +e +o pipefail
+          {
+            echo "build: ${{ steps.build.outcome }}, clippy: ${{ steps.clippy.outcome }}, tests build: ${{ steps.tests.outcome }}"
+            echo '```'
+            grep -h -E '^(error|warning: unused)' logs/build.txt logs/clippy.txt logs/tests-build.txt 2>/dev/null | sort | uniq -c | sort -rn | head -60
+            cat logs/table.txt 2>/dev/null
+            echo
+            grep -E '^test .* FAILED$|has been running for over|^HUNG' logs/*.txt 2>/dev/null | sed 's/^logs\///' | head -400
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-probe-logs
+          path: logs
+          retention-days: 30
