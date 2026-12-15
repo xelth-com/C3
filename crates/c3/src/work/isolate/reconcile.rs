@@ -264,28 +264,35 @@ fn possible_workers(traces: &WorkerTraces) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Why a search that finds no worker does NOT show that there is none (`F27-2`); `None`: it does.
+/// Why a search that finds no worker does NOT show that there is none (`F27-2`, `F30-2`); `None`: it
+/// does.
 ///
-/// A worker is found by what connects it to the run. When the ledger names the worker itself, that
-/// one is looked at. Otherwise something has to lead to it on THIS platform:
+/// When the ledger names the worker itself, that one is looked at, on every system. Otherwise the
+/// worker has to be found by what connects it to the run, and only a connection it cannot lose makes
+/// its absence certain. On Windows two are of that kind:
 ///
-/// - Linux: the working directory of every process of this user can be read, and for a run in the
-///   live checkout the worker mark in its environment as well;
-/// - everywhere: a command line that names the run's worktree, its private storage or its session;
-/// - Windows: the parent pid, which a process keeps when its parent is gone - if the coordinator
-///   that started it is known. (Elsewhere such a process gets another parent.)
+/// - a command line that names the run's worktree, its private storage or its session;
+/// - the parent pid, which a process keeps when its parent is gone - if the ledger knows the
+///   coordinator that started it.
 ///
 /// An engine that takes its prompt on stdin and its directory from the working directory (`agy`,
-/// `mimo`) has nothing of the run in its command line. If the ledger also names no coordinator - a
-/// row an earlier version wrote - nothing leads to its worker outside Linux, and finding nothing
-/// says nothing.
+/// `mimo`) has nothing of the run in its command line; if the ledger also names no coordinator - a
+/// row an earlier version wrote - finding nothing says nothing.
+///
+/// On Unix there is none. A process may change its working directory and overwrite its own command
+/// line (programs that set a process title do), `/proc/<pid>/cwd` is not always readable, and a
+/// process whose parent died gets another one. All of these FIND a worker; a search by them that
+/// finds none is no proof.
 fn why_absence_is_unproven(
     row: &TrustedRunRecord,
     owners: &[(i64, String)],
     traces: &WorkerTraces,
 ) -> Option<String> {
-    if row.active_child_pid.is_some() || cfg!(target_os = "linux") {
+    if row.active_child_pid.is_some() {
         return None;
+    }
+    if !cfg!(windows) {
+        return Some("the ledger does not name its worker, and on this system a worker that left its directory or changed its command line is not recognized".to_string());
     }
     let names_the_run = |arg: &String| {
         let arg = arg.to_lowercase();
@@ -296,7 +303,7 @@ fn why_absence_is_unproven(
     if row.launch_argv.iter().any(names_the_run) || resumed_by_session {
         return None;
     }
-    if cfg!(windows) && !owners.is_empty() {
+    if !owners.is_empty() {
         return None;
     }
     let engine = if row.engine.is_empty() {
@@ -305,12 +312,7 @@ fn why_absence_is_unproven(
         row.engine.as_str()
     };
     Some(format!(
-        "the ledger names neither its worker nor {}, and the command line of the {engine} engine does not name the run",
-        if owners.is_empty() {
-            "the coordinator that started it"
-        } else {
-            "a way to find the children of its dead coordinator on this system"
-        }
+        "the ledger names neither its worker nor the coordinator that started it, and the command line of the {engine} engine does not name the run"
     ))
 }
 
@@ -328,6 +330,32 @@ fn sync_public_died(rec_root: Option<&Root>, task: &str, run_id: &str) -> Result
     rec.args = None;
     rec.error = "the launch was interrupted; `c3 work --reconcile` closed the run".to_string();
     write_record_in(root.dir(), root.path(), &rec)
+}
+
+/// Copy what the worker of a run in the live checkout had written into the run's record, before its
+/// private storage goes (`F30-8`). A record directory that is gone is made again for it.
+fn keep_output_of_live_run(
+    ledger_path: &Path,
+    row: &TrustedRunRecord,
+    work_root: &Root,
+    rec_root: Option<&Root>,
+) -> Result<(), String> {
+    let left = runtime::leftover_captures(ledger_path, row)?;
+    if left.is_empty() {
+        return Ok(());
+    }
+    if let Some(root) = rec_root {
+        return runtime::copy_captures(&left, root);
+    }
+    let made = work_root
+        .open_child_root(Path::new(&row.run_id), true)
+        .map_err(|e| {
+            format!(
+                "cannot make the record directory `{}`: {}",
+                row.run_id, e.why
+            )
+        })?;
+    runtime::copy_captures(&left, &made)
 }
 
 /// What [`reconcile_run`] did.
@@ -415,6 +443,13 @@ pub(crate) fn reconcile_run(
                 row.lifecycle
             ));
         }
+        if row.captures_owed {
+            keep_output_of_live_run(&ledger_path, row, &work_root, open_rec_root()?.as_ref())
+                .map_err(|why| {
+                    format!("the private runtime storage of work run {run_id} is kept: {why}")
+                })?;
+            row.captures_owed = false;
+        }
         let retired = runtime::retire_row_runtime(&ledger_path, row);
         if retired.is_ok() && row.lifecycle == "live_terminal" {
             row.cleanup_complete = true;
@@ -494,8 +529,19 @@ pub(crate) fn reconcile_run(
         ));
     }
 
-    if let Some(root) = rec_root.as_ref() {
-        runtime::keep_leftover_captures(&ledger_path, row, root);
+    // (`F27-10`, `F30-8`) What the worker had written is copied before anything changes. The storage
+    // of a run in the live checkout is removed below, so there a copy that fails closes nothing; the
+    // storage of an isolated run stays until `--discard`, which copies it or refuses.
+    if !row.isolated {
+        keep_output_of_live_run(&ledger_path, row, &work_root, rec_root.as_ref())
+            .map_err(|why| format!("work run {run_id} is left as it is: {why}"))?;
+    } else if let Some(root) = rec_root.as_ref() {
+        if let Err(why) = runtime::keep_leftover_captures(&ledger_path, row, root) {
+            eprintln!(
+                "{}: the output of the worker of {run_id} was not copied into its record, it stays in the run's private storage: {why}",
+                crate::work::TOOL
+            );
+        }
     }
     row.outcome = "died".to_string();
     row.apply_eligible = false;

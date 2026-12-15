@@ -1398,6 +1398,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
                 initial_launch_v2: true,
                 owner_pid: Some(owner_pid),
                 owner_start,
+                events_digests: vec![events::ABSENT.to_string()],
                 ..Default::default()
             },
         ) {
@@ -1743,26 +1744,28 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     drop((rt, staged_prompt));
 
     // (`F25-16`, `F27-10`) Everything the run is judged by comes from the two private files this
-    // attempt made. The record gets its copies before anything else is decided.
-    let captured = match capture.finish() {
-        Ok(c) => c,
-        Err(why) => return fail_attempt(&session_id, result.exit_code, &why),
+    // attempt made. The record gets its copies before anything else is decided. A worker that was
+    // not started wrote nothing, and nothing is published for it (`F29-2`).
+    let output = if result.started {
+        capture.finish().and_then(|captured| {
+            let text =
+                events::append_attempt(&run_key, &rec_root_handle, None, captured.event_bytes())?;
+            attempt::keep_public_copy(
+                &rec_root_handle,
+                std::ffi::OsStr::new(".stderr"),
+                captured.stderr.as_bytes(),
+            )?;
+            Ok((text, captured.stderr, Vec::from(captured.files)))
+        })
+    } else {
+        capture.discard();
+        Ok((String::new(), String::new(), Vec::new()))
     };
-    let published =
-        events::append_attempt(&run_key, &rec_root_handle, None, captured.event_bytes()).and_then(
-            |text| {
-                write_contained_file(&rec_root_handle, ".stderr", captured.stderr.as_bytes())?;
-                Ok(text)
-            },
-        );
-    let mut events_text = match published {
-        Ok(t) => t,
-        Err(why) => {
-            return fail_attempt(&session_id, result.exit_code, &why);
-        }
-    };
-    let stderr_text = captured.stderr;
-    let mut deferred_temps: Vec<DeferredTemp> = Vec::from(captured.files);
+    let (mut events_text, stderr_text, mut deferred_temps): (String, String, Vec<DeferredTemp>) =
+        match output {
+            Ok(x) => x,
+            Err(why) => return fail_attempt(&session_id, result.exit_code, &why),
+        };
     if session_id.trim().is_empty() {
         let mut parsed = engines::session_from_events(pre.engine, &events_text);
         if parsed.is_empty() && pre.engine == WorkerEngine::Mimo {
@@ -2695,17 +2698,15 @@ fn finalize_attempt_error(
     if rec.generation.is_empty() {
         rec.generation = generation.to_string();
     }
-    if !conflicting_public {
-        // (`F14-15`, `F27-10`) what the worker wrote is not lost with the result
-        let run = RunKey {
-            repo_root,
-            collab_root,
-            task,
-            run_id: id,
-            generation,
-        };
-        isolate::keep_captures_of_failed_attempt(&run, rec_root);
-    }
+    // (`F14-15`, `F27-10`, `F30-8`) what the worker wrote is not lost with the result
+    let run = RunKey {
+        repo_root,
+        collab_root,
+        task,
+        run_id: id,
+        generation,
+    };
+    isolate::keep_captures_of_failed_attempt(&run, (!conflicting_public).then_some(rec_root));
     if let Some(snap_before) = live_before {
         match isolate::capture_live_snapshot(repo_root, collab_root) {
             Ok(snap_after) => {
@@ -3121,8 +3122,8 @@ pub fn run(mut o: Options) -> i32 {
     .count();
     // (`F27-14`) Before ANY mode is dispatched: --status and --wait only read, and would silently
     // drop the mode they are given together with.
-    if (o.status || o.wait) && tx_modes > 0 {
-        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick or a --board-* mode; nothing was done. Run the two one after the other.");
+    if (o.status || o.wait) && (tx_modes > 0 || o.arena || o.recommend) {
+        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --arena, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
     }
     if o.confirm_no_worker && !o.reconcile {
         return refuse("--confirm-no-worker belongs to --reconcile --id <run>; nothing was done.");
@@ -3403,8 +3404,56 @@ impl ResumeEnv {
         isolate::open_capture_root(&self.run_key()).and_then(|root| Capture::open(root, turn))
     }
 
-    /// [`verify_runtime_before_spawn`] of this turn.
-    fn verify_before_spawn(&self, capture: &Capture) -> Result<(), String> {
+    /// What happens right before the worker of a claimed turn is started, for a resume and a self-fix
+    /// alike: the run's directories still are the authorized ones, the ledger says `launching`
+    /// (`entered` tells the rollback so), and then - after the waits for locks, as the very last step
+    /// (`F30-3`) - [`verify_runtime_before_spawn`].
+    fn enter_launching(
+        &self,
+        work_root: &crate::contain::Root,
+        rec_root: &crate::contain::Root,
+        owner_pid: i64,
+        owner_start: &str,
+        capture: &Capture,
+        entered: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), String> {
+        let cur_wr =
+            isolate::open_contained_work_root(&self.repo_root, &self.collab_root, &self.task)?;
+        if cur_wr.id() != work_root.id() {
+            return Err(format!(
+                "work directory `{}` changed identity before launch",
+                self.task
+            ));
+        }
+        let cur_rr = cur_wr
+            .open_child_root(Path::new(&self.run_id), false)
+            .map_err(|e| {
+                format!(
+                    "work run `{}` became unsafe before launch: {}",
+                    self.run_id, e.why
+                )
+            })?;
+        if cur_rr.id() != rec_root.id() {
+            return Err(format!(
+                "work run `{}` changed identity before launch",
+                self.run_id
+            ));
+        }
+        {
+            let repo_lock = isolate::repo_mutation_lock(&self.repo_root)?;
+            isolate::mark_trusted_resume_launching_locked(
+                &self.repo_root,
+                &repo_lock,
+                &self.collab_root,
+                &self.task,
+                &self.run_id,
+                &self.generation,
+                owner_pid,
+                owner_start,
+            )?;
+            entered.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        crate::contain::race_point("work-resume-launching");
         verify_runtime_before_spawn(
             self.engine,
             &self.run_key(),
@@ -3870,43 +3919,15 @@ fn resume_once(
     };
 
     let entered_launching = std::sync::atomic::AtomicBool::new(false);
-    let before_spawn_cb = || -> Result<(), String> {
-        let cur_wr =
-            isolate::open_contained_work_root(&renv.repo_root, &renv.collab_root, &renv.task)?;
-        if cur_wr.id() != work_root.id() {
-            return Err(format!(
-                "work directory `{}` changed identity before launch",
-                renv.task
-            ));
-        }
-        let cur_rr = cur_wr
-            .open_child_root(Path::new(&renv.run_id), false)
-            .map_err(|e| {
-                format!(
-                    "work run `{}` became unsafe before launch: {}",
-                    renv.run_id, e.why
-                )
-            })?;
-        if cur_rr.id() != rec_root.id() {
-            return Err(format!(
-                "work run `{}` changed identity before launch",
-                renv.run_id
-            ));
-        }
-        renv.verify_before_spawn(&capture)?;
-        let repo_lock = isolate::repo_mutation_lock(&renv.repo_root)?;
-        isolate::mark_trusted_resume_launching_locked(
-            &renv.repo_root,
-            &repo_lock,
-            &renv.collab_root,
-            &rec.task,
-            &rec.id,
-            &renv.generation,
+    let before_spawn_cb = || {
+        renv.enter_launching(
+            work_root,
+            rec_root,
             owner_pid,
             &owner_start,
-        )?;
-        entered_launching.store(true, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
+            &capture,
+            &entered_launching,
+        )
     };
     let committed = std::sync::atomic::AtomicBool::new(false);
     let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
@@ -5592,6 +5613,19 @@ fn run_check_and_self_fix(
                 let prev_patch_hash = c3_core::sha256_hex(prev_patch.as_bytes());
                 let prev_err_fp = normalized_error_fingerprint(&output);
 
+                // (`F27-11`, `F30-5`) The check command, or anything beside it, may have changed the
+                // history this turn would be added to: no worker is paid for a turn that cannot be
+                // reported on.
+                let run = RunKey {
+                    repo_root: ctx.repo_root,
+                    collab_root: ctx.collab_root,
+                    task: &rec.task,
+                    run_id: &rec.id,
+                    generation: ctx.generation,
+                };
+                events::read_history(&run, ctx.rec_root)
+                    .map_err(|why| format!("{why}; no worker was started for a self-fix"))?;
+
                 let fix_prompt = format!(
                     "Verification command `{}` failed. Output tail:\n\n{}\n\nFix the implementation cleanly without skipping, ignoring, or weakening tests. Summarize the fix in your final report.",
                     ctx.check_cmd,
@@ -5655,46 +5689,15 @@ fn run_check_and_self_fix(
                     };
 
                 let entered_launching = std::sync::atomic::AtomicBool::new(false);
-                let before_spawn_cb = || -> Result<(), String> {
-                    let cur_wr = isolate::open_contained_work_root(
-                        ctx.repo_root,
-                        ctx.collab_root,
-                        &claimed_rec.task,
-                    )?;
-                    if cur_wr.id() != ctx.work_root.id() {
-                        return Err(format!(
-                            "work directory `{}` changed identity before self-fix launch",
-                            claimed_rec.task
-                        ));
-                    }
-                    let cur_rr = cur_wr
-                        .open_child_root(Path::new(&claimed_rec.id), false)
-                        .map_err(|e| {
-                            format!(
-                                "work run `{}` became unsafe before self-fix launch: {}",
-                                claimed_rec.id, e.why
-                            )
-                        })?;
-                    if cur_rr.id() != ctx.rec_root.id() {
-                        return Err(format!(
-                            "work run `{}` changed identity before self-fix launch",
-                            claimed_rec.id
-                        ));
-                    }
-                    renv.verify_before_spawn(&capture)?;
-                    let repo_lock = isolate::repo_mutation_lock(ctx.repo_root)?;
-                    isolate::mark_trusted_resume_launching_locked(
-                        ctx.repo_root,
-                        &repo_lock,
-                        ctx.collab_root,
-                        &claimed_rec.task,
-                        &claimed_rec.id,
-                        ctx.generation,
+                let before_spawn_cb = || {
+                    renv.enter_launching(
+                        ctx.work_root,
+                        ctx.rec_root,
                         owner_pid,
                         &owner_start,
-                    )?;
-                    entered_launching.store(true, std::sync::atomic::Ordering::SeqCst);
-                    Ok(())
+                        &capture,
+                        &entered_launching,
+                    )
                 };
                 let committed = std::sync::atomic::AtomicBool::new(false);
                 let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);

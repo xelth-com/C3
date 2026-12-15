@@ -2028,8 +2028,9 @@ pub(crate) fn remove_file_if_verified_with_slot_in(
 ///
 /// That write-back is NOT durable (`F27-6`, a documented limit of this legacy clean-up): no second
 /// copy is written before the `unlinkat`. Another process has to remove the restored file between
-/// the last look at it and the `unlinkat`, AND this process has to be killed (or the machine has to
-/// stop) before the bytes are back in a file; then both links are gone and with them the content.
+/// the last look at it and the `unlinkat`, AND the write-back has to fail (that is the `Err`), or
+/// this process has to be killed (or the machine has to stop) before the bytes are back in a file;
+/// then both links are gone and with them the content.
 /// Nothing in C3 makes such a second link any more, so only a stage an interrupted earlier version
 /// left can get here. Windows holds the restored file open against its removal and has no such gap.
 /// The rest is the boundary described at [`remove_file_if_verified_with_slot_in`].

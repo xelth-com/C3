@@ -16954,7 +16954,7 @@
                                             "F25-9"
                                         ],
                          "superseded_by":  [
-
+                                               "F30-2"
                                            ],
                          "source":  {
                                         "consult":  16,
@@ -17118,7 +17118,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F30-1"
                                            ],
                          "source":  {
                                         "consult":  16,
@@ -17454,7 +17454,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F30-3"
                                            ],
                          "source":  {
                                         "consult":  16,
@@ -17706,7 +17706,7 @@
                                             "F25-16"
                                         ],
                          "superseded_by":  [
-
+                                               "F30-4"
                                            ],
                          "source":  {
                                         "consult":  16,
@@ -17865,7 +17865,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F30-6"
                                            ],
                          "source":  {
                                         "consult":  16,
@@ -17963,6 +17963,1001 @@
                                              "evidence":  "mod.rs: run() counts the modes before any dispatch: --status or --wait together with --apply, --revert, --discard, --reconcile, --resume, --kick or a --board-* mode is refused, and so is --confirm-no-worker without --reconcile. Test: crates/c3-cli/tests/work_isolate.rs::r11_status_and_wait_refuse_a_mode_beside_them (14 combinations, ledger row unchanged, nothing on stdout). Windows and WSL.",
                                              "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
                                              "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F29-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6388
+                                           }
+                                       ],
+                         "claim":  "discard_run copies leftover private attempt captures into the public record directory before validating record identity, live-run status, terminal lifecycle/apply_state, or active transaction plans, so a refused --discard can write files into rec_root before returning Err.",
+                         "trigger":  "Invoke c3 work --task \u003ct\u003e --id \u003cid\u003e --discard --discard-reason operator on an isolated run that has leftover files in private attempts/ and fails a later guard (e.g., mismatched run.json generation, active applying tx_plan, or already applied/live state).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6388-6532",
+                                              "observation":  "discard_run calls runtime::keep_leftover_captures at line 6388 before verify_rec_matches_trusted (line 6405), other_live_runs_in (line 6406), apply_state/lifecycle refusals (lines 6474-6491), and active tx_plan refusals (lines 6510-6532)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/attempt.rs:133-153",
+                                              "observation":  "keep_public_copy creates new files in rec_root without overwriting existing entries, so refusal does not clobber existing files but still mutates rec_root (including a conflicting record directory whose run.json fails verify_rec_matches_trusted)."
+                                          }
+                                      ],
+                         "verification":  "In a unit test, place a leftover file in attempts/, set a mismatched generation in run.json (or active applying tx_plan), invoke discard_run expecting Err, and assert no capture file was copied into rec_root.",
+                         "remedy":  "Move runtime::keep_leftover_captures to run only after all discard refusal checks pass, immediately before discard_trusted_only or before mark_trusted_run_cleanup_complete retires runtime storage.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/29-agy-acceptance-r12-gemini.md",
+                                        "thread":  "82b9ef7b-f2fa-4ddd-a0f9-bb9df5376e1b",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "isolate.rs: keep_output_before_discard runs only after every refusal, right before the worktree is removed, on all three ways through discard_run. Test: crates/c3/src/work/isolate/tests_r12.rs::f29_1_a_refused_discard_copies_nothing. Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F29-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1747
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1857
+                                           }
+                                       ],
+                         "claim":  "When an initial launch fails before the worker starts (!result.started, including verify_runtime_before_spawn refusals), run_prepared still calls capture.finish(), publishes an empty events.jsonl with a recorded digest, writes an empty .stderr, and returns early without calling remove_captures, unlike resume_once and run_check_and_self_fix.",
+                         "trigger":  "Initial launch where before_spawn_init fails (e.g., exchanged runtime directory during baseline check) or the engine binary fails to spawn (!result.started) on an isolated run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1747-1900",
+                                              "observation":  "run_prepared runs capture.finish() (line 1747), events::append_attempt() (line 1752), and write_contained_file(\".stderr\") (line 1754) before checking if !result.started (line 1857), and the !result.started branch returns at line 1895 without calling remove_captures(\u0026run_key, \u0026deferred_temps)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3974-3985",
+                                              "observation":  "Both resume_once (lines 3974-3985) and run_check_and_self_fix (lines 5758-5769) check !started immediately after run_turn_as_with_handles and call capture.discard() before capture.finish() or events::append_attempt()."
+                                          }
+                                      ],
+                         "verification":  "After a failed initial spawn on an isolated run, inspect rec_dir/events.jsonl and run-rt/\u003ckey\u003e-\u003cgen\u003e/attempts/ to confirm whether empty events.jsonl was published and empty .events-resume-0.jsonl/.stderr-resume-0 files were left behind.",
+                         "remedy":  "Check if !result.started before capture.finish() and events::append_attempt() in run_prepared, call capture.discard() on that path, and avoid publishing an empty events.jsonl or leaving empty capture files in private storage for an unstarted worker.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/29-agy-acceptance-r12-gemini.md",
+                                        "thread":  "82b9ef7b-f2fa-4ddd-a0f9-bb9df5376e1b",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "mod.rs run_prepared: a worker that did not start gets capture.discard(); no events.jsonl, no .stderr, digest stays \u003cabsent\u003e. Tests: crates/c3-cli/tests/work_isolate.rs::r12_a_worker_that_does_not_start_leaves_no_event_stream; on Unix also at the end of r11_a_private_home_exchanged_before_the_spawn_starts_no_worker. Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F29-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3108
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3124
+                                           }
+                                       ],
+                         "claim":  "--status or --wait combined with --arena or --recommend still dispatches silently to detach::query because tx_modes excludes o.arena and o.recommend.",
+                         "trigger":  "Invoke c3 work --task \u003ct\u003e --status --arena or c3 work --task \u003ct\u003e --wait --recommend.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3107-3157",
+                                              "observation":  "work::run checks (o.status || o.wait) \u0026\u0026 tx_modes \u003e 0 where tx_modes covers apply/revert/discard/reconcile/resume/kick/board-*, then dispatches detach::query at line 3130 before checking o.arena || o.recommend at line 3136."
+                                          }
+                                      ],
+                         "verification":  "Run c3 work --task t --status --arena and observe whether it exits 0 printing status instead of refusing the mode combination.",
+                         "remedy":  "Include o.arena and o.recommend in the incompatibility check with o.status || o.wait so mutually exclusive read-only modes also fail explicitly.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/29-agy-acceptance-r12-gemini.md",
+                                        "thread":  "82b9ef7b-f2fa-4ddd-a0f9-bb9df5376e1b",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "mod.rs run(): --arena and --recommend are refused beside --status/--wait. Test: crates/c3-cli/tests/work_isolate.rs::r11_status_and_wait_refuse_a_mode_beside_them (now 18 combinations). Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F30-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2308
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2525
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2558
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2567
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2587
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  331
+                                           }
+                                       ],
+                         "claim":  "Before merge, authenticate the published delete stage itself. The ordinary deletion path checks the preparation directory\u0027s privacy, drops it, reopens the published name, and accepts matching marker text without checking the reopened directory\u0027s identity, owner or permissions.",
+                         "trigger":  "During an apply or revert that deletes a live file, a writer with rename access to its checkout directory substitutes a permissive directory at the published stage name before C3 reopens it. The replacement contains the expected marker derived from the public task, run ID, generation and relative path. C3 can move the live file into that directory and continue deleting it there.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2308–2309,2494,2525–2529",
+                                              "observation":  "The marker is deterministic and the new privacy check applies to prep_dir."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2558–2587",
+                                              "observation":  "The preparation handle is dropped before publication. After the work-stage-after-publish barrier the reopened stage is accepted by marker contents alone and receives the live file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2718–2719,2771–2777",
+                                              "observation":  "Interrupted recovery checks require_private on reopened directories, in contrast to normal staging."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:7078–7113",
+                                              "observation":  "The existing after-publication test writes a flag and exercises ordinary success without substituting the stage."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with an exchanged stage and matching marker. Assert refusal before the live file moves and preservation of both directories\u0027 unrelated contents.",
+                         "remedy":  "Record the preparation directory identity before closing it. Compare that identity to the reopened published stage and run require_private on that handle before reading the marker or moving the live file. Preserve an unexpected stage and report the mismatch.",
+                         "supersedes":  [
+                                            "F27-4"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-acceptance-r12-openai.md",
+                                        "thread":  "01a27a1d-828a-7773-863d-0aaec641bf62",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "isolate.rs delete_live_staged: the identity of the prepared directory is kept over the rename; the reopened stage must be that directory and pass require_private before its marker is read or the file is moved; another one is left as it is. Test (RC1): crates/c3/src/work/isolate/tests_r12.rs::f30_1_an_exchanged_delete_stage_gets_no_file, with a permissive and a private replacement that hold the matching marker. Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F30-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  225
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  287
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  485
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  500
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6375
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  7879
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  326
+                                           }
+                                       ],
+                         "claim":  "Before merge, distinguish an inconclusive Linux process scan from proof of worker absence. Linux currently bypasses the new insufficient-evidence guard unconditionally, so an unrecorded surviving direct worker can still be reconciled as dead and its worktree discarded.",
+                         "trigger":  "An interrupted legacy isolated AGY-compatible launch has no trusted child identity or owner and no run marker in argv. The surviving direct worker changes its working directory outside the worktree while continuing to use absolute worktree paths, or its cwd cannot be read. An operator runs ordinary reconcile and then discard. No private-state modification or malicious same-user activity is necessary.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:195–240",
+                                              "observation":  "The isolated Linux fallback searches only the current cwd for a marker. A failed read_link becomes None. The environment fallback requires live_root, which isolated runs lack."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:282–300,477–506",
+                                              "observation":  "cfg!(target_os = \"linux\") returns sufficient evidence before evaluating launch provenance. An empty match list can therefore persist died and clear uncertainty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6370–6386,6396–6401",
+                                              "observation":  "Once trusted child and uncertainty guards are clear, ledger-only discard can proceed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/work_isolate.rs:7856–7889",
+                                              "observation":  "The fixture reconstructs the markerless legacy row but keeps its surviving process in the worktree, where the old Linux matcher already finds it."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 and observe whether ordinary reconciliation writes died while the direct worker remains alive outside its original cwd.",
+                         "remedy":  "Require explicit confirmation for markerless launches lacking a dependable worker identity when the scan cannot establish coverage. Keep positive matches authoritative. Treat cwd and environment matches as useful positive evidence and distinguish unavailable information from a negative observation.",
+                         "supersedes":  [
+                                            "F27-2"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-acceptance-r12-openai.md",
+                                        "thread":  "01a27a1d-828a-7773-863d-0aaec641bf62",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "An interrupted launch whose worker the ledger does not name now always needs --confirm-no-worker on Linux and macOS, a command line that names the run included: a process can overwrite its own. macOS was not run.",
+                                             "evidence":  "reconcile.rs why_absence_is_unproven: outside Windows only a worker the ledger names makes an absence certain; cwd, environment and command line still FIND a worker and then refuse even a confirmed closing. Tests (RC2): crates/c3-cli/tests/work_isolate.rs::r11_an_unrecognizable_worker_is_not_taken_for_a_dead_one (a surviving worker in the worktree and one outside it: reconcile and discard refuse), tests_r11.rs f27_2_*, tests_r10.rs f25_9_*. Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F30-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3896
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5684
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1365
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/runtime.rs",
+                                               "line":  225
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  330
+                                           }
+                                       ],
+                         "claim":  "After merge, move resume and self-fix runtime verification to the actual end of the pre-spawn callback. Both currently verify before acquiring the repository lock and publishing the launching transition.",
+                         "trigger":  "A resumed or self-fix turn completes runtime verification, then waits for a contended repository lock. During that wait a same-user process exchanges a private home or prompt directory. The subsequent spawn can consume the replacement. This matters for accidental cleanup or directory moves even under the accepted same-user trust model.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3896–3909,5684–5697",
+                                              "observation":  "Both callbacks call verify_before_spawn before repo_mutation_lock and mark_trusted_resume_launching_locked."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:1351–1366",
+                                              "observation":  "The launching transition performs a ledger publication after the runtime check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:753–760",
+                                              "observation":  "The actual spawn follows callback completion."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/work_isolate.rs:8163–8184",
+                                              "observation":  "The replacement fixture exchanges the home at verification entry and does not cover the later lock interval."
+                                          }
+                                      ],
+                         "verification":  "Hold the repository lock after the initial runtime check in a Unix resume fixture, exchange the home before releasing the lock, and require no worker start plus successful claim rollback.",
+                         "remedy":  "Set entered_launching immediately after the durable transition, release the lock, and perform the runtime, Mimo and staged-prompt checks as the last fallible callback operation. Exercise both resume and self-fix rollback.",
+                         "supersedes":  [
+                                            "F27-8"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-acceptance-r12-openai.md",
+                                        "thread":  "01a27a1d-828a-7773-863d-0aaec641bf62",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The self-fix turn runs the same function as the resume and has no end-to-end test of its own. On Windows the open handle prevents the exchange, which the test asserts instead.",
+                                             "evidence":  "mod.rs ResumeEnv::enter_launching, one function for resume and self-fix: identities, lock, launching mark, lock released, then verify_runtime_before_spawn as the last step; a refusal is rolled back as a launching claim. Test: crates/c3-cli/tests/work_isolate.rs::r11_a_private_home_exchanged_before_the_spawn_starts_no_worker, second point work-resume-launching. Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F30-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/events.rs",
+                                               "line":  52
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/events.rs",
+                                               "line":  97
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3788
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  68
+                                           }
+                                       ],
+                         "claim":  "After merge, distinguish a new run awaiting its first event publication from a legacy resumable run with no recorded digest. An empty digest list currently authenticates an absent file in both cases.",
+                         "trigger":  "An existing quota or timeout row from an earlier build contains no events_digests. Its aggregate events.jsonl is also missing. A resume is authorized and can construct a report that silently omits all earlier event history, contrary to the documented legacy refusal.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/events.rs:38–56,81–105",
+                                              "observation":  "known_digests converts an empty list to ABSENT, and read_history accepts a missing file when ABSENT is known."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3785–3809,4033–4044",
+                                              "observation":  "The resume preflight and append use this same acceptance rule."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_r11.rs:263–316",
+                                              "observation":  "The tests cover an unexpected existing file before first publication and disappearance after a digest exists, without testing legacy absence of both."
+                                          }
+                                      ],
+                         "verification":  "Create a quota run, remove its digest field and aggregate file in a disposable migration fixture, and resume. Check that the worker never starts and the result is artifact_error.",
+                         "remedy":  "Allow implicit ABSENT only for an explicitly identified first publication. Require a recorded history digest for continuation, or provide an explicit and documented legacy migration policy.",
+                         "supersedes":  [
+                                            "F27-11"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-acceptance-r12-openai.md",
+                                        "thread":  "01a27a1d-828a-7773-863d-0aaec641bf62",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "A new run is registered with the digest \u003cabsent\u003e; an empty list is a row of an earlier version and knows of no history, whether events.jsonl is there or not. Tests: crates/c3/src/work/isolate/tests_r12.rs::f30_4_*, crates/c3-cli/tests/work_isolate.rs::r12_a_run_without_any_digest_is_not_continued (artifact_error, no worker started). Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F30-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3788
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5622
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5747
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5786
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  65
+                                           }
+                                       ],
+                         "claim":  "After merge, apply the history preflight to self-fix continuations. A history mismatch already present before self-fix can consume a worker turn and modify the worktree before append detects it.",
+                         "trigger":  "The public aggregate is edited during a failing verification command, before the next self-fix claim. The self-fix worker starts despite the already-invalid history. The subsequent append correctly refuses it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3786–3809",
+                                              "observation":  "Ordinary resume checks read_history immediately after claiming."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5600–5655,5727–5791",
+                                              "observation":  "Self-fix claims, opens capture and starts the worker before calling append_attempt, with no corresponding history preflight."
+                                          }
+                                      ],
+                         "verification":  "Use a failing verification fixture that changes events.jsonl before requesting self-fix and inspect the mock worker invocation count.",
+                         "remedy":  "Share the preflight between resume and self-fix before starting another paid turn. Keep the post-worker append check independently.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-acceptance-r12-openai.md",
+                                        "thread":  "01a27a1d-828a-7773-863d-0aaec641bf62",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "mod.rs run_check_and_self_fix: read_history before each self-fix claim; a mismatch ends the run as artifact_error. Test: crates/c3-cli/tests/work_isolate.rs::r12_no_self_fix_is_started_on_an_edited_history (the check command edits the stream; one worker turn instead of two). Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F30-6",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  922
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  966
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  395
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  506
+                                           }
+                                       ],
+                         "claim":  "After merge, protect pending public synchronization from ledger eviction. A reconciled live-checkout row can become evictable while its new public_sync_pending flag remains set.",
+                         "trigger":  "Reconciliation closes a non-isolated run, retires runtime storage and fails to update run.json. Before retry, new registrations push the ledger past its 512-row limit and the pending live_terminal row is selected for pruning. The advertised retry then has no trusted record.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:496–521",
+                                              "observation":  "The pending flag and live_terminal lifecycle are written together before public synchronization."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:922–934,958–969",
+                                              "observation":  "Eviction excludes runtime cleanup debt and active transaction plans but does not check public_sync_pending."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_r11.rs:438–476",
+                                              "observation":  "The retry test exercises an isolated active row and immediate retry without registration pressure."
+                                          }
+                                      ],
+                         "verification":  "Populate a disposable ledger with a pending live_terminal row as the first otherwise-evictable entry, exceed 512 registrations, and retry reconciliation.",
+                         "remedy":  "Exclude public_sync_pending rows from terminal eviction and replacement until synchronization succeeds or a definitive closing publication supersedes the obligation.",
+                         "supersedes":  [
+                                            "F27-13"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-acceptance-r12-openai.md",
+                                        "thread":  "01a27a1d-828a-7773-863d-0aaec641bf62",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "isolate.rs is_terminal_evictable_run: a row with public_sync_pending is neither evicted nor replaced, unless the run was discarded. Test: crates/c3/src/work/isolate/tests_r12.rs::f30_6_*. Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F30-7",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1754
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2338
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/events.rs",
+                                               "line":  150
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2138
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  691
+                                           }
+                                       ],
+                         "claim":  "After merge, preserve unexpected public output files during publication. The new initial stderr copy can overwrite an unrelated existing regular file, and event publication can overwrite an aggregate changed after read_history without observing the change.",
+                         "trigger":  "An existing regular .stderr is present when an initial worker completes, or a checkout writer changes events.jsonl during the interval between the digest check and publication. Ordinary replacement destroys those intervening bytes and may report success. The private classification remains authentic.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1751–1756,2332–2362",
+                                              "observation":  "Initial stderr uses write_contained_file, which permits an existing regular file and publishes with no destination-content check. The previous initial attempt used exclusive creation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/events.rs:121–123,148–153",
+                                              "observation":  "The aggregate is authenticated once before the digest update and the work-events-before-publish barrier."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2133–2139,3583–3595 and crates/c3/src/contain.rs:681–701",
+                                              "observation":  "The publication helper accepts a regular destination and renames over it. Read-back verifies the new bytes only."
+                                          }
+                                      ],
+                         "verification":  "Seed a public .stderr sentinel and separately inject a distinct aggregate at work-events-before-publish. Inspect whether both competing versions survive and whether the operation reports the conflict.",
+                         "remedy":  "Use no-replace creation for the initial stderr and event copies. For history replacement, use the existing checked-exchange machinery with the authenticated previous bytes and preserve any displaced competing version.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-acceptance-r12-openai.md",
+                                        "thread":  "01a27a1d-828a-7773-863d-0aaec641bf62",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A file system without an atomic exchange gets a plain rename right after the same comparison: an edit within that step is lost there (documented).",
+                                             "evidence":  "events.rs publish_history: no-replace for the first stream, checked exchange with the verified bytes as basis afterwards; a displaced version is kept and named. The first .stderr is written by attempt::keep_public_copy, which never replaces. Tests: crates/c3/src/work/isolate/tests_r12.rs::f30_7_*, crates/c3-cli/tests/work_isolate.rs::r12_a_foreign_stderr_file_is_left_alone. Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F30-8",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/runtime.rs",
+                                               "line":  333
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  497
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  508
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  1611
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4227
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4282
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  117
+                                           }
+                                       ],
+                         "claim":  "After merge, make failed-attempt capture preservation durable or narrow its documented guarantee. Copy errors are logged and ignored before runtime retirement, and a live terminal resume retires its capture files before the final public record succeeds.",
+                         "trigger":  "A live-checkout coordinator dies with private attempt output and the public record directory is absent or unwritable during reconciliation. Alternatively the final run.json publication fails after a resumed live turn. The only remaining diagnostic capture can be deleted without a recoverable public copy.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/runtime.rs:328–354",
+                                              "observation":  "keep_leftover_captures returns no failure to its caller, stops on the first copying error and only writes a diagnostic."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:497–513",
+                                              "observation":  "A missing record root skips copying altogether, and non-isolated reconciliation proceeds to retire storage."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4227–4242,4279–4317 and crates/c3/src/work/isolate.rs:1600–1621",
+                                              "observation":  "Terminal live verification removes runtime before the final public record write. The later error finalizer may have no captures left to copy."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/work-mode.md:117–125",
+                                              "observation":  "The text promises preservation and copying of interrupted or unrecordable attempt output without explaining these exceptions."
+                                          }
+                                      ],
+                         "verification":  "Interrupt a live attempt with identifiable event and stderr output, make its record unavailable during reconciliation, and inspect both storage locations after reconciliation returns.",
+                         "remedy":  "Return and persist capture-copy failures as cleanup debt, retaining originals until successful preservation. Defer live runtime retirement until necessary final publications succeed. Document which successful-turn stderr files are intentionally ephemeral.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-acceptance-r12-openai.md",
+                                        "thread":  "01a27a1d-828a-7773-863d-0aaec641bf62",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "By design the separate stderr of a resumed or self-fix attempt is not kept once the attempt was recorded; for a live run it goes just before the last write of run.json. The docs say so now.",
+                                             "evidence":  "Copying returns its failure. --reconcile closes nothing for a live run and --discard removes nothing while it fails; a failed attempt marks the row captures_owed, which every removal respects until --reconcile has copied the output; a missing record directory is made again; no half copy stays. Tests: crates/c3/src/work/isolate/tests_r12.rs::f30_8_*, f29_1_*. Windows and WSL.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F30-9",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  60
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  121
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  327
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  333
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/events.rs",
+                                               "line":  138
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  560
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  2224
+                                           }
+                                       ],
+                         "claim":  "After merge, correct the remaining documentation overstatements about byte preservation, read-only queries and the accepted legacy durability boundary.",
+                         "trigger":  "A resumed stream ends with multiple CR/LF bytes, a status reader discovers a dead owner, or legacy duplicate recovery cannot recreate the last file because writing fails. The written documentation does not accurately describe these observable outcomes.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/events.rs:127–145",
+                                              "observation":  "Continuation inserts a separator and normalizes trailing line endings, so the resulting aggregate is not byte-for-byte verbatim worker output."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:466–478,552–560 and docs/work-mode.md:70–74,327",
+                                              "observation":  "Queries can persist a dead-owner transition under the lock, despite the later statement that they only look."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:2218–2225,4333–4365 and docs/work-mode.md:333",
+                                              "observation":  "Recreation occurs after unlink and can return an injected write failure. The documented loss scenario names process or machine termination but omits unsuccessful recreation."
+                                          }
+                                      ],
+                         "verification":  "Compare documented outcomes with a trailing-CRLF resume fixture, the existing reader-death tests and f25_3_a_failed_recovery_of_the_last_copy_is_reported.",
+                         "remedy":  "Describe aggregate normalization, the locked reader-recovery exception, and the possibility of permanent loss on failed legacy recreation as well as interruption. Keep F27-6 classified as an accepted limitation.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-acceptance-r12-openai.md",
+                                        "thread":  "01a27a1d-828a-7773-863d-0aaec641bf62",
+                                        "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                        "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005",
+                                        "live_head":  "83121d7c5b016e272ababac0a16dcfd4baa27e03"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T15:39:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "9ccb326ebed244b855fc69320e2a186f3747056fb15047dc925be4cd8b87d005"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T16:15:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "docs/work-mode.md: the form of events.jsonl, what --status/--wait may write, the failing write-back of the legacy clean-up (also in contain.rs), which stderr files are not kept. Documentation, read against the code; no test.",
+                                             "base_commit":  "83121d7c5b016e272ababac0a16dcfd4baa27e03",
+                                             "tree_sha256":  "0626ec708dac211caf7c4c6340df3dfef2c18f2e8c87b6f1373fb9fe16b9ea6f"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -18292,6 +19287,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797341550
+                    },
+                    {
+                        "n":  18,
+                        "consult_id":  "30019428-0fbf-4be4-9a3d-d4215981d0cc",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T15:31:23+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T15:42:43+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797345763
+                    },
+                    {
+                        "n":  17,
+                        "consult_id":  "66ac1415-1a2d-4175-8c20-9125ec294954",
+                        "lineage":  "gemini :: gemini-4-neon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T15:31:47+01:00",
+                        "useful":  "partly",
+                        "note":  "",
+                        "when":  "2026-12-15T15:42:44+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797345764
                     }
                 ]
 }

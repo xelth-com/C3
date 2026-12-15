@@ -7064,7 +7064,19 @@ fn r10_an_interrupted_launch_is_reconciled_and_discarded_without_its_record() {
         &[],
     );
     assert!(stderr_of(&two).contains("cannot be combined"));
-    let rc = e.run_c3(&["work", "--task", t, "--reconcile", "--id", "01"], &[]);
+    // (the ledger names no worker: outside Windows nothing but the operator can say it is gone)
+    let rc = e.run_c3(
+        &[
+            "work",
+            "--task",
+            t,
+            "--reconcile",
+            "--confirm-no-worker",
+            "--id",
+            "01",
+        ],
+        &[],
+    );
     assert!(rc.status.success(), "{}", stderr_of(&rc));
     assert!(String::from_utf8_lossy(&rc.stdout).contains("recorded as died"));
     assert_eq!(row_of(&e, t)["outcome"], "died");
@@ -7876,43 +7888,35 @@ fn r11_an_unrecognizable_worker_is_not_taken_for_a_dead_one() {
         e.run_c3(&args, &[])
     };
 
-    let mut worker = r11_silent_process(&wt);
-    let (first, discarded) = (reconcile(&[]), r11_discard(&e, t, "01"));
-    let alive = worker.try_wait().unwrap().is_none();
-    let vouched = cfg!(target_os = "linux").then(|| reconcile(&["--confirm-no-worker"]));
-    let _ = worker.kill();
-    let _ = worker.wait();
-    assert!(alive, "the worker was alive all the time");
-    assert!(!first.status.success() && !discarded.status.success());
-    if let Some(v) = vouched {
-        // it is seen there, by its working directory: no confirmation overrules that
-        for out in [&first, &v] {
-            assert!(!out.status.success());
-            assert!(
-                stderr_of(out).contains("may still have a worker"),
-                "{}",
-                stderr_of(out)
-            );
+    // In its worktree, and (`F30-2`) after it went somewhere else, which no search can see.
+    for (dir, seen) in [(&wt, cfg!(target_os = "linux")), (&e.work, false)] {
+        let mut worker = r11_silent_process(dir);
+        let (first, discarded) = (reconcile(&[]), r11_discard(&e, t, "01"));
+        let alive = worker.try_wait().unwrap().is_none();
+        let vouched = seen.then(|| reconcile(&["--confirm-no-worker"]));
+        let _ = worker.kill();
+        let _ = worker.wait();
+        assert!(alive, "the worker was alive all the time");
+        assert!(!first.status.success() && !discarded.status.success());
+        let why = if seen {
+            "may still have a worker"
+        } else {
+            "--confirm-no-worker"
+        };
+        assert!(stderr_of(&first).contains(why), "{}", stderr_of(&first));
+        if let Some(v) = vouched {
+            // a process that is found is not overruled by a confirmation
+            assert!(!v.status.success());
+            assert!(stderr_of(&v).contains(why), "{}", stderr_of(&v));
         }
-    } else {
-        assert!(
-            stderr_of(&first).contains("--confirm-no-worker"),
-            "{}",
-            stderr_of(&first)
-        );
+        assert_eq!(row_of(&e, t)["outcome"], "running");
+        assert!(wt.is_dir());
     }
-    assert_eq!(row_of(&e, t)["outcome"], "running");
-    assert!(wt.is_dir());
 
-    let done = if cfg!(target_os = "linux") {
-        reconcile(&[])
-    } else {
-        // without it C3 still has nothing to tell the two cases apart
-        assert!(!reconcile(&[]).status.success());
-        let out = reconcile(&["--confirm-no-worker"]);
-        assert!(String::from_utf8_lossy(&out.stdout).contains("you confirmed"));
-        out
-    };
+    // without the confirmation C3 still has nothing to tell the two cases apart
+    assert!(!reconcile(&[]).status.success());
+    let done = reconcile(&["--confirm-no-worker"]);
+    assert!(String::from_utf8_lossy(&done.stdout).contains("you confirmed"));
     assert!(done.status.success(), "{}", stderr_of(&done));
     assert_eq!(row_of(&e, t)["outcome"], "died");
     let out = r11_discard(&e, t, "01");
@@ -8160,28 +8164,29 @@ fn r11_a_private_home_exchanged_before_the_spawn_starts_no_worker() {
     } else {
         "swap_dir"
     };
-    let spec = format!(
-        "work-runtime-before-spawn|{how}:{}|{}",
-        home.display(),
-        other.display()
-    );
-    let mut hooked = env.clone();
-    hooked.push(("CODEX_CONSULT_TEST_CONTAIN_RACE", spec.as_str()));
-    let re = e.run_c3(&["work", "--task", t, "--resume"], &hooked);
-    if cfg!(windows) {
-        assert!(ran.exists(), "{}", stderr_of(&re));
-        assert!(other.join("sentinel.txt").exists());
-        return;
+    // (`F30-3`) also in the last moment before the spawn, when every lock was waited for
+    for point in ["work-runtime-before-spawn", "work-resume-launching"] {
+        let spec = format!("{point}|{how}:{}|{}", home.display(), other.display());
+        let mut hooked = env.clone();
+        hooked.push(("CODEX_CONSULT_TEST_CONTAIN_RACE", spec.as_str()));
+        let re = e.run_c3(&["work", "--task", t, "--resume"], &hooked);
+        if cfg!(windows) {
+            assert!(ran.exists(), "{}", stderr_of(&re));
+            assert!(other.join("sentinel.txt").exists());
+            return;
+        }
+        assert!(!re.status.success());
+        assert!(
+            stderr_of(&re).contains("not the private runtime directory made for this run"),
+            "{point}: {}",
+            stderr_of(&re)
+        );
+        assert!(!ran.exists(), "no worker is started on a foreign home");
+        assert_eq!(r11_names(&home), ["sentinel.txt"]);
+        assert_eq!(row_of(&e, t)["outcome"], "quota", "the claim is given back");
+        std::fs::rename(&home, &other).unwrap();
+        std::fs::rename(home.with_file_name("mimo-home.c3-race-orig"), &home).unwrap();
     }
-    assert!(!re.status.success());
-    assert!(
-        stderr_of(&re).contains("not the private runtime directory made for this run"),
-        "{}",
-        stderr_of(&re)
-    );
-    assert!(!ran.exists(), "no worker is started on a foreign home");
-    assert_eq!(r11_names(&home), ["sentinel.txt"]);
-    assert_eq!(row_of(&e, t)["outcome"], "quota", "the claim is given back");
 
     // the first launch: the check command finds the home of the run it belongs to
     let t = "tr11_rb";
@@ -8205,6 +8210,7 @@ fn r11_a_private_home_exchanged_before_the_spawn_starts_no_worker() {
     assert!(!started.exists(), "no worker is started on a foreign home");
     let rj = read_json(&r10_rec_dir(&e, t).join("run.json"));
     assert!(rj["status"] != "done" && rj["status"] != "running", "{rj}");
+    r12_nothing_is_published_for_an_unstarted_worker(&e, t);
 }
 
 /// (`F27-9`) A prefix that fits two runs is ambiguous, also when only one of them could be discarded.
@@ -8290,6 +8296,8 @@ fn r11_status_and_wait_refuse_a_mode_beside_them() {
             ("--revert", &[][..]),
             ("--resume", &[][..]),
             ("--kick", &[][..]),
+            ("--arena", &[][..]),
+            ("--recommend", &[][..]),
         ] {
             let mut args = vec!["work", "--task", t, look, "--id", "01", mode];
             args.extend(more);
@@ -8322,7 +8330,170 @@ fn r11_status_and_wait_refuse_a_mode_beside_them() {
         stderr_of(&alone)
     );
     assert_eq!(row_of(&e, t), before);
-    let rc = e.run_c3(&["work", "--task", t, "--reconcile", "--id", "01"], &[]);
+    let rc = e.run_c3(
+        &[
+            "work",
+            "--task",
+            t,
+            "--reconcile",
+            "--confirm-no-worker",
+            "--id",
+            "01",
+        ],
+        &[],
+    );
     assert!(rc.status.success(), "{}", stderr_of(&rc));
     assert_eq!(row_of(&e, t)["outcome"], "died");
+}
+
+// ---------------------------------------------------------------- Round 12 (`F29-1` .. `F30-9`)
+
+fn r12_nothing_is_published_for_an_unstarted_worker(e: &IsoEnv, task: &str) {
+    let rec = r10_rec_dir(e, task);
+    assert!(!rec.join("events.jsonl").exists() && !rec.join(".stderr").exists());
+    assert!(r11_names(&r11_capture_dir(e, task)).is_empty());
+    assert_eq!(
+        row_of(e, task)["events_digests"],
+        serde_json::json!(["<absent>"])
+    );
+}
+
+/// (`F29-2`) A worker that could not be started wrote nothing: no stream is published for it, and no
+/// empty output files stay behind.
+#[test]
+fn r12_a_worker_that_does_not_start_leaves_no_event_stream() {
+    let e = IsoEnv::new("r12-nostart");
+    let exe = e.work.join("broken.exe");
+    std::fs::write(&exe, "not a program").unwrap();
+    let exe_s = exe.to_string_lossy().to_string();
+    let t = "tr12_nostart";
+    let out = r10_start(&e, t, &[], &r10_env(&exe_s, "unused"));
+    assert!(!out.status.success());
+    assert!(
+        stderr_of(&out).contains("did not start"),
+        "{}",
+        stderr_of(&out)
+    );
+    r12_nothing_is_published_for_an_unstarted_worker(&e, t);
+    let d = r11_discard(&e, t, "01");
+    assert!(d.status.success(), "{}", stderr_of(&d));
+}
+
+/// (`F30-4`) A row of an earlier version says nothing about the event stream: that the file is gone
+/// as well does not make the next attempt the first one.
+#[test]
+fn r12_a_run_without_any_digest_is_not_continued() {
+    let e = IsoEnv::new("r12-nodigest");
+    let exe = r10_quota_then_done(&e);
+    for (t, gone) in [("tr12_da", true), ("tr12_db", false)] {
+        let flag = e.work.join(format!("{t}.flag"));
+        let flag = flag.to_string_lossy().to_string();
+        let env = r10_env(&exe, &flag);
+        assert_eq!(r10_start(&e, t, &[], &env).status.code(), Some(3), "{t}");
+        edit_rows(&e, t, |r| {
+            r.as_object_mut().unwrap().remove("events_digests");
+        });
+        let rec = r10_rec_dir(&e, t);
+        if gone {
+            std::fs::remove_file(rec.join("events.jsonl")).unwrap();
+        }
+        let wt = PathBuf::from(row_of(&e, t)["worktree_path"].as_str().unwrap());
+        let out = e.run_c3(&["work", "--task", t, "--resume"], &env);
+        assert!(!out.status.success(), "{t}");
+        let rj = read_json(&rec.join("run.json"));
+        assert_eq!(rj["status"], "artifact_error", "{t}: {rj}");
+        let why = rj["error"].as_str().unwrap();
+        assert!(
+            why.contains("has no record of the event stream")
+                && why.contains("no worker was started"),
+            "{t}: {why}"
+        );
+        assert!(!wt.join("second.txt").exists(), "{t}");
+        assert_eq!(rec.join("events.jsonl").exists(), !gone, "{t}");
+    }
+}
+
+/// (`F30-5`) The check command edits the history and fails: no self-fix worker is started for a run
+/// that cannot be reported on any more.
+#[test]
+fn r12_no_self_fix_is_started_on_an_edited_history() {
+    let e = IsoEnv::new("r12-selffix");
+    // every turn leaves one more line in turns.txt
+    let exe = write_codex_script(
+        &e.work,
+        "codex-r12-turns",
+        if cfg!(windows) {
+            "@echo off\r\necho turn>>turns.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"aaaaaa12-1111-4111-8111-111111111111\"}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
+        } else {
+            "#!/bin/sh\ncat >/dev/null\necho turn >>turns.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"aaaaaa12-1111-4111-8111-111111111111\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
+        },
+    )
+    .to_string_lossy()
+    .into_owned();
+    for (t, edits) in [("tr12_sa", false), ("tr12_sb", true)] {
+        let public = r10_run_dir(&e, t).join("events.jsonl");
+        let at = if edits {
+            public.clone()
+        } else {
+            e.work.join("elsewhere.txt")
+        };
+        let written_by_check = at.clone();
+        let at = at.display();
+        // green before the worker came (no turns.txt), red afterwards
+        let check = if cfg!(windows) {
+            format!("if exist turns.txt (echo edited>>{at} & exit /b 1) else (exit /b 0)")
+        } else {
+            format!("if [ -f turns.txt ]; then echo edited >>'{at}'; exit 1; else exit 0; fi")
+        };
+        let out = r10_start(
+            &e,
+            t,
+            &["--check", &check, "--max-self-fix", "1"],
+            &r10_env(&exe, "unused"),
+        );
+        assert!(!out.status.success(), "{t}");
+        let wt = PathBuf::from(row_of(&e, t)["worktree_path"].as_str().unwrap());
+        let turns = std::fs::read_to_string(wt.join("turns.txt")).unwrap();
+        let rj = read_json(&r10_run_dir(&e, t).join("run.json"));
+        let written = std::fs::read_to_string(&written_by_check).unwrap();
+        assert!(
+            written.contains("edited"),
+            "{t}: the check command wrote it"
+        );
+        if edits {
+            assert_eq!(turns.lines().count(), 1, "{t}: {rj}");
+            assert_eq!(rj["status"], "artifact_error", "{t}: {rj}");
+            let why = rj["error"].as_str().unwrap();
+            assert!(why.contains("no worker was started"), "{t}: {why}");
+        } else {
+            assert_eq!(turns.lines().count(), 2, "{t}: {rj}");
+            assert_eq!(rj["status"], "check_failed", "{t}: {rj}");
+        }
+    }
+}
+
+/// (`F30-7`) A `.stderr` that is in the record already is not overwritten by the first attempt's.
+#[test]
+fn r12_a_foreign_stderr_file_is_left_alone() {
+    let e = IsoEnv::new("r12-stderr");
+    let exe = r10_quota_then_done(&e);
+    let flag = e.work.join("s1.flag").to_string_lossy().to_string();
+    let t = "tr12_stderr";
+    let public = r10_run_dir(&e, t).join(".stderr");
+    let spec = format!(
+        "work-attempt-before-read|write:{}|somebody's",
+        public.display()
+    );
+    let mut env = r10_env(&exe, &flag);
+    env.push(("CODEX_CONSULT_TEST_CONTAIN_RACE", spec.as_str()));
+    let out = r10_start(&e, t, &[], &env);
+    assert_eq!(out.status.code(), Some(3), "{}", stderr_of(&out));
+    assert_eq!(std::fs::read_to_string(&public).unwrap(), "somebody's");
+    let kept = r11_names(&r10_run_dir(&e, t))
+        .into_iter()
+        .find(|n| n.starts_with(".stderr.kept-"))
+        .unwrap();
+    assert!(stderr_of(&out).contains(&kept), "{}", stderr_of(&out));
+    let said = std::fs::read_to_string(r10_run_dir(&e, t).join(&kept)).unwrap();
+    assert!(said.contains("usage limit"), "{said}");
 }

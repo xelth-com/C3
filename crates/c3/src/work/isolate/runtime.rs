@@ -45,7 +45,7 @@ impl TrustedDirId {
     }
 
     /// Whether `now` (just read) is this directory.
-    fn is(&self, now: &TrustedDirId) -> bool {
+    pub(super) fn is(&self, now: &TrustedDirId) -> bool {
         (self.dev, self.ino) == (now.dev, now.ino)
             && match (self.created_ns, now.created_ns) {
                 (Some(a), Some(b)) => a == b,
@@ -221,7 +221,7 @@ fn existing_runtime_root(
 /// storage this launch uses - still is, under its path, the directory that was opened when the
 /// launch was prepared AND the one the ledger has. Between the two lie a baseline check of any
 /// length and everything else a launch prepares. (The ledger is replaced atomically, so it is read
-/// here without the repository's lock: one caller takes that lock right after.)
+/// here without the repository's lock: nothing may make the launch wait after this look, `F30-3`.)
 pub(crate) fn verify_private_run_runtime_roots(
     run: &events::RunKey<'_>,
     held: &[&Root],
@@ -300,57 +300,103 @@ pub(crate) fn with_existing_capture_root(
 }
 
 /// [`keep_leftover_captures`] of the run, before an attempt whose result could not be recorded is
-/// closed as `artifact_error`: that removes the storage of a run in the live checkout.
-pub(crate) fn keep_captures_of_failed_attempt(run: &events::RunKey<'_>, rec_root: &Root) {
+/// closed as `artifact_error`: that removes the storage of a run in the live checkout. When the
+/// output cannot be copied - `rec_root` is `None` when the record is not this run's - that storage
+/// is kept, and the ledger says why ([`TrustedRunRecord::captures_owed`], `F30-8`).
+pub(crate) fn keep_captures_of_failed_attempt(run: &events::RunKey<'_>, rec_root: Option<&Root>) {
     let kept = (|| -> Result<(), String> {
         let _repo_lock = repo_mutation_lock(run.repo_root)?;
         let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
-        let ledger = read_trusted_ledger(&ledger_path)?;
+        let mut ledger = read_trusted_ledger(&ledger_path)?;
         let cid = collab_identity(run.repo_root, run.collab_root);
-        if let Some(row) = ledger
+        let Some(row) = ledger
             .runs
-            .iter()
+            .iter_mut()
             .find(|r| row_is(r, &cid, run.task, run.run_id, run.generation))
-        {
-            keep_leftover_captures(&ledger_path, row, rec_root);
+        else {
+            return Ok(());
+        };
+        let copied = match rec_root {
+            Some(root) => keep_leftover_captures(&ledger_path, row, root),
+            None => leftover_captures(&ledger_path, row).and_then(|left| {
+                if left.is_empty() {
+                    return Ok(());
+                }
+                Err("the run.json in its record directory is another run's".to_string())
+            }),
+        };
+        if copied.is_err() && !row.isolated {
+            row.captures_owed = true;
+            write_trusted_ledger(&ledger_path, &ledger)?;
         }
-        Ok(())
+        copied
     })();
     if let Err(why) = kept {
         eprintln!(
-            "{}: the output of the worker of {} was not copied into its record: {why}",
+            "{}: the output of the worker of {} was not copied into its record, it stays in the run's private storage: {why}",
             crate::work::TOOL,
             run.run_id
         );
     }
 }
 
-/// Copy the worker output that still lies in the private storage - of an attempt that was
-/// interrupted, or whose result could not be recorded - into the run's public record directory, for
-/// whoever looks into the run before the storage is removed (`F27-10`). The copies are for reading:
-/// C3 takes nothing from them. A name that is taken stays what it is. Not being able to copy is
-/// said and does not stop the caller.
-pub(super) fn keep_leftover_captures(ledger_path: &Path, row: &TrustedRunRecord, rec_root: &Root) {
-    let copied = (|| -> Result<(), String> {
-        let Some(captures) = existing_runtime_root(ledger_path, row, CAPTURE_SUB)? else {
-            return Ok(());
-        };
-        let names = contain::list(captures.dir())
-            .map_err(|e| format!("{} cannot be listed ({e})", captures.path().display()))?;
-        for name in names {
-            let bytes = contain::read_file_in(captures.dir(), &name)
-                .map_err(|e| format!("{} {e}", captures.path().join(&name).display()))?;
-            crate::work::attempt::keep_public_copy(rec_root, &name, &bytes)?;
+/// The worker output that still lies in the private storage of the run - of an attempt that was
+/// interrupted, or whose result could not be recorded: names and bytes. Only regular files are
+/// that. A storage that is not the recorded one any more has nothing of this run; it is said, and
+/// nothing is taken from it (nor is it ever removed).
+pub(super) fn leftover_captures(
+    ledger_path: &Path,
+    row: &TrustedRunRecord,
+) -> Result<Vec<(std::ffi::OsString, Vec<u8>)>, String> {
+    let captures = match existing_runtime_root(ledger_path, row, CAPTURE_SUB) {
+        Ok(Some(root)) => root,
+        Ok(None) => return Ok(Vec::new()),
+        Err(why) => {
+            eprintln!(
+                "{}: no output of the worker of {} is copied: {why}",
+                crate::work::TOOL,
+                row.run_id
+            );
+            return Ok(Vec::new());
         }
-        Ok(())
-    })();
-    if let Err(why) = copied {
-        eprintln!(
-            "{}: the output of the worker of {} was not copied into its record: {why}",
-            crate::work::TOOL,
-            row.run_id
-        );
+    };
+    let unreadable =
+        |name: &OsStr, why: String| format!("{} {why}", captures.path().join(name).display());
+    let mut left = Vec::new();
+    for name in contain::list(captures.dir())
+        .map_err(|e| format!("{} cannot be listed ({e})", captures.path().display()))?
+    {
+        match contain::entry(captures.dir(), &name) {
+            Ok(Some(Kind::File)) => {}
+            Ok(_) => continue,
+            Err(e) => return Err(unreadable(&name, format!("cannot be inspected ({e})"))),
+        }
+        let bytes = contain::read_file_in(captures.dir(), &name)
+            .map_err(|e| unreadable(&name, e.to_string()))?;
+        left.push((name, bytes));
     }
+    Ok(left)
+}
+
+/// Copy `left` ([`leftover_captures`]) into the run's public record directory. The copies are for
+/// reading: C3 takes nothing from them. A name that is taken stays what it is.
+pub(super) fn copy_captures(
+    left: &[(std::ffi::OsString, Vec<u8>)],
+    rec_root: &Root,
+) -> Result<(), String> {
+    left.iter()
+        .try_for_each(|(name, bytes)| crate::work::attempt::keep_public_copy(rec_root, name, bytes))
+}
+
+/// Copy the worker output that still lies in the private storage into the run's record, for whoever
+/// looks into the run before the storage is removed (`F27-10`). `Err`: not all of it was copied, the
+/// originals are where they were, and the caller must not remove them (`F30-8`).
+pub(super) fn keep_leftover_captures(
+    ledger_path: &Path,
+    row: &TrustedRunRecord,
+    rec_root: &Root,
+) -> Result<(), String> {
+    copy_captures(&leftover_captures(ledger_path, row)?, rec_root)
 }
 
 /// Remove the private runtime storage `row` records, through handles and only where the directory is
@@ -422,6 +468,19 @@ pub(super) fn retire_row_runtime(
     ledger_path: &Path,
     row: &mut TrustedRunRecord,
 ) -> Result<(), String> {
+    if row.captures_owed {
+        // (`F30-8`) the only copy of what a worker said
+        let why = format!(
+            "the output of its worker lies there and could not be copied into the run's record yet; `c3 work --task {} --id {} --reconcile` copies it first",
+            row.task, row.run_id
+        );
+        row.runtime_cleanup_pending = true;
+        row.runtime_cleanup_error = why.clone();
+        return Err(format!(
+            "the private runtime storage of work run {} is kept: {why}",
+            row.run_id
+        ));
+    }
     match remove_recorded_runtime(ledger_path, row) {
         Ok(()) => {
             row.runtime_dirs = TrustedRuntimeDirs::default();

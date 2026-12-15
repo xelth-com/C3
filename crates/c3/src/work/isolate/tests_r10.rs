@@ -72,6 +72,7 @@ impl Fx {
             initial_launch_v2: true,
             owner_pid: Some(DEAD_PID),
             owner_start: DEAD_START.into(),
+            events_digests: vec![events::ABSENT.into()],
             ..Default::default()
         }
     }
@@ -560,7 +561,8 @@ fn f25_9_an_interrupted_launch_is_closed_only_when_no_worker_is_found() {
     row.outcome = "launching".into();
     row.attempt = 1;
     fx.register(&row);
-    let reconcile = |run: &str| reconcile_run(&fx.repo, &fx.collab, TASK, run, false);
+    // (`F30-2`) outside Windows nothing a search goes by is certain, so there it has to be vouched for
+    let reconcile = |run: &str| reconcile_run(&fx.repo, &fx.collab, TASK, run, !cfg!(windows));
     let discard = |run: &str| discard_run(&fx.repo, &fx.collab, TASK, run, "operator");
 
     let err = discard("01-r").unwrap_err();
@@ -592,7 +594,13 @@ fn f25_9_an_interrupted_launch_is_closed_only_when_no_worker_is_found() {
     assert!(err.contains("may still have a worker"), "{err}");
     assert_eq!(fx.load("01-r").outcome, "launching");
 
-    assert_eq!(reconcile("01-r").unwrap(), Reconciled::Closed);
+    if cfg!(windows) {
+        assert_eq!(reconcile("01-r").unwrap(), Reconciled::Closed);
+    } else {
+        assert!(reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", false).is_err());
+        assert_eq!(fx.load("01-r").outcome, "launching");
+        assert_eq!(reconcile("01-r").unwrap(), Reconciled::ClosedOnConfirmation);
+    }
     let closed = fx.load("01-r");
     assert_eq!(closed.outcome, "died");
     assert_eq!(closed.attempt, 1, "the attempt stays charged");

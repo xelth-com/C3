@@ -6,7 +6,7 @@ use super::tests_r10::{marked_process, stop, Fx, DEAD_PID, DEAD_START, TASK};
 use super::*;
 use c3_core::test_hooks::set_thread_hook;
 
-fn key<'a>(fx: &'a Fx, row: &'a TrustedRunRecord) -> RunKey<'a> {
+pub(super) fn key<'a>(fx: &'a Fx, row: &'a TrustedRunRecord) -> RunKey<'a> {
     RunKey {
         repo_root: &fx.repo,
         collab_root: &fx.collab,
@@ -17,7 +17,12 @@ fn key<'a>(fx: &'a Fx, row: &'a TrustedRunRecord) -> RunKey<'a> {
 }
 
 /// The public record directory of `row`, with a `run.json` that says `status` and names `pid`.
-fn public_record(fx: &Fx, row: &TrustedRunRecord, status: &str, pid: Option<i64>) -> Root {
+pub(super) fn public_record(
+    fx: &Fx,
+    row: &TrustedRunRecord,
+    status: &str,
+    pid: Option<i64>,
+) -> Root {
     let dir = fx.collab.join(TASK).join("work").join(&row.run_id);
     std::fs::create_dir_all(&dir).unwrap();
     let root = Root::open(&dir).unwrap();
@@ -63,40 +68,47 @@ fn f27_2_a_search_that_could_not_have_found_the_worker_closes_nothing() {
     fx.register(&row);
     let reconcile = |run: &str, vouched| reconcile_run(&fx.repo, &fx.collab, TASK, run, vouched);
 
-    if cfg!(target_os = "linux") {
-        // the working directories of all processes were looked at
-        assert_eq!(reconcile("01-r", false).unwrap(), Reconciled::Closed);
-    } else {
-        let err = reconcile("01-r", false).unwrap_err();
+    let refused = |run: &str| {
+        let err = reconcile(run, false).unwrap_err();
         assert!(
             err.contains("does not show that there is none") && err.contains("--confirm-no-worker"),
             "{err}"
         );
-        assert_eq!(fx.load("01-r").outcome, "running");
-        // a coordinator only the PUBLIC record names proves nothing: anybody may have written it
-        drop(public_record(&fx, &row, "running", Some(DEAD_PID)));
-        assert!(reconcile("01-r", false).is_err());
-        assert_eq!(fx.load("01-r").outcome, "running");
-        assert_eq!(
-            reconcile("01-r", true).unwrap(),
-            Reconciled::ClosedOnConfirmation
-        );
-    }
+        assert_eq!(fx.load(run).outcome, "running");
+    };
+    refused("01-r");
+    // a coordinator only the PUBLIC record names proves nothing: anybody may have written it
+    drop(public_record(&fx, &row, "running", Some(DEAD_PID)));
+    refused("01-r");
+    assert_eq!(
+        reconcile("01-r", true).unwrap(),
+        Reconciled::ClosedOnConfirmation
+    );
     assert_eq!(fx.load("01-r").outcome, "died");
 
-    // What the ledger has is enough where it leads to the worker.
+    // What the ledger has is enough where a worker cannot lose it: on Windows (`F30-2`).
     let mut named = legacy_row(&fx, "02-r");
     let marker = fx.gen_dir(&named);
     named.launch_argv.push(marker.display().to_string());
     fx.register(&named);
-    assert_eq!(reconcile("02-r", false).unwrap(), Reconciled::Closed);
     let mut owned = legacy_row(&fx, "03-r");
     owned.owner_pid = Some(DEAD_PID);
     owned.owner_start = DEAD_START.into();
     fx.register(&owned);
-    if cfg!(any(windows, target_os = "linux")) {
-        assert_eq!(reconcile("03-r", false).unwrap(), Reconciled::Closed);
+    for run in ["02-r", "03-r"] {
+        if cfg!(windows) {
+            assert_eq!(reconcile(run, false).unwrap(), Reconciled::Closed);
+        } else {
+            refused(run);
+        }
     }
+
+    // a worker the ledger names, and which is gone, is enough everywhere
+    let mut known = legacy_row(&fx, "04-r");
+    known.active_child_pid = Some(DEAD_PID);
+    known.active_child_start = DEAD_START.into();
+    fx.register(&known);
+    assert_eq!(reconcile("04-r", false).unwrap(), Reconciled::Closed);
 }
 
 #[test]
@@ -354,7 +366,7 @@ fn f27_10_the_output_of_an_interrupted_worker_is_kept_for_reading() {
         if discard_at_once {
             fx.edit("01-r", |r| r.outcome = "died".into());
         } else {
-            reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", false).unwrap();
+            reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", true).unwrap();
         }
         let at = rec.path().to_path_buf();
         drop(rec);
@@ -443,7 +455,7 @@ fn f27_13_a_public_record_that_could_not_be_written_is_caught_up_on() {
     let rec = public_record(&fx, &row, "running", Some(DEAD_PID));
     let run_json = rec.path().join("run.json");
     let good = std::fs::read(&run_json).unwrap();
-    let reconcile = || reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", false);
+    let reconcile = || reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", true);
     {
         // between the two writes the public record becomes unreadable
         let _g = set_thread_hook(

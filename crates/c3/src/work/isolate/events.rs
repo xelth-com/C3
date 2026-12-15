@@ -34,7 +34,8 @@ fn digest_of(content: Option<&[u8]>) -> String {
     content.map_or_else(|| ABSENT.to_string(), c3_core::sha256_hex)
 }
 
-/// What the ledger says `events.jsonl` of the run may be.
+/// What the ledger says `events.jsonl` of the run may be; nothing at all for a row of an earlier
+/// version (`F30-4`).
 fn known_digests(run: &RunKey<'_>) -> Result<Vec<String>, String> {
     let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
     let ledger = read_trusted_ledger(&ledger_path)?;
@@ -49,11 +50,7 @@ fn known_digests(run: &RunKey<'_>) -> Result<Vec<String>, String> {
                 run.task, run.run_id
             )
         })?;
-    Ok(if row.events_digests.is_empty() {
-        vec![ABSENT.to_string()]
-    } else {
-        row.events_digests.clone()
-    })
+    Ok(row.events_digests.clone())
 }
 
 fn set_digests(run: &RunKey<'_>, digests: Vec<String>) -> Result<(), String> {
@@ -102,11 +99,84 @@ pub(crate) fn read_history(run: &RunKey<'_>, rec_root: &Root) -> Result<Option<V
     if known.contains(&now) {
         return Ok(content);
     }
+    if known.is_empty() {
+        return Err("the ledger has no record of the event stream of this run (an earlier version started it), so its history cannot be verified; it is not continued".to_string());
+    }
     Err(match (content.is_some(), known.iter().all(|d| d == ABSENT)) {
         (false, _) => "events.jsonl, the history of this run, is gone; nothing is computed without it".to_string(),
         (true, true) => "events.jsonl is there, but the ledger knows of none this run wrote; it is left as it is and not used".to_string(),
         (true, false) => "events.jsonl is not the stream C3 wrote for this run (its SHA-256 is not the one in the ledger); it is left as it is and not used".to_string(),
     })
+}
+
+/// Put `bytes` in the place of `basis`, the verified history (`None`: there was none), and of nothing
+/// else (`F30-7`). A file that is not `basis` any more when the new one is staged is an error and
+/// stays; one that was saved in the last moment is displaced by the exchange, kept beside the stream
+/// and named on stderr - the run is judged by `bytes` either way.
+///
+/// A file system without an atomic exchange (a Windows drive mounted into WSL) gets a plain rename
+/// right after the same comparison: an edit within that step is lost there.
+fn publish_history(rec_root: &Root, basis: Option<&[u8]>, bytes: &[u8]) -> Result<(), String> {
+    let leaf = OsStr::new(EVENTS_FILE);
+    let still_basis = |_: contain::Stage| -> Result<(), String> {
+        let now = match contain::read_file_in(rec_root.dir(), leaf) {
+            Ok(b) => Some(b),
+            Err(contain::Step::Missing) => None,
+            Err(e) => return Err(format!("events.jsonl {e}")),
+        };
+        if now.as_deref() == basis {
+            return Ok(());
+        }
+        Err("events.jsonl was changed while the attempt was added to it; it is left as it is and not used".to_string())
+    };
+    let tmp = format!(".c3-events-{}.tmp", uuid::Uuid::new_v4().simple());
+    let staged = contain::Publish {
+        dir: rec_root.dir(),
+        leaf,
+        tmp: OsStr::new(&tmp),
+        bytes,
+        permissions: None,
+        check: &still_basis,
+        race: "work-events",
+    };
+    let expect = if basis.is_some() {
+        ExchangeExpect::MustExist
+    } else {
+        ExchangeExpect::MustNotExist
+    };
+    let done = contain::publish_exchange_strict(
+        &staged,
+        basis.unwrap_or(ABSENT_SENTINEL_BASIS),
+        None,
+        expect,
+    );
+    let failed = match done {
+        Ok(done) => {
+            let kept_at = |name: &OsStr| rec_root.path().join(name).display().to_string();
+            if let Some(line) = done.notice(EVENTS_FILE, kept_at) {
+                eprintln!("{}: {line}", crate::work::TOOL);
+            }
+            return Ok(());
+        }
+        Err(f) => f,
+    };
+    let no_exchange = matches!(&failed.error, contain::PublishError::Rename(e)
+        if e.kind() == std::io::ErrorKind::Unsupported);
+    let failed = if no_exchange && failed.cleanup.is_none() {
+        match contain::publish(&staged) {
+            Ok(()) => return Ok(()),
+            Err(f) => f,
+        }
+    } else {
+        failed
+    };
+    let msg = match &failed.error {
+        contain::PublishError::Check(why) => why.clone(),
+        contain::PublishError::Create(e)
+        | contain::PublishError::Write(e)
+        | contain::PublishError::Rename(e) => format!("events.jsonl could not be written ({e})"),
+    };
+    Err(failed.with_cleanup(msg))
 }
 
 /// Add what one attempt wrote to the run's public `events.jsonl`: the first attempt's stream as it
@@ -120,6 +190,7 @@ pub(crate) fn append_attempt(
 ) -> Result<String, String> {
     let history = read_history(run, rec_root)?;
     let before = digest_of(history.as_deref());
+    let basis = history.clone();
     let mut combined = history.unwrap_or_default();
     match resume_n {
         None if combined.is_empty() => combined.extend_from_slice(attempt_events),
@@ -148,7 +219,7 @@ pub(crate) fn append_attempt(
     let after = digest_of(Some(&combined));
     set_digests(run, vec![before, after.clone()])?;
     contain::race_point("work-events-before-publish");
-    publish_under_root(rec_root, EVENTS_FILE, &combined)?;
+    publish_history(rec_root, basis.as_deref(), &combined)?;
     contain::race_point("work-events-published");
     set_digests(run, vec![after])?;
     Ok(String::from_utf8_lossy(&combined).into_owned())

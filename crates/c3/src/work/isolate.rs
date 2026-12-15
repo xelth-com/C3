@@ -670,10 +670,15 @@ pub struct TrustedRunRecord {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub public_sync_pending: bool,
     /// (`F27-11`) What the public `events.jsonl` of the run may be, as C3 wrote it: its SHA-256
-    /// after the last attempt or [`events::ABSENT`]; two values while a new version is being put in
-    /// place. Empty: no attempt of the run has published its stream yet.
+    /// after the last attempt, [`events::ABSENT`] from the registration until the first one was
+    /// published; two values while a new version is being put in place. Empty: a row of an earlier
+    /// version, which says nothing about the stream - not even that there is none (`F30-4`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events_digests: Vec<String>,
+    /// (`F30-8`, a run in the live checkout) The output of a worker lies in the private storage and
+    /// could not be copied into the run's record: the storage stays until `--reconcile` copied it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub captures_owed: bool,
 }
 
 /// Whether `r` is the ledger row of exactly this run and generation.
@@ -923,9 +928,12 @@ fn is_terminal_evictable_run(r: &TrustedRunRecord) -> bool {
     let terminal_lifecycle = (matches!(r.lifecycle.as_str(), "reverted" | "discarded")
         && r.cleanup_complete)
         || (!r.isolated && r.lifecycle == "live_terminal");
-    // (`F25-14`) a row that still owes the removal of its runtime storage is the only record of it
+    // (`F25-14`) a row that still owes the removal of its runtime storage is the only record of it,
+    // and so is one whose `run.json` still has to be closed (`F30-6`; a discarded run has its
+    // closing record already)
     terminal_lifecycle
         && !r.runtime_cleanup_pending
+        && !(r.public_sync_pending && r.lifecycle != "discarded")
         && !r.tx_plan.as_ref().is_some_and(|p| {
             matches!(
                 p.phase.as_str(),
@@ -2555,6 +2563,17 @@ fn delete_live_staged(
             )));
         }
     }
+    // (`F30-1`) The handle is closed for the rename (Windows renames no open directory), so the
+    // directory is recognized afterwards by its identity: the marker in it can be computed by
+    // anybody who reads the run's public record.
+    let prep_id = match runtime::TrustedDirId::of(&prep_dir) {
+        Ok(id) => id,
+        Err(why) => {
+            drop(prep_dir);
+            cleanup_prep(true);
+            return Err(DeleteStageError::NotAcquired(why));
+        }
+    };
     drop(prep_dir);
     if let Err(e) = contain::rename_noreplace_in(&dir, prep_os, &dir, stage_os) {
         cleanup_prep(true);
@@ -2572,6 +2591,19 @@ fn delete_live_staged(
             )));
         }
     };
+    // From here on everything goes through this handle, so this is the one moment to find out that
+    // another directory has the name. It is left as it is, and `rel` was not moved.
+    let same_dir = runtime::TrustedDirId::of(&stage_dir).and_then(|now| {
+        if !prep_id.is(&now) {
+            return Err(format!(
+                "`{stage_dir_name}` is not the directory C3 made for this deletion; it was left as it is and `{rel}` was not moved"
+            ));
+        }
+        backup::require_private(&stage_dir, stage_dir_name)
+    });
+    if let Err(why) = same_dir {
+        return Err(DeleteStageError::NotAcquired(why));
+    }
     match contain::read_file_in(&stage_dir, owner_os) {
         Ok(b) if String::from_utf8_lossy(&b) == owner_txt => {}
         _ => {
@@ -3815,6 +3847,7 @@ pub fn create_worker_worktree(
             initial_launch_v2: true,
             owner_pid: Some(owner_pid),
             owner_start,
+            events_digests: vec![events::ABSENT.to_string()],
             ..Default::default()
         },
     )?;
@@ -6337,6 +6370,19 @@ fn discard_trusted_only(
     Ok(synth)
 }
 
+/// The private storage goes with a discarded run: copy what a worker had left in it into the record
+/// (`F27-10`). Called when nothing refuses the discard any more (`F29-1`) and before anything is
+/// removed; output that cannot be copied stops the discard there (`F30-8`).
+fn keep_output_before_discard(
+    repo_root: &Path,
+    trusted: &TrustedRunRecord,
+    rec_root: &Root,
+) -> Result<(), String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    runtime::keep_leftover_captures(&ledger_path, trusted, rec_root)
+        .map_err(|why| format!("work run {} is not discarded: {why}", trusted.run_id))
+}
+
 /// Discard an unapplied isolated work run, remove its verified retained worktree, and record reason.
 pub fn discard_run(
     repo_root: &Path,
@@ -6384,8 +6430,6 @@ pub fn discard_run(
             "work run {expected_run_id} was not started with --isolate"
         ));
     }
-    // (`F27-10`) the storage goes with the run; what an interrupted worker had written is kept
-    runtime::keep_leftover_captures(&repo_ledger_paths(repo_root)?.1, &trusted, &rec_root);
     // Trusted-only reconciliation: the launch failed (or its coordinator died) before the public
     // `run.json` had the run's generation and isolation, or `run.json` is gone (`F23-13`, `F25-12`).
     // The coordinator's row alone says what there is to remove.
@@ -6398,6 +6442,7 @@ pub fn discard_run(
         && trusted.tx_plan.is_none()
         && read_journal_under_root(&rec_root)?.is_none();
     if never_published && (retired_unfinished || active_unpublished) {
+        keep_output_before_discard(repo_root, &trusted, &rec_root)?;
         return discard_trusted_only(repo_root, collab_root, &rec_root, &trusted, rec_opt, reason);
     }
     let mut rec =
@@ -6429,6 +6474,7 @@ pub fn discard_run(
                 ));
             }
         }
+        keep_output_before_discard(repo_root, &trusted, &rec_root)?;
         if !trusted.worktree_path.is_empty() {
             safely_cleanup_verified_worktree(
                 repo_root,
@@ -6530,6 +6576,7 @@ pub fn discard_run(
             ));
         }
     }
+    keep_output_before_discard(repo_root, &trusted, &rec_root)?;
     if !trusted.worktree_path.is_empty() {
         safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
     }
@@ -6567,6 +6614,8 @@ pub fn discard_run(
 mod tests_r10;
 #[cfg(test)]
 mod tests_r11;
+#[cfg(test)]
+mod tests_r12;
 
 #[cfg(test)]
 mod tests {

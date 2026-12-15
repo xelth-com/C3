@@ -128,15 +128,13 @@ impl Captured {
 }
 
 /// Write `bytes` as the NEW file `name` of the public record directory, for a person to read. A name
-/// that is taken is left as it is, and the copy gets a name of its own beside it - unless it already
-/// holds exactly these bytes.
+/// that is taken is left as it is, and the copy gets a name of its own beside it, which is said -
+/// unless it already holds exactly these bytes. On an `Err` no half of a copy stays.
 pub(super) fn keep_public_copy(rec_root: &Root, name: &OsStr, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    if contain::read_file_in(rec_root.dir(), name).is_ok_and(|b| b == bytes) {
+    let dir = rec_root.dir();
+    if contain::read_file_in(dir, name).is_ok_and(|b| b == bytes) {
         return Ok(());
     }
-    let mut own = name.to_os_string();
-    own.push(format!(".kept-{}", uuid::Uuid::new_v4().simple()));
     let shown = name.to_string_lossy();
     let refused = |why: String| {
         format!(
@@ -144,12 +142,34 @@ pub(super) fn keep_public_copy(rec_root: &Root, name: &OsStr, bytes: &[u8]) -> R
             rec_root.path().display()
         )
     };
-    let mut f = contain::create_new_file_nofollow_in(rec_root.dir(), name)
-        .or_else(|_| contain::create_new_file_nofollow_in(rec_root.dir(), &own))
-        .map_err(|e| refused(e.to_string()))?;
-    f.write_all(bytes)
-        .and_then(|()| f.sync_all())
-        .map_err(|e| refused(e.to_string()))
+    let mut at = name.to_os_string();
+    let mut f = match contain::create_new_file_nofollow_in(dir, &at) {
+        Ok(f) => f,
+        Err(_) => {
+            at.push(format!(".kept-{}", uuid::Uuid::new_v4().simple()));
+            contain::create_new_file_nofollow_in(dir, &at).map_err(|e| refused(e.to_string()))?
+        }
+    };
+    let made = f.metadata().map(|m| contain::identity(&m));
+    if let Err(e) = contain::write_hook(&mut f, bytes).and_then(|()| f.sync_all()) {
+        drop(f);
+        let now = contain::open_file_in(dir, &at)
+            .ok()
+            .and_then(|f| f.metadata().ok())
+            .map(|m| contain::identity(&m));
+        if now.is_some() && now == made.ok() {
+            let _ = contain::remove_file_in(dir, &at);
+        }
+        return Err(refused(e.to_string()));
+    }
+    if at != name {
+        eprintln!(
+            "{}: `{shown}` was there already and is left as it is; the output of the worker is in {}",
+            super::TOOL,
+            rec_root.path().join(&at).display()
+        );
+    }
+    Ok(())
 }
 
 impl AttemptFile {

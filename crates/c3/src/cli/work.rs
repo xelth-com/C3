@@ -108,7 +108,8 @@ pub struct WorkArgs {
     #[arg(long)]
     pub reconcile: bool,
     /// With --reconcile: you looked yourself, and no worker of the run is left. Only asked for where
-    /// the search cannot show it; a process that IS found, or a live coordinator, still refuses.
+    /// the search cannot show it (on Linux and macOS: whenever the ledger does not name the worker);
+    /// a process that IS found, or a live coordinator, still refuses.
     #[arg(long)]
     pub confirm_no_worker: bool,
     /// Post-run verification gate command (and optional pre-run baseline check).
