@@ -24,9 +24,14 @@ env:
 
 jobs:
   probe:
-    name: macos-latest / probe
-    runs-on: macos-latest
+    name: ${{ matrix.os }} / probe
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
+    # Two pools: on 2026-12-15 `macos-latest` (arm64) found no free runner twice, 15 minutes each.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
     defaults:
       run:
         shell: bash
@@ -100,6 +105,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: macos-probe-logs
+          name: macos-probe-logs-${{ matrix.os }}
           path: logs
           retention-days: 30
