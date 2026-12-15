@@ -1,87 +1,148 @@
-# C3 — claude-codex-consult in Rust
+# C3
 
-**Status: parity with claude-codex-consult 0.6.1** (the compatibility release 0.2.0; measured by
-the pinned v0.6.1 harnesses through the shim - see `docs/port/harness-shim.md` and
-`docs/port/rc5-verification-2026-10-09.md` when it exists; the changes in `CHANGELOG.md`).
-The full surface runs. The parity port (milestones 1–6) is in the binary —
-`c3 providers`, `c3 consult` (with the `codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo` and
-`http` engines),
-`c3 findings` (statuses and ratings), `c3 scoreboard`, `c3 hook`, `c3 telemetry`/`complain`/
-`forget-me`, the reviewer roster and the routed **panel** with detach/status/wait/prune/kick —
-and so are the heavy subsystems after it: **packs and the `http` engine** (milestone 7,
-run live against OpenRouter — see `docs/port/m7-status.md`), the **index** (milestone 8,
-SurrealDB behind the opt-in `index-surreal` feature), the **router** (milestone 9) and the **stdio MCP server**
-(milestone 10, `c3 mcp`). What is measured by which harness: milestone-1 parity by
-`docs/port/m1-acceptance.md` (byte-for-byte against `codex-providers.ps1`) and the per-milestone
-`m*-acceptance.md` / `m7-status.md` notes, plus `cargo test` (the c3 lib, `c3-core`, and the
-`http_engine` integration suite incl. a seeded-secret grep of every written file) and
-`cargo clippy -D warnings`. **Multi-host coordination:** C3 supports **Claude Code**, **Antigravity**, **Kimi Code**, **Codex CLI**, **Qwen Code**, **Muse**, **Z Code**, **Grok CLI**, **Mistral Vibe CLI**, and **MiniMax Code** as coordinator hosts (plus plain shells via `C3_HOST` — see [docs/hosts.md](docs/hosts.md)).
-The PowerShell plugin [`codex-consult`](https://github.com/xelth-com/claude-codex-consult)
-remains installable (`/plugin marketplace add xelth-com/claude-codex-consult`, then
-`/plugin install codex-consult@claude-codex-consult`) and its `.collab` files are byte-compatible
-with C3's — either bridge reads the same task history. Its README is the specification this port
-follows section by section. Page: <https://xelth.com/C3/>.
+**One AI writes your code. C3 brings in the others.**
 
-## What it is
+## For humans
 
-A coordinator — your Claude Code, Codex CLI or any shell session — asks a **roster of
-reviewers from different labs** to look at a one-page brief. Reviewers are read-only:
-nothing is edited by them. Every consultation is recorded as files next to the code (the
-brief, the reviewer's reply verbatim, a JSON ledger, **findings tracked by id** that you
-verify and move yourself), and a **panel** runs several reviewers in parallel and
-reconciles them. Reviewers are subscriptions the user already has: the ChatGPT plan through
-the Codex CLI, z.ai GLM, Xiaomi MiMo or any Responses-API provider through a
-`[model_providers.<name>]` table, Gemini through Google's Antigravity CLI `agy` (its turns run in
-a throwaway git worktree of HEAD: its sandbox restricts the terminal only), Meta Muse
-through the Muse Code CLI, Claude through Claude Code headless (`claude -p`; the subscription,
-an API key, or a coding plan's Anthropic-compatible endpoint), Grok through the Grok Build
-CLI `grok` (a read-only reviewer on the SuperGrok subscription), Kimi through the Kimi Code
-CLI `kimi` (its turns run in a throwaway detached git worktree, since the CLI has no read-only
-flag), Mistral's Vibe CLI `vibe` (the Mistral Vibe Pro plan), MiniMax Code `mcode` (the MiniMax
-M Plan), Z Code `zcode` (the Z.ai GLM Coding Plan) and Xiaomi MiMo Code `mimo` (the Xiaomi MiMo
-Token Plan, through the CLI's own sign-in). The bridge never creates, prints,
-stores or commits a key. C3 adds
-one API path for people who will not juggle subscriptions - OpenRouter (or any
-OpenAI-compatible endpoint) through a native `http` engine that reads its key from the
-environment and sends the reviewer a prepared pack instead of tools - and, on top of the
-same files, packs for chat models, a local SurrealDB index and telemetry-driven panel
-routing. The design is in [docs/DESIGN.md](docs/DESIGN.md).
+C3 is a small program that your coding assistant uses to work with AI models from other labs, on the
+subscriptions you already have. You talk to your assistant as before; it runs C3 for you.
 
-## Why a Rust rewrite
+- **A second opinion.** Models from other labs read your code and say what they think, one alone or
+  several as a panel. Reviewers only read; your assistant checks what they say and decides.
+- **Workers that spare your main subscription.** When your best model is near its limit, an ordinary
+  coding task goes to a cheaper one. It can work in a separate copy of the project: nothing reaches
+  your files until it is applied, and it can be undone.
+- **An eye on the limits.** C3 reads how much of each plan is used and chooses accordingly.
+- **Everything is a file.** Questions, answers and findings lie next to your code.
 
-One static binary instead of PowerShell 5.1/7 on three OSes; a typed ledger and findings
-store; the same behaviour under Claude Code, Codex CLI and a plain shell without a host
-adapter (plugin ROADMAP R13, host invariance); and a place to make the bridge fast enough
-to run a panel non-blocking (R12).
+It works from Claude Code, Codex, Antigravity, Kimi Code, Qwen Code, Muse, Z Code, Grok, Mistral Vibe
+and MiniMax Code, on Windows and Linux. **To start,** tell your assistant: *"Install C3 from
+github.com/xelth-com/C3 and set it up with me."*
 
-## Plan — port order (each step lands with tests and the plugin's evals as the oracle)
+**Good to know:** the labs you choose get to see the code they review. C3 sends anonymous usage counts;
+`CODEX_CONSULT_TELEMETRY=off` stops that. More: <https://xelth.com/C3/>. MIT license.
 
-1. **Providers and preflight** — the Codex config walk (`[model_providers.*]`, `env_key`),
-   `codex login status`, the roster file, the availability verdicts of `codex-providers.ps1`.
-2. **One consultation** — brief → `codex exec` (and the `agy` / `muse` engines), the reply
-   file with its header lines, the events stream, the `-DryRun` output byte for byte.
-3. **Ledger and findings** — `sessions.json`, `findings.json`, ids, statuses, ratings,
-   the atomic write order and the lock/recovery rules.
-4. **Roster, panel, purposes, effort vocabularies, peak windows.**
-5. **Telemetry and complaints** (plugin ROADMAP R17) — the terms below, the spool, `--complain`,
-   `--forget-me`.
-6. Claude Code packaging (skill, hook, evals) as a thin layer over the binary.
+---
 
-Steps 1-6 are the parity port. The heavy subsystems are explicit milestones after it
-(see [docs/DESIGN.md](docs/DESIGN.md), section 10):
+## Not for humans
 
-7. **Packs and the `http` engine** — snapshots and reviewer/explainer packs from one
-   sanitizing builder; OpenRouter reviewers get a pack, never tools.
-8. **Index** — embedded SurrealDB (per project, or one server per user across projects),
-   rebuildable from files + repo, opt-in (`--features index-surreal`), never required for a consultation.
-9. **Router** — panel thickness (`shadow` / `council` / `consilium`) and a versioned,
-   auditable draw from the scoreboard with priors distributed by the maintainer's server.
-10. **MCP server** — read-and-record tools for Claude Code without the plugin.
+From here on this file is the reference for the AI agent that installs, runs or changes C3. It is
+exact and long; read the section you need.
 
-## The `claude` engine (plugin 0.6.0; C3 wave 4)
+| You want to | Read |
+| --- | --- |
+| install C3 and wire it into a host | [Install](#install), [plugin/README.md](plugin/README.md), [docs/hosts.md](docs/hosts.md) |
+| ask for a review or run a panel | [Reviews and panels](#reviews-and-panels) |
+| know what a reviewer engine does and needs | [Engines](#engines) and the sections after it |
+| give a coding task to another model | [Worker runs](#worker-runs-c3-work), [docs/work-mode.md](docs/work-mode.md) |
+| understand who is seated and why someone is out | [Quota windows and the reading budget](#quota-windows-and-the-reading-budget) |
+| see what leaves the machine | [Telemetry](#telemetry-on-by-default-off-with-one-line) |
+| keep C3, the CLIs and the model ids current | [Updating C3](#updating-c3), [Keeping the reviewer CLIs current](#keeping-the-reviewer-clis-current) |
+| know what C3 writes into a repository | [The project folder `.c3/`](#the-project-folder-c3), [Branches and worktrees](#branches-and-worktrees) |
+| build or change C3 | [Build](#build), [docs/DESIGN.md](docs/DESIGN.md), [CHANGELOG.md](CHANGELOG.md) |
 
-Claude Code headless as a reviewer, SPAWNED exactly as the plugin spawns it (no native Messages
-API here - decision P4 of the parity task): `claude -p --output-format stream-json --verbose
+### What C3 is
+
+One Rust binary, `c3`, plus thin host plugins that hold skills and hooks and no logic of their own.
+
+- The **coordinator** is the session that runs C3: it writes the briefs, judges the replies, decides.
+- A **reviewer** is a model from the **roster** (`<codex home>/codex-consult-roster.json`) that answers a brief
+  read-only. A **panel** is several reviewers on one brief, at most one per lab.
+- A **worker** is a roster model that writes code for a brief (`c3 work`).
+- The **record** lies in `.collab/<task>/`: the brief, the reply verbatim, the ledger
+  `sessions.json`, the **findings** with ids and statuses, and the worker runs. C3's own project
+  files lie in `.c3/`.
+
+C3 never creates, prints, stores or commits a key: every vendor CLI keeps its own sign-in, and a key
+for an endpoint is read from the environment variable the roster names.
+
+### Where C3 comes from
+
+C3 is the further development of
+[`claude-codex-consult`](https://github.com/xelth-com/claude-codex-consult), a PowerShell plugin with
+which Claude Code consulted Codex and, later, other reviewers. C3 took over its way of working (a
+brief, a verbatim reply, a ledger, findings with ids) and replaced the scripts by one typed binary.
+It can read the task history the plugin left in `.collab/`. Since then it has gone its own way:
+
+- ten coordinator hosts instead of one, and an MCP server (`c3 mcp`) for those that use MCP;
+- reviewers through the labs' own CLIs, and any OpenAI-compatible API through packs (`http`);
+- workers that write code, isolated, with apply and revert, a check gate and a board;
+- routing by the marks the reviewers earned and by what is left of each plan;
+- weekly updates of the vendor CLIs and model ids, with a smoke test and a rollback;
+- project state, hand-off snapshots, branch records, and an optional code index.
+
+New work happens here. Names that still begin with `CODEX_CONSULT_` come from the plugin and stay
+valid. The records of the port are in `docs/port/`; they are history, not a description of today's C3.
+
+### Install
+
+```sh
+cargo install --git https://github.com/xelth-com/C3 --locked c3-cli   # or --path crates/c3-cli
+c3 --version
+c3 providers          # who can review right now, and what is left of each plan
+```
+
+There are no prebuilt binaries: a Rust toolchain is needed. Put `c3` on `PATH` or name it in `C3_EXE`.
+Then add the host plugin from a checkout; for Claude Code:
+
+```sh
+claude plugin marketplace add <path to the C3 checkout>
+claude plugin install c3@c3
+```
+
+The other nine hosts have their own steps in [plugin/README.md](plugin/README.md) and
+[docs/hosts.md](docs/hosts.md). The Claude Code plugin does not enable the `c3 mcp` server, because
+its skills already cover the surface; add it with a `.mcp.json` in the repository if you want it
+(`docs/port/mcp.md`). Reviewers are wired with the skill `setup-providers`: the USER signs in to each
+vendor CLI or sets the key variable; an agent never handles a credential.
+
+### Reviews and panels
+
+```sh
+c3 consult --task <slug> --brief <file> --purpose diff-review --diff <range>        # one routed reviewer
+c3 consult --task <slug> --brief <file> --purpose decision --panel --detach         # a panel, in the background
+c3 consult --task <slug> --status | --wait                                          # 0 done, 1 failed, 2 running
+c3 findings --task <slug>                                                           # what they found
+c3 findings --task <slug> --rate <n> --useful yes|partly|no                         # rate each reply once read
+```
+
+- **Purposes:** `framing`, `decision`, `checkpoint`, `diff-review`, `core-contract`, `acceptance`,
+  `stuck`, `chore`. The purpose sets the panel size (decision 3, acceptance 4, stuck everybody; else
+  `--panel-size`) and what the reviewer is told to look for.
+- **Who is asked:** without `--provider` the seat is drawn from the roster by the reviewers' marks and
+  the budget left; `--require "<provider> :: <model>"` seats one by name. `--dry-run` prints the
+  decision and the command and starts nothing.
+- **What they see:** the repository (an `http` reviewer gets a redacted pack instead of tools);
+  `--rev` reviews a given commit in a throwaway worktree, `--diff` puts the patch into the prompt.
+- **Afterwards** a finding is verified by the coordinator and moved by hand: a reviewer's word is a
+  claim, not a result. `--same-as <id>` and `--odc <tag>` mark a repeated finding and its kind.
+
+The full procedure is the skill `consult` with its `reference.md`; how to wait, kick a hung member and
+keep the tree still during a review is the skill `coordinate`.
+
+### Engines
+
+| Engine | Runs | Signed in through | As a worker |
+| --- | --- | --- | --- |
+| `codex` | Codex CLI: GPT models, or any `[model_providers.<name>]` | ChatGPT plan, or a key variable | workspace sandbox, or `--isolate` |
+| `claude` | Claude Code headless: Claude models, or an Anthropic-compatible endpoint (GLM, DeepSeek, ...) | Claude subscription, API key or a coding plan's key | allow list, or `--isolate` |
+| `agy` | Google Antigravity CLI: Gemini | Google sign-in | needs `--isolate` |
+| `muse` | Meta Muse Code CLI | Muse sign-in | needs `--unrestricted` |
+| `grok` | xAI Grok Build CLI | SuperGrok | needs `--isolate` |
+| `kimi` | Moonshot Kimi Code CLI | Kimi Code plan | needs `--isolate` |
+| `vibe` | Mistral Vibe CLI | Vibe plan | needs `--isolate` |
+| `mcode` | MiniMax Code | MiniMax plan | needs `--isolate` |
+| `zcode` | Z Code: GLM | GLM Coding Plan | needs `--isolate` |
+| `mimo` | Xiaomi MiMo Code CLI | MiMo Token Plan | needs `--isolate` |
+| `http` | OpenRouter or any OpenAI-compatible endpoint | a key variable | no (it gets a pack, no tools) |
+
+"Needs `--isolate`" can be lifted by `--unrestricted`, which lets the worker write without containment.
+Setup steps per engine: `plugin/skills/setup-providers/`. The three engines with the most rules of
+their own follow.
+
+### The `claude` engine (Claude Code headless)
+
+Claude Code headless as a reviewer (the CLI, not the Messages API): `claude -p --output-format stream-json --verbose
 --restricted --strict-mcp-config --disable-slash-commands --tools Read,Grep,Glob --permission-mode
 dontAsk --model <m> [--effort <e>] [--json-schema <the schema TEXT>] [--max-turns <n>]
 [--add-dir <dir>...] (--session-id <minted uuid> | --resume <thread> [--fork-session])`, run from
@@ -101,7 +162,7 @@ or a value that is not a lowercase slug is refused before anything starts, and t
   `fable`, `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5-5`, `claude-opus-5`,
   `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-5-5`, `claude-sonnet-5`,
   `claude-sonnet-4-6`, `claude-haiku-5-5`, `claude-haiku-4-5`, each optionally ending in `[1m]`
-  - spelled exactly so (the lookup is case-sensitive, as the plugin's: `OPUS` is refused).
+  - spelled exactly so (the lookup is case-sensitive: `OPUS` is refused).
   The table documents the known ids, but a new Claude model needs no C3 release: any id of the
   published shape `claude-(fable|opus|sonnet|haiku)-<digits>[-<digits>]` (case-sensitive, an
   optional `[1m]`) is also accepted. The shape only admits the id; telemetry sends it by name only
@@ -142,17 +203,12 @@ or a value that is not a lowercase slug is refused before anything starts, and t
   `"parallel": {"<label>": n}` raises their labels; a `plan` makes the plan's codex and claude
   routes one group, and a panel member waits for a run of its plan elsewhere on the machine.
 
-The endpoint route stays where the plugin's comparison kept it: "**Decided 2026-10-08 (wave 29c,
-12 pairs per plan, handoff 40 of `.collab/claude-engine-2026-09-30/`): the route STAYS for z.ai
-(credits 0.27x, wall 0.46x, structured 12/12 on both routes, blind marks 4.33 vs 4.08) and for
-MiMo (credits 0.17x, wall 1.16x - no faster than codex on that plan, structured 12/12 both, blind
-marks 5.0 vs 3.08).**" (plugin README, "Engines (wave 29)", "Endpoint mode"). Ported in
-`docs/port/wave4-claude.md`; setup text in `plugin/skills/setup-providers/engines.md` section 4c.
+Setup steps: `plugin/skills/setup-providers/engines.md`, section 4c.
 
-## The `grok` engine (C3 reviewer, xAI Grok Build CLI)
+### The `grok` engine (C3 reviewer, xAI Grok Build CLI)
 
-Grok Build CLI (`grok`) as a READ-ONLY reviewer on the user's SuperGrok subscription (reviewer
-use only; `c3 work` is out of scope). Spawned from the repository root, the prompt in a
+Grok Build CLI (`grok`) as a READ-ONLY reviewer on the user's SuperGrok subscription (as a worker:
+see "Worker runs"). Spawned from the repository root, the prompt in a
 `--prompt-file` (stdin empty, like muse):
 `grok --prompt-file <f> --output-format streaming-json [--json-schema <the schema TEXT>] -m <model>
 [--reasoning-effort <e>] --disable-web-search --tools read_file,list_dir,grep --disallowed-tools
@@ -176,10 +232,10 @@ Replies are `handoffs/NN-grok-<slug>.*`. Models: `grok-4.7` (default), `grok-4.7
   advertises headless/CI use (x.ai/build), but its AUP bans "unauthorized" automated access, so run
   it only on the user's own signed-in subscription, at parallel 1, and never spoof identity.
 
-## The `mimo` engine (C3 reviewer, Xiaomi MiMo Code CLI)
+### The `mimo` engine (C3 reviewer, Xiaomi MiMo Code CLI)
 
-Xiaomi MiMo Code CLI (`mimo`) as a READ-ONLY reviewer on the Xiaomi MiMo Token Plan (reviewer use
-only; `c3 work` is out of scope). Spawned from the repository root, the prompt on stdin:
+Xiaomi MiMo Code CLI (`mimo`) as a READ-ONLY reviewer on the Xiaomi MiMo Token Plan (as a worker:
+see "Worker runs"). Spawned from the repository root, the prompt on stdin:
 `mimo --print-logs --log-level WARN run --format json --title c3-<consultation id>
 -m <provider>/<model> [--variant e] [-s <session>]`. Replies are `handoffs/NN-mimo-<slug>.*`.
 Models `mimo-v2.6-flash`, `mimo-v2.6-pro` (any id of the shape `mimo-v<major>.<minor>[-<suffix>]`
@@ -236,52 +292,42 @@ passes; the built-in models take no effort levels, `--variant` is silently ignor
   The event stream is `step_start`/`text`/`tool_use`/`step_finish`/`error` JSONL (in-run failures
   exit 0 and are read from the stream; a resumed turn's empty stdout is covered by `mimo export`).
 
-## Worker runs (`c3 work`, design `docs/work-mode.md`)
+### Worker runs (`c3 work`)
 
-A worker run is a roster model as an ordinary CODING WORKER for low-stakes or test work: it
-reads and edits the repository, runs the test commands it is allowed, and reports. It is NOT
-a consultation — no evidence check, no findings, no rating prompt, no review-ledger entry
-(`c3 consult --status` never lists it). A roster entry opts in with `"roles": ["worker"]` (the
-existing `roles` key) on one of three engines (`claude`, `codex`, `muse`):
+A worker run is a roster model as an ordinary coding worker. Its purpose is economy: to take work off
+a frontier subscription that is near its limit, without paying it back in repairs. It is not a
+consultation: no findings, no rating, no entry in the review ledger. A roster entry opts in with
+`"roles": ["worker"]`; which engine needs what is in the table under "Engines". The contract in full,
+with its limits: [docs/work-mode.md](docs/work-mode.md), last section first ("Waves 1-3").
 
-- **`claude`** — GLM-5.4, GLM-5.3-flash (z.ai), DeepSeek-4.1-flash (byteplus): the engine that
-  already drives them for reviews; writes with the Claude Code tools under the `--allow` list.
-- **`codex`** — `openai :: gpt-6.2-sol`, for complex programs: `codex exec --sandbox
-  workspace-write`; the write mode is the sandbox, so `--allow` does not apply.
-- **`muse`** — `meta :: muse-spark-1.3-contributor`, near-free on the Muse Code subscription:
-  writes and runs the shell headlessly (`--approval-mode never --trust-workspace
-  --disable-sandbox`); the write mode is the workspace, so `--allow` does not apply.
-
-`--model` overrides the entry's model id on the same engine. `run.json`'s `engine` and the
-`--status` line's `[engine]` suffix name which one ran.
-
-```
-c3 work --task <slug> --brief <file> --provider <roster label> [--model <id>]
-        [--prompt <text>] [--effort low|medium|high|xhigh] [--max-turns <n>=80]
-        [--timeout-sec <s>=3600] [--allow "Bash(cargo test:*)"]...
-        [--detach] [--status [--id <id>]] [--wait [--id <id>]]
-        [--resume [<id>]] [--kick [--id <id>]] [--max-resumes <n>=3] [--quota-window-sec <s>=18000]
+```sh
+c3 work --task <slug> --brief <file> --provider <label> --isolate --scope "src/parser/**" \
+        --check "cargo test -p parser" --max-self-fix 1 --detach
+c3 work --task <slug> --status | --wait [--id <id>]     # 0 done, 1 died/timed out, 2 running
+c3 work --task <slug> --apply --id <id>                 # land it; --revert takes it back
+c3 work --task <slug> --discard --id <id> --discard-reason bad_code
 ```
 
-The prompt is a fixed worker preamble (never run git, never leave the repository, never
-commit; finish with a final report) plus the brief file plus `--prompt`; the child runs with
-the write tools (`Read,Edit,Write,Grep,Glob,Bash`, `--permission-mode acceptEdits`) under the
-allow list (defaults: `Bash(cargo test|check|clippy|fmt:*)`). The record lands in
-`<collab>/<task>/work/<NN>-<provider>-<model>/`: `brief.md` (the prompt as sent),
-`events.jsonl` (the child's stream verbatim), `report.md` (the final assistant text),
-`diff.txt` (git status before/after plus `git diff --stat`, computed by c3 — the worker
-never runs git) and `run.json` (status `done|died|timeout|refused`, turns, tool calls,
-files changed, usage; the argv and scrubbed env NAMES, never a secret value).
+- **Isolation.** `--isolate` gives the worker a worktree of its own, made of `HEAD` plus the
+  uncommitted changes. Nothing reaches the checkout before `--apply`, which refuses a run that wrote
+  outside its worktree or `--scope` or failed its check, and keeps a backup for `--revert`. It
+  contains the repository, not the machine: a worker is no sandbox for hostile code.
+- **Check.** `--check <cmd>` runs after the worker (and before it, as the baseline);
+  `--max-self-fix <0..3>` hands a failure back to it and stops when nothing improves.
+- **Several at once.** Workers on one task run in parallel when all are isolated and their scopes
+  cannot overlap. They leave each other short notes on the task's **board** (`--board-read`,
+  `--board-post`, `--board-resolve`); text from the board is untrusted context for whoever reads it.
+- **Who should do it.** `c3 work --recommend` names the cheapest worker tier that has not caused
+  rework, `--arena` prints the numbers behind it. Both only read the records of past runs; no model
+  is ever started to compare models.
+- **Interrupted launch.** `--reconcile --id <id>` closes a run of which nobody can say whether its
+  worker started.
+- **Never.** A worker never commits, never runs git and never calls `c3 finish`; `--allow` refuses a
+  pattern that names git (`--unrestricted` lifts that).
 
-Refused before anything starts: a missing/unreadable brief, a prompt above the engine's
-1 MiB cap, a label that is not a worker (the message lists the workers) or on an engine that
-is not claude/codex/muse, the entry's credentials unusable (claude: `env_key` unset; muse: the
-Muse sign-in not oauth), a missing launcher, `--allow` naming git
-(a worker never commits), and a second run on a task that already has a live one
-(`--status` exit codes: 0 all done, 1 one died/timed out, 2 one running).
-
-The live-member rule does NOT apply to a worker run: a worker is expected to change the
-tree, so you may keep working (and writing under the collab directory) while one runs.
+The record is `<collab>/<task>/work/<NN>-<provider>-<model>/`: `brief.md`, `events.jsonl` (the raw
+stream, not redacted), `report.md`, `diff.txt`, `patch.diff` and `run.json`. The live-member rule of
+the reviews does not apply: you may keep working while a worker runs.
 
 **Cross-model tests (`--role tests`, `--of`, `--scope`, `patch.diff`).** Every run's record
 holds `patch.diff`: the unified diff of what THIS run changed, from the content each file had
@@ -310,20 +356,20 @@ c3 work --task t --role tests --of 01 --brief tests.md --provider byteplus-claud
 **Quota, resume and the alarm.** When the worker runs out of its provider's usage limit the
 run is classified `quota` (not `died`) and `run.json` records when the window resets. A
 detached run resumes itself: the background parks `waiting_quota`, sleeps until the window
-reopens, and relaunches the SAME child session with `claude --resume`. A foreground run
+reopens, and relaunches the SAME child session. A foreground run
 prints the resume time and the exact `c3 work --task <t> --resume <id>` line and exits 3;
 `--kick` forces a resume now (waking a sleeping detached run, or resuming a foreground one).
 Resumes are capped by `--max-resumes` (default 3); past the cap the run stays `quota` with
 `exhausted: true` and needs a human. `--status`: `waiting_quota` reads as running (exit 2),
 `quota` as needing a hand (exit 1).
 
-## Quota windows and the reading budget (plugin wave 30; C3 wave 8)
+### Quota windows and the reading budget
 
 A subscription's quota is spent in windows - on a ChatGPT plan a 5-hour window and a weekly one -
 and ONE review can spend a whole 5-hour window: a fork replays its parent's context on every tool
 call, and a reviewer's own sub-agents replay theirs. C3 reads what Codex itself writes into each
 thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.jsonl`, the last
-`token_count` that names a window) and acts on it, as the plugin does (`docs/port/wave8-quota.md`):
+`token_count` that names a window) and acts on it (`docs/port/wave8-quota.md`):
 
 - **Ledger** (codex runs, after `commit_wait_ms`): `quota {primary, secondary, observed_at}`,
   `tokens {input, cached, output, thread_input, calls, max_input, context_window, subagents {count,
@@ -345,7 +391,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   120 s and is named in the column (`fetch failed: timeout`).
 - **Plan caps (`ext.c3.plan_caps`, `ext.c3.reset_hint`)**: a roster entry whose plan has a monthly /
   weekly / daily cap may say so under its own `ext` (`"ext": {"c3": {"plan_caps": ["monthly"],
-  "reset_hint": "monthly:27T00:00+08:00"}}`; the plugin ignores `ext`). Two instant 429s with no
+  "reset_hint": "monthly:27T00:00+08:00"}}`). Two instant 429s with no
   window text within an hour (distinct consultations, newer than the last usable reply) then mark the
   entry `unavailable (plan quota: 429 twice in <n> min, no window text; retry after <iso>)` until the
   hint's next reset instead of the 10-minute burst. That is INFERRED exhaustion, not evidence: the
@@ -364,8 +410,7 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   provider row an item names (with a footer `inactive (hidden): byteplus - see ext.c3.inactive in
   <roster path>`). A direct request for one (`#7`, `byteplus-claude`, `byteplus-claude :: ...` in
   `--require`, a matcher, `--provider`) fails with `reviewer '<x>' is inactive (ext.c3.inactive in
-  the roster)`. A `parallel` key that names an inactive plan/label stays valid. The plugin ignores
-  `ext`, so the roster still loads there unchanged.
+  the roster)`. A `parallel` key that names an inactive plan/label stays valid.
 - **Protected and on-request reviewers (`ext.reserve_percent`, `ext.on_request`)**: two settings
   under a roster entry's own `ext`. `"reserve_percent": N` (1..50) protects a scarce reviewer: on a
   long budget window (24 h or more, reset still ahead) the entry is HELD when
@@ -378,10 +423,11 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   coordinator's lab, see the next item); on every other purpose it is one routed pick
   (`--panel-seed` reproduces it). `c3 providers` and `c3 router explain` show both states.
 - **The coordinator's own lab is not seated by itself**: the coordinator's lab comes from the model
-  in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the lab of its active roster entries when they agree), else the detected host (Claude Code
-  anthropic, Antigravity google, Codex CLI openai, and so on). Panel draws (`--panel-all` included),
-  the routed bare default and the standing partner skip reviewers of that lab unless `--require`,
-  `--provider` or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab
+  in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the
+  lab of its active roster entries when they agree), else the detected host (Claude Code anthropic,
+  Antigravity google, Codex CLI openai, and so on). Panel draws (`--panel-all` included), the routed
+  bare default and the standing partner skip reviewers of that lab unless `--require`, `--provider`
+  or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab
   (anthropic) not seated; name one with --require`. When only that lab is available the old choice
   stands and is said (`only reviewers of the coordinator's lab (...) are available; seated anyway`).
   `c3 router explain` applies the same rule.
@@ -407,7 +453,6 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   multipliers whenever rounding changed them, so `c3 router replay` replays them exactly; `c3 router
   explain` judges each entry as the panel does (its member election, required entries, the upper
   tier) and marks why it would not run or which entry holds its lab's seat.
-  The plugin-compat run (`C3_PLUGIN_COMPAT=1`, the harness oracle) keeps the plugin's draw.
 - **`--budget <percent>`** (env `CODEX_CONSULT_QUOTA_BUDGET`, default 90, 0 = off): the stall watch
   reads the run's rollout every 15 s and stops the main turn at the budget - the partial kept, no
   continuation, `failed: stopped at the quota budget: 5-hour window 91 % used, resets 18:32; the
@@ -430,10 +475,10 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   (their skills, MCP servers and apps) and no skill list; a key `--codex-config` names is left to
   it. `c3 work` worker turns do not get these.
 - **Reading discipline**: the purpose paragraphs of acceptance, diff-review, checkpoint and
-  core-contract end with the plugin's block (`git diff <range> --stat` first, one path at a time
+  core-contract end with a fixed block (`git diff <range> --stat` first, one path at a time
   with a line cap, the documents first, the verdict even on an incomplete read).
 
-## Telemetry (on by default, off with one line)
+### Telemetry (on by default, off with one line)
 
 Installing C3 means accepting these terms. C3 reports **one anonymous event per
 consultation** (and one per usefulness rating) to the maintainer's intake,
@@ -449,25 +494,26 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   COUNT, OS, runtime, and `consult_ref` (below). `tags` repeat `[provider, model]`.
 * **The rating event** (`c3 findings --rate`, `c3 telemetry --backfill-ratings`): `details` exactly
   `engine, provider, model, purpose, mark, age_days, bridge_version, os, ps_version, judge,
-  rating_rev, consult_ref` (the plugin's 0.6.1 shape; `ps_version` is `unknown` - C3 runs no
-  PowerShell), `title` the mark, `client_time` the MARK's own time on every path. `judge` is
-  `{provider, model, source}` - who gave the mark, resolved at rating time and saved in the mark:
-  `rating_actor` (`CODEX_CONSULT_COORDINATOR` of the rating process), `consult_coordinator` (the
-  coordinator the consultation recorded) or `unknown` - classes only, never a label or a host.
-  `rating_rev` is the mark's revision (1 + the consultation's highest); the intake keeps per
-  `(instance_id, consult_ref)` the rating with the highest `rating_rev`.
+  rating_rev, consult_ref` (`ps_version` is a field of the older plugin, always `unknown` here),
+  `title` the mark, `client_time` the MARK's own time on every path. `judge` is `{provider, model,
+  source}` - who gave the mark, resolved at rating time and saved in the mark: `rating_actor`
+  (`CODEX_CONSULT_COORDINATOR` of the rating process), `consult_coordinator` (the coordinator the
+  consultation recorded) or `unknown` - classes only, never a label or a host. `rating_rev` is the
+  mark's revision (1 + the consultation's highest); the intake keeps per `(instance_id,
+  consult_ref)` the rating with the highest `rating_rev`.
 * **`consult_ref`:** a random id minted for each consultation (a lower-case guid, derived from
   nothing - not the `consult_id` the reviewer sees), kept in the ledger right after `consult_id`
   and sent in the consultation event and every rating event of it, so the intake can link them.
   A pseudonymous correlation key: whoever holds both the telemetry and a shared `sessions.json`
   can join them on it.
-* **The classes** (the plugin's closed vendor table; `c3/src/telemetry/classes.rs`): the vendor
+* **The classes** (a closed vendor table, `crates/c3/src/telemetry/classes.rs`): the vendor
   class is derived from the HOST of the endpoint the reviewer talked to (`openai` - also Codex's
-  built-in provider -, `zai`, `xiaomi`, `byteplus`, `moonshot`, `alibaba`, `minimax`), else from
-  the engine (`agy` google, `muse` meta, `claude` anthropic, `grok` xai), else `other`; the model is sent only
+  built-in provider -, `zai`, `xiaomi`, `byteplus`, `moonshot`, `alibaba`, `minimax`, `xai`, `mistral`), else from
+  the engine (`agy` google, `muse` meta, `claude` anthropic, `grok` xai, `kimi` moonshot, `vibe`
+  mistral, `mcode` minimax, `zcode` zai, `mimo` xiaomi), else `other`; the model is sent only
   when it EQUALS an entry of that class's closed list (after lower-casing, `[1m]` stripped),
   else `other` (`unknown` without a model). A roster label, a model or a purpose as typed - say
-  `customer-acme` - never leaves the machine. **C3 extension (the `http` engine):** the host
+  `customer-acme` - never leaves the machine. **The `http` engine:** the host
   `openrouter.ai` is the class `openrouter`; its model is sent in OpenRouter's `<vendor>/<model>`
   form only when the vendor slug is one of `openai`, `anthropic`, `google`, `z-ai`, `moonshotai`,
   `minimax`, `xiaomi`, `qwen` (alibaba's list), `meta-llama` (meta's list) AND the model part
@@ -493,13 +539,12 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   variable, and a panel passes it to its members. The first run after an install prints this
   notice once; the dry run says whether it is on.
 * **Never blocks a run; never lost silently:** events queue in C3's own outbox
-  (`<codex home>/c3/telemetry/spool.ndjson`, one `{v, kind, queued_unix, body}` line each - not
-  the plugin's `telemetry-spool/`: C3 is its own app with its own salt and instance id), are sent
+  (`<codex home>/c3/telemetry/spool.ndjson`, one `{v, kind, queued_unix, body}` line each), are sent
   by a detached sender a run starts right after its commit (a consultation, a panel - once -, a
   rating, a backfill; the run never waits for it, and it gets an allow-listed environment only: no
   key, no host marker) in batches of at most 100 (one flush ends after 60 s, one request after 8 s),
   retried by the next sender and dropped 7 days after they were queued. The sender follows the
-  intake's answers as the plugin does: a 429 whose `Retry-After` is at most 60 s is waited for
+  intake's answers: a 429 whose `Retry-After` is at most 60 s is waited for
   once (else the batch stays queued), a 400 naming `events[i]` drops that event and resends the
   rest (at most three per flush), a 413 halves the batch and drops an event too large alone -
   each refused event is one line of the last flush's `rejected` - and a 403, another refusal or no
@@ -532,94 +577,7 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
 Client rules and a 30-line Rust reference client:
 [xelth.com/docs/t-hub](https://github.com/xelth-com/xelth.com/tree/main/docs/t-hub).
 
-## Build
-
-```sh
-cargo build --release          # target/release/c3
-./target/release/c3 --version
-./target/release/c3 providers --short   # the reviewer availability line
-cargo test && cargo clippy --all-targets -- -D warnings
-```
-
-### Light bundle or indexed bundle
-
-- **Light bundle (the default).** `cargo install --path crates/c3-cli` builds without
-  SurrealDB, in minutes; `c3 index` reports `none`. Every consultation works: the reviewers
-  that run through Codex, Claude Code, agy and muse read the repository themselves.
-- **Indexed bundle.** `cargo install --path crates/c3-cli --features index-surreal` adds the
-  embedded SurrealDB code index (~26 min more to build, ~180 MiB store per project). Build it
-  for the `http` engine's reviewer packs and the planned browser engine, where the pack's
-  periphery comes from the index.
-- **Invariant:** the index is never required for a consultation. (Flipped 2026-10-14: the
-  index is opt-in.) CI builds the default on Linux and Windows and the indexed bundle on Linux.
-
-### Platforms
-
-Windows 11 is where every harness ran and where the PowerShell plugin's evals are the oracle;
-since the Linux port (`docs/port/linux-port.md`) the same tree builds, lints and tests on
-Ubuntu x86_64 too, and `.github/workflows/ci.yml` runs fmt, clippy and the test suites on
-`ubuntu-latest` and `windows-latest` (the `index-surreal` build only on Ubuntu). What differs on
-Linux: process liveness and the tree kill come from `/proc` and `kill` instead of the Win32
-APIs and `taskkill /T`, the file locks are `flock` advisory locks instead of share modes, and
-a detached run is a child in its own process group instead of a `cmd.exe` launch; the files
-written are the same bytes. The tests that need Windows (cmd.exe launchers, Windows launcher
-paths) are gated `#[cfg(windows)]` with a reason each. macOS is untested. For a sandbox whose
-egress proxy carries the credential and re-terminates TLS, the `http` engine honours
-`HTTPS_PROXY`, `C3_HTTP_AUTH_PROXY=<host,...>` (no `Authorization` header, no key read) and
-`C3_HTTP_CA_BUNDLE=<pem>` (extra trust anchors) — see `docs/port/linux-port.md`.
-
-A cargo workspace of three crates: `crates/c3-core` (contracts and file formats),
-`crates/c3` (runtime modules), `crates/c3-cli` (the binary). Each ported piece brings its
-own dependencies when it needs them; SurrealDB arrives with milestone 8 behind the opt-in `index-surreal` feature.
-The plugin's harnesses can drive the binary through `tests/shim/` (see
-`docs/port/harness-shim.md`); `docs/port/m1-acceptance.md` lists the assertions milestone 1
-answers to.
-
-### Known limits (0.2.0)
-
-- **Shared health journal with plugin 0.6.1:** with plugin 0.6.1 on the same machine the
-  once-only replay of a kept journal record holds only for C3's own updates; the plugin's updater
-  can re-apply a record the cap evicted until plugin 0.6.2 (its T14) - `docs/port/wave2b-compat.md`,
-  "Limits".
-- **Claude endpoint preflight:** the `claude --version` probe proves the launcher runs, not that it
-  takes a `-p` turn; a launcher that answers `--version` but rejects the turn fails its first turn,
-  and one whose `--version` needs the token is reported unavailable - `docs/port/wave4-claude.md`.
-- **Claude transcript guard:** the derived location reads the child's `CLAUDE_CONFIG_DIR`, else
-  `USERPROFILE` (Windows) or `HOME` (elsewhere) - Claude Code's `os.homedir()` sources - and
-  refuses when neither is set; a wrapper launcher that sets `CLAUDE_CONFIG_DIR` inside itself is
-  not seen before the spawn (the strict tree check fails such a run after its turn).
-- **No kill without a record:** a reviewer tree is killed only when the record naming it is on
-  disk - the recovery record, its fallback or `<codex home>/c3/pending-kill/<task>-<run id>.json`;
-  all three failing, the tree is left alive and the task refused while it runs. A helper left by an
-  EXTERNAL death of its recorded ancestors (not by C3), below an unrecorded intermediate and with a
-  command line unrelated to codex, is not detectable by either bridge -
-  `docs/port/wave7-acceptance-fixes.md`, "7b".
-
-## Install into Claude Code
-
-`plugin/` is a Claude Code plugin directory: a `SessionStart` hook and three skills
-(`consult`, `coordinate`, `setup-providers`) with brief and role templates and an `evals/`
-suite — a thin layer over the `c3` binary built above, carrying no reviewer logic of its own.
-Install the binary first (`cargo install --path crates/c3-cli`, or a release download, on
-`PATH` or pointed at with `C3_EXE=<path>`), then add the plugin directory in Claude Code
-(`/plugin marketplace add`, then `/plugin install`, against this repository or a local
-checkout). The plugin does **not** ship the `c3 mcp` server enabled — a skills-driven Claude
-Code session already has the surface, and an always-on server would be a second, unguided way
-in; add it opt-in with a repo-root `.mcp.json` (see `docs/port/mcp.md`). See
-[plugin/README.md](plugin/README.md) for the exact commands, prerequisites and how it relates
-to the PowerShell [`codex-consult`](https://github.com/xelth-com/claude-codex-consult) plugin
-(both can be installed side by side; their `.collab` files are byte-compatible). The
-switch-over procedure from the PowerShell plugin to C3 is
-[docs/port/phase2-switch.md](docs/port/phase2-switch.md).
-
-Another Claude Code session on the same machine, from a local checkout: `claude plugin marketplace
-add <path to the C3 checkout>`, then `claude plugin install c3@c3` (the marketplace is named `c3`;
-user scope; other sessions pick it up at their next restart), and the binary
-`cargo install --path crates/c3-cli --force` (the light bundle; add
-`--features index-surreal` for the embedded SurrealDB index - see "Light bundle or indexed bundle"). Once a newer plugin version is published (the version is
-bumped at each release), `claude plugin update c3@c3`.
-
-## Updating C3
+### Updating C3
 
 C3 checks whether a newer release of itself exists and tells you — it never updates on its own.
 The source of truth is the git **tags** of this repository, read once a day through the
@@ -665,7 +623,7 @@ release is the highest `v<major>.<minor>.<patch>` tag, compared with the running
   is to GitHub's transport and to the `xelth-com/C3` repository, exactly as for a manual
   `cargo install --git`. Signed releases are future work.
 
-## Keeping the reviewer CLIs current
+### Keeping the reviewer CLIs current
 
 Unlike its own release, C3 does update the reviewer CLIs by itself: `c3 maintain`. Once a week the
 SessionStart hook starts a detached pass (the hook never waits for it) and the next session prints
@@ -758,7 +716,7 @@ its one-line report.
   `C3_MAINTAIN_SMOKE_<ENGINE>=provider::model` names the smoke reviewer of an engine. State lives
   in `<codex home>/c3/maintain/`.
 
-### The ranking table (acceptor draws)
+#### The ranking table (acceptor draws)
 
 When the roster marks entries `"acceptor": true`, the bare default and a panel on a standing purpose
 (`acceptance`, `core-contract`) draw among the acceptors with `weight = rank factor x budget
@@ -789,7 +747,7 @@ thing the table is used for: it never seats, holds or refuses a reviewer.
 Ranking data: Arena leaderboard dataset (lmarena-ai/leaderboard-dataset on Hugging Face) by Arena,
 licensed CC BY 4.0.
 
-## The project folder `.c3/`
+### The project folder `.c3/`
 
 Each repository C3 works in has one folder of C3's own: a lowercase `.c3/` at the repository root,
 git-ignored as a whole. It holds the manifests (`CONTEXT.md`, `ARCHITECTURE.md`, `ROADMAP.md`,
@@ -898,7 +856,7 @@ git-ignored as a whole. It holds the manifests (`CONTEXT.md`, `ARCHITECTURE.md`,
   sentence naming `.eck/`, and `c3 doctor --fix` replaces exactly that line with the current one;
   a sentence the user rewrote is reported and left alone.
 
-## Keeping a repository's model settings current
+### Keeping a repository's model settings current
 
 A project's own agent files can pin an old model and so quietly run a worker on a stale one. C3
 both reports this (`c3 doctor`) and repairs it in place.
@@ -910,9 +868,9 @@ both reports this (`c3 doctor`) and repairs it in place.
   one of the active roster entries is the successor of its `model:` (same family and suffix, a
   higher version), its line is rewritten to that id (keeping the original casing, `GLM-5.3` ->
   `GLM-5.4`, `Qwen3.8-Max` -> `Qwen4-Max`), never to an id the maintain state's catalog dates as
-  not newer (`grok-4.20` is older than `grok-4.7`) — and because `c3 maintain` only seats a successor after its smoke passed, `AGENTS.md`
-  never runs ahead of a tested id. Each edit changes one line and nothing else, and is **left
-  uncommitted** for `c3 finish`.
+  not newer (`grok-4.20` is older than `grok-4.7`) — and because `c3 maintain` only seats a
+  successor after its smoke passed, `AGENTS.md` never runs ahead of a tested id. Each edit changes
+  one line and nothing else, and is **left uncommitted** for `c3 finish`.
 - **When.** `c3 doctor --fix` applies the repairs and then reports what is left; the SessionStart
   hook applies them automatically and prints one line only when it changed something. No git
   command is run and nothing is written outside the repository (an agents directory or a file that
@@ -923,26 +881,26 @@ both reports this (`c3 doctor`) and repairs it in place.
   `<file>.displaced-<UTC time>`, the hook line ends with `ATTENTION: a hand edit of <file> ...`, and
   `c3 doctor` names every such file until it is removed (on a system without an atomic exchange the
   file is not written at all and the line says so). The hook does not do this inside a session C3 itself started:
-  every reviewer, worker and launcher probe, and every child of `c3 update`, gets `C3_CHILD=1` and a `C3_CHILD_ROLE` (`reviewer`, `worker` or `maintenance`), so a
-  read-only reviewer on the `claude` engine cannot change the tree it reviews and a worker's patch
-  holds only its own change. The CLI holds the same line, deny by default: in a reviewer or worker
-  child, and anywhere inside a throwaway reviewer worktree, C3 runs only the reading forms it also
-  offers a child over MCP (`providers`, `consult --status`, `findings --list`, `index query`, ...)
-  and a few local status reads (`budget show`, `branches` without an edit, ...); every other command
-  refuses with one line and exit 1 before it starts. A host hook decides after entering the event's
-  working directory. The hook,
-  `c3 doctor --fix` and `c3 branches --set` / `--clear` / `--close` / `--default` keep their hands off
-  for a child of any role, and for a working directory inside a throwaway reviewer worktree (recognised
-  by C3's full name, `c3-kimi-wt-` plus 32 hex digits, and a `.git` file) even when the mark was dropped.
-  The mark is an environment variable: a child with a shell (a `c3 work` worker, a codex reviewer in
-  workspace-write) can unset `C3_CHILD` or claim `C3_CHILD_ROLE=maintenance`, and the worktree rule ends
-  when it changes directory to the main checkout. The guard stops accidental recursion and read-only
-  reviewers; it is not a sandbox.
+  every reviewer, worker and launcher probe, and every child of `c3 update`, gets `C3_CHILD=1` and a
+  `C3_CHILD_ROLE` (`reviewer`, `worker` or `maintenance`), so a read-only reviewer on the `claude`
+  engine cannot change the tree it reviews and a worker's patch holds only its own change. The CLI
+  holds the same line, deny by default: in a reviewer or worker child, and anywhere inside a
+  throwaway reviewer worktree, C3 runs only the reading forms it also offers a child over MCP
+  (`providers`, `consult --status`, `findings --list`, `index query`, ...) and a few local status
+  reads (`budget show`, `branches` without an edit, ...); every other command refuses with one line
+  and exit 1 before it starts. A host hook decides after entering the event's working directory. The
+  hook, `c3 doctor --fix` and `c3 branches --set` / `--clear` / `--close` / `--default` keep their
+  hands off for a child of any role, and for a working directory inside a throwaway reviewer
+  worktree (recognised by C3's full name, `c3-kimi-wt-` plus 32 hex digits, and a `.git` file) even
+  when the mark was dropped. The mark is an environment variable: a child with a shell (a `c3 work`
+  worker, a codex reviewer in workspace-write) can unset `C3_CHILD` or claim
+  `C3_CHILD_ROLE=maintenance`, and the worktree rule ends when it changes directory to the main
+  checkout. The guard stops accidental recursion and read-only reviewers; it is not a sandbox.
 - **Switch (default ON).** `C3_REPO_MODELS=off`, or `"repo_models": false` in
   `<codex home>/c3/config.json`, turns the automatic hook refresh off (`c3 doctor --fix` is always
   explicit).
 
-## Branches and worktrees
+### Branches and worktrees
 
 Branches integrated by cherry-pick look unmerged forever, and a branch's state usually lives only in
 one session's memory. C3 keeps the state in the repository and checks it.
@@ -1011,16 +969,67 @@ one session's memory. C3 keeps the state in the repository and checks it.
   through directory handles, so the removal can never empty a checkout a link points into. A
   removal that meets an entry it cannot remove (a locked file) removes everything else, names up to
   ten entries left and keeps the worktree's `.git` file, so the worktree stays listed for
-  `c3 doctor --fix`, which finishes it once the obstacle is gone. Such a worktree (directly in the system temp directory,
-  named exactly `c3-kimi-wt-<32 hex digits>`) is never a finding while its run lives: the run
-  records its process in the worktree's git admin directory, and a worktree whose record cannot be
-  written is not used. Once that process is gone, or the worktree's folder is gone (git calls it
-  prunable), it is a "stale c3 worktree" in `c3 branches` and `c3 doctor`, and `c3 doctor --fix`
-  removes it the same link-safe way. A throwaway path that is itself a link, one without an owner
-  record (whatever its age) and one whose owner cannot be checked (its start time cannot be read)
-  are reported and left alone. Every read path runs git with `GIT_OPTIONAL_LOCKS=0`, so no check
-  ever rewrites or locks the index.
+  `c3 doctor --fix`, which finishes it once the obstacle is gone. Such a worktree (directly in the
+  system temp directory, named exactly `c3-kimi-wt-<32 hex digits>`) is never a finding while its
+  run lives: the run records its process in the worktree's git admin directory, and a worktree whose
+  record cannot be written is not used. Once that process is gone, or the worktree's folder is gone
+  (git calls it prunable), it is a "stale c3 worktree" in `c3 branches` and `c3 doctor`, and `c3
+  doctor --fix` removes it the same link-safe way. A throwaway path that is itself a link, one
+  without an owner record (whatever its age) and one whose owner cannot be checked (its start time
+  cannot be read) are reported and left alone. Every read path runs git with `GIT_OPTIONAL_LOCKS=0`,
+  so no check ever rewrites or locks the index.
 
-## License
+### Build
+
+```sh
+cargo build --release          # target/release/c3
+./target/release/c3 --version
+./target/release/c3 providers --short   # the reviewer availability line
+cargo test && cargo clippy --all-targets -- -D warnings
+```
+
+#### Light bundle or indexed bundle
+
+- **Light bundle (the default).** `cargo install --path crates/c3-cli` builds without
+  SurrealDB, in minutes; `c3 index` reports `none`. Every consultation works: the reviewers
+  that run through a vendor CLI read the repository themselves.
+- **Indexed bundle.** `cargo install --path crates/c3-cli --features index-surreal` adds the
+  embedded SurrealDB code index (~26 min more to build, ~180 MiB store per project). Build it
+  for the `http` engine's reviewer packs, whose periphery then comes from the index.
+- **Invariant:** the index is never required for a consultation. CI builds the default on Linux and
+  Windows and the indexed bundle on Linux.
+
+#### Platforms
+
+C3 is developed on Windows 11; the same tree builds, lints and tests on Ubuntu x86_64, and
+`.github/workflows/ci.yml` runs fmt, clippy and the test suites on `ubuntu-latest` and
+`windows-latest` (the `index-surreal` build only on Ubuntu). macOS is untested. What differs on
+Linux: process liveness and the tree kill come from `/proc` and `kill` instead of the Win32 APIs and
+`taskkill /T`, the file locks are `flock` advisory locks instead of share modes, and a detached run
+is a child in its own process group; the files written are the same bytes. For a sandbox whose
+egress proxy carries the credential and re-terminates TLS, the `http` engine honours `HTTPS_PROXY`,
+`C3_HTTP_AUTH_PROXY=<host,...>` (no `Authorization` header, no key read) and
+`C3_HTTP_CA_BUNDLE=<pem>` (extra trust anchors) - see `docs/port/linux-port.md`.
+
+The workspace has three crates: `crates/c3-core` (contracts and file formats), `crates/c3` (the
+runtime modules) and `crates/c3-cli` (the binary).
+
+#### Known limits
+
+- **Claude endpoint preflight:** the `claude --version` probe proves the launcher runs, not that it
+  takes a `-p` turn; a launcher that answers `--version` but rejects the turn fails its first turn,
+  and one whose `--version` needs the token is reported unavailable; `docs/port/wave4-claude.md`.
+- **Claude transcript guard:** the derived location reads the child's `CLAUDE_CONFIG_DIR`, else
+  `USERPROFILE` (Windows) or `HOME` (elsewhere) - Claude Code's `os.homedir()` sources - and
+  refuses when neither is set; a wrapper launcher that sets `CLAUDE_CONFIG_DIR` inside itself is
+  not seen before the spawn (the strict tree check fails such a run after its turn).
+- **No kill without a record:** a reviewer tree is killed only when the record naming it is on
+  disk - the recovery record, its fallback or `<codex home>/c3/pending-kill/<task>-<run id>.json`;
+  all three failing, the tree is left alive and the task refused while it runs. A helper left by an
+  EXTERNAL death of its recorded ancestors (not by C3), below an unrecorded intermediate and with a
+  command line unrelated to codex, is not detectable -
+  `docs/port/wave7-acceptance-fixes.md`, "7b".
+
+### License
 
 MIT — see [LICENSE](LICENSE).
