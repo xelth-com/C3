@@ -129,7 +129,8 @@ API itself for this engine. Full contract: the README, "The `claude` engine".
 ## 4d. Grok through the `grok` engine (xAI Grok Build CLI)
 
 The `grok` engine drives xAI's Grok Build CLI (`grok`) as a READ-ONLY reviewer on the user's
-SuperGrok subscription. Reviewer use only - `c3 work` (write mode) is out of scope.
+SuperGrok subscription. As a worker (`c3 work`) it needs
+`"roles": ["worker"]` on its entry and `--isolate`.
 
 1. **Install** (ask the user): Grok Build CLI - it puts `grok.exe` into `%USERPROFILE%\.grok\bin`
    (`~/.grok/bin/grok` elsewhere). c3 finds it by itself (PATH names `grok.exe`, `grok.cmd`,
@@ -164,7 +165,8 @@ SuperGrok subscription. Reviewer use only - `c3 work` (write mode) is out of sco
 ## 4e. Kimi through the `kimi` engine (Moonshot Kimi CLI)
 
 The `kimi` engine drives Moonshot's Kimi CLI (`kimi`) as a READ-ONLY reviewer on the user's Kimi
-Code plan (managed oauth). Reviewer use only - `c3 work` (write mode) is out of scope. This replaces
+Code plan (managed oauth). As a worker (`c3 work`) it needs
+`"roles": ["worker"]` on its entry and `--isolate`. This replaces
 routing Kimi through the `claude` engine against an Anthropic-compatible endpoint.
 
 1. **Install** (ask the user): the Kimi Code CLI - it puts `kimi.exe` into
@@ -204,7 +206,8 @@ routing Kimi through the `claude` engine against an Anthropic-compatible endpoin
 ## 4f. MiMo through the `mimo` engine (Xiaomi MiMo Code CLI)
 
 The `mimo` engine drives Xiaomi's MiMo Code CLI (`mimo run`) as a READ-ONLY reviewer on the
-user's Xiaomi MiMo Token Plan. Reviewer use only - `c3 work` (write mode) is out of scope.
+user's Xiaomi MiMo Token Plan. As a worker (`c3 work`) it needs
+`"roles": ["worker"]` on its entry and `--isolate`.
 
 1. **Install** (ask the user): MiMo Code - the installer puts `mimo.exe` into
    `%USERPROFILE%\.mimocode\bin` (`~/.mimocode/bin/mimo` elsewhere; the install one-liner is

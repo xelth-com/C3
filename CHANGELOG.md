@@ -38,6 +38,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   file and does not continue a run whose history was edited. A run parked by an earlier version has no such record and
   cannot be resumed.
 - `c3 work --status` and `--wait` refuse a second mode beside them.
+- The README starts with a short part for humans; the rest is marked as the reference for agents and describes C3 as
+  what it is today, the further development of `claude-codex-consult`, not a port of it. The skill `coordinate` now
+  tells a coordinator how to run an isolated worker.
 
 Details and limits: [`docs/work-mode.md`](docs/work-mode.md).
 
