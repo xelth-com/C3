@@ -63,7 +63,7 @@ jobs:
         timeout-minutes: 30
         run: |
           set -o pipefail
-          cargo test -p c3 -p c3-core -p c3-cli --no-run --keep-going 2>&1 | tee logs/tests-build.txt
+          cargo build -p c3 -p c3-core -p c3-cli --tests --keep-going 2>&1 | tee logs/tests-build.txt
       - name: Run the tests, one binary at a time
         if: steps.tests.outcome == 'success'
         continue-on-error: true
