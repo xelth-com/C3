@@ -6616,6 +6616,8 @@ mod tests_r10;
 mod tests_r11;
 #[cfg(test)]
 mod tests_r12;
+#[cfg(test)]
+mod tests_r13;
 
 #[cfg(test)]
 mod tests {

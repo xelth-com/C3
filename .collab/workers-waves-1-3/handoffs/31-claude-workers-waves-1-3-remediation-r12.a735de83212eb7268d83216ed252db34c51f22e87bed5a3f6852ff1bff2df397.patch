@@ -1,0 +1,1834 @@
+diff --git a/crates/c3-cli/tests/work_isolate.rs b/crates/c3-cli/tests/work_isolate.rs
+index 2339250f..a76f6889 100644
+--- a/crates/c3-cli/tests/work_isolate.rs
++++ b/crates/c3-cli/tests/work_isolate.rs
+@@ -7064,7 +7064,19 @@ fn r10_an_interrupted_launch_is_reconciled_and_discarded_without_its_record() {
+         &[],
+     );
+     assert!(stderr_of(&two).contains("cannot be combined"));
+-    let rc = e.run_c3(&["work", "--task", t, "--reconcile", "--id", "01"], &[]);
++    // (the ledger names no worker: outside Windows nothing but the operator can say it is gone)
++    let rc = e.run_c3(
++        &[
++            "work",
++            "--task",
++            t,
++            "--reconcile",
++            "--confirm-no-worker",
++            "--id",
++            "01",
++        ],
++        &[],
++    );
+     assert!(rc.status.success(), "{}", stderr_of(&rc));
+     assert!(String::from_utf8_lossy(&rc.stdout).contains("recorded as died"));
+     assert_eq!(row_of(&e, t)["outcome"], "died");
+@@ -7876,43 +7888,35 @@ fn r11_an_unrecognizable_worker_is_not_taken_for_a_dead_one() {
+         e.run_c3(&args, &[])
+     };
+ 
+-    let mut worker = r11_silent_process(&wt);
+-    let (first, discarded) = (reconcile(&[]), r11_discard(&e, t, "01"));
+-    let alive = worker.try_wait().unwrap().is_none();
+-    let vouched = cfg!(target_os = "linux").then(|| reconcile(&["--confirm-no-worker"]));
+-    let _ = worker.kill();
+-    let _ = worker.wait();
+-    assert!(alive, "the worker was alive all the time");
+-    assert!(!first.status.success() && !discarded.status.success());
+-    if let Some(v) = vouched {
+-        // it is seen there, by its working directory: no confirmation overrules that
+-        for out in [&first, &v] {
+-            assert!(!out.status.success());
+-            assert!(
+-                stderr_of(out).contains("may still have a worker"),
+-                "{}",
+-                stderr_of(out)
+-            );
++    // In its worktree, and (`F30-2`) after it went somewhere else, which no search can see.
++    for (dir, seen) in [(&wt, cfg!(target_os = "linux")), (&e.work, false)] {
++        let mut worker = r11_silent_process(dir);
++        let (first, discarded) = (reconcile(&[]), r11_discard(&e, t, "01"));
++        let alive = worker.try_wait().unwrap().is_none();
++        let vouched = seen.then(|| reconcile(&["--confirm-no-worker"]));
++        let _ = worker.kill();
++        let _ = worker.wait();
++        assert!(alive, "the worker was alive all the time");
++        assert!(!first.status.success() && !discarded.status.success());
++        let why = if seen {
++            "may still have a worker"
++        } else {
++            "--confirm-no-worker"
++        };
++        assert!(stderr_of(&first).contains(why), "{}", stderr_of(&first));
++        if let Some(v) = vouched {
++            // a process that is found is not overruled by a confirmation
++            assert!(!v.status.success());
++            assert!(stderr_of(&v).contains(why), "{}", stderr_of(&v));
+         }
+-    } else {
+-        assert!(
+-            stderr_of(&first).contains("--confirm-no-worker"),
+-            "{}",
+-            stderr_of(&first)
+-        );
++        assert_eq!(row_of(&e, t)["outcome"], "running");
++        assert!(wt.is_dir());
+     }
+-    assert_eq!(row_of(&e, t)["outcome"], "running");
+-    assert!(wt.is_dir());
+ 
+-    let done = if cfg!(target_os = "linux") {
+-        reconcile(&[])
+-    } else {
+-        // without it C3 still has nothing to tell the two cases apart
+-        assert!(!reconcile(&[]).status.success());
+-        let out = reconcile(&["--confirm-no-worker"]);
+-        assert!(String::from_utf8_lossy(&out.stdout).contains("you confirmed"));
+-        out
+-    };
++    // without the confirmation C3 still has nothing to tell the two cases apart
++    assert!(!reconcile(&[]).status.success());
++    let done = reconcile(&["--confirm-no-worker"]);
++    assert!(String::from_utf8_lossy(&done.stdout).contains("you confirmed"));
+     assert!(done.status.success(), "{}", stderr_of(&done));
+     assert_eq!(row_of(&e, t)["outcome"], "died");
+     let out = r11_discard(&e, t, "01");
+@@ -8160,28 +8164,29 @@ fn r11_a_private_home_exchanged_before_the_spawn_starts_no_worker() {
+     } else {
+         "swap_dir"
+     };
+-    let spec = format!(
+-        "work-runtime-before-spawn|{how}:{}|{}",
+-        home.display(),
+-        other.display()
+-    );
+-    let mut hooked = env.clone();
+-    hooked.push(("CODEX_CONSULT_TEST_CONTAIN_RACE", spec.as_str()));
+-    let re = e.run_c3(&["work", "--task", t, "--resume"], &hooked);
+-    if cfg!(windows) {
+-        assert!(ran.exists(), "{}", stderr_of(&re));
+-        assert!(other.join("sentinel.txt").exists());
+-        return;
++    // (`F30-3`) also in the last moment before the spawn, when every lock was waited for
++    for point in ["work-runtime-before-spawn", "work-resume-launching"] {
++        let spec = format!("{point}|{how}:{}|{}", home.display(), other.display());
++        let mut hooked = env.clone();
++        hooked.push(("CODEX_CONSULT_TEST_CONTAIN_RACE", spec.as_str()));
++        let re = e.run_c3(&["work", "--task", t, "--resume"], &hooked);
++        if cfg!(windows) {
++            assert!(ran.exists(), "{}", stderr_of(&re));
++            assert!(other.join("sentinel.txt").exists());
++            return;
++        }
++        assert!(!re.status.success());
++        assert!(
++            stderr_of(&re).contains("not the private runtime directory made for this run"),
++            "{point}: {}",
++            stderr_of(&re)
++        );
++        assert!(!ran.exists(), "no worker is started on a foreign home");
++        assert_eq!(r11_names(&home), ["sentinel.txt"]);
++        assert_eq!(row_of(&e, t)["outcome"], "quota", "the claim is given back");
++        std::fs::rename(&home, &other).unwrap();
++        std::fs::rename(home.with_file_name("mimo-home.c3-race-orig"), &home).unwrap();
+     }
+-    assert!(!re.status.success());
+-    assert!(
+-        stderr_of(&re).contains("not the private runtime directory made for this run"),
+-        "{}",
+-        stderr_of(&re)
+-    );
+-    assert!(!ran.exists(), "no worker is started on a foreign home");
+-    assert_eq!(r11_names(&home), ["sentinel.txt"]);
+-    assert_eq!(row_of(&e, t)["outcome"], "quota", "the claim is given back");
+ 
+     // the first launch: the check command finds the home of the run it belongs to
+     let t = "tr11_rb";
+@@ -8205,6 +8210,7 @@ fn r11_a_private_home_exchanged_before_the_spawn_starts_no_worker() {
+     assert!(!started.exists(), "no worker is started on a foreign home");
+     let rj = read_json(&r10_rec_dir(&e, t).join("run.json"));
+     assert!(rj["status"] != "done" && rj["status"] != "running", "{rj}");
++    r12_nothing_is_published_for_an_unstarted_worker(&e, t);
+ }
+ 
+ /// (`F27-9`) A prefix that fits two runs is ambiguous, also when only one of them could be discarded.
+@@ -8290,6 +8296,8 @@ fn r11_status_and_wait_refuse_a_mode_beside_them() {
+             ("--revert", &[][..]),
+             ("--resume", &[][..]),
+             ("--kick", &[][..]),
++            ("--arena", &[][..]),
++            ("--recommend", &[][..]),
+         ] {
+             let mut args = vec!["work", "--task", t, look, "--id", "01", mode];
+             args.extend(more);
+@@ -8322,7 +8330,170 @@ fn r11_status_and_wait_refuse_a_mode_beside_them() {
+         stderr_of(&alone)
+     );
+     assert_eq!(row_of(&e, t), before);
+-    let rc = e.run_c3(&["work", "--task", t, "--reconcile", "--id", "01"], &[]);
++    let rc = e.run_c3(
++        &[
++            "work",
++            "--task",
++            t,
++            "--reconcile",
++            "--confirm-no-worker",
++            "--id",
++            "01",
++        ],
++        &[],
++    );
+     assert!(rc.status.success(), "{}", stderr_of(&rc));
+     assert_eq!(row_of(&e, t)["outcome"], "died");
+ }
++
++// ---------------------------------------------------------------- Round 12 (`F29-1` .. `F30-9`)
++
++fn r12_nothing_is_published_for_an_unstarted_worker(e: &IsoEnv, task: &str) {
++    let rec = r10_rec_dir(e, task);
++    assert!(!rec.join("events.jsonl").exists() && !rec.join(".stderr").exists());
++    assert!(r11_names(&r11_capture_dir(e, task)).is_empty());
++    assert_eq!(
++        row_of(e, task)["events_digests"],
++        serde_json::json!(["<absent>"])
++    );
++}
++
++/// (`F29-2`) A worker that could not be started wrote nothing: no stream is published for it, and no
++/// empty output files stay behind.
++#[test]
++fn r12_a_worker_that_does_not_start_leaves_no_event_stream() {
++    let e = IsoEnv::new("r12-nostart");
++    let exe = e.work.join("broken.exe");
++    std::fs::write(&exe, "not a program").unwrap();
++    let exe_s = exe.to_string_lossy().to_string();
++    let t = "tr12_nostart";
++    let out = r10_start(&e, t, &[], &r10_env(&exe_s, "unused"));
++    assert!(!out.status.success());
++    assert!(
++        stderr_of(&out).contains("did not start"),
++        "{}",
++        stderr_of(&out)
++    );
++    r12_nothing_is_published_for_an_unstarted_worker(&e, t);
++    let d = r11_discard(&e, t, "01");
++    assert!(d.status.success(), "{}", stderr_of(&d));
++}
++
++/// (`F30-4`) A row of an earlier version says nothing about the event stream: that the file is gone
++/// as well does not make the next attempt the first one.
++#[test]
++fn r12_a_run_without_any_digest_is_not_continued() {
++    let e = IsoEnv::new("r12-nodigest");
++    let exe = r10_quota_then_done(&e);
++    for (t, gone) in [("tr12_da", true), ("tr12_db", false)] {
++        let flag = e.work.join(format!("{t}.flag"));
++        let flag = flag.to_string_lossy().to_string();
++        let env = r10_env(&exe, &flag);
++        assert_eq!(r10_start(&e, t, &[], &env).status.code(), Some(3), "{t}");
++        edit_rows(&e, t, |r| {
++            r.as_object_mut().unwrap().remove("events_digests");
++        });
++        let rec = r10_rec_dir(&e, t);
++        if gone {
++            std::fs::remove_file(rec.join("events.jsonl")).unwrap();
++        }
++        let wt = PathBuf::from(row_of(&e, t)["worktree_path"].as_str().unwrap());
++        let out = e.run_c3(&["work", "--task", t, "--resume"], &env);
++        assert!(!out.status.success(), "{t}");
++        let rj = read_json(&rec.join("run.json"));
++        assert_eq!(rj["status"], "artifact_error", "{t}: {rj}");
++        let why = rj["error"].as_str().unwrap();
++        assert!(
++            why.contains("has no record of the event stream")
++                && why.contains("no worker was started"),
++            "{t}: {why}"
++        );
++        assert!(!wt.join("second.txt").exists(), "{t}");
++        assert_eq!(rec.join("events.jsonl").exists(), !gone, "{t}");
++    }
++}
++
++/// (`F30-5`) The check command edits the history and fails: no self-fix worker is started for a run
++/// that cannot be reported on any more.
++#[test]
++fn r12_no_self_fix_is_started_on_an_edited_history() {
++    let e = IsoEnv::new("r12-selffix");
++    // every turn leaves one more line in turns.txt
++    let exe = write_codex_script(
++        &e.work,
++        "codex-r12-turns",
++        if cfg!(windows) {
++            "@echo off\r\necho turn>>turns.txt\r\n@echo {\"type\":\"thread.started\",\"thread_id\":\"aaaaaa12-1111-4111-8111-111111111111\"}\r\n@echo {\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}\r\n@exit /b 0\r\n"
++        } else {
++            "#!/bin/sh\ncat >/dev/null\necho turn >>turns.txt\necho '{\"type\":\"thread.started\",\"thread_id\":\"aaaaaa12-1111-4111-8111-111111111111\"}'\necho '{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}'\nexit 0\n"
++        },
++    )
++    .to_string_lossy()
++    .into_owned();
++    for (t, edits) in [("tr12_sa", false), ("tr12_sb", true)] {
++        let public = r10_run_dir(&e, t).join("events.jsonl");
++        let at = if edits {
++            public.clone()
++        } else {
++            e.work.join("elsewhere.txt")
++        };
++        let written_by_check = at.clone();
++        let at = at.display();
++        // green before the worker came (no turns.txt), red afterwards
++        let check = if cfg!(windows) {
++            format!("if exist turns.txt (echo edited>>{at} & exit /b 1) else (exit /b 0)")
++        } else {
++            format!("if [ -f turns.txt ]; then echo edited >>'{at}'; exit 1; else exit 0; fi")
++        };
++        let out = r10_start(
++            &e,
++            t,
++            &["--check", &check, "--max-self-fix", "1"],
++            &r10_env(&exe, "unused"),
++        );
++        assert!(!out.status.success(), "{t}");
++        let wt = PathBuf::from(row_of(&e, t)["worktree_path"].as_str().unwrap());
++        let turns = std::fs::read_to_string(wt.join("turns.txt")).unwrap();
++        let rj = read_json(&r10_run_dir(&e, t).join("run.json"));
++        let written = std::fs::read_to_string(&written_by_check).unwrap();
++        assert!(
++            written.contains("edited"),
++            "{t}: the check command wrote it"
++        );
++        if edits {
++            assert_eq!(turns.lines().count(), 1, "{t}: {rj}");
++            assert_eq!(rj["status"], "artifact_error", "{t}: {rj}");
++            let why = rj["error"].as_str().unwrap();
++            assert!(why.contains("no worker was started"), "{t}: {why}");
++        } else {
++            assert_eq!(turns.lines().count(), 2, "{t}: {rj}");
++            assert_eq!(rj["status"], "check_failed", "{t}: {rj}");
++        }
++    }
++}
++
++/// (`F30-7`) A `.stderr` that is in the record already is not overwritten by the first attempt's.
++#[test]
++fn r12_a_foreign_stderr_file_is_left_alone() {
++    let e = IsoEnv::new("r12-stderr");
++    let exe = r10_quota_then_done(&e);
++    let flag = e.work.join("s1.flag").to_string_lossy().to_string();
++    let t = "tr12_stderr";
++    let public = r10_run_dir(&e, t).join(".stderr");
++    let spec = format!(
++        "work-attempt-before-read|write:{}|somebody's",
++        public.display()
++    );
++    let mut env = r10_env(&exe, &flag);
++    env.push(("CODEX_CONSULT_TEST_CONTAIN_RACE", spec.as_str()));
++    let out = r10_start(&e, t, &[], &env);
++    assert_eq!(out.status.code(), Some(3), "{}", stderr_of(&out));
++    assert_eq!(std::fs::read_to_string(&public).unwrap(), "somebody's");
++    let kept = r11_names(&r10_run_dir(&e, t))
++        .into_iter()
++        .find(|n| n.starts_with(".stderr.kept-"))
++        .unwrap();
++    assert!(stderr_of(&out).contains(&kept), "{}", stderr_of(&out));
++    let said = std::fs::read_to_string(r10_run_dir(&e, t).join(&kept)).unwrap();
++    assert!(said.contains("usage limit"), "{said}");
++}
+diff --git a/crates/c3/src/cli/work.rs b/crates/c3/src/cli/work.rs
+index 1d7083af..27f6843f 100644
+--- a/crates/c3/src/cli/work.rs
++++ b/crates/c3/src/cli/work.rs
+@@ -108,7 +108,8 @@ pub struct WorkArgs {
+     #[arg(long)]
+     pub reconcile: bool,
+     /// With --reconcile: you looked yourself, and no worker of the run is left. Only asked for where
+-    /// the search cannot show it; a process that IS found, or a live coordinator, still refuses.
++    /// the search cannot show it (on Linux and macOS: whenever the ledger does not name the worker);
++    /// a process that IS found, or a live coordinator, still refuses.
+     #[arg(long)]
+     pub confirm_no_worker: bool,
+     /// Post-run verification gate command (and optional pre-run baseline check).
+diff --git a/crates/c3/src/contain.rs b/crates/c3/src/contain.rs
+index 368c8f36..2aeb8b5c 100644
+--- a/crates/c3/src/contain.rs
++++ b/crates/c3/src/contain.rs
+@@ -2028,8 +2028,9 @@ pub(crate) fn remove_file_if_verified_with_slot_in(
+ ///
+ /// That write-back is NOT durable (`F27-6`, a documented limit of this legacy clean-up): no second
+ /// copy is written before the `unlinkat`. Another process has to remove the restored file between
+-/// the last look at it and the `unlinkat`, AND this process has to be killed (or the machine has to
+-/// stop) before the bytes are back in a file; then both links are gone and with them the content.
++/// the last look at it and the `unlinkat`, AND the write-back has to fail (that is the `Err`), or
++/// this process has to be killed (or the machine has to stop) before the bytes are back in a file;
++/// then both links are gone and with them the content.
+ /// Nothing in C3 makes such a second link any more, so only a stage an interrupted earlier version
+ /// left can get here. Windows holds the restored file open against its removal and has no such gap.
+ /// The rest is the boundary described at [`remove_file_if_verified_with_slot_in`].
+diff --git a/crates/c3/src/work/attempt.rs b/crates/c3/src/work/attempt.rs
+index d2184ad9..8c575021 100644
+--- a/crates/c3/src/work/attempt.rs
++++ b/crates/c3/src/work/attempt.rs
+@@ -128,15 +128,13 @@ impl Captured {
+ }
+ 
+ /// Write `bytes` as the NEW file `name` of the public record directory, for a person to read. A name
+-/// that is taken is left as it is, and the copy gets a name of its own beside it - unless it already
+-/// holds exactly these bytes.
++/// that is taken is left as it is, and the copy gets a name of its own beside it, which is said -
++/// unless it already holds exactly these bytes. On an `Err` no half of a copy stays.
+ pub(super) fn keep_public_copy(rec_root: &Root, name: &OsStr, bytes: &[u8]) -> Result<(), String> {
+-    use std::io::Write;
+-    if contain::read_file_in(rec_root.dir(), name).is_ok_and(|b| b == bytes) {
++    let dir = rec_root.dir();
++    if contain::read_file_in(dir, name).is_ok_and(|b| b == bytes) {
+         return Ok(());
+     }
+-    let mut own = name.to_os_string();
+-    own.push(format!(".kept-{}", uuid::Uuid::new_v4().simple()));
+     let shown = name.to_string_lossy();
+     let refused = |why: String| {
+         format!(
+@@ -144,12 +142,34 @@ pub(super) fn keep_public_copy(rec_root: &Root, name: &OsStr, bytes: &[u8]) -> R
+             rec_root.path().display()
+         )
+     };
+-    let mut f = contain::create_new_file_nofollow_in(rec_root.dir(), name)
+-        .or_else(|_| contain::create_new_file_nofollow_in(rec_root.dir(), &own))
+-        .map_err(|e| refused(e.to_string()))?;
+-    f.write_all(bytes)
+-        .and_then(|()| f.sync_all())
+-        .map_err(|e| refused(e.to_string()))
++    let mut at = name.to_os_string();
++    let mut f = match contain::create_new_file_nofollow_in(dir, &at) {
++        Ok(f) => f,
++        Err(_) => {
++            at.push(format!(".kept-{}", uuid::Uuid::new_v4().simple()));
++            contain::create_new_file_nofollow_in(dir, &at).map_err(|e| refused(e.to_string()))?
++        }
++    };
++    let made = f.metadata().map(|m| contain::identity(&m));
++    if let Err(e) = contain::write_hook(&mut f, bytes).and_then(|()| f.sync_all()) {
++        drop(f);
++        let now = contain::open_file_in(dir, &at)
++            .ok()
++            .and_then(|f| f.metadata().ok())
++            .map(|m| contain::identity(&m));
++        if now.is_some() && now == made.ok() {
++            let _ = contain::remove_file_in(dir, &at);
++        }
++        return Err(refused(e.to_string()));
++    }
++    if at != name {
++        eprintln!(
++            "{}: `{shown}` was there already and is left as it is; the output of the worker is in {}",
++            super::TOOL,
++            rec_root.path().join(&at).display()
++        );
++    }
++    Ok(())
+ }
+ 
+ impl AttemptFile {
+diff --git a/crates/c3/src/work/isolate.rs b/crates/c3/src/work/isolate.rs
+index 51454317..666e133b 100644
+--- a/crates/c3/src/work/isolate.rs
++++ b/crates/c3/src/work/isolate.rs
+@@ -670,10 +670,15 @@ pub struct TrustedRunRecord {
+     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+     pub public_sync_pending: bool,
+     /// (`F27-11`) What the public `events.jsonl` of the run may be, as C3 wrote it: its SHA-256
+-    /// after the last attempt or [`events::ABSENT`]; two values while a new version is being put in
+-    /// place. Empty: no attempt of the run has published its stream yet.
++    /// after the last attempt, [`events::ABSENT`] from the registration until the first one was
++    /// published; two values while a new version is being put in place. Empty: a row of an earlier
++    /// version, which says nothing about the stream - not even that there is none (`F30-4`).
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+     pub events_digests: Vec<String>,
++    /// (`F30-8`, a run in the live checkout) The output of a worker lies in the private storage and
++    /// could not be copied into the run's record: the storage stays until `--reconcile` copied it.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub captures_owed: bool,
+ }
+ 
+ /// Whether `r` is the ledger row of exactly this run and generation.
+@@ -923,9 +928,12 @@ fn is_terminal_evictable_run(r: &TrustedRunRecord) -> bool {
+     let terminal_lifecycle = (matches!(r.lifecycle.as_str(), "reverted" | "discarded")
+         && r.cleanup_complete)
+         || (!r.isolated && r.lifecycle == "live_terminal");
+-    // (`F25-14`) a row that still owes the removal of its runtime storage is the only record of it
++    // (`F25-14`) a row that still owes the removal of its runtime storage is the only record of it,
++    // and so is one whose `run.json` still has to be closed (`F30-6`; a discarded run has its
++    // closing record already)
+     terminal_lifecycle
+         && !r.runtime_cleanup_pending
++        && !(r.public_sync_pending && r.lifecycle != "discarded")
+         && !r.tx_plan.as_ref().is_some_and(|p| {
+             matches!(
+                 p.phase.as_str(),
+@@ -2555,6 +2563,17 @@ fn delete_live_staged(
+             )));
+         }
+     }
++    // (`F30-1`) The handle is closed for the rename (Windows renames no open directory), so the
++    // directory is recognized afterwards by its identity: the marker in it can be computed by
++    // anybody who reads the run's public record.
++    let prep_id = match runtime::TrustedDirId::of(&prep_dir) {
++        Ok(id) => id,
++        Err(why) => {
++            drop(prep_dir);
++            cleanup_prep(true);
++            return Err(DeleteStageError::NotAcquired(why));
++        }
++    };
+     drop(prep_dir);
+     if let Err(e) = contain::rename_noreplace_in(&dir, prep_os, &dir, stage_os) {
+         cleanup_prep(true);
+@@ -2572,6 +2591,19 @@ fn delete_live_staged(
+             )));
+         }
+     };
++    // From here on everything goes through this handle, so this is the one moment to find out that
++    // another directory has the name. It is left as it is, and `rel` was not moved.
++    let same_dir = runtime::TrustedDirId::of(&stage_dir).and_then(|now| {
++        if !prep_id.is(&now) {
++            return Err(format!(
++                "`{stage_dir_name}` is not the directory C3 made for this deletion; it was left as it is and `{rel}` was not moved"
++            ));
++        }
++        backup::require_private(&stage_dir, stage_dir_name)
++    });
++    if let Err(why) = same_dir {
++        return Err(DeleteStageError::NotAcquired(why));
++    }
+     match contain::read_file_in(&stage_dir, owner_os) {
+         Ok(b) if String::from_utf8_lossy(&b) == owner_txt => {}
+         _ => {
+@@ -3815,6 +3847,7 @@ pub fn create_worker_worktree(
+             initial_launch_v2: true,
+             owner_pid: Some(owner_pid),
+             owner_start,
++            events_digests: vec![events::ABSENT.to_string()],
+             ..Default::default()
+         },
+     )?;
+@@ -6337,6 +6370,19 @@ fn discard_trusted_only(
+     Ok(synth)
+ }
+ 
++/// The private storage goes with a discarded run: copy what a worker had left in it into the record
++/// (`F27-10`). Called when nothing refuses the discard any more (`F29-1`) and before anything is
++/// removed; output that cannot be copied stops the discard there (`F30-8`).
++fn keep_output_before_discard(
++    repo_root: &Path,
++    trusted: &TrustedRunRecord,
++    rec_root: &Root,
++) -> Result<(), String> {
++    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
++    runtime::keep_leftover_captures(&ledger_path, trusted, rec_root)
++        .map_err(|why| format!("work run {} is not discarded: {why}", trusted.run_id))
++}
++
+ /// Discard an unapplied isolated work run, remove its verified retained worktree, and record reason.
+ pub fn discard_run(
+     repo_root: &Path,
+@@ -6384,8 +6430,6 @@ pub fn discard_run(
+             "work run {expected_run_id} was not started with --isolate"
+         ));
+     }
+-    // (`F27-10`) the storage goes with the run; what an interrupted worker had written is kept
+-    runtime::keep_leftover_captures(&repo_ledger_paths(repo_root)?.1, &trusted, &rec_root);
+     // Trusted-only reconciliation: the launch failed (or its coordinator died) before the public
+     // `run.json` had the run's generation and isolation, or `run.json` is gone (`F23-13`, `F25-12`).
+     // The coordinator's row alone says what there is to remove.
+@@ -6398,6 +6442,7 @@ pub fn discard_run(
+         && trusted.tx_plan.is_none()
+         && read_journal_under_root(&rec_root)?.is_none();
+     if never_published && (retired_unfinished || active_unpublished) {
++        keep_output_before_discard(repo_root, &trusted, &rec_root)?;
+         return discard_trusted_only(repo_root, collab_root, &rec_root, &trusted, rec_opt, reason);
+     }
+     let mut rec =
+@@ -6429,6 +6474,7 @@ pub fn discard_run(
+                 ));
+             }
+         }
++        keep_output_before_discard(repo_root, &trusted, &rec_root)?;
+         if !trusted.worktree_path.is_empty() {
+             safely_cleanup_verified_worktree(
+                 repo_root,
+@@ -6530,6 +6576,7 @@ pub fn discard_run(
+             ));
+         }
+     }
++    keep_output_before_discard(repo_root, &trusted, &rec_root)?;
+     if !trusted.worktree_path.is_empty() {
+         safely_cleanup_verified_worktree(repo_root, &trusted, Path::new(&trusted.worktree_path))?;
+     }
+@@ -6567,6 +6614,8 @@ pub fn discard_run(
+ mod tests_r10;
+ #[cfg(test)]
+ mod tests_r11;
++#[cfg(test)]
++mod tests_r12;
+ 
+ #[cfg(test)]
+ mod tests {
+diff --git a/crates/c3/src/work/isolate/events.rs b/crates/c3/src/work/isolate/events.rs
+index 28b2d925..ae192947 100644
+--- a/crates/c3/src/work/isolate/events.rs
++++ b/crates/c3/src/work/isolate/events.rs
+@@ -34,7 +34,8 @@ fn digest_of(content: Option<&[u8]>) -> String {
+     content.map_or_else(|| ABSENT.to_string(), c3_core::sha256_hex)
+ }
+ 
+-/// What the ledger says `events.jsonl` of the run may be.
++/// What the ledger says `events.jsonl` of the run may be; nothing at all for a row of an earlier
++/// version (`F30-4`).
+ fn known_digests(run: &RunKey<'_>) -> Result<Vec<String>, String> {
+     let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
+     let ledger = read_trusted_ledger(&ledger_path)?;
+@@ -49,11 +50,7 @@ fn known_digests(run: &RunKey<'_>) -> Result<Vec<String>, String> {
+                 run.task, run.run_id
+             )
+         })?;
+-    Ok(if row.events_digests.is_empty() {
+-        vec![ABSENT.to_string()]
+-    } else {
+-        row.events_digests.clone()
+-    })
++    Ok(row.events_digests.clone())
+ }
+ 
+ fn set_digests(run: &RunKey<'_>, digests: Vec<String>) -> Result<(), String> {
+@@ -102,6 +99,9 @@ pub(crate) fn read_history(run: &RunKey<'_>, rec_root: &Root) -> Result<Option<V
+     if known.contains(&now) {
+         return Ok(content);
+     }
++    if known.is_empty() {
++        return Err("the ledger has no record of the event stream of this run (an earlier version started it), so its history cannot be verified; it is not continued".to_string());
++    }
+     Err(match (content.is_some(), known.iter().all(|d| d == ABSENT)) {
+         (false, _) => "events.jsonl, the history of this run, is gone; nothing is computed without it".to_string(),
+         (true, true) => "events.jsonl is there, but the ledger knows of none this run wrote; it is left as it is and not used".to_string(),
+@@ -109,6 +109,76 @@ pub(crate) fn read_history(run: &RunKey<'_>, rec_root: &Root) -> Result<Option<V
+     })
+ }
+ 
++/// Put `bytes` in the place of `basis`, the verified history (`None`: there was none), and of nothing
++/// else (`F30-7`). A file that is not `basis` any more when the new one is staged is an error and
++/// stays; one that was saved in the last moment is displaced by the exchange, kept beside the stream
++/// and named on stderr - the run is judged by `bytes` either way.
++///
++/// A file system without an atomic exchange (a Windows drive mounted into WSL) gets a plain rename
++/// right after the same comparison: an edit within that step is lost there.
++fn publish_history(rec_root: &Root, basis: Option<&[u8]>, bytes: &[u8]) -> Result<(), String> {
++    let leaf = OsStr::new(EVENTS_FILE);
++    let still_basis = |_: contain::Stage| -> Result<(), String> {
++        let now = match contain::read_file_in(rec_root.dir(), leaf) {
++            Ok(b) => Some(b),
++            Err(contain::Step::Missing) => None,
++            Err(e) => return Err(format!("events.jsonl {e}")),
++        };
++        if now.as_deref() == basis {
++            return Ok(());
++        }
++        Err("events.jsonl was changed while the attempt was added to it; it is left as it is and not used".to_string())
++    };
++    let tmp = format!(".c3-events-{}.tmp", uuid::Uuid::new_v4().simple());
++    let staged = contain::Publish {
++        dir: rec_root.dir(),
++        leaf,
++        tmp: OsStr::new(&tmp),
++        bytes,
++        permissions: None,
++        check: &still_basis,
++        race: "work-events",
++    };
++    let expect = if basis.is_some() {
++        ExchangeExpect::MustExist
++    } else {
++        ExchangeExpect::MustNotExist
++    };
++    let done = contain::publish_exchange_strict(
++        &staged,
++        basis.unwrap_or(ABSENT_SENTINEL_BASIS),
++        None,
++        expect,
++    );
++    let failed = match done {
++        Ok(done) => {
++            let kept_at = |name: &OsStr| rec_root.path().join(name).display().to_string();
++            if let Some(line) = done.notice(EVENTS_FILE, kept_at) {
++                eprintln!("{}: {line}", crate::work::TOOL);
++            }
++            return Ok(());
++        }
++        Err(f) => f,
++    };
++    let no_exchange = matches!(&failed.error, contain::PublishError::Rename(e)
++        if e.kind() == std::io::ErrorKind::Unsupported);
++    let failed = if no_exchange && failed.cleanup.is_none() {
++        match contain::publish(&staged) {
++            Ok(()) => return Ok(()),
++            Err(f) => f,
++        }
++    } else {
++        failed
++    };
++    let msg = match &failed.error {
++        contain::PublishError::Check(why) => why.clone(),
++        contain::PublishError::Create(e)
++        | contain::PublishError::Write(e)
++        | contain::PublishError::Rename(e) => format!("events.jsonl could not be written ({e})"),
++    };
++    Err(failed.with_cleanup(msg))
++}
++
+ /// Add what one attempt wrote to the run's public `events.jsonl`: the first attempt's stream as it
+ /// is, a later one (`resume_n`) behind a separator line. Returns the whole stream, every byte of it
+ /// either verified against the ledger or read from the private storage.
+@@ -120,6 +190,7 @@ pub(crate) fn append_attempt(
+ ) -> Result<String, String> {
+     let history = read_history(run, rec_root)?;
+     let before = digest_of(history.as_deref());
++    let basis = history.clone();
+     let mut combined = history.unwrap_or_default();
+     match resume_n {
+         None if combined.is_empty() => combined.extend_from_slice(attempt_events),
+@@ -148,7 +219,7 @@ pub(crate) fn append_attempt(
+     let after = digest_of(Some(&combined));
+     set_digests(run, vec![before, after.clone()])?;
+     contain::race_point("work-events-before-publish");
+-    publish_under_root(rec_root, EVENTS_FILE, &combined)?;
++    publish_history(rec_root, basis.as_deref(), &combined)?;
+     contain::race_point("work-events-published");
+     set_digests(run, vec![after])?;
+     Ok(String::from_utf8_lossy(&combined).into_owned())
+diff --git a/crates/c3/src/work/isolate/reconcile.rs b/crates/c3/src/work/isolate/reconcile.rs
+index 058e0a74..8b3e6bcd 100644
+--- a/crates/c3/src/work/isolate/reconcile.rs
++++ b/crates/c3/src/work/isolate/reconcile.rs
+@@ -264,29 +264,36 @@ fn possible_workers(traces: &WorkerTraces) -> Result<Vec<String>, String> {
+         .collect())
+ }
+ 
+-/// Why a search that finds no worker does NOT show that there is none (`F27-2`); `None`: it does.
++/// Why a search that finds no worker does NOT show that there is none (`F27-2`, `F30-2`); `None`: it
++/// does.
+ ///
+-/// A worker is found by what connects it to the run. When the ledger names the worker itself, that
+-/// one is looked at. Otherwise something has to lead to it on THIS platform:
++/// When the ledger names the worker itself, that one is looked at, on every system. Otherwise the
++/// worker has to be found by what connects it to the run, and only a connection it cannot lose makes
++/// its absence certain. On Windows two are of that kind:
+ ///
+-/// - Linux: the working directory of every process of this user can be read, and for a run in the
+-///   live checkout the worker mark in its environment as well;
+-/// - everywhere: a command line that names the run's worktree, its private storage or its session;
+-/// - Windows: the parent pid, which a process keeps when its parent is gone - if the coordinator
+-///   that started it is known. (Elsewhere such a process gets another parent.)
++/// - a command line that names the run's worktree, its private storage or its session;
++/// - the parent pid, which a process keeps when its parent is gone - if the ledger knows the
++///   coordinator that started it.
+ ///
+ /// An engine that takes its prompt on stdin and its directory from the working directory (`agy`,
+-/// `mimo`) has nothing of the run in its command line. If the ledger also names no coordinator - a
+-/// row an earlier version wrote - nothing leads to its worker outside Linux, and finding nothing
+-/// says nothing.
++/// `mimo`) has nothing of the run in its command line; if the ledger also names no coordinator - a
++/// row an earlier version wrote - finding nothing says nothing.
++///
++/// On Unix there is none. A process may change its working directory and overwrite its own command
++/// line (programs that set a process title do), `/proc/<pid>/cwd` is not always readable, and a
++/// process whose parent died gets another one. All of these FIND a worker; a search by them that
++/// finds none is no proof.
+ fn why_absence_is_unproven(
+     row: &TrustedRunRecord,
+     owners: &[(i64, String)],
+     traces: &WorkerTraces,
+ ) -> Option<String> {
+-    if row.active_child_pid.is_some() || cfg!(target_os = "linux") {
++    if row.active_child_pid.is_some() {
+         return None;
+     }
++    if !cfg!(windows) {
++        return Some("the ledger does not name its worker, and on this system a worker that left its directory or changed its command line is not recognized".to_string());
++    }
+     let names_the_run = |arg: &String| {
+         let arg = arg.to_lowercase();
+         traces.markers.iter().any(|m| arg.contains(m.as_str()))
+@@ -296,7 +303,7 @@ fn why_absence_is_unproven(
+     if row.launch_argv.iter().any(names_the_run) || resumed_by_session {
+         return None;
+     }
+-    if cfg!(windows) && !owners.is_empty() {
++    if !owners.is_empty() {
+         return None;
+     }
+     let engine = if row.engine.is_empty() {
+@@ -305,12 +312,7 @@ fn why_absence_is_unproven(
+         row.engine.as_str()
+     };
+     Some(format!(
+-        "the ledger names neither its worker nor {}, and the command line of the {engine} engine does not name the run",
+-        if owners.is_empty() {
+-            "the coordinator that started it"
+-        } else {
+-            "a way to find the children of its dead coordinator on this system"
+-        }
++        "the ledger names neither its worker nor the coordinator that started it, and the command line of the {engine} engine does not name the run"
+     ))
+ }
+ 
+@@ -330,6 +332,32 @@ fn sync_public_died(rec_root: Option<&Root>, task: &str, run_id: &str) -> Result
+     write_record_in(root.dir(), root.path(), &rec)
+ }
+ 
++/// Copy what the worker of a run in the live checkout had written into the run's record, before its
++/// private storage goes (`F30-8`). A record directory that is gone is made again for it.
++fn keep_output_of_live_run(
++    ledger_path: &Path,
++    row: &TrustedRunRecord,
++    work_root: &Root,
++    rec_root: Option<&Root>,
++) -> Result<(), String> {
++    let left = runtime::leftover_captures(ledger_path, row)?;
++    if left.is_empty() {
++        return Ok(());
++    }
++    if let Some(root) = rec_root {
++        return runtime::copy_captures(&left, root);
++    }
++    let made = work_root
++        .open_child_root(Path::new(&row.run_id), true)
++        .map_err(|e| {
++            format!(
++                "cannot make the record directory `{}`: {}",
++                row.run_id, e.why
++            )
++        })?;
++    runtime::copy_captures(&left, &made)
++}
++
+ /// What [`reconcile_run`] did.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub(crate) enum Reconciled {
+@@ -415,6 +443,13 @@ pub(crate) fn reconcile_run(
+                 row.lifecycle
+             ));
+         }
++        if row.captures_owed {
++            keep_output_of_live_run(&ledger_path, row, &work_root, open_rec_root()?.as_ref())
++                .map_err(|why| {
++                    format!("the private runtime storage of work run {run_id} is kept: {why}")
++                })?;
++            row.captures_owed = false;
++        }
+         let retired = runtime::retire_row_runtime(&ledger_path, row);
+         if retired.is_ok() && row.lifecycle == "live_terminal" {
+             row.cleanup_complete = true;
+@@ -494,8 +529,19 @@ pub(crate) fn reconcile_run(
+         ));
+     }
+ 
+-    if let Some(root) = rec_root.as_ref() {
+-        runtime::keep_leftover_captures(&ledger_path, row, root);
++    // (`F27-10`, `F30-8`) What the worker had written is copied before anything changes. The storage
++    // of a run in the live checkout is removed below, so there a copy that fails closes nothing; the
++    // storage of an isolated run stays until `--discard`, which copies it or refuses.
++    if !row.isolated {
++        keep_output_of_live_run(&ledger_path, row, &work_root, rec_root.as_ref())
++            .map_err(|why| format!("work run {run_id} is left as it is: {why}"))?;
++    } else if let Some(root) = rec_root.as_ref() {
++        if let Err(why) = runtime::keep_leftover_captures(&ledger_path, row, root) {
++            eprintln!(
++                "{}: the output of the worker of {run_id} was not copied into its record, it stays in the run's private storage: {why}",
++                crate::work::TOOL
++            );
++        }
+     }
+     row.outcome = "died".to_string();
+     row.apply_eligible = false;
+diff --git a/crates/c3/src/work/isolate/runtime.rs b/crates/c3/src/work/isolate/runtime.rs
+index 4ebbda50..f76bd043 100644
+--- a/crates/c3/src/work/isolate/runtime.rs
++++ b/crates/c3/src/work/isolate/runtime.rs
+@@ -45,7 +45,7 @@ impl TrustedDirId {
+     }
+ 
+     /// Whether `now` (just read) is this directory.
+-    fn is(&self, now: &TrustedDirId) -> bool {
++    pub(super) fn is(&self, now: &TrustedDirId) -> bool {
+         (self.dev, self.ino) == (now.dev, now.ino)
+             && match (self.created_ns, now.created_ns) {
+                 (Some(a), Some(b)) => a == b,
+@@ -221,7 +221,7 @@ fn existing_runtime_root(
+ /// storage this launch uses - still is, under its path, the directory that was opened when the
+ /// launch was prepared AND the one the ledger has. Between the two lie a baseline check of any
+ /// length and everything else a launch prepares. (The ledger is replaced atomically, so it is read
+-/// here without the repository's lock: one caller takes that lock right after.)
++/// here without the repository's lock: nothing may make the launch wait after this look, `F30-3`.)
+ pub(crate) fn verify_private_run_runtime_roots(
+     run: &events::RunKey<'_>,
+     held: &[&Root],
+@@ -300,57 +300,103 @@ pub(crate) fn with_existing_capture_root(
+ }
+ 
+ /// [`keep_leftover_captures`] of the run, before an attempt whose result could not be recorded is
+-/// closed as `artifact_error`: that removes the storage of a run in the live checkout.
+-pub(crate) fn keep_captures_of_failed_attempt(run: &events::RunKey<'_>, rec_root: &Root) {
++/// closed as `artifact_error`: that removes the storage of a run in the live checkout. When the
++/// output cannot be copied - `rec_root` is `None` when the record is not this run's - that storage
++/// is kept, and the ledger says why ([`TrustedRunRecord::captures_owed`], `F30-8`).
++pub(crate) fn keep_captures_of_failed_attempt(run: &events::RunKey<'_>, rec_root: Option<&Root>) {
+     let kept = (|| -> Result<(), String> {
+         let _repo_lock = repo_mutation_lock(run.repo_root)?;
+         let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
+-        let ledger = read_trusted_ledger(&ledger_path)?;
++        let mut ledger = read_trusted_ledger(&ledger_path)?;
+         let cid = collab_identity(run.repo_root, run.collab_root);
+-        if let Some(row) = ledger
++        let Some(row) = ledger
+             .runs
+-            .iter()
++            .iter_mut()
+             .find(|r| row_is(r, &cid, run.task, run.run_id, run.generation))
+-        {
+-            keep_leftover_captures(&ledger_path, row, rec_root);
++        else {
++            return Ok(());
++        };
++        let copied = match rec_root {
++            Some(root) => keep_leftover_captures(&ledger_path, row, root),
++            None => leftover_captures(&ledger_path, row).and_then(|left| {
++                if left.is_empty() {
++                    return Ok(());
++                }
++                Err("the run.json in its record directory is another run's".to_string())
++            }),
++        };
++        if copied.is_err() && !row.isolated {
++            row.captures_owed = true;
++            write_trusted_ledger(&ledger_path, &ledger)?;
+         }
+-        Ok(())
++        copied
+     })();
+     if let Err(why) = kept {
+         eprintln!(
+-            "{}: the output of the worker of {} was not copied into its record: {why}",
++            "{}: the output of the worker of {} was not copied into its record, it stays in the run's private storage: {why}",
+             crate::work::TOOL,
+             run.run_id
+         );
+     }
+ }
+ 
+-/// Copy the worker output that still lies in the private storage - of an attempt that was
+-/// interrupted, or whose result could not be recorded - into the run's public record directory, for
+-/// whoever looks into the run before the storage is removed (`F27-10`). The copies are for reading:
+-/// C3 takes nothing from them. A name that is taken stays what it is. Not being able to copy is
+-/// said and does not stop the caller.
+-pub(super) fn keep_leftover_captures(ledger_path: &Path, row: &TrustedRunRecord, rec_root: &Root) {
+-    let copied = (|| -> Result<(), String> {
+-        let Some(captures) = existing_runtime_root(ledger_path, row, CAPTURE_SUB)? else {
+-            return Ok(());
+-        };
+-        let names = contain::list(captures.dir())
+-            .map_err(|e| format!("{} cannot be listed ({e})", captures.path().display()))?;
+-        for name in names {
+-            let bytes = contain::read_file_in(captures.dir(), &name)
+-                .map_err(|e| format!("{} {e}", captures.path().join(&name).display()))?;
+-            crate::work::attempt::keep_public_copy(rec_root, &name, &bytes)?;
++/// The worker output that still lies in the private storage of the run - of an attempt that was
++/// interrupted, or whose result could not be recorded: names and bytes. Only regular files are
++/// that. A storage that is not the recorded one any more has nothing of this run; it is said, and
++/// nothing is taken from it (nor is it ever removed).
++pub(super) fn leftover_captures(
++    ledger_path: &Path,
++    row: &TrustedRunRecord,
++) -> Result<Vec<(std::ffi::OsString, Vec<u8>)>, String> {
++    let captures = match existing_runtime_root(ledger_path, row, CAPTURE_SUB) {
++        Ok(Some(root)) => root,
++        Ok(None) => return Ok(Vec::new()),
++        Err(why) => {
++            eprintln!(
++                "{}: no output of the worker of {} is copied: {why}",
++                crate::work::TOOL,
++                row.run_id
++            );
++            return Ok(Vec::new());
+         }
+-        Ok(())
+-    })();
+-    if let Err(why) = copied {
+-        eprintln!(
+-            "{}: the output of the worker of {} was not copied into its record: {why}",
+-            crate::work::TOOL,
+-            row.run_id
+-        );
++    };
++    let unreadable =
++        |name: &OsStr, why: String| format!("{} {why}", captures.path().join(name).display());
++    let mut left = Vec::new();
++    for name in contain::list(captures.dir())
++        .map_err(|e| format!("{} cannot be listed ({e})", captures.path().display()))?
++    {
++        match contain::entry(captures.dir(), &name) {
++            Ok(Some(Kind::File)) => {}
++            Ok(_) => continue,
++            Err(e) => return Err(unreadable(&name, format!("cannot be inspected ({e})"))),
++        }
++        let bytes = contain::read_file_in(captures.dir(), &name)
++            .map_err(|e| unreadable(&name, e.to_string()))?;
++        left.push((name, bytes));
+     }
++    Ok(left)
++}
++
++/// Copy `left` ([`leftover_captures`]) into the run's public record directory. The copies are for
++/// reading: C3 takes nothing from them. A name that is taken stays what it is.
++pub(super) fn copy_captures(
++    left: &[(std::ffi::OsString, Vec<u8>)],
++    rec_root: &Root,
++) -> Result<(), String> {
++    left.iter()
++        .try_for_each(|(name, bytes)| crate::work::attempt::keep_public_copy(rec_root, name, bytes))
++}
++
++/// Copy the worker output that still lies in the private storage into the run's record, for whoever
++/// looks into the run before the storage is removed (`F27-10`). `Err`: not all of it was copied, the
++/// originals are where they were, and the caller must not remove them (`F30-8`).
++pub(super) fn keep_leftover_captures(
++    ledger_path: &Path,
++    row: &TrustedRunRecord,
++    rec_root: &Root,
++) -> Result<(), String> {
++    copy_captures(&leftover_captures(ledger_path, row)?, rec_root)
+ }
+ 
+ /// Remove the private runtime storage `row` records, through handles and only where the directory is
+@@ -422,6 +468,19 @@ pub(super) fn retire_row_runtime(
+     ledger_path: &Path,
+     row: &mut TrustedRunRecord,
+ ) -> Result<(), String> {
++    if row.captures_owed {
++        // (`F30-8`) the only copy of what a worker said
++        let why = format!(
++            "the output of its worker lies there and could not be copied into the run's record yet; `c3 work --task {} --id {} --reconcile` copies it first",
++            row.task, row.run_id
++        );
++        row.runtime_cleanup_pending = true;
++        row.runtime_cleanup_error = why.clone();
++        return Err(format!(
++            "the private runtime storage of work run {} is kept: {why}",
++            row.run_id
++        ));
++    }
+     match remove_recorded_runtime(ledger_path, row) {
+         Ok(()) => {
+             row.runtime_dirs = TrustedRuntimeDirs::default();
+diff --git a/crates/c3/src/work/isolate/tests_r10.rs b/crates/c3/src/work/isolate/tests_r10.rs
+index e418803a..9c18ca41 100644
+--- a/crates/c3/src/work/isolate/tests_r10.rs
++++ b/crates/c3/src/work/isolate/tests_r10.rs
+@@ -72,6 +72,7 @@ impl Fx {
+             initial_launch_v2: true,
+             owner_pid: Some(DEAD_PID),
+             owner_start: DEAD_START.into(),
++            events_digests: vec![events::ABSENT.into()],
+             ..Default::default()
+         }
+     }
+@@ -560,7 +561,8 @@ fn f25_9_an_interrupted_launch_is_closed_only_when_no_worker_is_found() {
+     row.outcome = "launching".into();
+     row.attempt = 1;
+     fx.register(&row);
+-    let reconcile = |run: &str| reconcile_run(&fx.repo, &fx.collab, TASK, run, false);
++    // (`F30-2`) outside Windows nothing a search goes by is certain, so there it has to be vouched for
++    let reconcile = |run: &str| reconcile_run(&fx.repo, &fx.collab, TASK, run, !cfg!(windows));
+     let discard = |run: &str| discard_run(&fx.repo, &fx.collab, TASK, run, "operator");
+ 
+     let err = discard("01-r").unwrap_err();
+@@ -592,7 +594,13 @@ fn f25_9_an_interrupted_launch_is_closed_only_when_no_worker_is_found() {
+     assert!(err.contains("may still have a worker"), "{err}");
+     assert_eq!(fx.load("01-r").outcome, "launching");
+ 
+-    assert_eq!(reconcile("01-r").unwrap(), Reconciled::Closed);
++    if cfg!(windows) {
++        assert_eq!(reconcile("01-r").unwrap(), Reconciled::Closed);
++    } else {
++        assert!(reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", false).is_err());
++        assert_eq!(fx.load("01-r").outcome, "launching");
++        assert_eq!(reconcile("01-r").unwrap(), Reconciled::ClosedOnConfirmation);
++    }
+     let closed = fx.load("01-r");
+     assert_eq!(closed.outcome, "died");
+     assert_eq!(closed.attempt, 1, "the attempt stays charged");
+diff --git a/crates/c3/src/work/isolate/tests_r11.rs b/crates/c3/src/work/isolate/tests_r11.rs
+index 0da42936..e07495b5 100644
+--- a/crates/c3/src/work/isolate/tests_r11.rs
++++ b/crates/c3/src/work/isolate/tests_r11.rs
+@@ -6,7 +6,7 @@ use super::tests_r10::{marked_process, stop, Fx, DEAD_PID, DEAD_START, TASK};
+ use super::*;
+ use c3_core::test_hooks::set_thread_hook;
+ 
+-fn key<'a>(fx: &'a Fx, row: &'a TrustedRunRecord) -> RunKey<'a> {
++pub(super) fn key<'a>(fx: &'a Fx, row: &'a TrustedRunRecord) -> RunKey<'a> {
+     RunKey {
+         repo_root: &fx.repo,
+         collab_root: &fx.collab,
+@@ -17,7 +17,12 @@ fn key<'a>(fx: &'a Fx, row: &'a TrustedRunRecord) -> RunKey<'a> {
+ }
+ 
+ /// The public record directory of `row`, with a `run.json` that says `status` and names `pid`.
+-fn public_record(fx: &Fx, row: &TrustedRunRecord, status: &str, pid: Option<i64>) -> Root {
++pub(super) fn public_record(
++    fx: &Fx,
++    row: &TrustedRunRecord,
++    status: &str,
++    pid: Option<i64>,
++) -> Root {
+     let dir = fx.collab.join(TASK).join("work").join(&row.run_id);
+     std::fs::create_dir_all(&dir).unwrap();
+     let root = Root::open(&dir).unwrap();
+@@ -63,40 +68,47 @@ fn f27_2_a_search_that_could_not_have_found_the_worker_closes_nothing() {
+     fx.register(&row);
+     let reconcile = |run: &str, vouched| reconcile_run(&fx.repo, &fx.collab, TASK, run, vouched);
+ 
+-    if cfg!(target_os = "linux") {
+-        // the working directories of all processes were looked at
+-        assert_eq!(reconcile("01-r", false).unwrap(), Reconciled::Closed);
+-    } else {
+-        let err = reconcile("01-r", false).unwrap_err();
++    let refused = |run: &str| {
++        let err = reconcile(run, false).unwrap_err();
+         assert!(
+             err.contains("does not show that there is none") && err.contains("--confirm-no-worker"),
+             "{err}"
+         );
+-        assert_eq!(fx.load("01-r").outcome, "running");
+-        // a coordinator only the PUBLIC record names proves nothing: anybody may have written it
+-        drop(public_record(&fx, &row, "running", Some(DEAD_PID)));
+-        assert!(reconcile("01-r", false).is_err());
+-        assert_eq!(fx.load("01-r").outcome, "running");
+-        assert_eq!(
+-            reconcile("01-r", true).unwrap(),
+-            Reconciled::ClosedOnConfirmation
+-        );
+-    }
++        assert_eq!(fx.load(run).outcome, "running");
++    };
++    refused("01-r");
++    // a coordinator only the PUBLIC record names proves nothing: anybody may have written it
++    drop(public_record(&fx, &row, "running", Some(DEAD_PID)));
++    refused("01-r");
++    assert_eq!(
++        reconcile("01-r", true).unwrap(),
++        Reconciled::ClosedOnConfirmation
++    );
+     assert_eq!(fx.load("01-r").outcome, "died");
+ 
+-    // What the ledger has is enough where it leads to the worker.
++    // What the ledger has is enough where a worker cannot lose it: on Windows (`F30-2`).
+     let mut named = legacy_row(&fx, "02-r");
+     let marker = fx.gen_dir(&named);
+     named.launch_argv.push(marker.display().to_string());
+     fx.register(&named);
+-    assert_eq!(reconcile("02-r", false).unwrap(), Reconciled::Closed);
+     let mut owned = legacy_row(&fx, "03-r");
+     owned.owner_pid = Some(DEAD_PID);
+     owned.owner_start = DEAD_START.into();
+     fx.register(&owned);
+-    if cfg!(any(windows, target_os = "linux")) {
+-        assert_eq!(reconcile("03-r", false).unwrap(), Reconciled::Closed);
++    for run in ["02-r", "03-r"] {
++        if cfg!(windows) {
++            assert_eq!(reconcile(run, false).unwrap(), Reconciled::Closed);
++        } else {
++            refused(run);
++        }
+     }
++
++    // a worker the ledger names, and which is gone, is enough everywhere
++    let mut known = legacy_row(&fx, "04-r");
++    known.active_child_pid = Some(DEAD_PID);
++    known.active_child_start = DEAD_START.into();
++    fx.register(&known);
++    assert_eq!(reconcile("04-r", false).unwrap(), Reconciled::Closed);
+ }
+ 
+ #[test]
+@@ -354,7 +366,7 @@ fn f27_10_the_output_of_an_interrupted_worker_is_kept_for_reading() {
+         if discard_at_once {
+             fx.edit("01-r", |r| r.outcome = "died".into());
+         } else {
+-            reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", false).unwrap();
++            reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", true).unwrap();
+         }
+         let at = rec.path().to_path_buf();
+         drop(rec);
+@@ -443,7 +455,7 @@ fn f27_13_a_public_record_that_could_not_be_written_is_caught_up_on() {
+     let rec = public_record(&fx, &row, "running", Some(DEAD_PID));
+     let run_json = rec.path().join("run.json");
+     let good = std::fs::read(&run_json).unwrap();
+-    let reconcile = || reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", false);
++    let reconcile = || reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", true);
+     {
+         // between the two writes the public record becomes unreadable
+         let _g = set_thread_hook(
+diff --git a/crates/c3/src/work/isolate/tests_r12.rs b/crates/c3/src/work/isolate/tests_r12.rs
+new file mode 100644
+index 00000000..76b97504
+--- /dev/null
++++ b/crates/c3/src/work/isolate/tests_r12.rs
+@@ -0,0 +1,305 @@
++//! Unit tests of the Round-12 remediation (`F29-1`, `F30-1`, `F30-4`, `F30-6` .. `F30-8`).
++
++use super::events::{append_attempt, read_history};
++use super::tests_r10::{Fx, DEAD_PID, DEAD_START, TASK};
++use super::tests_r11::{key, public_record};
++use super::*;
++use c3_core::test_hooks::set_thread_hook;
++
++fn names(dir: &Path) -> Vec<String> {
++    let mut n: Vec<String> = std::fs::read_dir(dir)
++        .unwrap()
++        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
++        .collect();
++    n.sort();
++    n
++}
++
++/// The marker in a delete stage can be computed from the run's public record. A directory that takes
++/// the stage's name with that very marker in it gets nothing: the file stays where it is.
++#[test]
++fn f30_1_an_exchanged_delete_stage_gets_no_file() {
++    // open to others, and (what only its identity tells) as private as C3's own
++    for private in [false, true] {
++        let fx = Fx::new("stage");
++        let root = Root::open(&fx.repo).unwrap();
++        let stage = ".c3-del-r12.fwd.d";
++        let other = fx.repo.join("other");
++        if private {
++            super::tests::mkdir_private(&other);
++        } else {
++            std::fs::create_dir(&other).unwrap();
++        }
++        let owner = (TASK, "01-r", "g1");
++        let marker = stage_owner_content(owner.0, owner.1, owner.2, "a.txt");
++        std::fs::write(other.join(STAGE_OWNER_FILE), &marker).unwrap();
++        std::fs::write(other.join("unrelated.txt"), "keep").unwrap();
++        let (bytes, mode) = read_bytes_and_mode_under_root(&root, "a.txt")
++            .unwrap()
++            .unwrap();
++        let err = {
++            let _g = set_thread_hook(
++                contain::RACE_HOOK,
++                &format!(
++                    "work-stage-after-publish|swap_dir:{}|{}",
++                    fx.repo.join(stage).display(),
++                    other.display()
++                ),
++            );
++            delete_live_staged(&root, "a.txt", stage, owner, &bytes, mode)
++                .unwrap_err()
++                .into_msg()
++        };
++        assert!(err.contains("is not the directory C3 made"), "{err}");
++        assert_eq!(std::fs::read(fx.repo.join("a.txt")).unwrap(), bytes);
++        assert_eq!(
++            names(&fx.repo.join(stage)),
++            [STAGE_OWNER_FILE, "unrelated.txt"]
++        );
++        assert_eq!(
++            names(&fx.repo.join(format!("{stage}.c3-race-orig"))),
++            [STAGE_OWNER_FILE]
++        );
++    }
++}
++
++#[test]
++fn f30_4_a_row_without_a_digest_knows_of_no_history() {
++    let fx = Fx::new("nodigest");
++    let row = fx.row("01-r");
++    fx.register(&row);
++    let rec = public_record(&fx, &row, "quota", None);
++    let k = key(&fx, &row);
++    assert_eq!(read_history(&k, &rec).unwrap(), None, "registered as new");
++    fx.edit("01-r", |r| r.events_digests.clear());
++    for err in [
++        read_history(&k, &rec).unwrap_err(),
++        append_attempt(&k, &rec, Some(1), b"{}\n").unwrap_err(),
++    ] {
++        assert!(err.contains("has no record of the event stream"), "{err}");
++    }
++    assert!(!rec.path().join("events.jsonl").exists());
++}
++
++#[test]
++fn f30_6_a_row_that_owes_the_public_record_is_not_evicted() {
++    let fx = Fx::new("evict");
++    let mut row = fx.row("01-r");
++    row.isolated = false;
++    row.lifecycle = "live_terminal".into();
++    row.cleanup_complete = true;
++    assert!(is_terminal_evictable_run(&row));
++    row.public_sync_pending = true;
++    assert!(!is_terminal_evictable_run(&row));
++    // a discarded run has its closing record, whatever was owed before
++    row.lifecycle = "discarded".into();
++    assert!(is_terminal_evictable_run(&row));
++}
++
++/// What somebody saves as `events.jsonl` while C3 adds an attempt to it is not destroyed.
++#[test]
++fn f30_7_an_edit_during_the_publication_of_the_stream_is_kept() {
++    let fx = Fx::new("evrace");
++    let edit = "{\"edited\":1}";
++    let at = |run: &str| {
++        let row = fx.row(run);
++        fx.register(&row);
++        let rec = public_record(&fx, &row, "running", None);
++        (row, rec)
++    };
++    let hook = |point: &str, rec: &Root| {
++        let file = rec.path().join("events.jsonl");
++        set_thread_hook(
++            contain::RACE_HOOK,
++            &format!("{point}|write:{}|{edit}", file.display()),
++        )
++    };
++    let now = |rec: &Root| std::fs::read_to_string(rec.path().join("events.jsonl")).unwrap();
++
++    // the first stream: whatever has the name by then stays
++    for (run, point) in [
++        ("01-r", "work-events-before-publish"),
++        ("02-r", "work-events-publish"),
++    ] {
++        let (row, rec) = at(run);
++        let _g = hook(point, &rec);
++        append_attempt(&key(&fx, &row), &rec, None, b"{\"a\":1}\n").unwrap_err();
++        assert_eq!(now(&rec), edit, "{point}");
++    }
++
++    // a later one: seen before the new version is in place ...
++    let (row, rec) = at("03-r");
++    let k = key(&fx, &row);
++    append_attempt(&k, &rec, None, b"{\"a\":1}\n").unwrap();
++    let before = names(rec.path());
++    {
++        let _g = hook("work-events-before-publish", &rec);
++        let err = append_attempt(&k, &rec, Some(1), b"{\"b\":2}\n").unwrap_err();
++        assert!(err.contains("was changed while"), "{err}");
++    }
++    assert_eq!(now(&rec), edit);
++    assert_eq!(names(rec.path()), before, "no temporary stays");
++    // ... so it is no history any more, not even for the next attempt
++    assert!(append_attempt(&k, &rec, Some(1), b"{}\n").is_err());
++
++    // ... or displaced in the last moment, and kept beside it
++    let (row, rec) = at("04-r");
++    let k = key(&fx, &row);
++    append_attempt(&k, &rec, None, b"{\"a\":1}\n").unwrap();
++    let two = {
++        let _g = hook("work-events-publish", &rec);
++        append_attempt(&k, &rec, Some(1), b"{\"b\":2}\n").unwrap()
++    };
++    assert_eq!(now(&rec), two);
++    assert!(two.contains("\"a\":1") && !two.contains("edited"), "{two}");
++    let kept = names(rec.path())
++        .into_iter()
++        .find(|n| n.starts_with("events.jsonl.displaced-"))
++        .unwrap();
++    assert_eq!(
++        std::fs::read_to_string(rec.path().join(kept)).unwrap(),
++        edit
++    );
++
++    // without an atomic exchange the stream still grows
++    let _g = set_thread_hook(contain::NO_EXCHANGE_HOOK, "1");
++    let three = append_attempt(&k, &rec, Some(2), b"{\"c\":3}\n").unwrap();
++    assert_eq!(now(&rec), three);
++    assert!(three.starts_with(&two) && three.ends_with("{\"c\":3}\n"));
++}
++
++/// A run in the live checkout whose worker wrote `half` before its coordinator died.
++fn live_run_with_output(fx: &Fx, run: &str) -> (TrustedRunRecord, PathBuf) {
++    let mut row = fx.row(run);
++    row.isolated = false;
++    row.base_head.clear();
++    row.outcome = "running".into();
++    row.active_child_pid = Some(DEAD_PID);
++    row.active_child_start = DEAD_START.into();
++    fx.register(&row);
++    let captures = open_capture_root(&key(fx, &row)).unwrap();
++    let file = captures.path().join(".events-resume-0.jsonl");
++    std::fs::write(&file, "half").unwrap();
++    (row, file)
++}
++
++#[test]
++fn f30_8_output_that_cannot_be_copied_is_not_removed() {
++    let fx = Fx::new("owed");
++    let reconcile = |run: &str| reconcile_run(&fx.repo, &fx.collab, TASK, run, false);
++    let copied = |rec: &Path| std::fs::read_to_string(rec.join(".events-resume-0.jsonl")).unwrap();
++
++    // `--reconcile` closes nothing while the copy fails, and leaves no half of one
++    let (row, original) = live_run_with_output(&fx, "01-r");
++    let rec = public_record(&fx, &row, "running", Some(DEAD_PID));
++    let before = names(rec.path());
++    {
++        let _g = set_thread_hook(contain::WRITE_FAIL_HOOK, "1");
++        let err = reconcile("01-r").unwrap_err();
++        assert!(
++            err.contains("is left as it is") && err.contains("could not be copied"),
++            "{err}"
++        );
++    }
++    assert_eq!(fx.load("01-r").outcome, "running");
++    assert!(original.exists());
++    assert_eq!(names(rec.path()), before);
++    assert_eq!(reconcile("01-r").unwrap(), Reconciled::Closed);
++    assert_eq!(copied(rec.path()), "half");
++    assert!(!fx.gen_dir(&row).exists());
++
++    // its record directory is gone: it is made again for the copy
++    let (row, _) = live_run_with_output(&fx, "02-r");
++    assert_eq!(reconcile("02-r").unwrap(), Reconciled::Closed);
++    assert_eq!(
++        copied(&fx.collab.join(TASK).join("work").join("02-r")),
++        "half"
++    );
++    assert!(!fx.gen_dir(&row).exists());
++
++    // an attempt that ends in an error it cannot copy for: the storage outlives the run
++    let (row, original) = live_run_with_output(&fx, "03-r");
++    keep_captures_of_failed_attempt(&key(&fx, &row), None);
++    let closed = update_trusted_run_verification(
++        &fx.repo,
++        &fx.collab,
++        TASK,
++        "03-r",
++        &row.generation,
++        "artifact_error",
++        false,
++        None,
++        None,
++        Vec::new(),
++        BTreeMap::new(),
++        Some(false),
++        false,
++        Vec::new(),
++    );
++    closed.unwrap();
++    let ended = fx.load("03-r");
++    assert!(ended.lifecycle == "live_terminal" && ended.captures_owed);
++    assert!(ended.runtime_cleanup_pending && !is_terminal_evictable_run(&ended));
++    assert!(ended.runtime_cleanup_error.contains("--reconcile"));
++    // the next run of the repository tries the owed removals again, and leaves this one
++    fx.register(&fx.row("04-r"));
++    assert!(original.exists());
++    {
++        let _g = set_thread_hook(contain::WRITE_FAIL_HOOK, "1");
++        assert!(reconcile("03-r").unwrap_err().contains("is kept"));
++    }
++    assert!(original.exists());
++    assert_eq!(reconcile("03-r").unwrap(), Reconciled::RuntimeRetired);
++    assert_eq!(
++        copied(&fx.collab.join(TASK).join("work").join("03-r")),
++        "half"
++    );
++    let end = fx.load("03-r");
++    assert!(!fx.gen_dir(&row).exists() && end.cleanup_complete && !end.captures_owed);
++}
++
++/// A discard that is refused has written nothing into the record (`F29-1`), and one that cannot copy
++/// the output of the worker removes nothing (`F30-8`).
++#[test]
++fn f29_1_a_refused_discard_copies_nothing() {
++    let fx = Fx::new("refused");
++    let mut row = fx.row("01-r");
++    row.outcome = "died".into();
++    fx.register(&row);
++    let rec = public_record(&fx, &row, "died", Some(DEAD_PID));
++    let captures = open_capture_root(&key(&fx, &row)).unwrap();
++    let original = captures.path().join(".events-resume-0.jsonl");
++    std::fs::write(&original, "half").unwrap();
++    drop(captures);
++    let before = names(rec.path());
++    let discard = || discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator");
++
++    let good = std::fs::read(rec.path().join("run.json")).unwrap();
++    let text = String::from_utf8(good.clone()).unwrap();
++    let foreign = text.replace(&row.generation, "another-generation");
++    std::fs::write(rec.path().join("run.json"), foreign).unwrap();
++    discard().unwrap_err();
++    assert_eq!(names(rec.path()), before);
++    std::fs::write(rec.path().join("run.json"), &good).unwrap();
++
++    {
++        let _g = set_thread_hook(contain::WRITE_FAIL_HOOK, "1");
++        let err = discard().unwrap_err();
++        assert!(
++            err.contains("is not discarded") && err.contains("could not be copied"),
++            "{err}"
++        );
++    }
++    assert_eq!(names(rec.path()), before);
++    assert!(original.exists());
++    assert_eq!(fx.load("01-r").lifecycle, "active");
++
++    let at = rec.path().to_path_buf();
++    drop(rec);
++    discard().unwrap();
++    assert!(!fx.gen_dir(&row).exists());
++    assert_eq!(
++        std::fs::read_to_string(at.join(".events-resume-0.jsonl")).unwrap(),
++        "half"
++    );
++}
+diff --git a/crates/c3/src/work/mod.rs b/crates/c3/src/work/mod.rs
+index 29df7dc5..5c39dd20 100644
+--- a/crates/c3/src/work/mod.rs
++++ b/crates/c3/src/work/mod.rs
+@@ -1398,6 +1398,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached:
+                 initial_launch_v2: true,
+                 owner_pid: Some(owner_pid),
+                 owner_start,
++                events_digests: vec![events::ABSENT.to_string()],
+                 ..Default::default()
+             },
+         ) {
+@@ -1743,26 +1744,28 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached:
+     drop((rt, staged_prompt));
+ 
+     // (`F25-16`, `F27-10`) Everything the run is judged by comes from the two private files this
+-    // attempt made. The record gets its copies before anything else is decided.
+-    let captured = match capture.finish() {
+-        Ok(c) => c,
+-        Err(why) => return fail_attempt(&session_id, result.exit_code, &why),
+-    };
+-    let published =
+-        events::append_attempt(&run_key, &rec_root_handle, None, captured.event_bytes()).and_then(
+-            |text| {
+-                write_contained_file(&rec_root_handle, ".stderr", captured.stderr.as_bytes())?;
+-                Ok(text)
+-            },
+-        );
+-    let mut events_text = match published {
+-        Ok(t) => t,
+-        Err(why) => {
+-            return fail_attempt(&session_id, result.exit_code, &why);
+-        }
++    // attempt made. The record gets its copies before anything else is decided. A worker that was
++    // not started wrote nothing, and nothing is published for it (`F29-2`).
++    let output = if result.started {
++        capture.finish().and_then(|captured| {
++            let text =
++                events::append_attempt(&run_key, &rec_root_handle, None, captured.event_bytes())?;
++            attempt::keep_public_copy(
++                &rec_root_handle,
++                std::ffi::OsStr::new(".stderr"),
++                captured.stderr.as_bytes(),
++            )?;
++            Ok((text, captured.stderr, Vec::from(captured.files)))
++        })
++    } else {
++        capture.discard();
++        Ok((String::new(), String::new(), Vec::new()))
+     };
+-    let stderr_text = captured.stderr;
+-    let mut deferred_temps: Vec<DeferredTemp> = Vec::from(captured.files);
++    let (mut events_text, stderr_text, mut deferred_temps): (String, String, Vec<DeferredTemp>) =
++        match output {
++            Ok(x) => x,
++            Err(why) => return fail_attempt(&session_id, result.exit_code, &why),
++        };
+     if session_id.trim().is_empty() {
+         let mut parsed = engines::session_from_events(pre.engine, &events_text);
+         if parsed.is_empty() && pre.engine == WorkerEngine::Mimo {
+@@ -2695,17 +2698,15 @@ fn finalize_attempt_error(
+     if rec.generation.is_empty() {
+         rec.generation = generation.to_string();
+     }
+-    if !conflicting_public {
+-        // (`F14-15`, `F27-10`) what the worker wrote is not lost with the result
+-        let run = RunKey {
+-            repo_root,
+-            collab_root,
+-            task,
+-            run_id: id,
+-            generation,
+-        };
+-        isolate::keep_captures_of_failed_attempt(&run, rec_root);
+-    }
++    // (`F14-15`, `F27-10`, `F30-8`) what the worker wrote is not lost with the result
++    let run = RunKey {
++        repo_root,
++        collab_root,
++        task,
++        run_id: id,
++        generation,
++    };
++    isolate::keep_captures_of_failed_attempt(&run, (!conflicting_public).then_some(rec_root));
+     if let Some(snap_before) = live_before {
+         match isolate::capture_live_snapshot(repo_root, collab_root) {
+             Ok(snap_after) => {
+@@ -3121,8 +3122,8 @@ pub fn run(mut o: Options) -> i32 {
+     .count();
+     // (`F27-14`) Before ANY mode is dispatched: --status and --wait only read, and would silently
+     // drop the mode they are given together with.
+-    if (o.status || o.wait) && tx_modes > 0 {
+-        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick or a --board-* mode; nothing was done. Run the two one after the other.");
++    if (o.status || o.wait) && (tx_modes > 0 || o.arena || o.recommend) {
++        return refuse("--status/--wait cannot be combined with --apply, --revert, --discard, --reconcile, --resume, --kick, --arena, --recommend or a --board-* mode; nothing was done. Run the two one after the other.");
+     }
+     if o.confirm_no_worker && !o.reconcile {
+         return refuse("--confirm-no-worker belongs to --reconcile --id <run>; nothing was done.");
+@@ -3403,8 +3404,56 @@ impl ResumeEnv {
+         isolate::open_capture_root(&self.run_key()).and_then(|root| Capture::open(root, turn))
+     }
+ 
+-    /// [`verify_runtime_before_spawn`] of this turn.
+-    fn verify_before_spawn(&self, capture: &Capture) -> Result<(), String> {
++    /// What happens right before the worker of a claimed turn is started, for a resume and a self-fix
++    /// alike: the run's directories still are the authorized ones, the ledger says `launching`
++    /// (`entered` tells the rollback so), and then - after the waits for locks, as the very last step
++    /// (`F30-3`) - [`verify_runtime_before_spawn`].
++    fn enter_launching(
++        &self,
++        work_root: &crate::contain::Root,
++        rec_root: &crate::contain::Root,
++        owner_pid: i64,
++        owner_start: &str,
++        capture: &Capture,
++        entered: &std::sync::atomic::AtomicBool,
++    ) -> Result<(), String> {
++        let cur_wr =
++            isolate::open_contained_work_root(&self.repo_root, &self.collab_root, &self.task)?;
++        if cur_wr.id() != work_root.id() {
++            return Err(format!(
++                "work directory `{}` changed identity before launch",
++                self.task
++            ));
++        }
++        let cur_rr = cur_wr
++            .open_child_root(Path::new(&self.run_id), false)
++            .map_err(|e| {
++                format!(
++                    "work run `{}` became unsafe before launch: {}",
++                    self.run_id, e.why
++                )
++            })?;
++        if cur_rr.id() != rec_root.id() {
++            return Err(format!(
++                "work run `{}` changed identity before launch",
++                self.run_id
++            ));
++        }
++        {
++            let repo_lock = isolate::repo_mutation_lock(&self.repo_root)?;
++            isolate::mark_trusted_resume_launching_locked(
++                &self.repo_root,
++                &repo_lock,
++                &self.collab_root,
++                &self.task,
++                &self.run_id,
++                &self.generation,
++                owner_pid,
++                owner_start,
++            )?;
++            entered.store(true, std::sync::atomic::Ordering::SeqCst);
++        }
++        crate::contain::race_point("work-resume-launching");
+         verify_runtime_before_spawn(
+             self.engine,
+             &self.run_key(),
+@@ -3870,43 +3919,15 @@ fn resume_once(
+     };
+ 
+     let entered_launching = std::sync::atomic::AtomicBool::new(false);
+-    let before_spawn_cb = || -> Result<(), String> {
+-        let cur_wr =
+-            isolate::open_contained_work_root(&renv.repo_root, &renv.collab_root, &renv.task)?;
+-        if cur_wr.id() != work_root.id() {
+-            return Err(format!(
+-                "work directory `{}` changed identity before launch",
+-                renv.task
+-            ));
+-        }
+-        let cur_rr = cur_wr
+-            .open_child_root(Path::new(&renv.run_id), false)
+-            .map_err(|e| {
+-                format!(
+-                    "work run `{}` became unsafe before launch: {}",
+-                    renv.run_id, e.why
+-                )
+-            })?;
+-        if cur_rr.id() != rec_root.id() {
+-            return Err(format!(
+-                "work run `{}` changed identity before launch",
+-                renv.run_id
+-            ));
+-        }
+-        renv.verify_before_spawn(&capture)?;
+-        let repo_lock = isolate::repo_mutation_lock(&renv.repo_root)?;
+-        isolate::mark_trusted_resume_launching_locked(
+-            &renv.repo_root,
+-            &repo_lock,
+-            &renv.collab_root,
+-            &rec.task,
+-            &rec.id,
+-            &renv.generation,
++    let before_spawn_cb = || {
++        renv.enter_launching(
++            work_root,
++            rec_root,
+             owner_pid,
+             &owner_start,
+-        )?;
+-        entered_launching.store(true, std::sync::atomic::Ordering::SeqCst);
+-        Ok(())
++            &capture,
++            &entered_launching,
++        )
+     };
+     let committed = std::sync::atomic::AtomicBool::new(false);
+     let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+@@ -5592,6 +5613,19 @@ fn run_check_and_self_fix(
+                 let prev_patch_hash = c3_core::sha256_hex(prev_patch.as_bytes());
+                 let prev_err_fp = normalized_error_fingerprint(&output);
+ 
++                // (`F27-11`, `F30-5`) The check command, or anything beside it, may have changed the
++                // history this turn would be added to: no worker is paid for a turn that cannot be
++                // reported on.
++                let run = RunKey {
++                    repo_root: ctx.repo_root,
++                    collab_root: ctx.collab_root,
++                    task: &rec.task,
++                    run_id: &rec.id,
++                    generation: ctx.generation,
++                };
++                events::read_history(&run, ctx.rec_root)
++                    .map_err(|why| format!("{why}; no worker was started for a self-fix"))?;
++
+                 let fix_prompt = format!(
+                     "Verification command `{}` failed. Output tail:\n\n{}\n\nFix the implementation cleanly without skipping, ignoring, or weakening tests. Summarize the fix in your final report.",
+                     ctx.check_cmd,
+@@ -5655,46 +5689,15 @@ fn run_check_and_self_fix(
+                     };
+ 
+                 let entered_launching = std::sync::atomic::AtomicBool::new(false);
+-                let before_spawn_cb = || -> Result<(), String> {
+-                    let cur_wr = isolate::open_contained_work_root(
+-                        ctx.repo_root,
+-                        ctx.collab_root,
+-                        &claimed_rec.task,
+-                    )?;
+-                    if cur_wr.id() != ctx.work_root.id() {
+-                        return Err(format!(
+-                            "work directory `{}` changed identity before self-fix launch",
+-                            claimed_rec.task
+-                        ));
+-                    }
+-                    let cur_rr = cur_wr
+-                        .open_child_root(Path::new(&claimed_rec.id), false)
+-                        .map_err(|e| {
+-                            format!(
+-                                "work run `{}` became unsafe before self-fix launch: {}",
+-                                claimed_rec.id, e.why
+-                            )
+-                        })?;
+-                    if cur_rr.id() != ctx.rec_root.id() {
+-                        return Err(format!(
+-                            "work run `{}` changed identity before self-fix launch",
+-                            claimed_rec.id
+-                        ));
+-                    }
+-                    renv.verify_before_spawn(&capture)?;
+-                    let repo_lock = isolate::repo_mutation_lock(ctx.repo_root)?;
+-                    isolate::mark_trusted_resume_launching_locked(
+-                        ctx.repo_root,
+-                        &repo_lock,
+-                        ctx.collab_root,
+-                        &claimed_rec.task,
+-                        &claimed_rec.id,
+-                        ctx.generation,
++                let before_spawn_cb = || {
++                    renv.enter_launching(
++                        ctx.work_root,
++                        ctx.rec_root,
+                         owner_pid,
+                         &owner_start,
+-                    )?;
+-                    entered_launching.store(true, std::sync::atomic::Ordering::SeqCst);
+-                    Ok(())
++                        &capture,
++                        &entered_launching,
++                    )
+                 };
+                 let committed = std::sync::atomic::AtomicBool::new(false);
+                 let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+diff --git a/docs/work-mode.md b/docs/work-mode.md
+index 2ff8cc42..024c9c01 100644
+--- a/docs/work-mode.md
++++ b/docs/work-mode.md
+@@ -57,16 +57,20 @@ in `engines/claude_auth.rs` rather than writing a second one. The prompt travels
+ `<collab-dir>/<task>/work/<NN>-<provider>-<model>/` (NN = 2-digit sequence per task):
+ 
+ - `brief.md` — the prompt as sent (preamble + brief + `--prompt`).
+-- `events.jsonl` — the child's raw stream, **retained verbatim**, and may contain whatever the
+-  child printed (including a credential the child itself emitted), exactly like a consult's events
++- `events.jsonl` — the child's raw stream, **not sanitized**: the first attempt byte for byte, each
++  later one behind a `{"type":"c3","subtype":"resume",…}` line and with the line ends at its very end
++  reduced to one. It may contain whatever the child printed (including a credential the child itself emitted), exactly like a consult's events
+   file. It is the one record artifact that is NOT sanitized. The child does not write it: its stdout
+   and stderr go into the run's private storage (see "Waves 1–3"), the run is judged by what is read
+   there, and `events.jsonl` (like `.stderr`) is a copy C3 makes when an attempt has ended - so it
+   does not grow while a worker runs. It is also the history the next attempt is appended to: the
+   trusted ledger keeps the SHA-256 of what C3 wrote, and a history that is not exactly that is left
+-  as it is and ends the run as `artifact_error` - before a resume starts a worker, and again before
+-  the attempt is appended. A run an earlier build left without that digest cannot be resumed for the
+-  same reason.
++  as it is and ends the run as `artifact_error` - before a resume or a self-fix starts a worker, and
++  again before the attempt is appended. A run an earlier build left without that digest cannot be
++  resumed for the same reason, whether the file is there or not. An edit saved in the very moment
++  C3 puts the new version in place is kept beside it as `events.jsonl.displaced-<time>` and named on
++  stderr; where the file system has no atomic exchange (a Windows drive mounted into WSL) such an
++  edit is lost. A worker that could not be started leaves no `events.jsonl`.
+ - **Writer contract (0.2.4, F93-1):** `run.json` is written only by its owning process (the c3
+   process that claimed the record, writing its own live record) or under the task admission lock
+   after a re-read; a reader never writes. The status/`--wait`/resume readers persist a dead owner's
+@@ -121,7 +125,13 @@ the turn is `0` for the first launch, the attempt's number, or `sf-<n>`). They a
+ their bytes were read AND durably appended to `events.jsonl` (flushed), then deleted. When the
+ result of an attempt cannot be recorded, or the coordinator died, what is left of them is copied
+ into the run's record directory for reading - by the failed attempt itself, by `--reconcile`, or by
+-`--discard`; C3 takes nothing from those copies. `report.md` and the numbers in `run.json` are
++`--discard`; C3 takes nothing from those copies, and a name that is taken there (a `.stderr` too) is
++left alone: the copy gets a name of its own, which is printed. Output that cannot be copied is not
++removed either: `--discard` refuses, and the private storage of a run in the live checkout stays
++until `--reconcile --id <id>` has copied it. The separate stderr of a resumed or self-fix attempt is
++meant for exactly those cases: when the attempt was recorded it is deleted without a copy - for a
++run in the live checkout just before the last write of `run.json`, so it is gone if that one write
++fails. `report.md` and the numbers in `run.json` are
+ computed from the verified stream in memory, never from the file read again.
+ 
+ ### Admission (0.2.4, F89-2 / F91-1 / F91-2)
+@@ -323,14 +333,14 @@ now carries a second byteplus worker entry with it).
+    - Live-tree snapshots detect out-of-worktree writes across tracked, untracked, and git-ignored live paths plus shared `.git` admin state (`tampered: true`, blocking `--apply`); writes outside the repository remain outside worktree containment.
+    - `--apply [--id]`, `--revert [--id]`, and `--discard --discard-reason <operator|superseded|bad_code|tampered|check_failed|out_of_scope>` manage transactional landing and backup journals.
+    - `--reconcile --id <id>` closes a run whose worker launch was interrupted: the ledger says `launching`, or `running` without a worker it can name, and nobody can say from the record whether a worker started. It looks for the recorded processes, their children, and processes whose command line names the run's worktree, private storage or session (on Linux also processes that work in them); when none is left, the run becomes `died` and its worktree stays for a look. Until then `--resume` and `--discard` refuse and name this command. When the ledger was closed but `run.json` could not be written, the same command finishes that.
+-   - Finding no worker is not always proof that there is none. Outside Linux C3 does not see in which directory a process works, and an engine like `agy` or `mimo` names nothing of the run in its command line; what leads to its worker there is the coordinator that started it (Windows keeps a dead parent's pid). A row an earlier version wrote may have neither. Such a run is left as it is, with the reason, and `--reconcile --id <id> --confirm-no-worker` closes it after you have looked yourself. The flag replaces only that missing proof: a process that is found, a live recorded worker and a live coordinator still refuse. It is not offered through MCP.
+-   - `--status` and `--wait` only look; given together with `--apply`, `--revert`, `--discard`, `--reconcile`, `--resume`, `--kick` or a `--board-*` mode they are refused.
++   - Finding no worker is not always proof that there is none. When the ledger names the worker itself, that one is looked at, on every system. Otherwise only Windows has a trace a worker cannot lose: the pid of the coordinator that started it, or a command line that names the run; an engine like `agy` or `mimo` names nothing of the run there, and a row an earlier version wrote may have no coordinator either. On Linux and macOS a process may change its working directory and its command line and gets another parent when its own dies: what C3 sees there finds a worker, but not seeing one proves nothing. Such a run is left as it is, with the reason, and `--reconcile --id <id> --confirm-no-worker` closes it after you have looked yourself (on Linux every C3 worker has `C3_CHILD_ROLE=worker` in `/proc/<pid>/environ`). The flag replaces only that missing proof: a process that is found, a live recorded worker and a live coordinator still refuse. It is not offered through MCP.
++   - `--status` and `--wait` start, stop and remove nothing. One thing they do write: a run whose coordinator died is recorded as such when they come across it. Given together with `--apply`, `--revert`, `--discard`, `--reconcile`, `--resume`, `--kick`, `--arena`, `--recommend` or a `--board-*` mode they are refused.
+    - `--discard --id <id>` also removes a run of which only the ledger is left (no `run.json`, or no run directory): it writes a closing `run.json` with `apply_state: discarded`. The id is matched against the records AND the ledger, whatever the state of the runs; a prefix that fits two is refused. Whether a coordinator still works on the run, or waits for its usage limit, is read from the ledger before anything else, not from `run.json`.
+    - Runs in parallel admission, and the runs that forbid a change of the live checkout, are read from the ledger too: a live worker whose public record is gone or says otherwise still counts.
+    - An engine's private home, the prompt files of file-reading engines and the output files of the workers live in `<codex home>/c3/work-ledger/run-rt/<repository>-<generation>/`, outside the worktree and `.collab/`. C3 records the identity of each directory it makes there, uses and removes only those, and checks right before each start of a worker that they still are the ones the launch was prepared with. A removal stays owed (tried again by the repository's next worker run, and by `--discard` or `--reconcile` of that run) when it fails, when another directory has taken the place, and when there is a directory C3 has no record of - an empty one too: an allocation that was interrupted before its record leaves one, and nothing tells it from somebody else's. The message names it; look at it and move it away.
+    - The backup of an apply (`.apply-backup/` and `pre/` in the run's record directory) has to belong to you with the permissions `700`. That is checked each time it is opened, before anything is written or restored; one that was there before with other permissions is refused, not taken over. A file system without permission bits (a Windows drive mounted into WSL without `metadata`, FAT) reports every directory as open to all, so `--apply` and `--revert` refuse there. The same holds for the private stage of a deletion. On Windows these directories have the access list of their parent, and C3 does not check it.
+    - POSIX limit: a rename or an unlink names a file, it does not hold it. C3 uses names of its own and checks identity and content right before each step, but it cannot stop a process that may write to the same directory from swapping such a name between two system calls; a file renamed over C3's own in exactly that step is removed without a message. The delete stages, the apply backup, the ledger and the runtime storage are private to the user (`0o700`); a temporary beside a file of the checkout and the run's record directory have the permissions of the checkout. On Windows C3 deletes the open file itself, so there a removal has no such gap.
+-   - One clean-up of an EARLIER version's leftovers is not durable on POSIX: a delete stage it was interrupted in can hold a second link of a file that was already put back. C3 removes that link after checking that the file is there. If another process removes the file between that check and the removal, C3 writes the content back from its open handle - but when C3 is killed, or the machine stops, before that is done, the content is lost. No second copy is made beforehand. This version makes no such second link.
++   - One clean-up of an EARLIER version's leftovers is not durable on POSIX: a delete stage it was interrupted in can hold a second link of a file that was already put back. C3 removes that link after checking that the file is there. If another process removes the file between that check and the removal, C3 writes the content back from its open handle - but when that write fails (a full disk; C3 reports it), or C3 is killed or the machine stops before it is done, the content is lost. No second copy is made beforehand. This version makes no such second link.
+    - What is private to the user is not protected from the user's own processes: whoever may write into `<codex home>/c3/work-ledger/` can change a worker's output in place, the ledger, or an engine's home.
+    - `--check <cmd>` + `--max-self-fix <0..=3>` runs baseline-aware verification and bounded self-fix resumes (stopping on `no_progress` or test-weakening guards).
+    - `--status --json` emits a compact machine digest; `c3_work` exposes worker operations to MCP coordinators while staying refused inside worker/reviewer children.

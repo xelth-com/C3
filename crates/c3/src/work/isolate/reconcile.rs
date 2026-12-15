@@ -267,7 +267,11 @@ fn possible_workers(traces: &WorkerTraces) -> Result<Vec<String>, String> {
 /// Why a search that finds no worker does NOT show that there is none (`F27-2`, `F30-2`); `None`: it
 /// does.
 ///
-/// When the ledger names the worker itself, that one is looked at, on every system. Otherwise the
+/// When the ledger names the worker itself, that one is looked at, on every system. It does so only
+/// for a run that is `running` without a pending claim: from the claim of a further turn until that
+/// turn's worker is recorded, the pid in the row is the one of the turn BEFORE, which is dead and
+/// says nothing about the new one (`F33-1`; it stays in the row because a claim that is taken back
+/// restores that turn). Otherwise the
 /// worker has to be found by what connects it to the run, and only a connection it cannot lose makes
 /// its absence certain. On Windows two are of that kind:
 ///
@@ -288,11 +292,13 @@ fn why_absence_is_unproven(
     owners: &[(i64, String)],
     traces: &WorkerTraces,
 ) -> Option<String> {
-    if row.active_child_pid.is_some() {
+    let names_this_worker =
+        row.active_child_pid.is_some() && row.outcome == "running" && row.pending_claim.is_none();
+    if names_this_worker {
         return None;
     }
     if !cfg!(windows) {
-        return Some("the ledger does not name its worker, and on this system a worker that left its directory or changed its command line is not recognized".to_string());
+        return Some("the ledger does not name the worker of its last launch, and on this system a worker that left its directory or changed its command line is not recognized".to_string());
     }
     let names_the_run = |arg: &String| {
         let arg = arg.to_lowercase();

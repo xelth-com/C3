@@ -697,10 +697,33 @@ fn publish_with(p: &Publish<'_>, gone: Gone) -> Result<(), PublishFailure> {
         ));
     }
     race_point(&format!("{}-renamed", p.race));
-    verify_published_in(p, staged_id, exp_mode, gone)
-        .map_err(|e| failure(p, PublishError::Rename(e), None))?;
+    verify_published_held(p, staged, staged_id, exp_mode, gone)
+        .map_err(|e| failure(p, PublishError::Rename(e), None))
+}
+
+/// [`verify_published_in`] with the staged file still open - and once more with it closed when the
+/// destination is not there. On a Windows drive mounted into WSL a file that was renamed while it was
+/// open cannot be found under its new name until it is closed; every publication failed there. The
+/// second look asks for the same file id and the same bytes, so what it accepts is what was staged.
+fn verify_published_held(
+    p: &Publish<'_>,
+    staged: File,
+    staged_id: FileId,
+    expected_mode: Option<u32>,
+    gone: Gone,
+) -> io::Result<()> {
+    let held = if c3_core::test_hooks::hook(HELD_IS_HIDDEN_HOOK).is_some() {
+        Err(io::Error::from(io::ErrorKind::NotFound))
+    } else {
+        verify_published_in(p, staged_id, expected_mode, gone)
+    };
     drop(staged);
-    Ok(())
+    match held {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            verify_published_in(p, staged_id, expected_mode, gone)
+        }
+        seen => seen,
+    }
 }
 
 /// (`F25-4`, `F27-5`) After a publication: whether `p.leaf` is the staged file `staged_id` with
@@ -987,6 +1010,10 @@ fn stage_temp(p: &Publish<'_>) -> Result<FileId, PublishFailure> {
 /// atomic exchange (`CODEX_CONSULT_TEST_CONTAIN_NO_EXCHANGE`, any value): its refusal - nothing
 /// written, the file as it was - is then proved.
 pub(crate) const NO_EXCHANGE_HOOK: &str = "CODEX_CONSULT_TEST_CONTAIN_NO_EXCHANGE";
+
+/// Test hook: a file that is open cannot be found under the name it was renamed to, as on a Windows
+/// drive mounted into WSL ([`verify_published_held`]).
+const HELD_IS_HIDDEN_HOOK: &str = "CODEX_CONSULT_TEST_CONTAIN_HELD_IS_HIDDEN";
 
 /// How [`publish_exchange`] put the new bytes in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1599,6 +1626,56 @@ pub(crate) fn write_hook(f: &mut File, bytes: &[u8]) -> io::Result<()> {
         return Err(io::Error::other("injected write failure"));
     }
     f.write_all(bytes)
+}
+
+/// Add `more` to the end of the file `name` of `dir`, whose content has to be `basis` (`None`: the
+/// file is made, and has to be new). For a file system that has neither an atomic exchange nor a
+/// no-replace rename (`F33-2`): nothing is ever replaced or cut, so what another program saves under
+/// that name at any moment stays there. `Ok` only when the name then holds the same file with exactly
+/// `basis` and `more`; after an `Err` it may hold a part of `more`.
+pub(crate) fn extend_in_place(
+    dir: &Dir,
+    name: &OsStr,
+    basis: Option<&[u8]>,
+    more: &[u8],
+    race: &str,
+) -> Result<(), String> {
+    use std::io::Read;
+    let shown = name.to_string_lossy();
+    let io = |e: io::Error| format!("{shown} could not be written ({e})");
+    let changed =
+        || format!("{shown} was changed while C3 added to it; it is left as it is and not used");
+    let mut f = match basis {
+        None => create_new_file_nofollow_in(dir, name).map_err(|e| format!("{shown} {e}"))?,
+        Some(basis) => {
+            // refuses anything but a regular file before it is opened for writing
+            drop(open_file_in(dir, name).map_err(|e| format!("{shown} {e}"))?);
+            let mut opts = nofollow_read();
+            opts.append(true);
+            let mut f = dir.open_with(name, &opts).map_err(io)?;
+            if !matches!(kind_of(&f.metadata().map_err(io)?), Kind::File)
+                || file_nlink(&f).map_err(io)? != 1
+            {
+                return Err(changed());
+            }
+            let mut now = Vec::new();
+            f.read_to_end(&mut now).map_err(io)?;
+            if now != basis {
+                return Err(changed());
+            }
+            f
+        }
+    };
+    let id = identity(&f.metadata().map_err(io)?);
+    race_point(&format!("{race}-in-place"));
+    write_hook(&mut f, more)
+        .and_then(|()| f.sync_all())
+        .map_err(io)?;
+    let whole = [basis.unwrap_or_default(), more].concat();
+    match open_read_and_id_in(dir, name) {
+        Ok((bytes, _, now)) if now == id && bytes == whole => Ok(()),
+        _ => Err(changed()),
+    }
 }
 
 /// Remove ONE link `name` of `dir` (never its target), relative to the directory's handle: on
@@ -4195,6 +4272,33 @@ pub(crate) mod tests {
             assert!(all().iter().any(|b| b == b"OLD VERSION"));
         }
         drop(root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A renamed file that cannot be found while it is still open - every file on a Windows drive
+    /// mounted into WSL - was published all the same. What is found after it was closed still has to
+    /// be that file with those bytes.
+    #[test]
+    fn a_published_file_that_is_hidden_while_open_is_published() {
+        let (base, root_p, _outside) = scratch("held");
+        let root = Root::open(&root_p).unwrap();
+        let _h = c3_core::test_hooks::set_thread_hook(HELD_IS_HIDDEN_HOOK, "1");
+        let put = || publish(&staged_publish(&root, "a.txt", ".a.tmp", b"OURS", "held"));
+        for _ in 0..2 {
+            put().unwrap();
+            assert_eq!(std::fs::read(root_p.join("a.txt")).unwrap(), b"OURS");
+        }
+        let at = root_p.join("a.txt");
+        for how in ["remove", "replace"] {
+            if cfg!(windows) && how == "replace" {
+                continue; // the open file keeps its name there
+            }
+            let _g = c3_core::test_hooks::set_thread_hook(
+                RACE_HOOK,
+                &format!("held-renamed|{how}:{}|OURS", at.display()),
+            );
+            put().unwrap_err();
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 

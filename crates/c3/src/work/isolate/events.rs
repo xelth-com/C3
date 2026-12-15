@@ -109,13 +109,15 @@ pub(crate) fn read_history(run: &RunKey<'_>, rec_root: &Root) -> Result<Option<V
     })
 }
 
-/// Put `bytes` in the place of `basis`, the verified history (`None`: there was none), and of nothing
-/// else (`F30-7`). A file that is not `basis` any more when the new one is staged is an error and
+/// Put `bytes` in the place of `basis`, the verified history they begin with (`None`: there was none),
+/// and of nothing else (`F30-7`). A file that is not `basis` any more when the new one is staged is an error and
 /// stays; one that was saved in the last moment is displaced by the exchange, kept beside the stream
 /// and named on stderr - the run is judged by `bytes` either way.
 ///
-/// A file system without an atomic exchange (a Windows drive mounted into WSL) gets a plain rename
-/// right after the same comparison: an edit within that step is lost there.
+/// A file system without these renames (a Windows drive mounted into WSL) gets the new part added to
+/// the end of the verified file instead (`F33-2`, [`contain::extend_in_place`]): nothing is replaced
+/// there either, and an edit made meanwhile is an error. An interruption in the middle leaves a part of
+/// the attempt, which the ledger does not know: such a run is not continued.
 fn publish_history(rec_root: &Root, basis: Option<&[u8]>, bytes: &[u8]) -> Result<(), String> {
     let leaf = OsStr::new(EVENTS_FILE);
     let still_basis = |_: contain::Stage| -> Result<(), String> {
@@ -162,14 +164,10 @@ fn publish_history(rec_root: &Root, basis: Option<&[u8]>, bytes: &[u8]) -> Resul
     };
     let no_exchange = matches!(&failed.error, contain::PublishError::Rename(e)
         if e.kind() == std::io::ErrorKind::Unsupported);
-    let failed = if no_exchange && failed.cleanup.is_none() {
-        match contain::publish(&staged) {
-            Ok(()) => return Ok(()),
-            Err(f) => f,
-        }
-    } else {
-        failed
-    };
+    if no_exchange && failed.cleanup.is_none() {
+        let more = &bytes[basis.map_or(0, <[u8]>::len)..];
+        return contain::extend_in_place(rec_root.dir(), leaf, basis, more, staged.race);
+    }
     let msg = match &failed.error {
         contain::PublishError::Check(why) => why.clone(),
         contain::PublishError::Create(e)
