@@ -1,11 +1,16 @@
 //! The output files of one worker attempt: its event stream and its stderr.
 //!
-//! What a run is reported as (`done`, `quota`, its session, its report) is read from these two files,
-//! and they lie in the public run directory, where anything may rename a file over them. So C3 makes
-//! each of them exclusively, keeps a handle of the very file it made, and reads THAT file when the
-//! worker has ended - after checking that the name still leads to it (`F25-16`). A name that leads
-//! elsewhere is an error, never an input. What was already there under the name is not C3's: it is
-//! moved aside, never deleted (`F25-15`).
+//! What a run is reported as (`done`, `quota`, its session, its report) is read from these two files.
+//! So they lie in the run's PRIVATE storage (`F27-10`), not in the public run directory, where
+//! anything may write into them while the worker runs: an identity check finds a file that took the
+//! name, it does not find bytes changed in place. C3 makes each of them exclusively, keeps a handle
+//! of the very file it made, and reads THAT file when the worker has ended - after checking that the
+//! name still leads to it (`F25-16`). A name that leads elsewhere is an error, never an input. What
+//! was already there under the name is moved aside, never deleted (`F25-15`).
+//!
+//! The record directory gets copies: `events.jsonl` ([`super::isolate::events`]) and `.stderr` when
+//! the attempt has ended, and the raw files of an attempt that was interrupted or whose result could
+//! not be recorded ([`keep_public_copy`]). Nothing is ever read back from the latter.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
@@ -27,6 +32,124 @@ pub(super) struct AttemptFile {
     /// The file itself, whatever its name leads to later. Held open, it also keeps its identity from
     /// being given to another file.
     file: cap_std::fs::File,
+}
+
+/// The names of the two output files of a turn (`turn`: `0` for the first launch, the attempt number
+/// of a resume, `sf-<n>` for a self-fix).
+pub(super) fn file_names(turn: &str) -> (String, String) {
+    (
+        format!(".events-resume-{turn}.jsonl"),
+        format!(".stderr-resume-{turn}"),
+    )
+}
+
+/// The two output files of a turn, ready for the worker.
+pub(super) struct Capture {
+    /// The private directory they lie in. It has to be closed before the run can be finished
+    /// ([`Capture::finish`]): its storage is removed then.
+    pub(super) root: Root,
+    events: AttemptFile,
+    stderr: AttemptFile,
+    pub(super) events_path: std::path::PathBuf,
+    pub(super) stderr_path: std::path::PathBuf,
+}
+
+/// What a worker wrote, read back from the files C3 made for it.
+pub(super) struct Captured {
+    pub(super) events: String,
+    pub(super) stderr: String,
+    /// The two files, events first, to be removed ([`cleanup`]) once the result is recorded.
+    pub(super) files: [DeferredTemp; 2],
+}
+
+impl Capture {
+    /// Make the files of `turn` in the private directory `root`. Also returns the handles the
+    /// worker writes to: its stdout and its stderr.
+    pub(super) fn open(
+        root: Root,
+        turn: &str,
+    ) -> Result<(Capture, std::fs::File, std::fs::File), String> {
+        let (events_name, stderr_name) = file_names(turn);
+        let (events, stdout) = AttemptFile::create_fresh(&root, &events_name)?;
+        let (stderr, stderr_out) = match AttemptFile::create_fresh(&root, &stderr_name) {
+            Ok(x) => x,
+            Err(why) => {
+                drop(stdout);
+                discard(&root, [events]);
+                return Err(why);
+            }
+        };
+        let events_path = root.path().join(&events_name);
+        let stderr_path = root.path().join(&stderr_name);
+        Ok((
+            Capture {
+                root,
+                events,
+                stderr,
+                events_path,
+                stderr_path,
+            },
+            stdout,
+            stderr_out,
+        ))
+    }
+
+    /// The worker has ended: what it wrote. Closes the private directory.
+    pub(super) fn finish(self) -> Result<Captured, String> {
+        let (events, events_file) = self.events.finish(&self.root)?;
+        let (stderr, stderr_file) = self.stderr.finish(&self.root)?;
+        Ok(Captured {
+            events,
+            stderr,
+            files: [events_file, stderr_file],
+        })
+    }
+
+    /// No worker was started: remove the two files again - the ones C3 made, nothing that took their
+    /// names.
+    pub(super) fn discard(self) {
+        discard(&self.root, [self.events, self.stderr]);
+    }
+}
+
+fn discard<const N: usize>(root: &Root, files: [AttemptFile; N]) {
+    for f in files {
+        if let Ok((_, temp)) = f.finish(root) {
+            cleanup(root, &[temp]);
+        }
+    }
+}
+
+impl Captured {
+    /// The event stream, byte for byte.
+    pub(super) fn event_bytes(&self) -> &[u8] {
+        &self.files[0].bytes
+    }
+}
+
+/// Write `bytes` as the NEW file `name` of the public record directory, for a person to read. A name
+/// that is taken is left as it is, and the copy gets a name of its own beside it - unless it already
+/// holds exactly these bytes.
+pub(super) fn keep_public_copy(rec_root: &Root, name: &OsStr, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    if contain::read_file_in(rec_root.dir(), name).is_ok_and(|b| b == bytes) {
+        return Ok(());
+    }
+    let mut own = name.to_os_string();
+    own.push(format!(".kept-{}", uuid::Uuid::new_v4().simple()));
+    let shown = name.to_string_lossy();
+    let refused = |why: String| {
+        format!(
+            "the worker output `{shown}` could not be copied into {} ({why})",
+            rec_root.path().display()
+        )
+    };
+    let mut f = contain::create_new_file_nofollow_in(rec_root.dir(), name)
+        .or_else(|_| contain::create_new_file_nofollow_in(rec_root.dir(), &own))
+        .map_err(|e| refused(e.to_string()))?;
+    f.write_all(bytes)
+        .and_then(|()| f.sync_all())
+        .map_err(|e| refused(e.to_string()))
 }
 
 impl AttemptFile {

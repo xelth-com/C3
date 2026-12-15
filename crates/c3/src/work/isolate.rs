@@ -22,7 +22,7 @@ use crate::contain::{self, ExchangeExpect, Kind, Root};
 use crate::engines::worktree::{
     is_link, remove_throwaway_worktree_root, resolve_commit, ThrowawayWorktree,
 };
-use crate::setup::branches::{clear_worker_keep, is_worker_worktree_name, set_worker_keep};
+use crate::setup::branches::{is_worker_worktree_name, WORKER_KEEP_FILE};
 
 use super::record::{
     admission_lock_in, git_lines, hash_bytes_for_path, is_owner_alive, other_live_runs_in,
@@ -30,14 +30,20 @@ use super::record::{
     write_record_in, RunRecord, StatusEntry,
 };
 
+mod backup;
+pub(crate) mod events;
 mod reconcile;
 mod runtime;
 
 pub(crate) use reconcile::{
-    is_discardable, launch_is_uncertain, live_child, live_owner, reconcile_run, trusted_busy_runs,
+    launch_is_uncertain, live_child, live_coordinator, reconcile_run, trusted_busy_runs,
     trusted_run_ids, uncertain_launch_advice, Reconciled, TrustedBusyRun,
 };
-pub(crate) use runtime::{open_private_run_runtime_root, stage_private_prompt, StagedPrompt};
+pub(crate) use runtime::{
+    keep_captures_of_failed_attempt, open_capture_root, open_private_run_runtime_root,
+    stage_private_prompt, verify_private_run_runtime_roots, with_existing_capture_root,
+    StagedPrompt,
+};
 use runtime::{retire_row_runtime, retire_trusted_run_runtime};
 pub use runtime::{TrustedDirId, TrustedRuntimeDirs};
 
@@ -659,6 +665,15 @@ pub struct TrustedRunRecord {
     /// ... and why the last attempt to do so failed.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub runtime_cleanup_error: String,
+    /// (`F27-13`) `--reconcile` closed the run here, and its public `run.json` still has to be
+    /// brought in line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub public_sync_pending: bool,
+    /// (`F27-11`) What the public `events.jsonl` of the run may be, as C3 wrote it: its SHA-256
+    /// after the last attempt or [`events::ABSENT`]; two values while a new version is being put in
+    /// place. Empty: no attempt of the run has published its stream yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events_digests: Vec<String>,
 }
 
 /// Whether `r` is the ledger row of exactly this run and generation.
@@ -1996,9 +2011,20 @@ pub struct IsolatedWorktree {
     /// that is staged into it, started in it or removed of it goes through this handle, never
     /// through `path` again.
     pub(crate) root: Root,
+    /// (`F27-1`) Git's admin directory of it, held the same way: the keep marker in there is taken
+    /// back through this handle, never through what the worktree's `.git` file says by then.
+    pub(crate) admin: Root,
     pub base_head: String,
     pub overlay_hashes: BTreeMap<String, String>,
     pub overlay_fingerprints: BTreeMap<String, String>,
+}
+
+/// A worker worktree that was verified to be the one of its run: its directory and git's admin
+/// directory of it, both held open (`F27-1`).
+#[derive(Debug)]
+pub(crate) struct VerifiedWorktree {
+    pub(crate) root: Root,
+    pub(crate) admin: Root,
 }
 
 /// One entry in `<rec_dir>/.apply-backup/journal.json`.
@@ -2294,30 +2320,6 @@ fn create_private_dir_in(dir: &cap_std::fs::Dir, name: &OsStr) -> std::io::Resul
     dir.create_dir_with(name, &b)
 }
 
-pub(crate) fn open_or_create_private_child(
-    parent: &cap_std::fs::Dir,
-    name: &OsStr,
-) -> Result<cap_std::fs::Dir, String> {
-    match contain::open_child(parent, name, false) {
-        Ok(d) => Ok(d),
-        Err(contain::Step::Missing) => {
-            match create_private_dir_in(parent, name) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(e) => {
-                    return Err(format!(
-                        "cannot create private directory `{}` ({e})",
-                        name.to_string_lossy()
-                    ));
-                }
-            }
-            contain::open_child(parent, name, false)
-                .map_err(|e| format!("cannot open `{}` ({e})", name.to_string_lossy()))
-        }
-        Err(e) => Err(format!("cannot open `{}` ({e})", name.to_string_lossy())),
-    }
-}
-
 fn retire_owned_stage_dir(
     dir: &cap_std::fs::Dir,
     stage_os: &OsStr,
@@ -2518,6 +2520,13 @@ fn delete_live_staged(
             )));
         }
     };
+    // A recovery takes the file back only out of a directory of this user alone (`F27-4`), so the
+    // file is not moved into anything else in the first place.
+    if let Err(why) = backup::require_private(&prep_dir, &prep_name) {
+        drop(prep_dir);
+        cleanup_prep(false);
+        return Err(DeleteStageError::NotAcquired(why));
+    }
     {
         use cap_fs_ext::OpenOptionsFollowExt;
         let mut oo = cap_std::fs::OpenOptions::new();
@@ -2707,6 +2716,7 @@ fn recover_staged_delete_if_matching(
     let retire_name = format!("{st}.retire");
     let retire_os = OsStr::new(&retire_name);
     if let Ok(retire_dir) = contain::open_child(&dir, retire_os, false) {
+        backup::require_private(&retire_dir, &retire_name)?;
         let entries = contain::list(&retire_dir)
             .map_err(|e| format!("cannot list interrupted retire stage `{retire_name}` ({e})"))?;
         let owner_vdel_os = OsStr::new(".c3-owner.vdel");
@@ -2763,6 +2773,7 @@ fn recover_staged_delete_if_matching(
         Err(crate::contain::Step::Missing) => return Ok(false),
         Err(e) => return Err(format!("cannot inspect delete stage `{st}` ({e})")),
     };
+    backup::require_private(&stage_dir, st)?;
     match contain::read_file_in(&stage_dir, owner_os) {
         Ok(b) if String::from_utf8_lossy(&b) == expected_owner => {}
         Ok(_) | Err(crate::contain::Step::Missing) => {
@@ -3121,10 +3132,9 @@ fn collect_verified_backup_storage_under_root(
         }
     }
 
-    let bkp_os = OsStr::new(BACKUP_DIR_NAME);
-    let bkp_dir = match contain::open_child(rec_root.dir(), bkp_os, false) {
-        Ok(d) => d,
-        Err(crate::contain::Step::Missing) => {
+    let bkp_dir = match backup::open_backup_dir(rec_root)? {
+        Some(d) => d,
+        None => {
             if require_complete && !expected.is_empty() {
                 return Err(
                     "expected `.apply-backup/pre` backups are missing for prepared plan; refusing cleanup"
@@ -3133,9 +3143,10 @@ fn collect_verified_backup_storage_under_root(
             }
             return Ok(None);
         }
-        Err(e) => return Err(format!("cannot open `.apply-backup` for cleanup ({e})")),
     };
-    let top_entries = contain::list(&bkp_dir)
+    let bkp_root = bkp_dir;
+    let bkp_dir = bkp_root.dir();
+    let top_entries = contain::list(bkp_dir)
         .map_err(|e| format!("cannot list `.apply-backup` for cleanup ({e})"))?;
     let suffix = tx_tmp_suffix_for_plan(Some(plan), &plan.generation);
     let vdel_suffix = tx_vdel_suffix_for_plan(Some(plan), &plan.generation);
@@ -3152,7 +3163,7 @@ fn collect_verified_backup_storage_under_root(
     for name in &top_entries {
         let s = name.to_string_lossy();
         if s == PRE_BACKUP_SUBDIR {
-            match contain::entry(&bkp_dir, name) {
+            match contain::entry(bkp_dir, name) {
                 Ok(Some(Kind::Dir)) => has_pre = true,
                 other => {
                     return Err(format!(
@@ -3163,7 +3174,7 @@ fn collect_verified_backup_storage_under_root(
         } else if allow_journal
             && (s == JOURNAL_FILE_NAME || s == expected_journal_vdel || s == expected_journal_vdel2)
         {
-            let (bytes, mode, file_id) = contain::open_read_and_id_in(&bkp_dir, name)
+            let (bytes, mode, file_id) = contain::open_read_and_id_in(bkp_dir, name)
                 .map_err(|e| format!("cannot verify `.apply-backup/{s}` ({e})"))?;
             let j: ApplyJournal = serde_json::from_slice(&bytes)
                 .map_err(|e| format!("corrupt `.apply-backup/{s}` during cleanup ({e})"))?;
@@ -3199,7 +3210,7 @@ fn collect_verified_backup_storage_under_root(
                 || s == expected_journal_tmp_vdel
                 || s == expected_journal_tmp_vdel2)
         {
-            let (bytes, mode, file_id) = contain::open_read_and_id_in(&bkp_dir, name)
+            let (bytes, mode, file_id) = contain::open_read_and_id_in(bkp_dir, name)
                 .map_err(|e| format!("cannot verify tx temp `.apply-backup/{s}` ({e})"))?;
             if !is_valid_or_prefix_journal_for_plan(plan, &bytes) {
                 return Err(format!(
@@ -3223,14 +3234,14 @@ fn collect_verified_backup_storage_under_root(
     let mut pre_files: Vec<VerifiedBackupFile> = Vec::new();
     let mut verified_complete_count = 0usize;
     if has_pre {
-        let pre_dir = contain::open_child(&bkp_dir, OsStr::new(PRE_BACKUP_SUBDIR), false)
-            .map_err(|e| format!("cannot open `.apply-backup/pre` ({e})"))?;
-        let pre_entries = contain::list(&pre_dir)
-            .map_err(|e| format!("cannot list `.apply-backup/pre` ({e})"))?;
+        let pre_root = backup::open_pre_dir(&bkp_root)?.ok_or("`.apply-backup/pre` vanished")?;
+        let pre_dir = pre_root.dir();
+        let pre_entries =
+            contain::list(pre_dir).map_err(|e| format!("cannot list `.apply-backup/pre` ({e})"))?;
         for name in &pre_entries {
             let key = name.to_string_lossy().to_string();
             if let Some((exp_sha, _pe)) = expected.get(&key) {
-                let (bytes, mode, file_id) = contain::open_read_and_id_in(&pre_dir, name)
+                let (bytes, mode, file_id) = contain::open_read_and_id_in(pre_dir, name)
                     .map_err(|e| format!("cannot read backup `{key}` ({e})"))?;
                 if exp_sha.is_empty() || c3_core::sha256_hex(&bytes) != *exp_sha {
                     return Err(format!(
@@ -3250,7 +3261,7 @@ fn collect_verified_backup_storage_under_root(
                 .or_else(|| key.strip_suffix(&vdel2_suffix))
                 .and_then(|stem| expected.get(stem))
             {
-                let (bytes, mode, file_id) = contain::open_read_and_id_in(&pre_dir, name)
+                let (bytes, mode, file_id) = contain::open_read_and_id_in(pre_dir, name)
                     .map_err(|e| format!("cannot read detached backup `{key}` ({e})"))?;
                 if exp_sha.is_empty() || c3_core::sha256_hex(&bytes) != *exp_sha {
                     return Err(format!(
@@ -3274,7 +3285,7 @@ fn collect_verified_backup_storage_under_root(
                     .strip_suffix(&suffix)
                     .and_then(|stem| expected.get(stem))
                 {
-                    let (bytes, mode, file_id) = contain::open_read_and_id_in(&pre_dir, name)
+                    let (bytes, mode, file_id) = contain::open_read_and_id_in(pre_dir, name)
                         .map_err(|e| format!("cannot verify backup temp `{key}` ({e})"))?;
                     if !is_valid_or_prefix_backup_for_plan(live_root, exp_sha, Some(pe), &bytes) {
                         return Err(format!(
@@ -3332,14 +3343,16 @@ fn remove_verified_backup_storage_under_root(
     let vdel_suffix = tx_vdel_suffix_for_plan(Some(plan), &plan.generation);
     let vdel2_suffix = tx_vdel2_suffix_for_plan(Some(plan), &plan.generation);
     let bkp_os = OsStr::new(BACKUP_DIR_NAME);
-    let bkp_dir = contain::open_child(rec_root.dir(), bkp_os, false)
-        .map_err(|e| format!("cannot reopen `.apply-backup` for cleanup ({e})"))?;
+    let bkp_root =
+        backup::open_backup_dir(rec_root)?.ok_or("`.apply-backup` vanished during its cleanup")?;
+    let bkp_dir = bkp_root.dir();
 
     contain::race_point("work-backup-before-unlink");
 
     if verified.has_pre {
-        let pre_dir = contain::open_child(&bkp_dir, OsStr::new(PRE_BACKUP_SUBDIR), false)
-            .map_err(|e| format!("cannot reopen `.apply-backup/pre` ({e})"))?;
+        let pre_root = backup::open_pre_dir(&bkp_root)?
+            .ok_or("`.apply-backup/pre` vanished during its cleanup")?;
+        let pre_dir = pre_root.dir();
         for vf in &verified.pre_files {
             // Already-detached `.vdel` / `.vdel2` files are verified and unlinked idempotently in
             // place (`None`), preventing self-rename collisions and UUID residue (`F21-2`).
@@ -3347,7 +3360,7 @@ fn remove_verified_backup_storage_under_root(
                 (!vf.already_vdel).then(|| format!("{}{vdel_suffix}", vf.name.to_string_lossy()));
             let slot_os = slot_owned.as_deref().map(OsStr::new);
             match contain::remove_file_if_verified_with_slot_in(
-                &pre_dir, &vf.name, vf.file_id, &vf.bytes, vf.mode, slot_os,
+                pre_dir, &vf.name, vf.file_id, &vf.bytes, vf.mode, slot_os,
             ) {
                 Ok(true) => {}
                 Ok(false) => {
@@ -3364,7 +3377,7 @@ fn remove_verified_backup_storage_under_root(
                 }
             }
         }
-        drop(pre_dir);
+        drop(pre_root);
         bkp_dir
             .remove_dir(OsStr::new(PRE_BACKUP_SUBDIR))
             .map_err(|e| format!("could not remove `.apply-backup/pre` ({e})"))?;
@@ -3376,7 +3389,7 @@ fn remove_verified_backup_storage_under_root(
             (!vf.already_vdel).then(|| format!("{}{vdel_suffix}", vf.name.to_string_lossy()));
         let slot_os = slot_owned.as_deref().map(OsStr::new);
         match contain::remove_file_if_verified_with_slot_in(
-            &bkp_dir, &vf.name, vf.file_id, &vf.bytes, vf.mode, slot_os,
+            bkp_dir, &vf.name, vf.file_id, &vf.bytes, vf.mode, slot_os,
         ) {
             Ok(true) => {}
             Ok(false) => {
@@ -3393,7 +3406,7 @@ fn remove_verified_backup_storage_under_root(
             }
         }
     }
-    drop(bkp_dir);
+    drop(bkp_root);
     rec_root
         .dir()
         .remove_dir(bkp_os)
@@ -3743,7 +3756,6 @@ pub fn create_worker_worktree(
         }
     }
 
-    set_worker_keep(&wt_path_owned)?;
     let wt_name = validate_worker_worktree_shape(&wt_path_owned)?;
     let common = git_common_dir(repo_root)
         .ok_or_else(|| "cannot resolve repo git common dir".to_string())?;
@@ -3755,6 +3767,21 @@ pub fn create_worker_worktree(
             e.words()
         )
     })?;
+    let named = Root::open(&gitdir_of_worktree(wt_root)?)
+        .map_err(|e| format!("the git admin directory the worktree names {}", e.words()))?;
+    if named.id() != admin_root.id() {
+        return Err(format!(
+            "the new worktree names {} as its git admin directory, not {}; refusing to use it",
+            named.path().display(),
+            wt_admin_dir.display()
+        ));
+    }
+    drop(named);
+    publish_under_root(
+        &admin_root,
+        WORKER_KEEP_FILE,
+        format!("{}\n", std::process::id()).as_bytes(),
+    )?;
     let owner_body = format!("{task}\n{run_id}\n{generation}\n");
     publish_under_root(&admin_root, WORKTREE_OWNER_FILE, owner_body.as_bytes())?;
 
@@ -3798,9 +3825,37 @@ pub fn create_worker_worktree(
     Ok(IsolatedWorktree {
         path: wt_path_owned,
         root,
+        admin: admin_root,
         base_head,
         overlay_hashes,
         overlay_fingerprints,
+    })
+}
+
+/// The git admin directory the `.git` file of the worktree `wt_root` names, read through its handle.
+fn gitdir_of_worktree(wt_root: &Root) -> Result<PathBuf, String> {
+    let at = wt_root.path();
+    let git_bytes = contain::read_file_in(wt_root.dir(), OsStr::new(".git")).map_err(|e| {
+        format!(
+            "worker worktree `{}` `.git` cannot be read without following links ({e})",
+            at.display()
+        )
+    })?;
+    let git_text = String::from_utf8_lossy(&git_bytes);
+    let raw = git_text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("gitdir:"))
+        .map(str::trim)
+        .ok_or_else(|| {
+            format!(
+                "worker worktree `{}` `.git` missing gitdir pointer",
+                at.display()
+            )
+        })?;
+    Ok(if Path::new(raw).is_absolute() {
+        PathBuf::from(raw)
+    } else {
+        at.join(raw)
     })
 }
 
@@ -3839,12 +3894,12 @@ pub(crate) fn validate_worker_worktree_shape(worktree_path: &Path) -> Result<Str
 
 /// Open and validate `worktree_path` ONCE, verifying shape, canonical identity, `.git` pointer,
 /// `c3-work-owner`, AND `HEAD == trusted.base_head` (`F10-8`, `F10-11`). Returns the verified
-/// [`Root`] handle so callers never reopen by pathname.
+/// handles so callers never reopen by pathname.
 pub(crate) fn validate_worker_worktree_dir_for_run(
     repo_root: &Path,
     trusted: &TrustedRunRecord,
     worktree_path: &Path,
-) -> Result<Root, String> {
+) -> Result<VerifiedWorktree, String> {
     let name = validate_worker_worktree_shape(worktree_path)?;
     let wt_root = Root::open(worktree_path).map_err(|e| {
         format!(
@@ -3868,28 +3923,7 @@ pub(crate) fn validate_worker_worktree_dir_for_run(
             trusted.run_id
         ));
     }
-    let git_bytes = contain::read_file_in(wt_root.dir(), OsStr::new(".git")).map_err(|e| {
-        format!(
-            "worker worktree `{}` `.git` cannot be read without following links ({e})",
-            worktree_path.display()
-        )
-    })?;
-    let git_text = String::from_utf8_lossy(&git_bytes);
-    let gitdir_raw = git_text
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("gitdir:"))
-        .map(str::trim)
-        .ok_or_else(|| {
-            format!(
-                "worker worktree `{}` `.git` missing gitdir pointer",
-                worktree_path.display()
-            )
-        })?;
-    let gitdir_path = if Path::new(gitdir_raw).is_absolute() {
-        PathBuf::from(gitdir_raw)
-    } else {
-        worktree_path.join(gitdir_raw)
-    };
+    let gitdir_path = gitdir_of_worktree(&wt_root)?;
     let canon_gitdir = std::fs::canonicalize(&gitdir_path).map_err(|e| {
         format!(
             "worker worktree `{}` gitdir target cannot be resolved ({e})",
@@ -3950,12 +3984,46 @@ pub(crate) fn validate_worker_worktree_dir_for_run(
             ));
         }
     }
-    Ok(wt_root)
+    Ok(VerifiedWorktree {
+        root: wt_root,
+        admin: admin_root,
+    })
 }
 
-fn safely_cleanup_verified_worktree_root(repo_root: &Path, wt_root: Root) -> Result<(), String> {
-    clear_worker_keep(wt_root.path());
-    remove_throwaway_worktree_root(repo_root, wt_root)
+/// Take back the keep marker of a worktree that is about to be removed, through the handle of git's
+/// admin directory that was opened when the worktree was made or verified (`F27-1`). The worktree's
+/// `.git` file is not asked again: whoever took the worktree's place wrote that one. `Err`: the
+/// directory is not at its place any more, or the marker cannot be removed; nothing was touched.
+fn clear_worker_keep(admin: &Root) -> Result<(), String> {
+    let refused = |why: String| {
+        format!(
+            "the keep marker of the worktree was left in place: git's admin directory {} {why}",
+            admin.path().display()
+        )
+    };
+    match Root::open(admin.path()) {
+        Ok(now) if now.id() == admin.id() => {}
+        Ok(_) => return Err(refused("was exchanged".into())),
+        Err(e) => return Err(refused(e.words())),
+    }
+    match contain::remove_file_in(admin.dir(), OsStr::new(WORKER_KEEP_FILE)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(refused(format!("keeps it ({e})"))),
+    }
+}
+
+/// Remove a worktree of a run through the two handles held of it: its keep marker, then its
+/// directory.
+pub(crate) fn remove_verified_worktree(
+    repo_root: &Path,
+    worktree: VerifiedWorktree,
+) -> Result<(), String> {
+    let VerifiedWorktree { root, admin } = worktree;
+    clear_worker_keep(&admin)?;
+    // (Windows) a held handle would keep `git worktree prune` from removing it
+    drop(admin);
+    remove_throwaway_worktree_root(repo_root, root)
 }
 
 fn safely_cleanup_verified_worktree(
@@ -3989,8 +4057,8 @@ fn safely_cleanup_verified_worktree(
             wt_path.display()
         )),
         Ok(_) => {
-            let wt_root = validate_worker_worktree_dir_for_run(repo_root, trusted, wt_path)?;
-            safely_cleanup_verified_worktree_root(repo_root, wt_root)
+            let worktree = validate_worker_worktree_dir_for_run(repo_root, trusted, wt_path)?;
+            remove_verified_worktree(repo_root, worktree)
         }
     }
 }
@@ -4529,19 +4597,17 @@ fn expected_pre_live_identity(
 }
 
 fn read_journal_under_root(rec_root: &Root) -> Result<Option<ApplyJournal>, String> {
-    let rel = format!("{BACKUP_DIR_NAME}/{JOURNAL_FILE_NAME}");
-    let (dir, leaf) = match rec_root.open_parent(Path::new(&rel), false) {
-        Ok(pair) => pair,
-        Err(e) if matches!(e.why, crate::contain::Step::Missing) => return Ok(None),
-        Err(e) => return Err(format!("cannot inspect apply journal parent: {}", e.why)),
+    let Some(bkp) = backup::open_backup_dir(rec_root)? else {
+        return Ok(None);
     };
-    match contain::entry(&dir, &leaf) {
+    let (dir, leaf) = (bkp.dir(), OsStr::new(JOURNAL_FILE_NAME));
+    match contain::entry(dir, leaf) {
         Ok(None) => Ok(None),
         Ok(Some(Kind::Link { .. })) => {
             Err("apply journal is a link or reparse point; refusing transaction".into())
         }
         Ok(Some(Kind::File)) => {
-            let bytes = contain::read_file_in(&dir, &leaf)
+            let bytes = contain::read_file_in(dir, leaf)
                 .map_err(|e| format!("cannot read apply journal ({e})"))?;
             let j: ApplyJournal = serde_json::from_slice(&bytes)
                 .map_err(|e| format!("corrupt apply journal: {e}"))?;
@@ -4664,24 +4730,40 @@ fn validate_journal_against_plan(
             p.entries.len()
         ));
     }
+    // (`F25-18`, `F27-12`) The state after the apply, in the one or two forms this journal state can
+    // have. A journal is published whole ([`journal_of_plan`]), so ALL its entries have the same
+    // form: the plan's values, or none. One that mixes them was not written by C3.
+    let cleared = |je: &ApplyEntry| je.post_live_hash.is_empty() && je.post_live_fp.is_empty();
+    let of_the_plan = |(je, pe): (&ApplyEntry, &TrustedTxEntry)| {
+        je.post_live_hash == pe.post_live_hash && je.post_live_fp == pe.post_live_fp
+    };
+    let all_cleared = j.entries.iter().all(cleared);
+    let all_of_the_plan =
+        plan_has_post(p) && j.entries.iter().zip(p.entries.iter()).all(of_the_plan);
+    let post_ok = match j.state.as_str() {
+        "applying" | "rolled_back" => all_cleared,
+        "applied" => all_of_the_plan,
+        // (cleared also when the plan has it: the revert began before `applied` was published)
+        _ => all_of_the_plan || all_cleared,
+    };
+    if !post_ok {
+        let odd = j
+            .entries
+            .iter()
+            .zip(p.entries.iter())
+            .find(|pair| !of_the_plan(*pair))
+            .or_else(|| {
+                j.entries
+                    .iter()
+                    .zip(p.entries.iter())
+                    .find(|pair| !cleared(pair.0))
+            });
+        return Err(format!(
+            "apply journal entry `{}` has a state after the apply that the coordinator transaction plan does not have, or that the other entries of this journal contradict",
+            odd.map(|(je, _)| je.path.as_str()).unwrap_or_default()
+        ));
+    }
     for (je, pe) in j.entries.iter().zip(p.entries.iter()) {
-        // (`F25-18`) the state after the apply, in the one or two forms this journal state can have:
-        // never a value the coordinator's plan does not have
-        let cleared = je.post_live_hash.is_empty() && je.post_live_fp.is_empty();
-        let of_the_plan =
-            je.post_live_hash == pe.post_live_hash && je.post_live_fp == pe.post_live_fp;
-        let post_ok = match j.state.as_str() {
-            "applying" | "rolled_back" => cleared,
-            "applied" => of_the_plan && !cleared,
-            // (cleared also when the plan has it: the revert began before `applied` was published)
-            _ => of_the_plan || cleared,
-        };
-        if !post_ok {
-            return Err(format!(
-                "apply journal entry `{}` has a state after the apply that the coordinator transaction plan does not have",
-                je.path
-            ));
-        }
         if je.path != pe.path
             || je.kind != pe.kind
             || je.pre_live_hash != pe.pre_live_hash
@@ -4704,15 +4786,10 @@ fn validate_journal_against_plan(
 }
 
 fn reconcile_stale_journal_tmp(rec_root: &Root, plan: &TrustedTxPlan) -> Result<(), String> {
-    let bkp_dir = match contain::open_child(rec_root.dir(), OsStr::new(BACKUP_DIR_NAME), false) {
-        Ok(d) => d,
-        Err(contain::Step::Missing) => return Ok(()),
-        Err(e) => {
-            return Err(format!(
-                "cannot open `.apply-backup` for journal write ({e})"
-            ))
-        }
+    let Some(bkp_root) = backup::open_backup_dir(rec_root)? else {
+        return Ok(());
     };
+    let bkp_dir = bkp_root.dir();
     let tmp_suffix = tx_tmp_suffix_for_plan(Some(plan), &plan.generation);
     let vdel_suffix = tx_vdel_suffix_for_plan(Some(plan), &plan.generation);
     let vdel2_suffix = tx_vdel2_suffix_for_plan(Some(plan), &plan.generation);
@@ -4733,7 +4810,7 @@ fn reconcile_stale_journal_tmp(rec_root: &Root, plan: &TrustedTxPlan) -> Result<
         ),
     ] {
         let cos = OsStr::new(candidate_name);
-        match contain::entry(&bkp_dir, cos) {
+        match contain::entry(bkp_dir, cos) {
             Ok(None) => continue,
             Ok(Some(Kind::File)) => {}
             Ok(Some(_)) => {
@@ -4747,7 +4824,7 @@ fn reconcile_stale_journal_tmp(rec_root: &Root, plan: &TrustedTxPlan) -> Result<
                 ));
             }
         }
-        let (bytes, mode, fid) = contain::open_read_and_id_in(&bkp_dir, cos)
+        let (bytes, mode, fid) = contain::open_read_and_id_in(bkp_dir, cos)
             .map_err(|e| format!("cannot verify {label} `{candidate_name}` ({e})"))?;
         if !is_valid_or_prefix_journal_for_plan(plan, &bytes) {
             return Err(format!(
@@ -4755,7 +4832,7 @@ fn reconcile_stale_journal_tmp(rec_root: &Root, plan: &TrustedTxPlan) -> Result<
             ));
         }
         match contain::remove_file_if_verified_with_slot_in(
-            &bkp_dir, cos, fid, &bytes, mode, next_slot,
+            bkp_dir, cos, fid, &bytes, mode, next_slot,
         ) {
             Ok(true) => {}
             Ok(false) => {
@@ -4783,13 +4860,13 @@ fn write_journal_under_root(rec_root: &Root, plan: &TrustedTxPlan) -> Result<(),
         )
     })?;
     reconcile_stale_journal_tmp(rec_root, plan)?;
-    let rel = format!("{BACKUP_DIR_NAME}/{JOURNAL_FILE_NAME}");
     let tmp = format!(
         "{JOURNAL_FILE_NAME}{}",
         tx_tmp_suffix_for_plan(Some(plan), &plan.generation)
     );
     let json = serde_json::to_vec_pretty(&journal).map_err(|e| e.to_string())?;
-    publish_under_root_with_tmp(rec_root, &rel, &tmp, &json, None)
+    let bkp = backup::open_or_make_backup_dir(rec_root)?;
+    publish_under_root_with_tmp(&bkp, JOURNAL_FILE_NAME, &tmp, &json, None)
 }
 
 /// The plan as the ledger has it after the transition to `phase`.
@@ -4817,31 +4894,6 @@ fn check_no_symlink_along(root: &Path, rel: &str) -> Result<(), String> {
                 Err(e) => return Err(format!("`{}` cannot be inspected ({e})", cur.display())),
             }
         }
-    }
-    Ok(())
-}
-
-fn ensure_clean_backup_storage_for_apply(rec_root: &Root) -> Result<(), String> {
-    let bkp_dir = open_or_create_private_child(rec_root.dir(), OsStr::new(BACKUP_DIR_NAME))?;
-    let top_entries = contain::list(&bkp_dir)
-        .map_err(|e| format!("cannot enumerate `.apply-backup` before --apply ({e})"))?;
-    for name in &top_entries {
-        if name != OsStr::new(PRE_BACKUP_SUBDIR) {
-            return Err(format!(
-                "unexpected pre-existing entry `{}` inside `.apply-backup` before --apply; refusing overwrite",
-                name.to_string_lossy()
-            ));
-        }
-    }
-    let pre_dir = open_or_create_private_child(&bkp_dir, OsStr::new(PRE_BACKUP_SUBDIR))?;
-    let mut rd = pre_dir
-        .entries()
-        .map_err(|e| format!("cannot enumerate contained backup storage ({e})"))?;
-    if rd.next().is_some() {
-        return Err(
-            "unexpected pre-existing entries inside `.apply-backup/pre` before --apply; refusing overwrite"
-                .into(),
-        );
     }
     Ok(())
 }
@@ -5185,14 +5237,15 @@ pub fn apply_run(
     }
 
     let wt_path = PathBuf::from(&trusted.worktree_path);
-    let wt_root = validate_worker_worktree_dir_for_run(repo_root, &trusted, &wt_path)?;
+    let worktree = validate_worker_worktree_dir_for_run(repo_root, &trusted, &wt_path)?;
+    let wt_root = &worktree.root;
     let collab_rel = collab_rel_prefix(repo_root, collab_root);
     let live_root = Root::open(repo_root).map_err(|e| format!("repo root {}", e.words()))?;
 
     // Re-compute FULL changed set & raw byte+mode fingerprints in retained worktree and compare
     // strictly against trusted coordinator verification manifest (`F07-8`, `F07-9`, `F10-11`).
     let (actual_changed, actual_hashes, actual_fps) = compute_isolated_changed(
-        &wt_root,
+        wt_root,
         &wt_path,
         &trusted.base_head,
         &trusted.overlay_hashes,
@@ -5296,7 +5349,7 @@ pub fn apply_run(
         let (kind, worker_bytes, post_mode) = if actual_worker_fp == "<absent>" {
             ("deleted".to_string(), None, None)
         } else {
-            let Some((bytes, pm)) = read_bytes_and_mode_under_root(&wt_root, rel)? else {
+            let Some((bytes, pm)) = read_bytes_and_mode_under_root(wt_root, rel)? else {
                 return Err(format!(
                     "--apply aborted: retained worker file `{rel}` vanished during preflight"
                 ));
@@ -5345,7 +5398,7 @@ pub fn apply_run(
 
     // Phase 2: persist durable `"preparing"` coordinator plan BEFORE writing any backup (`F14-11`),
     // then write & verify backups -> `"prepared"` -> journal (`"applying"`) -> `"applying"`.
-    ensure_clean_backup_storage_for_apply(&rec_root)?;
+    backup::ensure_clean_backup_storage_for_apply(&rec_root)?;
 
     let mut plan_entries: Vec<TrustedTxEntry> = Vec::with_capacity(ops.len());
     for (idx, op) in ops.iter().enumerate() {
@@ -5392,18 +5445,7 @@ pub fn apply_run(
         let rel_in_backup = format!("{PRE_BACKUP_SUBDIR}/{idx}.bin");
         let rel_in_rec = format!("{BACKUP_DIR_NAME}/{rel_in_backup}");
         let bkp_tmp = format!("{idx}.bin{bkp_tmp_suffix}");
-        if let Err(e) = publish_under_root_with_tmp(&rec_root, &rel_in_rec, &bkp_tmp, bytes, None) {
-            return Err(cleanup_unstarted_backup_and_plan(
-                repo_root,
-                collab_root,
-                &rec_root,
-                &tx_plan,
-                false,
-                Some(&live_root),
-                e,
-            ));
-        }
-        let verified = match read_bytes_under_root(&rec_root, &rel_in_rec) {
+        let verified = match backup::write_backup_file(&rec_root, &rel_in_backup, &bkp_tmp, bytes) {
             Ok(v) => v,
             Err(e) => {
                 return Err(cleanup_unstarted_backup_and_plan(
@@ -5664,7 +5706,7 @@ pub fn apply_run(
         repo_root,
         collab_root,
         &trusted,
-        safely_cleanup_verified_worktree_root(repo_root, wt_root),
+        remove_verified_worktree(repo_root, worktree),
     )?;
     Ok(rec)
 }
@@ -5888,9 +5930,10 @@ pub fn revert_run(
     )?;
 
     let collab_rel = collab_rel_prefix(repo_root, collab_root);
-    let backup_root = rec_root
-        .open_child_root(Path::new(BACKUP_DIR_NAME), false)
-        .map_err(|e| format!("cannot open contained backup dir: {}", e.why))?;
+    let backup_root = backup::open_backup_dir(&rec_root)?
+        .ok_or("cannot open contained backup dir: it is not there")?;
+    // private as well, or an error (`F27-4`); what is read below goes through `backup_root`
+    drop(backup::open_pre_dir(&backup_root)?);
 
     struct PlannedRevert {
         path: String,
@@ -6312,6 +6355,13 @@ pub fn discard_run(
     let work_root_handle = open_contained_work_root(repo_root, collab_root, expected_task)?;
     let _lock = admission_lock_in(&work_root_handle)?;
     let mut trusted = load_trusted_run(repo_root, collab_root, expected_task, expected_run_id)?;
+    // (`F27-3`) Before anything else, for EVERY branch below, and from the ledger alone: the public
+    // `run.json` may say that nobody works on the run while its coordinator does.
+    if let Some((pid, does)) = live_coordinator(&trusted) {
+        return Err(format!(
+            "work run {expected_run_id} is not discarded: its coordinator, pid {pid}, {does}; wait for it or stop it first"
+        ));
+    }
     // (`F25-12`) The ledger knows the run, so its record directory is C3's to make again when it is
     // gone: the terminal record is written into it.
     let rec_root = work_root_handle
@@ -6334,6 +6384,8 @@ pub fn discard_run(
             "work run {expected_run_id} was not started with --isolate"
         ));
     }
+    // (`F27-10`) the storage goes with the run; what an interrupted worker had written is kept
+    runtime::keep_leftover_captures(&repo_ledger_paths(repo_root)?.1, &trusted, &rec_root);
     // Trusted-only reconciliation: the launch failed (or its coordinator died) before the public
     // `run.json` had the run's generation and isolation, or `run.json` is gone (`F23-13`, `F25-12`).
     // The coordinator's row alone says what there is to remove.
@@ -6346,11 +6398,6 @@ pub fn discard_run(
         && trusted.tx_plan.is_none()
         && read_journal_under_root(&rec_root)?.is_none();
     if never_published && (retired_unfinished || active_unpublished) {
-        if let Some(pid) = live_owner(&trusted) {
-            return Err(format!(
-                "work run {expected_run_id} is still being started by pid {pid}; wait for it first"
-            ));
-        }
         return discard_trusted_only(repo_root, collab_root, &rec_root, &trusted, rec_opt, reason);
     }
     let mut rec =
@@ -6518,10 +6565,28 @@ pub fn discard_run(
 
 #[cfg(test)]
 mod tests_r10;
+#[cfg(test)]
+mod tests_r11;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A directory as C3 makes it for itself (`F27-4`): on Unix `0o700`, and so is the
+    /// `.apply-backup` it lies in.
+    pub(super) fn mkdir_private(dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let only_me = || std::fs::Permissions::from_mode(0o700);
+            std::fs::set_permissions(dir, only_me()).unwrap();
+            let parent = dir.parent().unwrap();
+            if parent.ends_with(BACKUP_DIR_NAME) {
+                std::fs::set_permissions(parent, only_me()).unwrap();
+            }
+        }
+    }
 
     #[test]
     fn safe_rel_path_blocks_escapes_and_control_dirs() {
@@ -6905,7 +6970,7 @@ mod tests {
         .unwrap();
 
         let bkp_pre = rec_dir.join(".apply-backup").join("pre");
-        std::fs::create_dir_all(&bkp_pre).unwrap();
+        mkdir_private(&bkp_pre);
         std::fs::write(bkp_pre.join("0.bin"), live_bytes).unwrap();
         let j = ApplyJournal {
             version: JOURNAL_VERSION,
@@ -7050,7 +7115,7 @@ mod tests {
 
         // Pre-existing unrelated unmarked stage dir is preserved untouched when live state is clean (`F17-7`):
         std::fs::write(&target, victim_bytes).unwrap();
-        std::fs::create_dir_all(tmp.join(stage_name)).unwrap();
+        mkdir_private(&tmp.join(stage_name));
         std::fs::write(tmp.join(stage_name).join("unrelated.txt"), b"keep").unwrap();
         let res = recover_staged_delete_if_matching(
             &root,
@@ -7165,7 +7230,7 @@ mod tests {
         .unwrap();
         let rec_root = Root::open(&rec_dir).unwrap();
         let bkp_pre = rec_dir.join(".apply-backup").join("pre");
-        std::fs::create_dir_all(&bkp_pre).unwrap();
+        mkdir_private(&bkp_pre);
         std::fs::write(bkp_pre.join("0.bin"), live_bytes).unwrap();
         let j = ApplyJournal {
             version: JOURNAL_VERSION,
@@ -7197,7 +7262,7 @@ mod tests {
             .join(".apply-backup")
             .join(format!("journal.json{sfx}"));
         std::fs::write(&top_jtmp, b"PREEXISTING-SENTINEL").unwrap();
-        let pre_err = ensure_clean_backup_storage_for_apply(&rec_root).unwrap_err();
+        let pre_err = backup::ensure_clean_backup_storage_for_apply(&rec_root).unwrap_err();
         assert!(
             pre_err.contains("unexpected pre-existing entry"),
             "{pre_err}"
@@ -7232,7 +7297,7 @@ mod tests {
         assert_eq!(std::fs::read(&j_path).unwrap(), div_bytes.as_bytes());
         // Clean up the swapped file, recreate verified pre-backup removed during partial cancel, & reset phase to `prepared` for step 3:
         std::fs::remove_file(&j_path).unwrap();
-        std::fs::create_dir_all(&bkp_pre).unwrap();
+        mkdir_private(&bkp_pre);
         std::fs::write(bkp_pre.join("0.bin"), live_bytes).unwrap();
         set_trusted_tx_plan(&repo, &collab, &plan).unwrap();
 
@@ -7274,7 +7339,7 @@ mod tests {
 
         // 1. Simulate interrupted `.vdel-item` inside owned stage dir (Unix detach crash `F19-2`):
         let stage_dir_path = tmp.join(stage_name);
-        std::fs::create_dir_all(&stage_dir_path).unwrap();
+        mkdir_private(&stage_dir_path);
         let owner_txt = stage_owner_content(owner.0, owner.1, owner.2, "victim.txt");
         std::fs::write(stage_dir_path.join(STAGE_OWNER_FILE), owner_txt.as_bytes()).unwrap();
         std::fs::rename(&victim, stage_dir_path.join(".vdel-item")).unwrap();
@@ -7295,7 +7360,7 @@ mod tests {
 
         // 2. Simulate interrupted `{stage_name}.retire` dir with `.c3-owner.vdel` (`F19-4`):
         let retire_path = tmp.join(format!("{stage_name}.retire"));
-        std::fs::create_dir_all(&retire_path).unwrap();
+        mkdir_private(&retire_path);
         std::fs::write(retire_path.join(".c3-owner.vdel"), owner_txt.as_bytes()).unwrap();
         let rec_ret = recover_staged_delete_if_matching(
             &root,
@@ -7313,7 +7378,7 @@ mod tests {
         // 2b. Empty `{stage_name}.retire` after forward deletion with absent live leaf + verified
         //     backup reconciles cleanly so `--revert` can restore from backup (`F21-3`):
         std::fs::remove_file(&victim).unwrap();
-        std::fs::create_dir_all(&retire_path).unwrap();
+        mkdir_private(&retire_path);
         let rec_empty = recover_staged_delete_if_matching(
             &root,
             "victim.txt",
@@ -7541,7 +7606,7 @@ mod tests {
         let rec_root = Root::open(&rec_dir).unwrap();
         let bkp_dir = rec_dir.join(".apply-backup");
         let bkp_pre = bkp_dir.join("pre");
-        std::fs::create_dir_all(&bkp_pre).unwrap();
+        mkdir_private(&bkp_pre);
         let vdel2 = tx_vdel2_suffix_for_plan(Some(&prepared_plan), &gen);
         std::fs::write(bkp_pre.join(format!("0.bin{vdel2}")), &lb).unwrap();
         std::fs::write(

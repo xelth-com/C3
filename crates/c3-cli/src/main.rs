@@ -368,6 +368,18 @@ mod child_gate_tests {
             Refused("c3 work"),
         ),
         (
+            &[
+                "work",
+                "--task",
+                "t",
+                "--reconcile",
+                "--id",
+                "01",
+                "--confirm-no-worker",
+            ],
+            Refused("c3 work"),
+        ),
+        (
             &["work", "--task", "t", "--status", "--reconcile"],
             Refused("c3 work"),
         ),

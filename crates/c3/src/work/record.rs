@@ -511,7 +511,7 @@ fn last_event_time(path: &Path) -> String {
 /// `died`. The owning process (the run's "bridge") is gone — that is why the reader got here — and a
 /// work run tracks no separate engine pid, so `vanished` reads `bridge`. The consult
 /// [`build_death_record`] builder is reused over the run dir's console log (`.log`, detached runs
-/// only) and event stream (`events.jsonl`). The two file reads are best-effort.
+/// only) and event stream (`events.jsonl`, when an attempt has ended). Both reads are best-effort.
 ///
 /// [`build_death_record`]: crate::consult::detached::build_death_record
 fn build_reader_death(
@@ -535,7 +535,12 @@ fn build_reader_death(
         engine_alive: None,
         child_exit: rec.exit_code,
         log_text: &log_text,
-        events_file: "events.jsonl",
+        // a first attempt that was interrupted has none: its stream is in the run's private storage
+        events_file: if events_mtime.is_some() {
+            "events.jsonl"
+        } else {
+            ""
+        },
         events_mtime,
         last_event: &last_event,
         partial_hint: "",

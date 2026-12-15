@@ -4,20 +4,20 @@
 use super::*;
 use c3_core::test_hooks::{set_thread_hook, ThreadHook};
 
-const TASK: &str = "t10";
-const DEAD_PID: i64 = 99_999_999;
-const DEAD_START: &str = "2020-01-01T00:00:00Z";
+pub(super) const TASK: &str = "t10";
+pub(super) const DEAD_PID: i64 = 99_999_999;
+pub(super) const DEAD_START: &str = "2020-01-01T00:00:00Z";
 
 /// A repository with one commit (`a.txt`, `empty.txt`) and a trusted ledger of its own.
-struct Fx {
+pub(super) struct Fx {
     tmp: PathBuf,
-    repo: PathBuf,
-    collab: PathBuf,
+    pub(super) repo: PathBuf,
+    pub(super) collab: PathBuf,
     _home: ThreadHook,
 }
 
 impl Fx {
-    fn new(tag: &str) -> Fx {
+    pub(super) fn new(tag: &str) -> Fx {
         let tmp = std::env::temp_dir().join(format!(
             "c3-iso-r10-{tag}-{}",
             uuid::Uuid::new_v4().simple()
@@ -59,7 +59,7 @@ impl Fx {
     }
 
     /// An idle isolated run without a worktree.
-    fn row(&self, run_id: &str) -> TrustedRunRecord {
+    pub(super) fn row(&self, run_id: &str) -> TrustedRunRecord {
         TrustedRunRecord {
             collab_id: collab_identity(&self.repo, &self.collab),
             task: TASK.into(),
@@ -76,15 +76,15 @@ impl Fx {
         }
     }
 
-    fn register(&self, row: &TrustedRunRecord) {
+    pub(super) fn register(&self, row: &TrustedRunRecord) {
         register_trusted_run(&self.repo, row.clone()).unwrap();
     }
 
-    fn load(&self, run_id: &str) -> TrustedRunRecord {
+    pub(super) fn load(&self, run_id: &str) -> TrustedRunRecord {
         load_trusted_run(&self.repo, &self.collab, TASK, run_id).unwrap()
     }
 
-    fn edit(&self, run_id: &str, f: impl FnOnce(&mut TrustedRunRecord)) {
+    pub(super) fn edit(&self, run_id: &str, f: impl FnOnce(&mut TrustedRunRecord)) {
         let (_, p) = repo_ledger_paths(&self.repo).unwrap();
         let mut ledger = read_trusted_ledger(&p).unwrap();
         f(ledger.runs.iter_mut().find(|r| r.run_id == run_id).unwrap());
@@ -92,13 +92,13 @@ impl Fx {
     }
 
     /// `<work-ledger>/run-rt/<repo key>-<generation>`.
-    fn gen_dir(&self, row: &TrustedRunRecord) -> PathBuf {
+    pub(super) fn gen_dir(&self, row: &TrustedRunRecord) -> PathBuf {
         let (_, p) = repo_ledger_paths(&self.repo).unwrap();
         let (parent, name) = runtime::runtime_location(&p, &row.generation).unwrap();
         parent.join(name)
     }
 
-    fn open_rt(&self, row: &TrustedRunRecord, sub: &str) -> Result<Root, String> {
+    pub(super) fn open_rt(&self, row: &TrustedRunRecord, sub: &str) -> Result<Root, String> {
         open_private_run_runtime_root(
             &self.repo,
             &self.collab,
@@ -153,13 +153,29 @@ fn f25_5_the_launch_keeps_the_handle_of_the_worktree_it_made() {
         assert!(moved.is_err());
         assert_eq!(Root::open(&iso.path).unwrap().id(), made);
         let at = iso.path.clone();
-        safely_cleanup_verified_worktree_root(&fx.repo, iso.root).unwrap();
+        let admin_at = iso.admin.path().to_path_buf();
+        assert!(admin_at.join(WORKER_KEEP_FILE).is_file());
+        let made = VerifiedWorktree {
+            root: iso.root,
+            admin: iso.admin,
+        };
+        remove_verified_worktree(&fx.repo, made).unwrap();
         assert!(!at.exists());
+        assert!(!admin_at.exists(), "git has forgotten the worktree");
         return;
     }
     moved.unwrap();
     std::fs::create_dir(&iso.path).unwrap();
     std::fs::write(iso.path.join("sentinel.txt"), "not C3's").unwrap();
+    // (`F27-1`) It names a git admin directory of its own, which has a keep marker that is not ours.
+    let other_admin = fx.tmp.join("other-admin");
+    std::fs::create_dir(&other_admin).unwrap();
+    std::fs::write(other_admin.join(WORKER_KEEP_FILE), "somebody's\n").unwrap();
+    std::fs::write(
+        iso.path.join(".git"),
+        format!("gitdir: {}\n", other_admin.display()),
+    )
+    .unwrap();
 
     // The run still has the directory it made, not the one its path leads to now.
     assert_eq!(iso.root.id(), made);
@@ -173,11 +189,25 @@ fn f25_5_the_launch_keeps_the_handle_of_the_worktree_it_made() {
 
     // Giving the launch up never touches the directory that took the name.
     let at = iso.path.clone();
-    let _ = safely_cleanup_verified_worktree_root(&fx.repo, iso.root);
+    let own_marker = iso.admin.path().join(WORKER_KEEP_FILE);
+    assert!(own_marker.is_file());
+    let _ = remove_verified_worktree(
+        &fx.repo,
+        VerifiedWorktree {
+            root: iso.root,
+            admin: iso.admin,
+        },
+    );
     assert_eq!(
         std::fs::read_to_string(at.join("sentinel.txt")).unwrap(),
         "not C3's"
     );
+    assert_eq!(
+        std::fs::read_to_string(other_admin.join(WORKER_KEEP_FILE)).unwrap(),
+        "somebody's\n",
+        "the marker the new `.git` file leads to stays"
+    );
+    assert!(!own_marker.exists(), "the marker of the run is taken back");
     std::fs::remove_dir_all(&at).unwrap();
 }
 
@@ -286,7 +316,7 @@ fn f25_7_a_directory_that_was_there_before_is_never_adopted() {
     std::fs::create_dir_all(&gen).unwrap();
     std::fs::write(gen.join("sentinel.txt"), "not C3's").unwrap();
     let err = fx.open_rt(&row, "mimo-home").unwrap_err();
-    assert!(err.contains("was not made by this run"), "{err}");
+    assert!(err.contains("not recorded as made by this run"), "{err}");
     assert_eq!(
         std::fs::read_to_string(gen.join("sentinel.txt")).unwrap(),
         "not C3's"
@@ -294,11 +324,29 @@ fn f25_7_a_directory_that_was_there_before_is_never_adopted() {
     // nothing has an identity on record, so nothing of it is removed either
     assert!(fx.retire(&row).is_err());
     assert!(gen.join("sentinel.txt").exists());
-    // what an allocation interrupted before its record leaves is an EMPTY directory: made anew
+    // (`F27-7`) An EMPTY one is no different: nothing tells whether an interrupted allocation of C3
+    // or somebody else made it. It stays, and so does what is owed.
     std::fs::remove_file(gen.join("sentinel.txt")).unwrap();
+    let id = Root::open(&gen).unwrap().id();
+    assert!(fx.open_rt(&row, "mimo-home").is_err());
+    assert!(fx.retire(&row).is_err());
+    assert_eq!(Root::open(&gen).unwrap().id(), id);
+    assert!(fx.load("01-r").runtime_cleanup_pending);
+    // Once somebody has looked and moved it away, the run goes on and the debt can be paid.
+    std::fs::remove_dir(&gen).unwrap();
     drop(fx.open_rt(&row, "mimo-home").unwrap());
+    // the same one level down, beside a directory of this run
+    std::fs::create_dir(gen.join("prompts")).unwrap();
+    assert!(fx.open_rt(&row, "prompts").is_err());
+    let err = fx.retire(&row).unwrap_err();
+    assert!(err.contains("not recorded as made by C3"), "{err}");
+    assert!(gen.join("prompts").is_dir());
+    assert!(!gen.join("mimo-home").exists(), "its own is removed");
+    assert!(fx.load("01-r").runtime_cleanup_pending);
+    std::fs::remove_dir(gen.join("prompts")).unwrap();
     fx.retire(&row).unwrap();
     assert!(!gen.exists());
+    assert!(!fx.load("01-r").runtime_cleanup_pending);
 }
 
 #[test]
@@ -475,7 +523,7 @@ fn f25_9_the_first_child_is_recorded_or_the_failure_is_said() {
 }
 
 /// A process that lives for a while and has `marker` in its command line.
-fn marked_process(marker: &str) -> std::process::Child {
+pub(super) fn marked_process(marker: &str) -> std::process::Child {
     #[cfg(windows)]
     let mut cmd = {
         use std::os::windows::process::CommandExt;
@@ -496,7 +544,7 @@ fn marked_process(marker: &str) -> std::process::Child {
         .unwrap()
 }
 
-fn stop(mut child: std::process::Child) {
+pub(super) fn stop(mut child: std::process::Child) {
     #[cfg(windows)]
     let _ = std::process::Command::new("taskkill")
         .args(["/F", "/T", "/PID", &child.id().to_string()])
@@ -512,7 +560,7 @@ fn f25_9_an_interrupted_launch_is_closed_only_when_no_worker_is_found() {
     row.outcome = "launching".into();
     row.attempt = 1;
     fx.register(&row);
-    let reconcile = |run: &str| reconcile_run(&fx.repo, &fx.collab, TASK, run);
+    let reconcile = |run: &str| reconcile_run(&fx.repo, &fx.collab, TASK, run, false);
     let discard = |run: &str| discard_run(&fx.repo, &fx.collab, TASK, run, "operator");
 
     let err = discard("01-r").unwrap_err();
@@ -589,7 +637,7 @@ fn f25_9_a_claim_before_its_spawn_is_resumed_not_reconciled() {
         .unwrap(),
     );
     fx.register(&row);
-    let err = reconcile_run(&fx.repo, &fx.collab, TASK, "01-r").unwrap_err();
+    let err = reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", false).unwrap_err();
     assert!(err.contains("--id 01-r --resume"), "{err}");
     assert_eq!(fx.load("01-r").outcome, "claiming");
 }
@@ -691,7 +739,7 @@ fn f25_17_a_journal_temp_is_taken_for_ours_only_where_this_phase_makes_one() {
 fn f25_17_an_unknown_journal_temp_stays_and_stops_the_publication() {
     let tmp = std::env::temp_dir().join(format!("c3-iso-r10-jt-{}", uuid::Uuid::new_v4().simple()));
     let bkp = tmp.join(BACKUP_DIR_NAME);
-    std::fs::create_dir_all(&bkp).unwrap();
+    super::tests::mkdir_private(&bkp);
     let rec_root = Root::open(&tmp).unwrap();
     let reverting = plan("reverting", true);
     let name = format!(

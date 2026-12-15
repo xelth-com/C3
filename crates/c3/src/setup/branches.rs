@@ -963,28 +963,6 @@ pub(crate) fn record_throwaway_owner(worktree: &Path) -> Result<(), String> {
     }
 }
 
-/// Mark an isolated worker worktree as intentionally retained past process exit by writing
-/// [`WORKER_KEEP_FILE`] inside its git admin directory.
-pub(crate) fn set_worker_keep(worktree: &Path) -> Result<(), String> {
-    let admin = worktree_admin_dir(worktree)
-        .ok_or_else(|| "its git admin directory cannot be read from its .git file".to_string())?;
-    let file = admin.join(WORKER_KEEP_FILE);
-    std::fs::write(&file, format!("{}\n", std::process::id()))
-        .map_err(|e| format!("{} could not be written ({e})", file.display()))?;
-    if !file.is_file() {
-        return Err(format!("{} did not persist after write", file.display()));
-    }
-    Ok(())
-}
-
-/// Remove [`WORKER_KEEP_FILE`] from an isolated worker worktree's git admin directory (called
-/// right before `c3 work --apply` or `--discard` tears the worktree down).
-pub(crate) fn clear_worker_keep(worktree: &Path) {
-    if let Some(admin) = worktree_admin_dir(worktree) {
-        let _ = std::fs::remove_file(admin.join(WORKER_KEEP_FILE));
-    }
-}
-
 /// Whether [`WORKER_KEEP_FILE`] is present in `worktree`'s git admin directory.
 pub(crate) fn has_worker_keep(worktree: &Path) -> bool {
     worktree_admin_dir(worktree).is_some_and(|admin| admin.join(WORKER_KEEP_FILE).is_file())
@@ -2084,7 +2062,7 @@ mod tests {
         // Dead owner PID, no keep marker -> stale verdict asks to Remove
         std::fs::write(admin.join(THROWAWAY_OWNER_FILE), "99999999 2020-01-01\n").unwrap();
         // With keep marker -> LeaveAlone (never removed by doctor --fix)
-        set_worker_keep(&wt).unwrap();
+        std::fs::write(admin.join(WORKER_KEEP_FILE), "1\n").unwrap();
         assert!(has_worker_keep(&wt));
         match throwaway_verdict(&wt, true) {
             Some(StaleVerdict::LeaveAlone(why)) => {
@@ -2092,7 +2070,7 @@ mod tests {
             }
             other => panic!("expected LeaveAlone, got {other:?}"),
         }
-        clear_worker_keep(&wt);
+        std::fs::remove_file(admin.join(WORKER_KEEP_FILE)).unwrap();
         assert!(!has_worker_keep(&wt));
         let _ = std::fs::remove_dir_all(&wt);
     }

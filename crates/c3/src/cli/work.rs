@@ -107,6 +107,10 @@ pub struct WorkArgs {
     /// refuses while there is one, else records the run as died; then --discard removes it.
     #[arg(long)]
     pub reconcile: bool,
+    /// With --reconcile: you looked yourself, and no worker of the run is left. Only asked for where
+    /// the search cannot show it; a process that IS found, or a live coordinator, still refuses.
+    #[arg(long)]
+    pub confirm_no_worker: bool,
     /// Post-run verification gate command (and optional pre-run baseline check).
     #[arg(long, default_value = "")]
     pub check: String,
@@ -232,6 +236,7 @@ pub fn run(args: WorkArgs) -> i32 {
         discard: args.discard,
         discard_reason: args.discard_reason,
         reconcile: args.reconcile,
+        confirm_no_worker: args.confirm_no_worker,
         check: args.check,
         max_self_fix: args.max_self_fix,
         json: args.json,

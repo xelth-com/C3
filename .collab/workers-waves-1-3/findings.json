@@ -15408,7 +15408,7 @@
                                             "F23-2"
                                         ],
                          "superseded_by":  [
-
+                                               "F27-6"
                                            ],
                          "source":  {
                                         "consult":  15,
@@ -15491,7 +15491,7 @@
                                             "F23-3"
                                         ],
                          "superseded_by":  [
-
+                                               "F27-5"
                                            ],
                          "source":  {
                                         "consult":  15,
@@ -15579,7 +15579,7 @@
                                             "F23-4"
                                         ],
                          "superseded_by":  [
-
+                                               "F27-1"
                                            ],
                          "source":  {
                                         "consult":  15,
@@ -15662,7 +15662,7 @@
                                             "F23-5"
                                         ],
                          "superseded_by":  [
-
+                                               "F27-2"
                                            ],
                          "source":  {
                                         "consult":  15,
@@ -15750,7 +15750,7 @@
                                             "F23-10"
                                         ],
                          "superseded_by":  [
-
+                                               "F27-7"
                                            ],
                          "source":  {
                                         "consult":  15,
@@ -15922,7 +15922,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F27-2"
                                            ],
                          "source":  {
                                         "consult":  15,
@@ -16182,7 +16182,7 @@
                                             "F23-13"
                                         ],
                          "superseded_by":  [
-
+                                               "F27-9"
                                            ],
                          "source":  {
                                         "consult":  15,
@@ -16525,7 +16525,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F27-11"
                                            ],
                          "source":  {
                                         "consult":  15,
@@ -16692,7 +16692,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F27-12"
                                            ],
                          "source":  {
                                         "consult":  15,
@@ -16807,6 +16807,1162 @@
                                              "evidence":  "work/isolate.rs::{run_patch_in_root, patch_section, git_mode_of_fingerprint}. tests_r10.rs::f25_19_patch_sections_have_the_headers_git_needs, f25_19_git_applies_the_patch_to_exactly_the_changed_files; crates/c3-cli/tests/work_isolate.rs::r10_the_patch_names_every_changed_file (the mode-only change runs on WSL).",
                                              "base_commit":  "fbbdc66d5498fe05d92d141e7355637ed10d2909",
                                              "tree_sha256":  "6c7965f541bfc399f15b763c83f2fc1b752d8f4d79189006bedd209e8093f13b"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1162
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3957
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/branches.rs",
+                                               "line":  925
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/setup/branches.rs",
+                                               "line":  982
+                                           }
+                                       ],
+                         "claim":  "F25-5 still permits destructive cleanup through a substituted worktree pathname. Clearing the keep marker resolves the current .git pointer and removes c3-work-keep from the directory it names, independently of the retained authenticated Root.",
+                         "trigger":  "Replace the registered worktree directory before prelaunch abort with a directory whose .git points to a different admin directory containing a keep marker.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1158-1164",
+                                              "observation":  "Prelaunch::abort calls clear_worker_keep(wtr.path()) before handle-based worktree removal."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/setup/branches.rs:925-932,982-985",
+                                              "observation":  "worktree_admin_dir reads .git by pathname and accepts its absolute or relative gitdir value. clear_worker_keep removes the marker via that path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_r10.rs:130-184",
+                                              "observation":  "The replacement fixture checks preservation of a sentinel and worktree handle identity, without exercising a redirected admin marker."
+                                          }
+                                      ],
+                         "verification":  "Extend the Unix F25-5 fixture with a second disposable admin directory and marker, redirect the replacement\u0027s .git there, and invoke abort or verified cleanup.",
+                         "remedy":  "Retain the authenticated admin directory handle alongside the worktree Root and clear the marker through that handle after verifying its ownership. Avoid rediscovering the admin destination from a mutable worktree pathname.",
+                         "supersedes":  [
+                                            "F25-5"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:21+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The redirected-.git case runs on Unix; on Windows the open handle keeps the name of the worktree from being taken at all, which the same test asserts.",
+                                             "evidence":  "isolate.rs: IsolatedWorktree.admin and VerifiedWorktree keep git\u0027s admin directory open next to the worktree; clear_worker_keep removes the marker through that handle after comparing the directory at its path with it, and never reads .git again; setup/branches.rs set_/clear_worker_keep (by pathname) are gone. Test: tests_r10.rs::f25_5_the_launch_keeps_the_handle_of_the_worktree_it_made, extended by a replacement worktree whose .git names another admin directory with a keep sentinel: the sentinel survives, the run\u0027s own marker is removed. Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  157
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  235
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  336
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  365
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  464
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6325
+                                           }
+                                       ],
+                         "claim":  "Reconciliation can close a legacy Windows initial launch with a surviving direct worker when neither trusted process identity nor a public owner record is available. The process scan then has no reliable evidence for identifying some supported engines.",
+                         "trigger":  "An older running row has no active child, pending claim or trusted owner, run.json is absent, and a surviving initial AGY worker has no session, worktree or runtime marker in its command line.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "fbbdc66:crates/c3/src/work/isolate.rs:532-585",
+                                              "observation":  "The prior trusted row stores an optional pending claim and child identity, without the new persistent owner fields."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:464-490",
+                                              "observation":  "Initial AGY arguments contain generic model and stream flags. They need no worktree, runtime path or session argument."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:157-211,235-239,336-385",
+                                              "observation":  "Absent owner and child identities leave marker matching as the available Windows test. The non-Linux working-directory matcher always returns None. An empty match list commits died."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6320-6354",
+                                              "observation":  "After closure the uncertainty guard is cleared and ledger-only discard can remove the retained worktree."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 using an initial mock whose command line contains none of the generated markers and inspect the ledger and worktree while its process remains alive.",
+                         "remedy":  "Distinguish insufficient launch evidence from a negative process search. Refuse automatic closure when the platform and stored provenance cannot identify a possible surviving worker. Provide an explicit, independently verified recovery procedure for those legacy cases.",
+                         "supersedes":  [
+                                            "F25-6",
+                                            "F25-9"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A legacy row is simulated by removing the fields an earlier version did not write from a real row; the earlier binary was not run. On Linux the working directories of all processes of this user are readable, so there a negative search still closes the run without a confirmation. --confirm-no-worker is the operator\u0027s word, C3 cannot check it; it is CLI only, not offered through MCP.",
+                                             "evidence":  "reconcile.rs: why_absence_is_unproven: without a recorded child, a command line or session that names the run, or (Windows) a coordinator the LEDGER names, a negative search refuses and names `--reconcile --confirm-no-worker`; the flag replaces only that proof, a found process, a live recorded worker and a live coordinator still refuse. Tests: crates/c3/src/work/isolate/tests_r11.rs::f27_2_* (2), crates/c3-cli/tests/work_isolate.rs::r11_an_unrecognizable_worker_is_not_taken_for_a_dead_one (agy-like row, public record gone, live process in the worktree). Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-3",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6348
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6358
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6486
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  31
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1862
+                                           }
+                                       ],
+                         "claim":  "Discard checks the trusted live coordinator only in the missing or unfinished public-record branch. A fully published record with altered liveness fields can authorize deletion while the trusted coordinator is still using the worktree.",
+                         "trigger":  "During post-worker verification, the recorded worker has exited but the coordinator remains alive. The public run.json retains its matching generation and immutable metadata while its status or PID is changed to appear inactive.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6320-6367,6486-6488",
+                                              "observation":  "The common guards check child and uncertainty. live_owner is consulted only inside the never_published branch. The ordinary path subsequently checks public liveness and removes the worktree."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:4904-4967",
+                                              "observation":  "Record matching validates identity and immutable metadata without authenticating status or PID."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1862-1867,5457-5461",
+                                              "observation":  "The coordinator deliberately remains running during verification and invokes the check in the retained worktree."
+                                          }
+                                      ],
+                         "verification":  "Pause an isolated run inside a long post-worker check, change only its public liveness fields in a disposable fixture, and attempt discard while the trusted owner is alive.",
+                         "remedy":  "Check trusted live_owner before either discard branch, under the existing locks. Retain the public liveness guard as additional evidence and add a verification-window regression test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "isolate.rs: discard_run asks reconcile.rs::live_coordinator(\u0026trusted) right after the two locks, before the record directory is opened or made and before either branch; it also counts the sleeper of a parked run. Tests: crates/c3/src/work/isolate/tests_r11.rs::f27_3_* (running, claiming, quota; altered and missing run.json), crates/c3-cli/tests/work_isolate.rs::r11_a_discard_believes_the_ledger_about_a_live_alarm (a real detached alarm, run.json altered twice). Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-4",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2297
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4824
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5348
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  320
+                                           }
+                                       ],
+                         "claim":  "The documented 0700 privacy guarantee for .apply-backup is unenforced for pre-existing directories. A checkout writer can supply permissive backup storage that the apply path accepts.",
+                         "trigger":  "An empty .apply-backup or .apply-backup/pre already exists with group or other access before the first apply.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2287-2318",
+                                              "observation":  "New directories request mode 0700. An existing opened directory is returned directly, including after an AlreadyExists race, without checking its owner or permissions."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:4824-4846,5346-5395",
+                                              "observation":  "Apply checks allowed names and emptiness before writing backup material. No privacy validation is performed there."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/work-mode.md:320 and Handoff 26:24-30",
+                                              "observation":  "Both describe apply backup storage as private to the user and distinguish it from checkout-writable names."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 with both backup levels created under a permissive Unix mode and inspect their actual permissions and whether any backup or journal is published.",
+                         "remedy":  "Validate ownership and private permissions through each opened backup directory handle before use and recovery. Refuse foreign or permissive directories without silently adopting them. Keep documentation aligned with the enforced guarantee.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Unix only: on Windows the directories have the access list of their parent and nothing is checked or claimed. A file system without permission bits (WSL /mnt/c without metadata, FAT) reports every directory as open, so --apply and --revert refuse there. A directory owned by another user is refused by the same function, which no test covers (it needs a second uid).",
+                                             "evidence":  "isolate/backup.rs: owner and mode 0700 are checked on the open handle of .apply-backup and pre at every open (creation, backup write, revert, recovery, clean-up); a pre-existing directory with other permissions is refused and left as it is. The delete stage and its retire directory are checked the same way. Tests: crates/c3/src/work/isolate/tests_r11.rs::f27_4_*, crates/c3-cli/tests/work_isolate.rs::r11_an_apply_refuses_a_backup_directory_others_may_enter. WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-5",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  683
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  702
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1089
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1156
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  904
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  380
+                                           }
+                                       ],
+                         "claim":  "Publication read-back treats every missing destination as success. The intended consumed-.kick exception therefore applies to durable records, ledgers, journals and exchange publications, contradicting the claimed post-publication verification guarantee.",
+                         "trigger":  "The destination disappears after the rename or exchange and before verify_published_in opens it. This includes a substituted staged file that is moved away immediately after publication.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:682-708",
+                                              "observation":  "The comment cites a consumed .kick marker. The missing branch returns Ok unconditionally, with no check of publication purpose."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1077-1096,1155-1179",
+                                              "observation":  "Creation and exchange share this verifier. The successful exchange branch proceeds to settle the displaced version."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:894-904,4778-4792 and crates/c3/src/work/record.rs:380-389",
+                                              "observation":  "Durable ledger, journal and public record publications ultimately use the common publication machinery."
+                                          }
+                                      ],
+                         "verification":  "Add a post-rename/pre-read-back barrier to the publication fixture, remove the destination, and assert failure for records and exchanges while preserving the original displaced copy.",
+                         "remedy":  "Require an observed matching destination for durable publication. Introduce an explicit consumed-marker policy exclusively for the kick signal and preserve displaced material on uncertain exchange completion.",
+                         "supersedes":  [
+                                            "F25-4"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:24+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "contain.rs: verify_published_in treats a missing destination as an error; only publish_consumable_marker, used by do_kick alone, accepts it. An exchange whose result is gone keeps the displaced version. Test: contain.rs::tests::f27_5_a_publication_that_is_gone_at_once_is_a_failure removes the destination between the rename and the check for a plain publication, a creation, an exchange and the marker. Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-6",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1699
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1954
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  2175
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2856
+                                           }
+                                       ],
+                         "claim":  "F25-3\u0027s error-reporting portion is improved, but last-copy recovery still depends on a live process after destructive unlink. A crash or failed write-back can permanently lose the only competing bytes.",
+                         "trigger":  "While cleaning a legacy duplicate, the restored live link disappears during the final unlink interval. The coordinator terminates or recovery fails before a new complete copy is synchronized.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:2170-2182",
+                                              "observation":  "The slot is unlinked before zero remaining links are detected and recreate_from_open is called."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1699-1737",
+                                              "observation":  "The recovery helper propagates failures and syncs a successfully recreated file, but creates recovery storage only after the loss of the original names."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Handoff 26:86 and Round-10 F25-3",
+                                              "observation":  "The handoff explicitly acknowledges the kill window. The previous finding requested an independently durable recovery copy before relinquishing the last protected link."
+                                          }
+                                      ],
+                         "verification":  "In a disposable legacy duplicate fixture remove the restored link at the post-unlink barrier and terminate the process before recreation, then inspect restart recovery for the original bytes.",
+                         "remedy":  "Retain authenticated durable recovery material before retiring a potentially last competing link, or preserve the uncertain duplicate for explicit recovery. If that protection is intentionally excluded, classify the residual as an explicit unresolved limitation instead of fully verified.",
+                         "supersedes":  [
+                                            "F25-3"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:24+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Documented boundary, as the brief allows: no second copy is written before the unlink. The bytes are lost when, in the clean-up of a duplicate link an EARLIER version left, another process removes the restored file between the last look at it and the unlinkat AND C3 is killed (or the machine stops) before the write-back. This version makes no such second link; Windows holds the restored file against removal. Handoff 26 had folded this into F25-3 as verified; that was too much.",
+                                             "evidence":  "Documented at contain.rs::remove_duplicate_link_if_id_matches_in and recreate_from_open and in docs/work-mode.md. The kill itself is not tested.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-7",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/runtime.rs",
+                                               "line":  98
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/runtime.rs",
+                                               "line":  231
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/runtime.rs",
+                                               "line":  256
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  319
+                                           }
+                                       ],
+                         "claim":  "The runtime allocator and cleanup remove unrecorded empty directories. Emptiness is insufficient evidence that the run created a directory, contrary to the documented identity-only cleanup contract.",
+                         "trigger":  "An unknown empty directory exists at a generation or subdirectory name before allocation, or an unexpected empty sibling is present during retirement.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/runtime.rs:98-121",
+                                              "observation":  "create_exclusive responds to an existing directory by attempting remove_dir and retrying creation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/runtime.rs:231-238,248-261",
+                                              "observation":  "An unrecorded generation and unknown child names are removed when empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/work-mode.md:319",
+                                              "observation":  "The documented contract says C3 records the identity of each directory it creates and uses and removes only those."
+                                          }
+                                      ],
+                         "verification":  "Extend the runtime pre-existing-directory fixture with an empty directory and an unexpected empty child. Compare their original identities before and after refused allocation and cleanup.",
+                         "remedy":  "Preserve unknown empty entries and report them as unresolved allocation or cleanup debt. Use authenticated allocation markers or another durable reservation protocol to recognize interrupted allocations.",
+                         "supersedes":  [
+                                            "F25-7"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:25+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A coordinator killed between making a directory and recording it leaves an empty directory C3 does not touch: the run cannot get that storage, and its clean-up stays owed until a person moves the directory away. The message names it.",
+                                             "evidence":  "runtime.rs: create_exclusive never removes or adopts what is there, remove_recorded_runtime leaves every unrecorded directory, empty or not, and the debt stays. Test: tests_r10.rs::f25_7_a_directory_that_was_there_before_is_never_adopted (generation and sub directory). Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-8",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1078
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1489
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1658
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3840
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5633
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/runtime.rs",
+                                               "line":  122
+                                           }
+                                       ],
+                         "claim":  "Engine runtime directory handles are retained but their path identities are not revalidated at the spawn boundary. The worker receives pathname-based configuration and home arguments that can resolve to replacements installed after preparation.",
+                         "trigger":  "A runtime subdirectory is replaced after prepare_engine_runtime succeeds, for example during a long baseline check, before the actual engine spawn.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1004-1094",
+                                              "observation":  "Vibe, Mcode and Mimo receive paths derived from private Roots. The Roots are retained in _runtime_dirs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1489-1493,1658-1676,3817-3853,5607-5646",
+                                              "observation":  "The initial launch can perform a baseline check after preparation. The three spawn callbacks verify work records and staged prompts without checking the retained engine runtime directory identities."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mimo.rs:353-362,785-788",
+                                              "observation":  "Mimo consumes home path strings. Configuration-layer checks occur when private_home_ready is called during preparation."
+                                          }
+                                      ],
+                         "verification":  "Pause the initial launch during its baseline check, substitute a runtime subdirectory in a disposable fixture, and observe whether the mock starts using the replacement.",
+                         "remedy":  "Reopen and compare every engine runtime directory with its retained identity immediately before spawn on all three launch paths. Repeat relevant engine configuration checks at that boundary and refuse a detected replacement.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:25+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The self-fix turn uses the same function as the resumed turn and has no end-to-end test of its own. On Windows the open handles keep the directories from being exchanged, which the tests assert.",
+                                             "evidence":  "mod.rs: verify_runtime_before_spawn is the last step of the pre-spawn callback of run_prepared, resume_once and the self-fix loop: runtime.rs::verify_private_run_runtime_roots compares each held directory with its path and with the ledger, mimo::private_home_ready runs again, the staged prompt is verified. Tests: crates/c3/src/work/isolate/tests_r11.rs::f27_8_*, crates/c3-cli/tests/work_isolate.rs::r11_a_private_home_exchanged_before_the_spawn_starts_no_worker (a resumed turn; on Unix also the first launch, exchanged by the baseline check command). Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-9",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4809
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4819
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5193
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  138
+                                           }
+                                       ],
+                         "claim":  "Explicit discard can silently resolve an ambiguous public prefix to one discardable trusted row. The fallback suppresses all public-selection errors when the filtered ledger supplies a candidate.",
+                         "trigger":  "Two public records share a prefix, one already applied or discarded and one active isolated run. The operator supplies that short prefix to discard.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5193-5202",
+                                              "observation":  "pick_run_matching returns an ambiguity error for multiple public matches when an ID is supplied."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4809-4823",
+                                              "observation":  "pick_discardable discards the public error whenever the trusted candidate set is nonempty, then selects from that set."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:138-141",
+                                              "observation":  "The ledger predicate filters out applied and fully discarded runs before resolving the ID."
+                                          }
+                                      ],
+                         "verification":  "Create two matching runs such as 01 and 02, finish one and retain the other, then invoke discard with prefix 0. Require ambiguity refusal and preservation of both records and the retained worktree.",
+                         "remedy":  "Resolve the union of matching public and trusted identities before filtering for eligibility. Preserve ambiguity and unsafe-enumeration errors. Permit ledger-only fallback for genuine absence and exact identity selection.",
+                         "supersedes":  [
+                                            "F25-12"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "mod.rs: pick_discardable matches the id over the union of the records and all ledger rows first; discard_run decides whether the one run can be discarded. An unreadable record refuses. Test: crates/c3-cli/tests/work_isolate.rs::r11_a_discard_prefix_that_fits_two_runs_is_refused (one discarded and one active run, with and without the public record of the first). Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-10",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/attempt.rs",
+                                               "line":  72
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/attempt.rs",
+                                               "line":  88
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1716
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3972
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5733
+                                           }
+                                       ],
+                         "claim":  "AttemptFile authenticates file identity but cannot distinguish worker output from an in-place overwrite of the same public file. A successful terminal stream can still be supplied after a zero-exit worker produced no success evidence.",
+                         "trigger":  "An actor with write access to the attempt file modifies its contents without changing its inode before finish reads the retained handle.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/attempt.rs:34-98",
+                                              "observation":  "The worker writes a newly created public file. finish compares identity and reads the retained file\u0027s current bytes without an independently captured output stream."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2719-2741",
+                                              "observation":  "Classification accepts a successful terminal event combined with exit zero."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "AttemptFile::finish and classify_attempt",
+                                              "observation":  "An in-place write preserves the checked identity and changes the bytes used for classification. This requires file write permission, beyond mere parent-directory rename permission."
+                                          }
+                                      ],
+                         "verification":  "Extend the existing zero-exit attempt fixture to overwrite the same file through a writable descriptor without renaming it and check for forged success or apply eligibility.",
+                         "remedy":  "Capture worker stdout and stderr through coordinator-owned pipes or private storage, derive classification and reporting from those captured bytes, and publish the public copies separately. Document any residual same-UID trust assumption.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Residual trust: a process of the SAME user can write into the private storage, as it can into the ledger. The public events.jsonl no longer grows while a worker runs; it is written when the attempt ends.",
+                                             "evidence":  "attempt.rs: Capture puts the stdout and stderr files into run-rt/\u003crun\u003e/attempts; classification, session, report and the directives for the board come from those bytes. The record gets copies; files of an interrupted or failed attempt are copied for reading before their storage goes. Tests: crates/c3-cli/tests/work_isolate.rs::r11_the_public_event_stream_is_not_what_a_run_is_judged_by (in-place edit, worker exits 0 without a terminal event), r10_an_attempt_is_judged_by_its_own_output_files_only, crates/c3/src/work/isolate/tests_r11.rs::f27_10_*. Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-11",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3664
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3685
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3979
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4005
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2846
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4203
+                                           }
+                                       ],
+                         "claim":  "A resumed run builds its aggregate report and statistics from unauthenticated public history. Replacing events.jsonl between attempts can inject prior events into the newly generated report even when the new attempt\u0027s own output handles are valid.",
+                         "trigger":  "After a quota or timeout, replace the aggregate events.jsonl with an unrelated single-link regular file containing plausible engine events. Resume with a valid terminal event and no fresh report text.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3664-3704,3979",
+                                              "observation":  "append_resume reads the existing aggregate by name and checks its contents only when known is Some. Ordinary resume passes None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4005-4017,2845-2847",
+                                              "observation":  "The combined stream is summarized and becomes report.md."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:850-887",
+                                              "observation":  "The Codex summary retains an earlier agent message when no later agent message supplies replacement text."
+                                          }
+                                      ],
+                         "verification":  "Replace aggregate history after a quota fixture and resume with only a successful terminal event. Check report.md, turn counts and any harvested directives for injected evidence.",
+                         "remedy":  "Persist an authenticated aggregate digest or private history at each durable attempt boundary. Verify it before resume append and derive reports from authenticated bytes. Fail with artifact_error when history diverges.",
+                         "supersedes":  [
+                                            "F25-16"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A run an earlier build of this branch left with an events.jsonl and no digest cannot be resumed (it ends as artifact_error). An interruption between the ledger and the file is tested by setting up the state it leaves, not by killing C3.",
+                                             "evidence":  "isolate/events.rs and TrustedRunRecord.events_digests: the ledger has the SHA-256 of the old and the new stream while the file is replaced, then of the new one; the history is checked before a resume starts a worker and again before each append, and a mismatch is artifact_error. report.md and the numbers come from the checked bytes in memory. Tests: crates/c3/src/work/isolate/tests_r11.rs::f27_11_* (2), crates/c3-cli/tests/work_isolate.rs::r11_an_edited_history_is_never_continued (edited between two turns: no worker is started; and while the second runs). Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-12",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  3036
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4667
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4677
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/tests_r10.rs",
+                                               "line":  607
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/tests_r10.rs",
+                                               "line":  729
+                                           }
+                                       ],
+                         "claim":  "Published reverting and reverted journals accept a mixture of cleared and populated postimages across entries. No single journal publication generated from the plan produces that representation.",
+                         "trigger":  "A two-file applied plan has complete postimages. In a reverting or reverted public journal, clear both postimage fields for only one entry and preserve the other entry\u0027s trusted values.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2987-3045",
+                                              "observation":  "journal_of_plan selects a single with_post value for every entry. journal_for_phase determines that value for the entire plan."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:4667-4678",
+                                              "observation":  "The published-journal validator independently accepts of_the_plan or cleared for every reverting or reverted entry."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_r10.rs:598-624,729-775",
+                                              "observation":  "The postimage validation fixture uses one entry, so it cannot detect mixed whole-journal representations."
+                                          }
+                                      ],
+                         "verification":  "Add a second distinct entry to the journal fixture and clear exactly one complete postimage pair in a reverting and a reverted journal. Require rejection before live mutation.",
+                         "remedy":  "Compare the complete published journal against the permitted whole-journal representations for that phase, including any explicitly supported legacy all-cleared form. Reject mixed representations.",
+                         "supersedes":  [
+                                            "F25-18"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "isolate.rs: validate_journal_against_plan compares the postimages of the whole journal: all as planned or, where the state allows it, all cleared. Test: crates/c3/src/work/isolate/tests_r11.rs::f27_12_* tries every mixture over three entries for applied, reverting and reverted, and one filled entry for applying and rolled_back. Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-13",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  297
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  316
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  385
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  392
+                                           }
+                                       ],
+                         "claim":  "Reconciliation cannot retry public-record synchronization after the ledger has successfully transitioned to died. A failed public write leaves the two views divergent and the same command reports that there is nothing to reconcile.",
+                         "trigger":  "The ledger write succeeds, then the process exits or write_record_in fails before the public record is updated.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:373-396",
+                                              "observation":  "The trusted outcome is persisted before writing the existing public record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:297-320",
+                                              "observation":  "A subsequent call rejects terminal rows without runtime debt and active rows whose outcome is died."
+                                          }
+                                      ],
+                         "verification":  "Inject a failure between the ledger and public record writes, clear the fault, rerun reconcile, and compare the two outcomes.",
+                         "remedy":  "Make public synchronization idempotent for a trusted reconciled row, using durable reconciliation provenance or a pending-publication flag so retry cannot rewrite unrelated terminal state.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The failure between the two writes is injected as an unreadable run.json, not as a kill.",
+                                             "evidence":  "reconcile.rs: public_sync_pending is written with the died row and cleared after run.json; the same command finishes it and reports that. Only a run reconcile itself closed is rewritten; a discarded run keeps its closing record. Test: crates/c3/src/work/isolate/tests_r11.rs::f27_13_*. Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-14",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3024
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  3056
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/work.rs",
+                                               "line":  107
+                                           }
+                                       ],
+                         "claim":  "The coordinator CLI silently treats --status --reconcile and --wait --reconcile as queries. A successful query can return zero without performing requested reconciliation.",
+                         "trigger":  "Invoke work with a valid task and run ID together with --reconcile and either --status or --wait outside a child process.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:3023-3029,3056-3072",
+                                              "observation":  "Status and wait dispatch before mutation-mode validation. The reconcile flag is included only in the later mode count."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/work.rs:103-110,163-175",
+                                              "observation":  "The flag has no parser conflicts with status or wait. The child gate explicitly rejects the combination only for child callers."
+                                          }
+                                      ],
+                         "verification":  "In a disposable task with an interrupted row, invoke --status --reconcile --id and inspect the exit code and unchanged trusted outcome.",
+                         "remedy":  "Reject incompatible query and reconcile flags before early dispatch, with coordinator-side CLI tests for both combinations.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/27-codex-codex-reply-r11.md",
+                                        "thread":  "01a2798d-e25f-76f1-83f6-0a77e34e9a13",
+                                        "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                        "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T13:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "040b6a117396181797b621b4277f8339b15e7fcedfbe6cf239350e9715607815"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T14:32:29+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "mod.rs: run() counts the modes before any dispatch: --status or --wait together with --apply, --revert, --discard, --reconcile, --resume, --kick or a --board-* mode is refused, and so is --confirm-no-worker without --reconcile. Test: crates/c3-cli/tests/work_isolate.rs::r11_status_and_wait_refuse_a_mode_beside_them (14 combinations, ledger row unchanged, nothing on stdout). Windows and WSL.",
+                                             "base_commit":  "c774ba10525b3ec0ddb9faf3deb5a24296a1b412",
+                                             "tree_sha256":  "367d224da2db9bd2ab342c5b3cbbc772c169a8932a51d082956476c28f0a1720"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -17113,6 +18269,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797332082
+                    },
+                    {
+                        "n":  16,
+                        "consult_id":  "49b7edbf-1867-42e2-adbd-0ce60e69f5a8",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T12:54:29+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T14:32:30+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797341550
                     }
                 ]
 }

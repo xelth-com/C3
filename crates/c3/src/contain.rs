@@ -655,7 +655,30 @@ impl PublishFailure {
 /// directory and swaps `p.tmp` between the last check and the rename is DETECTED here, not prevented,
 /// on Windows as well (see "The POSIX name-resolution boundary" on
 /// [`remove_file_if_verified_with_slot_in`]).
+///
+/// (`F27-5`) A destination that is not there when it is read back is an `Err` too: a ledger, a
+/// journal or a record that vanished was not durably published. Only a marker whose reader removes
+/// it on sight is published with [`publish_consumable_marker`].
 pub(crate) fn publish(p: &Publish<'_>) -> Result<(), PublishFailure> {
+    publish_with(p, Gone::IsAFailure)
+}
+
+/// [`publish`] for a marker file that its reader consumes - removes - as soon as it sees it (a
+/// `.kick`): a destination that is gone right after the rename was taken by that reader, which is
+/// what the marker is for. For nothing else: the caller learns only that the marker had been put in
+/// place, not that it still is (`F27-5`).
+pub(crate) fn publish_consumable_marker(p: &Publish<'_>) -> Result<(), PublishFailure> {
+    publish_with(p, Gone::WasConsumed)
+}
+
+/// What a destination that is absent right after its publication means (`F27-5`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Gone {
+    IsAFailure,
+    WasConsumed,
+}
+
+fn publish_with(p: &Publish<'_>, gone: Gone) -> Result<(), PublishFailure> {
     let staged_id = stage_temp(p)?;
     let exp_mode = expected_mode_of(&p.permissions);
     race_point(&format!("{}-publish", p.race));
@@ -673,21 +696,22 @@ pub(crate) fn publish(p: &Publish<'_>) -> Result<(), PublishFailure> {
             remove_temp_verified(p, staged_id),
         ));
     }
-    verify_published_in(p, staged_id, exp_mode)
+    race_point(&format!("{}-renamed", p.race));
+    verify_published_in(p, staged_id, exp_mode, gone)
         .map_err(|e| failure(p, PublishError::Rename(e), None))?;
     drop(staged);
     Ok(())
 }
 
-/// (`F25-4`) After a publication: whether `p.leaf` is the staged file `staged_id` with exactly
-/// `p.bytes` (and `expected_mode`). A destination that is already gone again is `Ok`: the rename
-/// had succeeded and a consumer took the file (a `.kick` marker) - a swapped staged name never
-/// leaves the destination absent. The caller keeps the staged file open, so its id cannot have
+/// (`F25-4`, `F27-5`) After a publication: whether `p.leaf` is the staged file `staged_id` with
+/// exactly `p.bytes` (and `expected_mode`). An absent destination is a failure unless `gone` says
+/// that a reader consumes the file. The caller keeps the staged file open, so its id cannot have
 /// been reused.
 fn verify_published_in(
     p: &Publish<'_>,
     staged_id: FileId,
     expected_mode: Option<u32>,
+    gone: Gone,
 ) -> io::Result<()> {
     let refused = |why: String| {
         io::Error::new(
@@ -699,7 +723,14 @@ fn verify_published_in(
         )
     };
     match open_read_and_id_in(p.dir, p.leaf) {
-        Err(Step::Missing) => Ok(()),
+        Err(Step::Missing) if gone == Gone::WasConsumed => Ok(()),
+        Err(Step::Missing) => Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!(
+                "`{}` was gone again right after C3 published it, so it is not durably written",
+                p.leaf.to_string_lossy()
+            ),
+        )),
         Err(Step::Io(e)) => Err(refused(format!("it could not be read back: {e}"))),
         Err(other) => Err(refused(format!("it {other}"))),
         Ok((_, _, id)) if id != staged_id => Err(refused(
@@ -1086,14 +1117,17 @@ pub(crate) fn publish_exchange_strict(
     // `Ok(Err(failure))`: it was published, but what is there now is not the staged version
     let publish_create_noreplace = || -> io::Result<Result<Exchanged, PublishFailure>> {
         rename_noreplace_in(p.dir, p.tmp, p.dir, p.leaf)?;
-        Ok(match verify_published_in(p, staged_id, staged_mode) {
-            Ok(()) => Ok(Exchanged {
-                how: Publication::Created,
-                kept: None,
-                cleanup: None,
-            }),
-            Err(e) => Err(failure(p, PublishError::Rename(e), None)),
-        })
+        race_point(&format!("{}-renamed", p.race));
+        Ok(
+            match verify_published_in(p, staged_id, staged_mode, Gone::IsAFailure) {
+                Ok(()) => Ok(Exchanged {
+                    how: Publication::Created,
+                    kept: None,
+                    cleanup: None,
+                }),
+                Err(e) => Err(failure(p, PublishError::Rename(e), None)),
+            },
+        )
     };
     if expect == ExchangeExpect::MustNotExist {
         return match publish_create_noreplace() {
@@ -1153,9 +1187,10 @@ pub(crate) fn publish_exchange_strict(
         };
         match tried {
             Exchange::Swapped(at) => {
-                if let Err(e) = verify_published_in(p, staged_id, staged_mode) {
-                    // (`F25-4`) not our version: the one it displaced is KEPT under a lasting name,
-                    // whatever it holds - it may be the only good copy
+                race_point(&format!("{}-renamed", p.race));
+                if let Err(e) = verify_published_in(p, staged_id, staged_mode, Gone::IsAFailure) {
+                    // (`F25-4`, `F27-5`) not our version, or none at all: the one it displaced is
+                    // KEPT under a lasting name, whatever it holds - it may be the only good copy
                     let kept = match place_displaced(p.dir, &at, &displaced_name(p.leaf), true) {
                         Ok(name) => name,
                         Err(_) => at,
@@ -1693,6 +1728,7 @@ pub(crate) fn remove_file_if_verified_in(
 
 /// (Unix) Write the bytes of the still-open file `f`, whose last name is gone, into a NEW file of
 /// `dir` - under the first of `names` that is free and can be written - synced and with `mode`.
+/// Until it returns, the content exists only behind `f`: a process killed here loses it (`F27-6`).
 /// Returns the name that holds them. `Err` says that the bytes are in NO complete file, and names
 /// every attempt: the caller reports it, never a success (`F25-3`).
 #[cfg(not(windows))]
@@ -1988,8 +2024,15 @@ pub(crate) fn remove_file_if_verified_with_slot_in(
 /// no-replace rename (`F25-2`, `F25-3`). This retires the duplicate an EARLIER version left when it
 /// was interrupted. On Unix the slot and the restored file are checked again right before the
 /// `unlinkat`; when the restored file disappears in that very step, the bytes are written back from
-/// the still-open handle, and a failure of that is an `Err`, never a quiet `false` (`F25-3`). The
-/// rest is the boundary described at [`remove_file_if_verified_with_slot_in`].
+/// the still-open handle, and a failure of that is an `Err`, never a quiet `false` (`F25-3`).
+///
+/// That write-back is NOT durable (`F27-6`, a documented limit of this legacy clean-up): no second
+/// copy is written before the `unlinkat`. Another process has to remove the restored file between
+/// the last look at it and the `unlinkat`, AND this process has to be killed (or the machine has to
+/// stop) before the bytes are back in a file; then both links are gone and with them the content.
+/// Nothing in C3 makes such a second link any more, so only a stage an interrupted earlier version
+/// left can get here. Windows holds the restored file open against its removal and has no such gap.
+/// The rest is the boundary described at [`remove_file_if_verified_with_slot_in`].
 pub(crate) fn remove_duplicate_link_if_id_matches_in(
     dir: &Dir,
     leaf: &OsStr,
@@ -4149,6 +4192,78 @@ pub(crate) mod tests {
             };
             refused(&r.unwrap_err());
             assert!(all().iter().any(|b| b == b"OLD VERSION"));
+        }
+        drop(root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // (F27-5) The destination disappears between the rename and the look at it: nothing was durably
+    // published, in none of the three ways, and what an exchange displaced is kept. Only a marker its
+    // reader consumes may be gone.
+    #[test]
+    fn f27_5_a_publication_that_is_gone_at_once_is_a_failure() {
+        let (base, root_p, _outside) = scratch("gone");
+        let dir_p = root_p.join("inner");
+        let root = Root::open(&dir_p).unwrap();
+        let hook = |leaf: &str| {
+            c3_core::test_hooks::set_thread_hook(
+                RACE_HOOK,
+                &format!("f27-5-renamed|remove:{}|", dir_p.join(leaf).display()),
+            )
+        };
+        // (Windows keeps the staged file open for the check; whether its name can be taken away
+        // meanwhile decides which of the two results there is)
+        let gone = |leaf: &str| !dir_p.join(leaf).exists();
+        let refused = |r: Result<(), PublishFailure>| match r.unwrap_err().error {
+            PublishError::Rename(e) => {
+                assert_eq!(e.kind(), io::ErrorKind::NotFound, "{e}");
+                assert!(e.to_string().contains("not durably written"), "{e}");
+            }
+            other => panic!("{other:?}"),
+        };
+
+        let r = {
+            let _g = hook("a.txt");
+            publish(&staged_publish(&root, "a.txt", ".a.tmp", b"OURS", "f27-5"))
+        };
+        assert!(gone("a.txt"), "the fixture removes the published file");
+        refused(r);
+
+        let r = {
+            let _g = hook("m.kick");
+            publish_consumable_marker(&staged_publish(&root, "m.kick", ".m.tmp", b"OURS", "f27-5"))
+        };
+        assert!(gone("m.kick"));
+        r.unwrap();
+
+        let r = {
+            let _g = hook("b.txt");
+            publish_exchange_strict(
+                &staged_publish(&root, "b.txt", ".b.tmp", b"OURS", "f27-5"),
+                b"",
+                None,
+                ExchangeExpect::MustNotExist,
+            )
+        };
+        assert!(gone("b.txt"));
+        refused(r.map(|_| ()));
+
+        if can_exchange(&dir_p) {
+            std::fs::write(dir_p.join("c.txt"), "OLD VERSION").unwrap();
+            let r = {
+                let _g = hook("c.txt");
+                publish_exchange_strict(
+                    &staged_publish(&root, "c.txt", ".c.tmp", b"OURS", "f27-5"),
+                    b"OLD VERSION",
+                    None,
+                    ExchangeExpect::MustExist,
+                )
+            };
+            refused(r.map(|_| ()));
+            let kept = names(&dir_p)
+                .iter()
+                .any(|n| std::fs::read(dir_p.join(n)).unwrap() == b"OLD VERSION");
+            assert!(kept, "the displaced version is kept: {:?}", names(&dir_p));
         }
         drop(root);
         let _ = std::fs::remove_dir_all(&base);

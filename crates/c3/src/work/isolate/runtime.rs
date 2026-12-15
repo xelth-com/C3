@@ -1,11 +1,12 @@
-//! The private runtime storage of one work run (`F25-7`, `F25-13`, `F25-14`): engine homes and
-//! configurations, and the prompt files of file-consuming engines.
+//! The private runtime storage of one work run (`F25-7`, `F25-13`, `F25-14`, `F27-10`): engine homes
+//! and configurations, the prompt files of file-consuming engines, and the output of the workers.
 //!
 //! It lies in `<work-ledger>/run-rt/<repo key>-<generation>/<sub>` - the coordinator's private
 //! (`0o700`) state, outside the mutable worktree and the public `.collab/`. Every directory is made
 //! exclusively, and its identity is written into the run's trusted ledger row before anything is put
 //! in it. A directory is used again, or emptied, only when it still is that very directory; whatever
-//! else sits under the name is left alone and reported.
+//! else sits under the name is left alone and reported - an EMPTY directory too (`F27-7`): that it
+//! is empty does not say who made it.
 //!
 //! The row carries the obligation to remove the storage (`runtime_cleanup_pending`) from BEFORE the
 //! first directory is made until the removal was confirmed by its absence, so an interrupted or
@@ -25,7 +26,7 @@ pub struct TrustedDirId {
 }
 
 impl TrustedDirId {
-    fn of(dir: &cap_std::fs::Dir) -> Result<TrustedDirId, String> {
+    pub(super) fn of(dir: &cap_std::fs::Dir) -> Result<TrustedDirId, String> {
         let meta = dir
             .dir_metadata()
             .map_err(|e| format!("cannot read the identity of a private directory ({e})"))?;
@@ -92,24 +93,15 @@ fn valid_sub(sub: &str) -> bool {
 }
 
 /// Make the private directory `name` of `parent` NEW. An entry that is already there is not ours -
-/// no identity of it was recorded - and stays, with one exception: an EMPTY directory, which is what
-/// an allocation interrupted between the creation and the record leaves (nothing is written into a
-/// directory before its identity is durable).
+/// no identity of it was recorded - and stays, whatever it is (`F27-7`). An allocation that was
+/// interrupted between the creation and the record leaves an empty directory, and that one stays as
+/// well: nothing tells it from somebody else's. The name holds the run's generation, so no other
+/// run is ever in its way.
 fn create_exclusive(parent: &Root, name: &str) -> Result<Root, String> {
-    let os = OsStr::new(name);
     let at = parent.path().join(name);
-    let mut made = create_private_dir_in(parent.dir(), os);
-    if made
-        .as_ref()
-        .is_err_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists)
-        && matches!(contain::entry(parent.dir(), os), Ok(Some(Kind::Dir)))
-        && parent.dir().remove_dir(os).is_ok()
-    {
-        made = create_private_dir_in(parent.dir(), os);
-    }
-    made.map_err(|e| {
+    create_private_dir_in(parent.dir(), OsStr::new(name)).map_err(|e| {
         format!(
-            "cannot make the private runtime directory {} ({e}); what is there was not made by this run and was left as it is",
+            "cannot make the private runtime directory {} ({e}); what is there is not recorded as made by this run and was left as it is",
             at.display()
         )
     })?;
@@ -207,6 +199,160 @@ pub(crate) fn open_private_run_runtime_root(
     }
 }
 
+/// The private runtime directory `sub` of the run, when one is recorded for it and is still there.
+/// Nothing is ever made here.
+fn existing_runtime_root(
+    ledger_path: &Path,
+    row: &TrustedRunRecord,
+    sub: &str,
+) -> Result<Option<Root>, String> {
+    let (Some(gen_id), Some(sub_id)) = (row.runtime_dirs.gen_dir, row.runtime_dirs.subs.get(sub))
+    else {
+        return Ok(None);
+    };
+    let (rt_parent, gen_name) = runtime_location(ledger_path, &row.generation)?;
+    let parent =
+        Root::open(&rt_parent).map_err(|e| format!("the private runtime parent {}", e.words()))?;
+    let gen_root = open_recorded(&parent, &gen_name, &gen_id)?;
+    open_recorded(&gen_root, sub, sub_id).map(Some)
+}
+
+/// Right before a worker is started (`F27-8`): each of `held` - the directories of the run's private
+/// storage this launch uses - still is, under its path, the directory that was opened when the
+/// launch was prepared AND the one the ledger has. Between the two lie a baseline check of any
+/// length and everything else a launch prepares. (The ledger is replaced atomically, so it is read
+/// here without the repository's lock: one caller takes that lock right after.)
+pub(crate) fn verify_private_run_runtime_roots(
+    run: &events::RunKey<'_>,
+    held: &[&Root],
+) -> Result<(), String> {
+    if held.is_empty() {
+        return Ok(());
+    }
+    let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
+    let ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(run.repo_root, run.collab_root);
+    let row = ledger
+        .runs
+        .iter()
+        .find(|r| row_is(r, &cid, run.task, run.run_id, run.generation))
+        .ok_or_else(|| {
+            format!(
+                "trusted run record missing for {}/{} right before the launch",
+                run.task, run.run_id
+            )
+        })?;
+    for root in held {
+        let at = root.path().display();
+        let sub = root
+            .path()
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        let recorded = existing_runtime_root(&ledger_path, row, sub)?
+            .ok_or_else(|| format!("{at} is not a recorded private directory of this run"))?;
+        let named = Root::open(root.path())
+            .map_err(|e| format!("the private runtime directory {at} {}", e.words()))?;
+        if recorded.id() != root.id() || named.id() != root.id() {
+            return Err(format!(
+                "the private runtime directory {at} was exchanged after the launch was prepared; it was left as it is and nothing is started"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The directory of the run's private storage its workers write their output into (`F27-10`).
+const CAPTURE_SUB: &str = "attempts";
+
+/// Open the directory for the output files of a worker of the run, making it on first use.
+pub(crate) fn open_capture_root(run: &events::RunKey<'_>) -> Result<Root, String> {
+    open_private_run_runtime_root(
+        run.repo_root,
+        run.collab_root,
+        run.task,
+        run.run_id,
+        run.generation,
+        CAPTURE_SUB,
+    )
+}
+
+/// Do `with` on the output directory of the run's workers, if it still has one: the storage of a
+/// finished run in the live checkout is removed as a whole.
+pub(crate) fn with_existing_capture_root(
+    run: &events::RunKey<'_>,
+    with: impl FnOnce(&Root),
+) -> Result<(), String> {
+    let _repo_lock = repo_mutation_lock(run.repo_root)?;
+    let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
+    let ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(run.repo_root, run.collab_root);
+    if let Some(row) = ledger
+        .runs
+        .iter()
+        .find(|r| row_is(r, &cid, run.task, run.run_id, run.generation))
+    {
+        if let Some(root) = existing_runtime_root(&ledger_path, row, CAPTURE_SUB)? {
+            with(&root);
+        }
+    }
+    Ok(())
+}
+
+/// [`keep_leftover_captures`] of the run, before an attempt whose result could not be recorded is
+/// closed as `artifact_error`: that removes the storage of a run in the live checkout.
+pub(crate) fn keep_captures_of_failed_attempt(run: &events::RunKey<'_>, rec_root: &Root) {
+    let kept = (|| -> Result<(), String> {
+        let _repo_lock = repo_mutation_lock(run.repo_root)?;
+        let (_, ledger_path) = repo_ledger_paths(run.repo_root)?;
+        let ledger = read_trusted_ledger(&ledger_path)?;
+        let cid = collab_identity(run.repo_root, run.collab_root);
+        if let Some(row) = ledger
+            .runs
+            .iter()
+            .find(|r| row_is(r, &cid, run.task, run.run_id, run.generation))
+        {
+            keep_leftover_captures(&ledger_path, row, rec_root);
+        }
+        Ok(())
+    })();
+    if let Err(why) = kept {
+        eprintln!(
+            "{}: the output of the worker of {} was not copied into its record: {why}",
+            crate::work::TOOL,
+            run.run_id
+        );
+    }
+}
+
+/// Copy the worker output that still lies in the private storage - of an attempt that was
+/// interrupted, or whose result could not be recorded - into the run's public record directory, for
+/// whoever looks into the run before the storage is removed (`F27-10`). The copies are for reading:
+/// C3 takes nothing from them. A name that is taken stays what it is. Not being able to copy is
+/// said and does not stop the caller.
+pub(super) fn keep_leftover_captures(ledger_path: &Path, row: &TrustedRunRecord, rec_root: &Root) {
+    let copied = (|| -> Result<(), String> {
+        let Some(captures) = existing_runtime_root(ledger_path, row, CAPTURE_SUB)? else {
+            return Ok(());
+        };
+        let names = contain::list(captures.dir())
+            .map_err(|e| format!("{} cannot be listed ({e})", captures.path().display()))?;
+        for name in names {
+            let bytes = contain::read_file_in(captures.dir(), &name)
+                .map_err(|e| format!("{} {e}", captures.path().join(&name).display()))?;
+            crate::work::attempt::keep_public_copy(rec_root, &name, &bytes)?;
+        }
+        Ok(())
+    })();
+    if let Err(why) = copied {
+        eprintln!(
+            "{}: the output of the worker of {} was not copied into its record: {why}",
+            crate::work::TOOL,
+            row.run_id
+        );
+    }
+}
+
 /// Remove the private runtime storage `row` records, through handles and only where the directory is
 /// the recorded one. `Ok` means: nothing is at its place any more. Any unknown entry is preserved
 /// and named in the `Err` (`F25-7`).
@@ -229,13 +375,10 @@ fn remove_recorded_runtime(ledger_path: &Path, row: &TrustedRunRecord) -> Result
         Err(e) => return Err(format!("cannot inspect {} ({e})", at.display())),
     }
     let Some(gen_id) = row.runtime_dirs.gen_dir else {
-        // an allocation interrupted before the record: only an empty directory can be its leftover
-        return parent.dir().remove_dir(gen_os).map_err(|e| {
-            format!(
-                "{} has no recorded identity and is not an empty directory ({e}); it was left as it is - look at it and move it away",
-                at.display()
-            )
-        });
+        return Err(format!(
+            "{} is there, but the ledger has no record that C3 made it; it was left as it is - look at it and move it away",
+            at.display()
+        ));
     };
     let gen_root = open_recorded(&parent, &gen_name, &gen_id)?;
     contain::race_point("work-runtime-before-remove");
@@ -252,13 +395,10 @@ fn remove_recorded_runtime(ledger_path: &Path, row: &TrustedRunRecord) -> Result
                 contain::remove_contents(&sub, contain::remove_link, None)?;
                 contain::remove_root(sub)
             }),
-            // an interrupted allocation again: empty or not ours
-            None => gen_root.dir().remove_dir(&name).map_err(|e| {
-                format!(
-                    "{} was not made by C3 ({e}); it was left as it is",
-                    at.join(&shown).display()
-                )
-            }),
+            None => Err(format!(
+                "{} is not recorded as made by C3; it was left as it is - look at it and move it away",
+                at.join(&shown).display()
+            )),
         };
         if let Err(why) = removed {
             left.push(why);
@@ -364,6 +504,11 @@ pub(crate) struct StagedPrompt {
 }
 
 impl StagedPrompt {
+    /// The private directory the file lies in.
+    pub(crate) fn root(&self) -> &Root {
+        &self.root
+    }
+
     /// The absolute path the engine is given.
     pub(crate) fn path(&self) -> PathBuf {
         self.root.path().join(&self.name)

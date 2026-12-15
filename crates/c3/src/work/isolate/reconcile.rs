@@ -42,6 +42,20 @@ pub(crate) fn live_owner(row: &TrustedRunRecord) -> Option<i64> {
         })
 }
 
+/// The coordinator that still answers for the run, when it is alive, and what it does: it is in a
+/// turn ([`live_owner`]), or it sleeps until the usage limit of a parked run resets. Read from the
+/// ledger alone (`F27-3`): what the public `run.json` says about a pid, anybody may have written.
+pub(crate) fn live_coordinator(row: &TrustedRunRecord) -> Option<(i64, &'static str)> {
+    if let Some(pid) = live_owner(row) {
+        return Some((pid, "is at work on it"));
+    }
+    row.owner_pid
+        .filter(|_| matches!(row.outcome.as_str(), "quota" | "waiting_quota"))
+        .filter(|pid| *pid != i64::from(std::process::id()))
+        .filter(|pid| is_owner_alive(*pid, &row.owner_start))
+        .map(|pid| (pid, "waits for its usage limit to reset"))
+}
+
 /// The recorded worker of the run, when it is still alive.
 pub(crate) fn live_child(row: &TrustedRunRecord) -> Option<i64> {
     row.active_child_pid
@@ -131,12 +145,6 @@ pub(crate) fn trusted_run_ids(
         .filter(|r| r.run_id.to_lowercase().starts_with(&prefix) && want(r))
         .map(|r| r.run_id.clone())
         .collect())
-}
-
-/// Whether `--discard` still has something to do for the run, going by the ledger alone.
-pub(crate) fn is_discardable(row: &TrustedRunRecord) -> bool {
-    row.isolated
-        && (row.lifecycle == "active" || (row.lifecycle == "discarded" && !row.cleanup_complete))
 }
 
 /// What the search for a worker of the run goes by.
@@ -256,11 +264,82 @@ fn possible_workers(traces: &WorkerTraces) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// Why a search that finds no worker does NOT show that there is none (`F27-2`); `None`: it does.
+///
+/// A worker is found by what connects it to the run. When the ledger names the worker itself, that
+/// one is looked at. Otherwise something has to lead to it on THIS platform:
+///
+/// - Linux: the working directory of every process of this user can be read, and for a run in the
+///   live checkout the worker mark in its environment as well;
+/// - everywhere: a command line that names the run's worktree, its private storage or its session;
+/// - Windows: the parent pid, which a process keeps when its parent is gone - if the coordinator
+///   that started it is known. (Elsewhere such a process gets another parent.)
+///
+/// An engine that takes its prompt on stdin and its directory from the working directory (`agy`,
+/// `mimo`) has nothing of the run in its command line. If the ledger also names no coordinator - a
+/// row an earlier version wrote - nothing leads to its worker outside Linux, and finding nothing
+/// says nothing.
+fn why_absence_is_unproven(
+    row: &TrustedRunRecord,
+    owners: &[(i64, String)],
+    traces: &WorkerTraces,
+) -> Option<String> {
+    if row.active_child_pid.is_some() || cfg!(target_os = "linux") {
+        return None;
+    }
+    let names_the_run = |arg: &String| {
+        let arg = arg.to_lowercase();
+        traces.markers.iter().any(|m| arg.contains(m.as_str()))
+    };
+    // a resumed turn is started with the session's id, whatever the first launch was given
+    let resumed_by_session = row.pending_claim.is_some() && row.session_id.trim().len() >= 16;
+    if row.launch_argv.iter().any(names_the_run) || resumed_by_session {
+        return None;
+    }
+    if cfg!(windows) && !owners.is_empty() {
+        return None;
+    }
+    let engine = if row.engine.is_empty() {
+        "(unknown)"
+    } else {
+        row.engine.as_str()
+    };
+    Some(format!(
+        "the ledger names neither its worker nor {}, and the command line of the {engine} engine does not name the run",
+        if owners.is_empty() {
+            "the coordinator that started it"
+        } else {
+            "a way to find the children of its dead coordinator on this system"
+        }
+    ))
+}
+
+/// Bring the public `run.json` of a run that was closed as `died` in line with the ledger. No
+/// readable record of it: there is nothing to bring in line.
+fn sync_public_died(rec_root: Option<&Root>, task: &str, run_id: &str) -> Result<(), String> {
+    let Some(root) = rec_root else {
+        return Ok(());
+    };
+    let Some(mut rec) = read_record_for_root(root, task, run_id)? else {
+        return Ok(());
+    };
+    rec.status = "died".to_string();
+    rec.ended.get_or_insert_with(super::super::iso_now);
+    rec.args = None;
+    rec.error = "the launch was interrupted; `c3 work --reconcile` closed the run".to_string();
+    write_record_in(root.dir(), root.path(), &rec)
+}
+
 /// What [`reconcile_run`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Reconciled {
     /// No worker of the interrupted run exists: it is recorded as `died`.
     Closed,
+    /// None was found, none could be excluded, and the operator vouched for it: `died` as well.
+    ClosedOnConfirmation,
+    /// The run had been closed, but its public `run.json` could not be written then: it is now
+    /// (`F27-13`).
+    PublicRecordSynced,
     /// The run was finished; the removal of its private runtime storage that was still owed is done.
     RuntimeRetired,
 }
@@ -271,11 +350,21 @@ pub(crate) enum Reconciled {
 /// from the trusted ledger under the repository and the task's admission lock; the public `run.json`
 /// is brought in line afterwards. The attempt stays charged, the worktree stays for a look or
 /// `--discard`.
+///
+/// Where finding no worker proves nothing ([`why_absence_is_unproven`], `F27-2`) the run is NOT
+/// closed, unless `vouched` (`--confirm-no-worker`): the operator has looked. That replaces this one
+/// proof only: a live coordinator, a live recorded worker and every process that is found refuse the
+/// same as before.
+///
+/// The ledger keeps `public_sync_pending` from the moment the run is closed until `run.json` was
+/// written too, so an interruption or a failure in between is finished by the same command
+/// (`F27-13`).
 pub(crate) fn reconcile_run(
     repo_root: &Path,
     collab_root: &Path,
     task: &str,
     run_id: &str,
+    vouched: bool,
 ) -> Result<Reconciled, String> {
     let work_root = open_contained_work_root(repo_root, collab_root, task)?;
     let _repo_lock = repo_mutation_lock(repo_root)?;
@@ -284,18 +373,43 @@ pub(crate) fn reconcile_run(
     let mut ledger = read_trusted_ledger(&ledger_path)?;
     ledger.version = LEDGER_VERSION;
     let cid = collab_identity(repo_root, collab_root);
-    let row = ledger
+    let idx = ledger
         .runs
-        .iter_mut()
-        .rfind(|r| {
+        .iter()
+        .rposition(|r| {
             !r.collab_id.is_empty() && r.collab_id == cid && r.task == task && r.run_id == run_id
         })
         .ok_or_else(|| {
             format!("no trusted run record for {task}/{run_id}; there is nothing to reconcile")
         })?;
+    let open_rec_root = || match contain::entry(work_root.dir(), OsStr::new(run_id)) {
+        Ok(None) => Ok(None),
+        Ok(Some(_)) => work_root
+            .open_child_root(Path::new(run_id), false)
+            .map(Some)
+            .map_err(|e| format!("refusing unsafe work run `{run_id}`: {}", e.why)),
+        Err(e) => Err(format!("cannot inspect work run `{run_id}` ({e})")),
+    };
 
+    let mut synced = false;
+    if ledger.runs[idx].public_sync_pending {
+        // (a run discarded since then has its closing record already)
+        if ledger.runs[idx].lifecycle != "discarded" {
+            sync_public_died(open_rec_root()?.as_ref(), task, run_id).map_err(|why| {
+                format!("work run {run_id} is closed, but its run.json still is not: {why}")
+            })?;
+        }
+        ledger.runs[idx].public_sync_pending = false;
+        write_trusted_ledger(&ledger_path, &ledger)?;
+        synced = true;
+    }
+
+    let row = &mut ledger.runs[idx];
     if runtime::runtime_no_longer_needed(row) {
         if !row.runtime_cleanup_pending {
+            if synced {
+                return Ok(Reconciled::PublicRecordSynced);
+            }
             return Err(format!(
                 "work run {run_id} is finished (lifecycle '{}'); there is nothing to reconcile",
                 row.lifecycle
@@ -307,6 +421,9 @@ pub(crate) fn reconcile_run(
         }
         write_trusted_ledger(&ledger_path, &ledger)?;
         return retired.map(|()| Reconciled::RuntimeRetired);
+    }
+    if synced {
+        return Ok(Reconciled::PublicRecordSynced);
     }
     if row.outcome == "claiming" && !launch_is_uncertain(row) {
         return Err(format!(
@@ -320,15 +437,7 @@ pub(crate) fn reconcile_run(
         ));
     }
 
-    let rec_root = match contain::entry(work_root.dir(), OsStr::new(run_id)) {
-        Ok(None) => None,
-        Ok(Some(_)) => Some(
-            work_root
-                .open_child_root(Path::new(run_id), false)
-                .map_err(|e| format!("refusing unsafe work run `{run_id}`: {}", e.why))?,
-        ),
-        Err(e) => return Err(format!("cannot inspect work run `{run_id}` ({e})")),
-    };
+    let rec_root = open_rec_root()?;
     let public = match rec_root.as_ref() {
         Some(r) => read_record_for_root(r, task, run_id)?,
         None => None,
@@ -343,13 +452,16 @@ pub(crate) fn reconcile_run(
             owners.push(owner);
         }
     }
-    if let Some(pid) = public.as_ref().and_then(|r| r.pid) {
-        let start = public
-            .as_ref()
-            .map(|r| r.pid_start.clone())
-            .unwrap_or_default();
-        if !owners.contains(&(pid, start.clone())) {
-            owners.push((pid, start));
+    // What the ledger itself says about the coordinator. The public record may add one to ask
+    // about; it cannot turn an unprovable absence into a proven one (`F27-2`): anybody may have
+    // written its pid.
+    let known_owners = owners.clone();
+    if let Some(r) = public.as_ref() {
+        if let Some(pid) = r.pid {
+            let owner = (pid, r.pid_start.clone());
+            if !owners.contains(&owner) {
+                owners.push(owner);
+            }
         }
     }
     if let Some((pid, _)) = owners.iter().find(|(p, s)| is_owner_alive(*p, s)) {
@@ -362,20 +474,36 @@ pub(crate) fn reconcile_run(
             "the worker of run {run_id}, pid {pid}, is still running; wait for it or stop it, then reconcile again"
         ));
     }
-    let found = possible_workers(&WorkerTraces::of(&ledger_path, repo_root, row, &owners))?;
+    let traces = WorkerTraces::of(&ledger_path, repo_root, row, &owners);
+    let found = possible_workers(&traces)?;
     if !found.is_empty() {
         return Err(format!(
             "work run {run_id} may still have a worker: {}; wait for it or stop it, then reconcile again",
             found.join(", ")
         ));
     }
+    let unproven = why_absence_is_unproven(row, &known_owners, &traces);
+    if let Some(why) = unproven.as_ref().filter(|_| !vouched) {
+        return Err(format!(
+            "work run {run_id} is left as it is: no worker of it was found, but that does not show that there is none - {why}. Look for it yourself{}; when none is left, `c3 work --task {task} --id {run_id} --reconcile --confirm-no-worker` closes the run",
+            if row.worktree_path.is_empty() {
+                String::new()
+            } else {
+                format!(" (it would work in {})", row.worktree_path)
+            }
+        ));
+    }
 
+    if let Some(root) = rec_root.as_ref() {
+        runtime::keep_leftover_captures(&ledger_path, row, root);
+    }
     row.outcome = "died".to_string();
     row.apply_eligible = false;
     row.pending_claim = None;
     row.active_child_pid = None;
     row.active_child_start.clear();
     row.initial_launch_v2 = true;
+    row.public_sync_pending = true;
     let mut owed = None;
     if !row.isolated {
         row.lifecycle = "live_terminal".to_string();
@@ -383,16 +511,17 @@ pub(crate) fn reconcile_run(
         row.cleanup_complete = owed.is_none();
     }
     write_trusted_ledger(&ledger_path, &ledger)?;
-    if let (Some(root), Some(mut rec)) = (rec_root.as_ref(), public) {
-        rec.status = "died".to_string();
-        rec.ended.get_or_insert_with(super::super::iso_now);
-        rec.args = None;
-        rec.error =
-            "the launch was interrupted; `c3 work --reconcile` found no worker of it".to_string();
-        write_record_in(root.dir(), root.path(), &rec)?;
-    }
+    contain::race_point("work-reconcile-closed");
+    sync_public_died(rec_root.as_ref(), task, run_id).map_err(|why| {
+        format!(
+            "work run {run_id} is closed, but its run.json could not be brought in line ({why}); `--reconcile` again finishes that"
+        )
+    })?;
+    ledger.runs[idx].public_sync_pending = false;
+    write_trusted_ledger(&ledger_path, &ledger)?;
     match owed {
         Some(why) => Err(format!("work run {run_id} is closed, but {why}")),
+        None if unproven.is_some() => Ok(Reconciled::ClosedOnConfirmation),
         None => Ok(Reconciled::Closed),
     }
 }
