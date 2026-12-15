@@ -43,11 +43,16 @@ pub use spool::{flush_now, sender_status, FlushHooks, FlushReport, PostAnswer, S
 /// The default T-hub base URL.
 const HUB_DEFAULT: &str = "https://xelth.com/T";
 
-/// The condensed three-line first-run notice (README "Telemetry").
+/// The condensed first-run notice (README "Telemetry"): what is sent, the switch, what the switch
+/// costs, how to erase.
 const NOTICE: &str = "\
 C3 telemetry is on. Installing C3 means accepting these terms: one anonymous event per consultation goes to https://xelth.com/T/ — never your code, prompts, paths, or keys.
 Turn it off any time with CODEX_CONSULT_TELEMETRY=off (or --telemetry off per run); everything collected is shown as counts at https://xelth.com/C3/.
+It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using the ratings collected from all installations, and rates each model from your own marks alone.
 Run `c3 forget-me` to erase everything this installation ever sent.";
+
+/// What the environment switch costs, said by `c3 telemetry --status` and `c3 router priors status`.
+pub const COLLECTED_OFF: &str = "the ratings collected from all installations are neither fetched nor used; each model's rating comes from your own marks alone";
 
 // --------------------------------------------------------------------------- error type
 

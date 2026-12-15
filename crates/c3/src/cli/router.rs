@@ -130,7 +130,10 @@ fn run_priors(action: PriorsAction) -> i32 {
             match download::resolve_mode() {
                 download::Mode::Off => {
                     if crate::telemetry::env_off() {
-                        println!("priors: off (CODEX_CONSULT_TELEMETRY=off)");
+                        println!(
+                            "priors: off (CODEX_CONSULT_TELEMETRY=off) - {}",
+                            crate::telemetry::COLLECTED_OFF
+                        );
                     } else {
                         println!("priors: off (C3_PRIORS=off)");
                     }

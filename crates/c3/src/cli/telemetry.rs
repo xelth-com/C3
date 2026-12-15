@@ -358,6 +358,12 @@ fn print_status() {
         sw.text(),
         sw.source
     );
+    // Give and take: the switch that stops the sending stops the collected ratings too.
+    if sw.on {
+        println!("give & take: on - the ratings collected from all installations may be used in the draw (c3 router priors status); with CODEX_CONSULT_TELEMETRY=off they are neither fetched nor used");
+    } else {
+        println!("give & take: off - {}", telemetry::COLLECTED_OFF);
+    }
     if c3_core::test_hooks::mode_on() {
         println!("test mode  : ON - CODEX_CONSULT_TEST_MODE=1: test hooks are honoured and plain http to a loopback intake is accepted");
     }

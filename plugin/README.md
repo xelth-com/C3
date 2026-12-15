@@ -109,7 +109,7 @@ prompt. See `docs/hosts.md` for the JSON contracts.
 Platforms: the `c3` binary builds and passes its test suites on Windows 11 and on Ubuntu
 x86_64 (the Linux port, `docs/port/linux-port.md`); the plugin's own files are the same on
 both, and the `.collab` files a Linux `c3` writes are byte-compatible with the Windows ones.
-macOS is untested.
+macOS is not supported yet: the binary builds there but cannot see processes (root README, "Platforms").
 
 The `skills/consult/SKILL.md`, `skills/coordinate/SKILL.md` and
 `skills/setup-providers/SKILL.md` files are the C3 versions of the PowerShell plugin's

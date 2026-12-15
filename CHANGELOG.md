@@ -7,6 +7,17 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Changed
+
+- **Telemetry is give and take, and C3 says so.** With `CODEX_CONSULT_TELEMETRY=off` C3 has never fetched the ratings
+  collected from all installations; now the README, the first-run notice, `c3 telemetry --status` (the new line
+  `give & take`) and `c3 router priors status` name that consequence. The behaviour is unchanged, and a test holds it:
+  with the switch off nothing is fetched and a copy fetched earlier is not used, whatever `C3_PRIORS` names.
+- **macOS:** the README said "untested"; it now says what one trial showed: C3 builds there but cannot see processes, so
+  it is not supported yet.
+
 ## [0.2.21] - 2026-12-15
 
 ### Added

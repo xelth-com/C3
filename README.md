@@ -21,8 +21,9 @@ It works from Claude Code, Codex, Antigravity, Kimi Code, Qwen Code, Muse, Z Cod
 and MiniMax Code, on Windows and Linux. **To start,** tell your assistant: *"Install C3 from
 github.com/xelth-com/C3 and set it up with me."*
 
-**Good to know:** the labs you choose get to see the code they review. C3 sends anonymous usage counts;
-`CODEX_CONSULT_TELEMETRY=off` stops that. More: <https://xelth.com/C3/>. MIT license.
+**Good to know:** the labs you choose get to see the code they review. C3 sends anonymous usage counts and
+in return uses what all installations together learned about each model; `CODEX_CONSULT_TELEMETRY=off`
+stops both. More: <https://xelth.com/C3/>. MIT license.
 
 ---
 
@@ -551,6 +552,15 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   counts as off), or `--telemetry off` per run - a run's own `--telemetry on|off` wins over the
   variable, and a panel passes it to its members. The first run after an install prints this
   notice once; the dry run says whether it is on.
+* **Give and take:** the hub adds up the ratings of all installations and serves them back as one
+  signed file (`https://xelth.com/T/v2/priors.json`); a consultation fetches it at most once a day,
+  and the draw of reviewers uses it beside your own marks. With `CODEX_CONSULT_TELEMETRY=off` C3
+  neither fetches that file nor reads a copy fetched earlier: the rating of every model starts from
+  zero and grows from your own marks alone. A run's `--telemetry off` keeps only that run's event
+  back; `C3_PRIORS=off` refuses the collected ratings while telemetry stays on. The hub lists a model
+  only once at least 3 installations have rated it, so the file can be empty. Not tied to the switch:
+  the table on <https://xelth.com/C3/>, which anyone can read, and the public coding board
+  (`C3_MODEL_RANKING`), which is not collected by C3. `c3 router priors status` shows what is in use.
 * **Never blocks a run; never lost silently:** events queue in C3's own outbox
   (`<codex home>/c3/telemetry/spool.ndjson`, one `{v, kind, queued_unix, body}` line each), are sent
   by a detached sender a run starts right after its commit (a consultation, a panel - once -, a
@@ -1016,8 +1026,10 @@ cargo test && cargo clippy --all-targets -- -D warnings
 
 C3 is developed on Windows 11; the same tree builds, lints and tests on Ubuntu x86_64, and
 `.github/workflows/ci.yml` runs fmt, clippy and the test suites on `ubuntu-latest` and
-`windows-latest` (the `index-surreal` build only on Ubuntu). macOS is untested. What differs on
-Linux: process liveness and the tree kill come from `/proc` and `kill` instead of the Win32 APIs and
+`windows-latest` (the `index-surreal` build only on Ubuntu). macOS is not supported yet: C3 builds
+there, but it cannot see processes, so a hung reviewer's children are not confirmed as ended and an
+interrupted isolated worker cannot be settled (one trial on 2026-12-15, macOS 15 on Intel: 1844 tests
+passed, 28 failed, all for this reason). What differs on Linux: process liveness and the tree kill come from `/proc` and `kill` instead of the Win32 APIs and
 `taskkill /T`, the file locks are `flock` advisory locks instead of share modes, and a detached run
 is a child in its own process group; the files written are the same bytes. For a sandbox whose
 egress proxy carries the credential and re-terminates TLS, the `http` engine honours `HTTPS_PROXY`,
