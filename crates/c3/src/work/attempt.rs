@@ -143,11 +143,11 @@ pub(super) fn keep_public_copy(rec_root: &Root, name: &OsStr, bytes: &[u8]) -> R
         )
     };
     let mut at = name.to_os_string();
-    let mut f = match contain::create_new_file_nofollow_in(dir, &at) {
+    let mut f = match contain::create_new_file_to_append_in(dir, &at) {
         Ok(f) => f,
         Err(_) => {
             at.push(format!(".kept-{}", uuid::Uuid::new_v4().simple()));
-            contain::create_new_file_nofollow_in(dir, &at).map_err(|e| refused(e.to_string()))?
+            contain::create_new_file_to_append_in(dir, &at).map_err(|e| refused(e.to_string()))?
         }
     };
     let made = f.metadata().map(|m| contain::identity(&m));

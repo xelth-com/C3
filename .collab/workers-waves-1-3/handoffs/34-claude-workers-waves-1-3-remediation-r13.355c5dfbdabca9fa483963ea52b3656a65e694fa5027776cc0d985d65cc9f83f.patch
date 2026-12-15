@@ -1,0 +1,401 @@
+diff --git a/crates/c3/src/contain.rs b/crates/c3/src/contain.rs
+index 2aeb8b5c..0900a99e 100644
+--- a/crates/c3/src/contain.rs
++++ b/crates/c3/src/contain.rs
+@@ -697,10 +697,33 @@ fn publish_with(p: &Publish<'_>, gone: Gone) -> Result<(), PublishFailure> {
+         ));
+     }
+     race_point(&format!("{}-renamed", p.race));
+-    verify_published_in(p, staged_id, exp_mode, gone)
+-        .map_err(|e| failure(p, PublishError::Rename(e), None))?;
++    verify_published_held(p, staged, staged_id, exp_mode, gone)
++        .map_err(|e| failure(p, PublishError::Rename(e), None))
++}
++
++/// [`verify_published_in`] with the staged file still open - and once more with it closed when the
++/// destination is not there. On a Windows drive mounted into WSL a file that was renamed while it was
++/// open cannot be found under its new name until it is closed; every publication failed there. The
++/// second look asks for the same file id and the same bytes, so what it accepts is what was staged.
++fn verify_published_held(
++    p: &Publish<'_>,
++    staged: File,
++    staged_id: FileId,
++    expected_mode: Option<u32>,
++    gone: Gone,
++) -> io::Result<()> {
++    let held = if c3_core::test_hooks::hook(HELD_IS_HIDDEN_HOOK).is_some() {
++        Err(io::Error::from(io::ErrorKind::NotFound))
++    } else {
++        verify_published_in(p, staged_id, expected_mode, gone)
++    };
+     drop(staged);
+-    Ok(())
++    match held {
++        Err(e) if e.kind() == io::ErrorKind::NotFound => {
++            verify_published_in(p, staged_id, expected_mode, gone)
++        }
++        seen => seen,
++    }
+ }
+ 
+ /// (`F25-4`, `F27-5`) After a publication: whether `p.leaf` is the staged file `staged_id` with
+@@ -988,6 +1011,10 @@ fn stage_temp(p: &Publish<'_>) -> Result<FileId, PublishFailure> {
+ /// written, the file as it was - is then proved.
+ pub(crate) const NO_EXCHANGE_HOOK: &str = "CODEX_CONSULT_TEST_CONTAIN_NO_EXCHANGE";
+ 
++/// Test hook: a file that is open cannot be found under the name it was renamed to, as on a Windows
++/// drive mounted into WSL ([`verify_published_held`]).
++const HELD_IS_HIDDEN_HOOK: &str = "CODEX_CONSULT_TEST_CONTAIN_HELD_IS_HIDDEN";
++
+ /// How [`publish_exchange`] put the new bytes in place.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub(crate) enum Publication {
+@@ -1601,6 +1628,56 @@ pub(crate) fn write_hook(f: &mut File, bytes: &[u8]) -> io::Result<()> {
+     f.write_all(bytes)
+ }
+ 
++/// Add `more` to the end of the file `name` of `dir`, whose content has to be `basis` (`None`: the
++/// file is made, and has to be new). For a file system that has neither an atomic exchange nor a
++/// no-replace rename (`F33-2`): nothing is ever replaced or cut, so what another program saves under
++/// that name at any moment stays there. `Ok` only when the name then holds the same file with exactly
++/// `basis` and `more`; after an `Err` it may hold a part of `more`.
++pub(crate) fn extend_in_place(
++    dir: &Dir,
++    name: &OsStr,
++    basis: Option<&[u8]>,
++    more: &[u8],
++    race: &str,
++) -> Result<(), String> {
++    use std::io::Read;
++    let shown = name.to_string_lossy();
++    let io = |e: io::Error| format!("{shown} could not be written ({e})");
++    let changed =
++        || format!("{shown} was changed while C3 added to it; it is left as it is and not used");
++    let mut f = match basis {
++        None => create_new_file_nofollow_in(dir, name).map_err(|e| format!("{shown} {e}"))?,
++        Some(basis) => {
++            // refuses anything but a regular file before it is opened for writing
++            drop(open_file_in(dir, name).map_err(|e| format!("{shown} {e}"))?);
++            let mut opts = nofollow_read();
++            opts.append(true);
++            let mut f = dir.open_with(name, &opts).map_err(io)?;
++            if !matches!(kind_of(&f.metadata().map_err(io)?), Kind::File)
++                || file_nlink(&f).map_err(io)? != 1
++            {
++                return Err(changed());
++            }
++            let mut now = Vec::new();
++            f.read_to_end(&mut now).map_err(io)?;
++            if now != basis {
++                return Err(changed());
++            }
++            f
++        }
++    };
++    let id = identity(&f.metadata().map_err(io)?);
++    race_point(&format!("{race}-in-place"));
++    write_hook(&mut f, more)
++        .and_then(|()| f.sync_all())
++        .map_err(io)?;
++    let whole = [basis.unwrap_or_default(), more].concat();
++    match open_read_and_id_in(dir, name) {
++        Ok((bytes, _, now)) if now == id && bytes == whole => Ok(()),
++        _ => Err(changed()),
++    }
++}
++
+ /// Remove ONE link `name` of `dir` (never its target), relative to the directory's handle: on
+ /// Windows a link carrying the directory attribute (a junction, a directory symlink) with
+ /// `remove_dir`, any other with `remove_file` (each falling back to the other); elsewhere
+@@ -4198,6 +4275,33 @@ pub(crate) mod tests {
+         let _ = std::fs::remove_dir_all(&base);
+     }
+ 
++    /// A renamed file that cannot be found while it is still open - every file on a Windows drive
++    /// mounted into WSL - was published all the same. What is found after it was closed still has to
++    /// be that file with those bytes.
++    #[test]
++    fn a_published_file_that_is_hidden_while_open_is_published() {
++        let (base, root_p, _outside) = scratch("held");
++        let root = Root::open(&root_p).unwrap();
++        let _h = c3_core::test_hooks::set_thread_hook(HELD_IS_HIDDEN_HOOK, "1");
++        let put = || publish(&staged_publish(&root, "a.txt", ".a.tmp", b"OURS", "held"));
++        for _ in 0..2 {
++            put().unwrap();
++            assert_eq!(std::fs::read(root_p.join("a.txt")).unwrap(), b"OURS");
++        }
++        let at = root_p.join("a.txt");
++        for how in ["remove", "replace"] {
++            if cfg!(windows) && how == "replace" {
++                continue; // the open file keeps its name there
++            }
++            let _g = c3_core::test_hooks::set_thread_hook(
++                RACE_HOOK,
++                &format!("held-renamed|{how}:{}|OURS", at.display()),
++            );
++            put().unwrap_err();
++        }
++        let _ = std::fs::remove_dir_all(&base);
++    }
++
+     // (F27-5) The destination disappears between the rename and the look at it: nothing was durably
+     // published, in none of the three ways, and what an exchange displaced is kept. Only a marker its
+     // reader consumes may be gone.
+diff --git a/crates/c3/src/work/isolate.rs b/crates/c3/src/work/isolate.rs
+index 666e133b..98394f7d 100644
+--- a/crates/c3/src/work/isolate.rs
++++ b/crates/c3/src/work/isolate.rs
+@@ -6616,6 +6616,8 @@ mod tests_r10;
+ mod tests_r11;
+ #[cfg(test)]
+ mod tests_r12;
++#[cfg(test)]
++mod tests_r13;
+ 
+ #[cfg(test)]
+ mod tests {
+diff --git a/crates/c3/src/work/isolate/events.rs b/crates/c3/src/work/isolate/events.rs
+index ae192947..5c6c0b85 100644
+--- a/crates/c3/src/work/isolate/events.rs
++++ b/crates/c3/src/work/isolate/events.rs
+@@ -109,13 +109,15 @@ pub(crate) fn read_history(run: &RunKey<'_>, rec_root: &Root) -> Result<Option<V
+     })
+ }
+ 
+-/// Put `bytes` in the place of `basis`, the verified history (`None`: there was none), and of nothing
+-/// else (`F30-7`). A file that is not `basis` any more when the new one is staged is an error and
++/// Put `bytes` in the place of `basis`, the verified history they begin with (`None`: there was none),
++/// and of nothing else (`F30-7`). A file that is not `basis` any more when the new one is staged is an error and
+ /// stays; one that was saved in the last moment is displaced by the exchange, kept beside the stream
+ /// and named on stderr - the run is judged by `bytes` either way.
+ ///
+-/// A file system without an atomic exchange (a Windows drive mounted into WSL) gets a plain rename
+-/// right after the same comparison: an edit within that step is lost there.
++/// A file system without these renames (a Windows drive mounted into WSL) gets the new part added to
++/// the end of the verified file instead (`F33-2`, [`contain::extend_in_place`]): nothing is replaced
++/// there either, and an edit made meanwhile is an error. An interruption in the middle leaves a part of
++/// the attempt, which the ledger does not know: such a run is not continued.
+ fn publish_history(rec_root: &Root, basis: Option<&[u8]>, bytes: &[u8]) -> Result<(), String> {
+     let leaf = OsStr::new(EVENTS_FILE);
+     let still_basis = |_: contain::Stage| -> Result<(), String> {
+@@ -162,14 +164,10 @@ fn publish_history(rec_root: &Root, basis: Option<&[u8]>, bytes: &[u8]) -> Resul
+     };
+     let no_exchange = matches!(&failed.error, contain::PublishError::Rename(e)
+         if e.kind() == std::io::ErrorKind::Unsupported);
+-    let failed = if no_exchange && failed.cleanup.is_none() {
+-        match contain::publish(&staged) {
+-            Ok(()) => return Ok(()),
+-            Err(f) => f,
+-        }
+-    } else {
+-        failed
+-    };
++    if no_exchange && failed.cleanup.is_none() {
++        let more = &bytes[basis.map_or(0, <[u8]>::len)..];
++        return contain::extend_in_place(rec_root.dir(), leaf, basis, more, staged.race);
++    }
+     let msg = match &failed.error {
+         contain::PublishError::Check(why) => why.clone(),
+         contain::PublishError::Create(e)
+diff --git a/crates/c3/src/work/isolate/reconcile.rs b/crates/c3/src/work/isolate/reconcile.rs
+index 8b3e6bcd..e14c9c2e 100644
+--- a/crates/c3/src/work/isolate/reconcile.rs
++++ b/crates/c3/src/work/isolate/reconcile.rs
+@@ -267,7 +267,11 @@ fn possible_workers(traces: &WorkerTraces) -> Result<Vec<String>, String> {
+ /// Why a search that finds no worker does NOT show that there is none (`F27-2`, `F30-2`); `None`: it
+ /// does.
+ ///
+-/// When the ledger names the worker itself, that one is looked at, on every system. Otherwise the
++/// When the ledger names the worker itself, that one is looked at, on every system. It does so only
++/// for a run that is `running` without a pending claim: from the claim of a further turn until that
++/// turn's worker is recorded, the pid in the row is the one of the turn BEFORE, which is dead and
++/// says nothing about the new one (`F33-1`; it stays in the row because a claim that is taken back
++/// restores that turn). Otherwise the
+ /// worker has to be found by what connects it to the run, and only a connection it cannot lose makes
+ /// its absence certain. On Windows two are of that kind:
+ ///
+@@ -288,11 +292,13 @@ fn why_absence_is_unproven(
+     owners: &[(i64, String)],
+     traces: &WorkerTraces,
+ ) -> Option<String> {
+-    if row.active_child_pid.is_some() {
++    let names_this_worker =
++        row.active_child_pid.is_some() && row.outcome == "running" && row.pending_claim.is_none();
++    if names_this_worker {
+         return None;
+     }
+     if !cfg!(windows) {
+-        return Some("the ledger does not name its worker, and on this system a worker that left its directory or changed its command line is not recognized".to_string());
++        return Some("the ledger does not name the worker of its last launch, and on this system a worker that left its directory or changed its command line is not recognized".to_string());
+     }
+     let names_the_run = |arg: &String| {
+         let arg = arg.to_lowercase();
+diff --git a/crates/c3/src/work/isolate/tests_r13.rs b/crates/c3/src/work/isolate/tests_r13.rs
+new file mode 100644
+index 00000000..d4117bce
+--- /dev/null
++++ b/crates/c3/src/work/isolate/tests_r13.rs
+@@ -0,0 +1,138 @@
++//! Unit tests of the Round-13 remediation (`F33-1`, `F33-2`).
++
++use super::events::append_attempt;
++use super::tests_r10::{Fx, DEAD_PID, DEAD_START, TASK};
++use super::tests_r11::{key, public_record};
++use super::*;
++use c3_core::test_hooks::set_thread_hook;
++
++/// C3 dies between the spawn of a self-fix worker and the ledger write that names it. The row still
++/// has the pid of the turn before, whose process is gone: that says nothing about the new one.
++#[test]
++fn f33_1_the_worker_of_the_turn_before_proves_nothing_about_the_next() {
++    let fx = Fx::new("selffixpid");
++    let mut row = fx.row("01-r");
++    row.outcome = "running".into();
++    row.attempt = 1;
++    row.active_child_pid = Some(DEAD_PID);
++    row.active_child_start = DEAD_START.into();
++    fx.register(&row);
++    let (me, start) = (i64::from(std::process::id()), String::new());
++    let gen = row.generation.clone();
++    {
++        let lock = repo_mutation_lock(&fx.repo).unwrap();
++        let (repo, collab, n) = (&fx.repo, &fx.collab, row.resumes);
++        record_trusted_resume_claim_locked(
++            repo, &lock, collab, TASK, "01-r", &gen, "self_fix", n, None, me, &start,
++        )
++        .unwrap();
++        mark_trusted_resume_launching_locked(repo, &lock, collab, TASK, "01-r", &gen, me, &start)
++            .unwrap();
++    }
++    // the coordinator is gone; its new worker, which nothing connects to the run any more, is not
++    fx.edit("01-r", |r| {
++        r.owner_pid = Some(DEAD_PID);
++        r.owner_start = DEAD_START.into();
++        let pc = r.pending_claim.as_mut().unwrap();
++        pc.owner_pid = DEAD_PID;
++        pc.owner_start = DEAD_START.into();
++    });
++    let left = fx.load("01-r");
++    assert_eq!(left.outcome, "launching");
++    assert_eq!(left.active_child_pid, Some(DEAD_PID), "of the turn before");
++
++    let reconcile = |vouched| reconcile_run(&fx.repo, &fx.collab, TASK, "01-r", vouched);
++    if cfg!(windows) {
++        // the parent pid a process keeps is a trace of its own there
++        assert_eq!(reconcile(false).unwrap(), Reconciled::Closed);
++    } else {
++        let err = reconcile(false).unwrap_err();
++        assert!(err.contains("--confirm-no-worker"), "{err}");
++        assert_eq!(fx.load("01-r").outcome, "launching");
++        assert!(discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").is_err());
++        assert_eq!(reconcile(true).unwrap(), Reconciled::ClosedOnConfirmation);
++    }
++
++    // the pid of the worker of this very launch does say it, on every system
++    let mut row = fx.row("02-r");
++    row.outcome = "running".into();
++    row.active_child_pid = Some(DEAD_PID);
++    row.active_child_start = DEAD_START.into();
++    fx.register(&row);
++    let closed = reconcile_run(&fx.repo, &fx.collab, TASK, "02-r", false).unwrap();
++    assert_eq!(closed, Reconciled::Closed);
++}
++
++/// Without an atomic exchange and without a no-replace rename, what somebody saves as `events.jsonl`
++/// in the last moment is not destroyed either: the attempt is added to the file, nothing is replaced.
++#[test]
++fn f33_2_without_an_exchange_nothing_is_replaced() {
++    let fx = Fx::new("noexch");
++    let _x = set_thread_hook(contain::NO_EXCHANGE_HOOK, "1");
++    let _n = set_thread_hook(contain::NO_NOREPLACE_HOOK, "1");
++    let edit = "{\"edited\":1}";
++    let at = |run: &str| {
++        let row = fx.row(run);
++        fx.register(&row);
++        let rec = public_record(&fx, &row, "running", None);
++        (row, rec)
++    };
++    let hook = |how: &str, point: &str, rec: &Root| {
++        let file = rec.path().join("events.jsonl");
++        set_thread_hook(
++            contain::RACE_HOOK,
++            &format!("{point}|{how}:{}|{edit}", file.display()),
++        )
++    };
++    let now = |rec: &Root| std::fs::read_to_string(rec.path().join("events.jsonl")).unwrap();
++
++    // both kinds of publication work
++    let (row, rec) = at("01-r");
++    let k = key(&fx, &row);
++    let one = append_attempt(&k, &rec, None, b"{\"a\":1}\n").unwrap();
++    assert_eq!(now(&rec), one);
++    let two = append_attempt(&k, &rec, Some(1), b"{\"b\":2}\n").unwrap();
++    assert_eq!(now(&rec), two);
++    assert!(two.starts_with(&one) && two.ends_with("{\"b\":2}\n"));
++    let left: Vec<_> = std::fs::read_dir(rec.path())
++        .unwrap()
++        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
++        .filter(|n| n.contains("events"))
++        .collect();
++    assert_eq!(left, ["events.jsonl"], "no temporary stays");
++
++    // the first stream: the name was taken after it had been found free
++    let (row, rec) = at("02-r");
++    {
++        let _g = hook("write", "work-events-publish", &rec);
++        append_attempt(&key(&fx, &row), &rec, None, b"{\"a\":1}\n").unwrap_err();
++    }
++    assert_eq!(now(&rec), edit);
++
++    // a later one, after the last comparison: another file under the name, or other content in it
++    for (run, how) in [("03-r", "replace"), ("04-r", "write")] {
++        if cfg!(windows) && how == "replace" {
++            continue; // the open file keeps its name there
++        }
++        let (row, rec) = at(run);
++        let k = key(&fx, &row);
++        append_attempt(&k, &rec, None, b"{\"a\":1}\n").unwrap();
++        let err = {
++            let _g = hook(how, "work-events-in-place", &rec);
++            append_attempt(&k, &rec, Some(1), b"{\"b\":2}\n").unwrap_err()
++        };
++        assert!(err.contains("was changed while"), "{how}: {err}");
++        assert!(now(&rec).starts_with(edit), "{how}: {}", now(&rec));
++        assert_eq!(now(&rec) == edit, how == "replace");
++        // it is no history of the run any more
++        assert!(append_attempt(&k, &rec, Some(1), b"{}\n").is_err());
++    }
++
++    // a write that stops half way cuts nothing
++    let dir = public_record(&fx, &fx.row("05-r"), "running", None);
++    let name = std::ffi::OsStr::new("events.jsonl");
++    std::fs::write(dir.path().join(name), "old\n").unwrap();
++    let _f = set_thread_hook(contain::WRITE_FAIL_HOOK, "1");
++    contain::extend_in_place(dir.dir(), name, Some(b"old\n"), b"12345678", "x").unwrap_err();
++    assert_eq!(now(&dir), "old\n1234");
++}
+diff --git a/docs/work-mode.md b/docs/work-mode.md
+index 024c9c01..4bdaf21c 100644
+--- a/docs/work-mode.md
++++ b/docs/work-mode.md
+@@ -69,8 +69,9 @@ in `engines/claude_auth.rs` rather than writing a second one. The prompt travels
+   again before the attempt is appended. A run an earlier build left without that digest cannot be
+   resumed for the same reason, whether the file is there or not. An edit saved in the very moment
+   C3 puts the new version in place is kept beside it as `events.jsonl.displaced-<time>` and named on
+-  stderr; where the file system has no atomic exchange (a Windows drive mounted into WSL) such an
+-  edit is lost. A worker that could not be started leaves no `events.jsonl`.
++  stderr. Where the file system has no atomic exchange (a Windows drive mounted into WSL), C3 adds the
++  attempt to the end of the file and replaces nothing; an edit saved meanwhile stays and ends the run
++  as `artifact_error`. A worker that could not be started leaves no `events.jsonl`.
+ - **Writer contract (0.2.4, F93-1):** `run.json` is written only by its owning process (the c3
+   process that claimed the record, writing its own live record) or under the task admission lock
+   after a re-read; a reader never writes. The status/`--wait`/resume readers persist a dead owner's
+@@ -333,7 +334,7 @@ now carries a second byteplus worker entry with it).
+    - Live-tree snapshots detect out-of-worktree writes across tracked, untracked, and git-ignored live paths plus shared `.git` admin state (`tampered: true`, blocking `--apply`); writes outside the repository remain outside worktree containment.
+    - `--apply [--id]`, `--revert [--id]`, and `--discard --discard-reason <operator|superseded|bad_code|tampered|check_failed|out_of_scope>` manage transactional landing and backup journals.
+    - `--reconcile --id <id>` closes a run whose worker launch was interrupted: the ledger says `launching`, or `running` without a worker it can name, and nobody can say from the record whether a worker started. It looks for the recorded processes, their children, and processes whose command line names the run's worktree, private storage or session (on Linux also processes that work in them); when none is left, the run becomes `died` and its worktree stays for a look. Until then `--resume` and `--discard` refuse and name this command. When the ledger was closed but `run.json` could not be written, the same command finishes that.
+-   - Finding no worker is not always proof that there is none. When the ledger names the worker itself, that one is looked at, on every system. Otherwise only Windows has a trace a worker cannot lose: the pid of the coordinator that started it, or a command line that names the run; an engine like `agy` or `mimo` names nothing of the run there, and a row an earlier version wrote may have no coordinator either. On Linux and macOS a process may change its working directory and its command line and gets another parent when its own dies: what C3 sees there finds a worker, but not seeing one proves nothing. Such a run is left as it is, with the reason, and `--reconcile --id <id> --confirm-no-worker` closes it after you have looked yourself (on Linux every C3 worker has `C3_CHILD_ROLE=worker` in `/proc/<pid>/environ`). The flag replaces only that missing proof: a process that is found, a live recorded worker and a live coordinator still refuse. It is not offered through MCP.
++   - Finding no worker is not always proof that there is none. When the ledger names the worker of the last launch, that one is looked at, on every system. Otherwise only Windows has a trace a worker cannot lose: the pid of the coordinator that started it, or a command line that names the run; an engine like `agy` or `mimo` names nothing of the run there, and a row an earlier version wrote may have no coordinator either. On Linux and macOS a process may change its working directory and its command line and gets another parent when its own dies: what C3 sees there finds a worker, but not seeing one proves nothing. Such a run is left as it is, with the reason, and `--reconcile --id <id> --confirm-no-worker` closes it after you have looked yourself (on Linux every C3 worker has `C3_CHILD_ROLE=worker` in `/proc/<pid>/environ`). The flag replaces only that missing proof: a process that is found, a live recorded worker and a live coordinator still refuse. It is not offered through MCP.
+    - `--status` and `--wait` start, stop and remove nothing. One thing they do write: a run whose coordinator died is recorded as such when they come across it. Given together with `--apply`, `--revert`, `--discard`, `--reconcile`, `--resume`, `--kick`, `--arena`, `--recommend` or a `--board-*` mode they are refused.
+    - `--discard --id <id>` also removes a run of which only the ledger is left (no `run.json`, or no run directory): it writes a closing `run.json` with `apply_state: discarded`. The id is matched against the records AND the ledger, whatever the state of the runs; a prefix that fits two is refused. Whether a coordinator still works on the run, or waits for its usage limit, is read from the ledger before anything else, not from `run.json`.
+    - Runs in parallel admission, and the runs that forbid a change of the live checkout, are read from the ledger too: a live worker whose public record is gone or says otherwise still counts.

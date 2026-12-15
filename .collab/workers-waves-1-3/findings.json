@@ -19042,7 +19042,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ]
                      },
                      {
@@ -19110,7 +19125,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ]
                      },
                      {
@@ -19178,7 +19208,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ]
                      },
                      {
@@ -19250,7 +19295,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ]
                      },
                      {
@@ -19313,7 +19373,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ]
                      },
                      {
@@ -19466,7 +19541,7 @@
                                             "F30-7"
                                         ],
                          "superseded_by":  [
-
+                                               "F36-1"
                                            ],
                          "source":  {
                                         "consult":  20,
@@ -19582,7 +19657,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ],
                          "same_as":  "F32-3"
                      },
@@ -19668,7 +19758,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ],
                          "same_as":  "F32-1"
                      },
@@ -19750,7 +19855,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ],
                          "same_as":  "F32-4"
                      },
@@ -19832,7 +19952,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ]
                      },
                      {
@@ -19913,7 +20048,22 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
                                              ]
                      },
                      {
@@ -19989,8 +20139,546 @@
                                          }
                                      ],
                          "reviewer_checks":  [
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-15T17:09:23+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Recorded follow-up outside this delta review.",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 },
+                                                 {
+                                                     "consult":  21,
+                                                     "when":  "2026-12-15T17:13:28+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unchanged in 448ee14..ed33101 (recorded follow-up).",
+                                                     "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                                     "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F35-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1649
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  293
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1671
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1675
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/tests_r13.rs",
+                                               "line":  105
+                                           }
+                                       ],
+                         "claim":  "In contain::extend_in_place, the basis == None branch creates the new file via create_new_file_nofollow_in without append(true), so its handle writes from offset 0 instead of EOF. If another program writes bytes E into events.jsonl in place between exclusive creation and write_hook, C3 overwrites and destroys E[..min(E.len(), more.len())]; whenever more.len() \u003e= E.len(), E is completely obliterated and the post-write FileId + content check sees exact bytes == more and returns Ok(()).",
+                         "trigger":  "First attempt (basis == None) of a c3 work run on a filesystem lacking atomic no-replace rename (such as WSL /mnt/c DrvFs, or under NO_NOREPLACE_HOOK). After extend_in_place exclusively creates empty events.jsonl and before write_hook executes, another program writes to events.jsonl in place.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:291-296",
+                                              "observation":  "create_new_file_nofollow_in configures opts.write(true).create_new(true).follow(FollowSymlinks::No) without opts.append(true)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1648-1678",
+                                              "observation":  "extend_in_place uses create_new_file_nofollow_in for basis == None (unlike basis == Some, which sets opts.append(true) at line 1654), then writes via write_hook(\u0026mut f, more) and accepts Ok(()) when open_read_and_id_in sees now == id \u0026\u0026 bytes == whole."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_r13.rs:104-129",
+                                              "observation":  "f33_2_without_an_exchange_nothing_is_replaced hooks write at work-events-in-place only for the basis == Some(1) case (04-r); for the first stream (02-r, basis == None) it hooks only work-events-publish, before extend_in_place runs."
+                                          }
+                                      ],
+                         "verification":  "In tests_r13.rs::f33_2_without_an_exchange_nothing_is_replaced, add two basis == None cases hooking write at work-events-in-place (one with attempt_events shorter than edit and one with attempt_events longer than edit); observe the current code overwrites edit (and returns Ok(()) on the longer stream) and that opening with append(true) makes both return Err(\"...was changed while...\") with edit preserved at the front of events.jsonl.",
+                         "remedy":  "Open the basis == None branch of extend_in_place with append(true).create_new(true).follow(FollowSymlinks::No) (e.g. a create_new_append_nofollow_in helper keeping the Kind::File and file_nlink == 1 checks) so write_hook always appends after any competing write, and add basis == None work-events-in-place write-race tests (both more.len() \u003c edit.len() and more.len() \u003e= edit.len()).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-agy-acceptance-r14-gemini.md",
+                                        "thread":  "ec6c2584-2670-4b13-a18e-53a8e24facac",
+                                        "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                        "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca",
+                                        "live_head":  "ed331012e678c5171a3a2551275e9ca82432f91b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T17:13:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T17:51:18+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The handle a worker writes its output to is unchanged: it lies in private storage, and a child program gets that handle.",
+                                             "evidence":  "contain.rs create_new_file_to_append_in: an exclusive create whose handle writes to the end of the file; used for the first stream (extend_in_place), the public copies of worker output (attempt.rs keep_public_copy) and recreate_from_open. Test: crates/c3/src/work/isolate/tests_r13.rs f33_2_*, a competing write right after the create, shorter and longer than the attempt, and a write that stops half way; fails without append. Windows, WSL, and a real Windows drive in WSL.",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "77f95f7e44ea037dd8a35858551d11bbffb25ec01beaf48a4ba168cac2a38ac6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F35-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1149
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1218
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  708
+                                           }
+                                       ],
+                         "claim":  "Follow-up. publish_exchange_strict still calls verify_published_in directly while holding staged open in both publish_create_noreplace and Exchange::Swapped, instead of using verify_published_held as publish_with now does. On any filesystem that supports RENAME_NOREPLACE or RENAME_EXCHANGE while hiding renamed-open files until closed, publish_exchange_strict would fail with NotFound (\u0027was gone again\u0027) and in Exchange::Swapped keep an unnecessary displaced copy.",
+                         "trigger":  "Calling publish_exchange or publish_exchange_strict on a filesystem (or under HELD_IS_HIDDEN_HOOK) where rename_noreplace_in or exchange succeeds while the renamed open file is hidden from lookup until closed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:700-727",
+                                              "observation":  "publish_with delegates post-rename verification to verify_published_held, which drops staged and retries once on NotFound."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1139-1158",
+                                              "observation":  "publish_create_noreplace and Exchange::Swapped call verify_published_in directly while staged remains open in the outer Option\u003cFile\u003e."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1216-1236",
+                                              "observation":  "Exchange::Swapped calls verify_published_in while staged is still held and preserves the displaced file on error."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test exercising publish_exchange_strict (MustNotExist and Exchange::Swapped) with HELD_IS_HIDDEN_HOOK set and verify both succeed once wired through verify_published_held.",
+                         "remedy":  "Use verify_published_held (taking staged out of Option\u003cFile\u003e) in publish_create_noreplace and Exchange::Swapped inside publish_exchange_strict.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-agy-acceptance-r14-gemini.md",
+                                        "thread":  "ec6c2584-2670-4b13-a18e-53a8e24facac",
+                                        "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                        "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca",
+                                        "live_head":  "ed331012e678c5171a3a2551275e9ca82432f91b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T17:13:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T17:51:19+01:00",
+                                             "status":  "proposed",
+                                             "by":  "coordinator",
+                                             "note":  "A follow-up by both the finder and the bar of Handoff 34; recorded in the tech debt.",
+                                             "evidence":  "",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "77f95f7e44ea037dd8a35858551d11bbffb25ec01beaf48a4ba168cac2a38ac6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F35-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  720
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  723
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  731
+                                           }
+                                       ],
+                         "claim":  "Follow-up/note. verify_published_held drops staged before its second verify_published_in call, so staged_id is no longer pinned against inode reuse on Unix if another process unlinked p.leaf before the first look. A newly created regular file that recycles (dev, ino) == staged_id AND contains byte-for-byte identical p.bytes and matching expected_mode would pass the second look (though wrong bytes, links, or mismatched permissions are still rejected). The doc comments at lines 707 and 731 overstate inode pinning for the second look.",
+                         "trigger":  "On Unix, an external process unlinks p.leaf before the first verify_published_in call, waits for drop(staged) to free the unlinked inode, and creates a new file at p.leaf that receives the same (dev, ino) with identical p.bytes and expected_mode.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:708-727",
+                                              "observation":  "verify_published_held calls drop(staged) at line 720 and retries verify_published_in at line 723 on ErrorKind::NotFound."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:729-775",
+                                              "observation":  "verify_published_in checks regular file (open_read_and_id_in), id == staged_id, bytes == p.bytes, and expected_mode, while its doc comment says the caller keeps staged open so its id cannot have been reused."
+                                          }
+                                      ],
+                         "verification":  "Inspect crates/c3/src/contain.rs:704-775 and confirm the doc comments match the implemented post-close guarantee.",
+                         "remedy":  "Clarify the doc comments on verify_published_held and verify_published_in to state that the second look after closing staged no longer pins staged_id against post-unlink inode reuse and relies on matching FileId, exact bytes, and expected mode.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/35-agy-acceptance-r14-gemini.md",
+                                        "thread":  "ec6c2584-2670-4b13-a18e-53a8e24facac",
+                                        "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                        "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca",
+                                        "live_head":  "ed331012e678c5171a3a2551275e9ca82432f91b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T17:13:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T17:51:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "contain.rs: the comments of verify_published_held and verify_published_in say that the id is not held at the second look. Documentation, no test.",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "77f95f7e44ea037dd8a35858551d11bbffb25ec01beaf48a4ba168cac2a38ac6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F36-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  293
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1649
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1670
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1671
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1676
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/events.rs",
+                                               "line":  169
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/tests_r13.rs",
+                                               "line":  107
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  73
+                                           }
+                                       ],
+                         "claim":  "The first-stream fallback can overwrite independently saved bytes and report success. Exclusive creation returns a non-append handle positioned at offset zero. A competing in-place save after creation can be completely erased by C3\u0027s first write, leaving exactly the expected bytes and passing verification.",
+                         "trigger":  "A filesystem returns Unsupported for the first no-replace rename. After C3 creates the empty events.jsonl, another checkout program writes a shorter payload into that same file before C3 writes the first event. The competing payload is lost without a displaced copy or error.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/events.rs:144–169",
+                                              "observation":  "Unsupported strict publication with successful cleanup enters extend_in_place with basis None for the first stream."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:291–306,1648–1677",
+                                              "observation":  "The None branch uses write(true).create_new(true) without append. Only the Some branch enables append. The in-place race point precedes write_hook, and success requires only matching final ID and bytes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1622–1628,2683–2685",
+                                              "observation":  "The normal write uses write_all at the handle\u0027s current position. The existing write race hook performs an independent std::fs::write to the named file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_r13.rs:104–122",
+                                              "observation":  "The first-stream test writes before exclusive creation. Only a later attempt is tested at work-events-in-place."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "First-stream write ordering",
+                                              "observation":  "A four-byte competing save followed by an eight-byte C3 write from offset zero leaves only C3\u0027s eight bytes, so the final equality check succeeds."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with a first-attempt payload longer than the competing sentinel and check both the returned result and the exact surviving bytes.",
+                         "remedy":  "Create the first stream with exclusive creation, no-follow and append semantics on the same handle, retaining regular-file and link-count validation. Refuse publication where those guarantees cannot be provided. Add the post-creation competing-write regression and cover partial writes in this branch.",
+                         "supersedes":  [
+                                            "F33-2"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/36-codex-acceptance-r14-openai.md",
+                                        "thread":  "01a27a73-f7bf-70d3-a3d3-7161410f784a",
+                                        "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                        "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca",
+                                        "live_head":  "ed331012e678c5171a3a2551275e9ca82432f91b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T17:09:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T17:51:18+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The handle a worker writes its output to is unchanged: it lies in private storage, and a child program gets that handle.",
+                                             "evidence":  "contain.rs create_new_file_to_append_in: an exclusive create whose handle writes to the end of the file; used for the first stream (extend_in_place), the public copies of worker output (attempt.rs keep_public_copy) and recreate_from_open. Test: crates/c3/src/work/isolate/tests_r13.rs f33_2_*, a competing write right after the create, shorter and longer than the attempt, and a write that stops half way; fails without append. Windows, WSL, and a real Windows drive in WSL.",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "77f95f7e44ea037dd8a35858551d11bbffb25ec01beaf48a4ba168cac2a38ac6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F35-1"
+                     },
+                     {
+                         "id":  "F36-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1675
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1093
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  1095
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  723
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/events.rs",
+                                               "line":  222
+                                           }
+                                       ],
+                         "claim":  "Follow-up. The new publication checks can report success when the public name has already been replaced during readback. The comparison establishes the contents of the opened descriptor without revalidating the directory entry after reading.",
+                         "trigger":  "On Unix, a checkout editor atomically replaces events.jsonl while C3 is reading a large final verification stream through the already-open descriptor. The old descriptor still returns the expected bytes and ID, while the named file contains the editor\u0027s replacement.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1079–1096",
+                                              "observation":  "open_read_and_id_in opens the name once, obtains identity from that handle, reads to EOF and returns without checking the name again."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:1674–1678,720–725,748–765",
+                                              "observation":  "Both the new append verification and the new retry accept the descriptor\u0027s returned identity and bytes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/events.rs:217–223",
+                                              "observation":  "A successful publication advances the ledger to the expected digest without another public-name check."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Concurrent readback replacement",
+                                              "observation":  "A replacement during readback can preserve the competing file yet make publication report a success inconsistent with the public name. The next history digest check provides a subsequent refusal."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 and compare the reported publication result with the named file and trusted digest after releasing the readback barrier.",
+                         "remedy":  "Revalidate the named file\u0027s identity after reading while retaining the readback handle. Document the observation boundary for concurrent changes and avoid promising that every concurrent edit necessarily produces artifact_error.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/36-codex-acceptance-r14-openai.md",
+                                        "thread":  "01a27a73-f7bf-70d3-a3d3-7161410f784a",
+                                        "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                        "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca",
+                                        "live_head":  "ed331012e678c5171a3a2551275e9ca82432f91b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T17:09:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T17:51:20+01:00",
+                                             "status":  "proposed",
+                                             "by":  "coordinator",
+                                             "note":  "A follow-up by both the finder and the bar of Handoff 34; recorded in the tech debt.",
+                                             "evidence":  "",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "77f95f7e44ea037dd8a35858551d11bbffb25ec01beaf48a4ba168cac2a38ac6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F36-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  397
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  720
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  723
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  731
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/contain.rs",
+                                               "line":  4298
+                                           }
+                                       ],
+                         "claim":  "Follow-up. The retry after closing the staged file cannot guarantee that the observed file is the original staged object. A replacement with the same recycled device/inode pair, exact bytes and applicable mode passes the retry.",
+                         "trigger":  "The first verification sees a missing destination after another program unlinks the staged object. Closing the staged handle releases its ID. Before the retry, a program creates a replacement with identical contents and mode on a filesystem that reuses that ID.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:395–404,715–725",
+                                              "observation":  "FileId contains only device and inode or their Windows equivalents. The retry runs after the staged handle is dropped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:729–765",
+                                              "observation":  "The verifier documents an open-handle guarantee against ID reuse, but the retry no longer holds that handle. Byte and mode checks still apply."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/contain.rs:4282–4301",
+                                              "observation":  "The replacement test runs at held-renamed, before the staged handle closes, and cannot exercise reuse after close."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Closed-handle identity comparison",
+                                              "observation":  "An identical-content recreation with a recycled ID is indistinguishable to this verifier. No destructive consequence was established."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 with recorded original and replacement identities and a synchronization point between close and retry.",
+                         "remedy":  "Use an additional stable creation or generation identity where supported, or explicitly narrow the retry\u0027s documented guarantee to matching observable identity, bytes and mode. Correct the verifier comment and test the post-close interval.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/36-codex-acceptance-r14-openai.md",
+                                        "thread":  "01a27a73-f7bf-70d3-a3d3-7161410f784a",
+                                        "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                        "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca",
+                                        "live_head":  "ed331012e678c5171a3a2551275e9ca82432f91b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T17:09:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "9adc3dba9956f777313c9013f700ee74c13f1ffc03db867b2b799fea71e0ecca"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T17:51:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "contain.rs: the comments of verify_published_held and verify_published_in say that the id is not held at the second look. Documentation, no test.",
+                                             "base_commit":  "ed331012e678c5171a3a2551275e9ca82432f91b",
+                                             "tree_sha256":  "77f95f7e44ea037dd8a35858551d11bbffb25ec01beaf48a4ba168cac2a38ac6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F35-3"
                      }
                  ],
     "ratings":  [
@@ -20407,6 +21095,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797350551
+                    },
+                    {
+                        "n":  21,
+                        "consult_id":  "a5ff9042-2997-4a80-aae3-1340f1485fd0",
+                        "lineage":  "gemini :: gemini-4-neon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T17:06:00+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T17:51:17+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797353477
+                    },
+                    {
+                        "n":  22,
+                        "consult_id":  "dbb1b871-7d79-4ca3-b367-0d811b0b65b7",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T17:05:48+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T17:51:17+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797353478
                     }
                 ]
 }

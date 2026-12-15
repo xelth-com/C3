@@ -109,6 +109,23 @@ fn f33_2_without_an_exchange_nothing_is_replaced() {
     }
     assert_eq!(now(&rec), edit);
 
+    // ... or the file C3 has just made was written to before C3 wrote (`F35-1`), by less or by more
+    // than the attempt holds
+    for (run, attempt) in [
+        ("06-r", &b"{}\n"[..]),
+        ("07-r", &b"{\"much\":\"longer than the edit\"}\n"[..]),
+    ] {
+        let (row, rec) = at(run);
+        let k = key(&fx, &row);
+        let err = {
+            let _g = hook("write", "work-events-in-place", &rec);
+            append_attempt(&k, &rec, None, attempt).unwrap_err()
+        };
+        assert!(err.contains("was changed while"), "{run}: {err}");
+        assert!(now(&rec).starts_with(edit), "{run}: {}", now(&rec));
+        assert!(append_attempt(&k, &rec, None, attempt).is_err());
+    }
+
     // a later one, after the last comparison: another file under the name, or other content in it
     for (run, how) in [("03-r", "replace"), ("04-r", "write")] {
         if cfg!(windows) && how == "replace" {
@@ -135,4 +152,7 @@ fn f33_2_without_an_exchange_nothing_is_replaced() {
     let _f = set_thread_hook(contain::WRITE_FAIL_HOOK, "1");
     contain::extend_in_place(dir.dir(), name, Some(b"old\n"), b"12345678", "x").unwrap_err();
     assert_eq!(now(&dir), "old\n1234");
+    let new = std::ffi::OsStr::new("new.jsonl");
+    contain::extend_in_place(dir.dir(), new, None, b"12345678", "x").unwrap_err();
+    assert_eq!(std::fs::read(dir.path().join(new)).unwrap(), b"1234");
 }
