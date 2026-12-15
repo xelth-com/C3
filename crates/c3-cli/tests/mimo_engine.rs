@@ -1417,6 +1417,81 @@ fn mimo_an_endpoint_url_with_two_hosts_is_refused_before_anything_starts() {
     assert!(!text(&o).contains("endpoint.base_url"), "{}", text(&o));
 }
 
+// (0.2.19, F08-1 of release 0.2.18) a direct run (`--engine mimo --base-url --key-env`, no
+// `--provider`) with a roster: the walk's preflight starts the mimo CLI of the roster's first entry
+// (`mimo models` for a login entry, `mimo --version` for an endpoint entry) - with a refused
+// `--base-url` the flags are judged before the walk, so the fake never starts. Each roster runs in
+// a fresh home, the refused run first; the same run with a valid URL then shows that the walk does
+// start the fake there (else the first half could not fail).
+#[test]
+fn mimo_a_refused_base_url_refuses_before_the_roster_walk_starts_anything() {
+    let two = "https://evil.example\\@token-plan-ams.xiaomimimo.com/v1";
+    let login = r#"{"roster_version":1,"reviewers":[{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro"}]}"#.to_string();
+    let endpoint = format!(
+        r#"{{"roster_version":1,"reviewers":[{{"provider":"mimo","engine":"mimo","model":"mimo-v2.6-pro","auth":"endpoint","endpoint":{{"base_url":"{BASE_URL}","env_key":"{KEY_ENV}"}}}}]}}"#
+    );
+    for (tag, json, probe) in [
+        ("prewalk-l", login, "models"),
+        ("prewalk-e", endpoint, "version"),
+    ] {
+        let e = setup(tag);
+        e.sign_in();
+        let brief = e.brief();
+        let rp = e.roster(&json);
+        let direct = |base_url: &str| {
+            e.run(
+                &[
+                    "consult",
+                    "--task",
+                    "t",
+                    "--engine",
+                    "mimo",
+                    "--model",
+                    "mimo-v2.6-pro",
+                    "--base-url",
+                    base_url,
+                    "--key-env",
+                    KEY_ENV,
+                    "--purpose",
+                    "framing",
+                    "--brief",
+                    &brief,
+                    "--prompt",
+                    "review it",
+                ],
+                &[
+                    ("CODEX_CONSULT_ROSTER", rp.as_str()),
+                    ("FAKE_MIMO_TOOLCALL", "1"),
+                ],
+            )
+        };
+        // the refused URL: refused with the fixed message, nothing starts, the URL is not echoed
+        let o = direct(two);
+        let t = text(&o);
+        assert!(!o.status.success(), "{probe}: {t}");
+        assert!(
+            t.contains(
+                "--base-url / --key-env: endpoint.base_url must be an absolute https URL without credentials, query or fragment"
+            ),
+            "{probe}: {t}"
+        );
+        assert!(!t.contains("evil.example"), "{probe}: {t}");
+        let started = e.logs();
+        assert!(
+            started.is_empty(),
+            "{probe}: a mimo process started: {started:?}"
+        );
+        // the control: a valid URL - the walk's preflight starts the fake
+        let o = direct(BASE_URL);
+        let started = e.logs();
+        assert!(
+            started.iter().any(|l| l["kind"] == probe),
+            "{probe}: the walk started no probe: {started:?}\n{}",
+            text(&o)
+        );
+    }
+}
+
 // ------------------------------ two turns on one home
 
 #[test]

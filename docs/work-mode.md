@@ -57,9 +57,21 @@ in `engines/claude_auth.rs` rather than writing a second one. The prompt travels
 `<collab-dir>/<task>/work/<NN>-<provider>-<model>/` (NN = 2-digit sequence per task):
 
 - `brief.md` — the prompt as sent (preamble + brief + `--prompt`).
-- `events.jsonl` — the child's raw stream, **retained verbatim**, and may contain whatever the
-  child printed (including a credential the child itself emitted), exactly like a consult's events
-  file. It is the one record artifact that is NOT sanitized.
+- `events.jsonl` — the child's raw stream, **not sanitized**: the first attempt byte for byte, each
+  later one behind a `{"type":"c3","subtype":"resume",…}` line and with the line ends at its very end
+  reduced to one. It may contain whatever the child printed (including a credential the child itself emitted), exactly like a consult's events
+  file. It is the one record artifact that is NOT sanitized. The child does not write it: its stdout
+  and stderr go into the run's private storage (see "Waves 1–3"), the run is judged by what is read
+  there, and `events.jsonl` (like `.stderr`) is a copy C3 makes when an attempt has ended - so it
+  does not grow while a worker runs. It is also the history the next attempt is appended to: the
+  trusted ledger keeps the SHA-256 of what C3 wrote, and a history that is not exactly that is left
+  as it is and ends the run as `artifact_error` - before a resume or a self-fix starts a worker, and
+  again before the attempt is appended. A run an earlier build left without that digest cannot be
+  resumed for the same reason, whether the file is there or not. An edit saved in the very moment
+  C3 puts the new version in place is kept beside it as `events.jsonl.displaced-<time>` and named on
+  stderr. Where the file system has no atomic exchange (a Windows drive mounted into WSL), C3 adds the
+  attempt to the end of the file and replaces nothing; an edit saved meanwhile stays and ends the run
+  as `artifact_error`. A worker that could not be started leaves no `events.jsonl`.
 - **Writer contract (0.2.4, F93-1):** `run.json` is written only by its owning process (the c3
   process that claimed the record, writing its own live record) or under the task admission lock
   after a re-read; a reader never writes. The status/`--wait`/resume readers persist a dead owner's
@@ -108,12 +120,20 @@ takes precedence over exit 0 (→ `died`/`quota`); an empty or incomplete stream
 ### Artifact durability (0.2.4, F89-3 / F91-3)
 
 Artifact write AND read failures are never swallowed: the run becomes `artifact_error` (exit
-non-zero) with the error text in `run.json`, never `done`. On a resume the attempt's per-run temp
-files (`.events-resume-<n>.jsonl`, never a fixed name) are preserved until their bytes were read
-AND durably appended to `events.jsonl` (flushed), then deleted. The aggregate stream is read
-strictly: `refresh_artifacts` never replaces `report.md` when `events.jsonl` cannot be read (a
-transient read failure is an artifact error, not an empty report); only a genuinely absent file is
-an empty stream.
+non-zero) with the error text in `run.json`, never `done`. Each attempt writes two files of its own
+in the run's private storage (`attempts/.events-resume-<turn>.jsonl` and `.stderr-resume-<turn>`;
+the turn is `0` for the first launch, the attempt's number, or `sf-<n>`). They are preserved until
+their bytes were read AND durably appended to `events.jsonl` (flushed), then deleted. When the
+result of an attempt cannot be recorded, or the coordinator died, what is left of them is copied
+into the run's record directory for reading - by the failed attempt itself, by `--reconcile`, or by
+`--discard`; C3 takes nothing from those copies, and a name that is taken there (a `.stderr` too) is
+left alone: the copy gets a name of its own, which is printed. Output that cannot be copied is not
+removed either: `--discard` refuses, and the private storage of a run in the live checkout stays
+until `--reconcile --id <id>` has copied it. The separate stderr of a resumed or self-fix attempt is
+meant for exactly those cases: when the attempt was recorded it is deleted without a copy - for a
+run in the live checkout just before the last write of `run.json`, so it is gone if that one write
+fails. `report.md` and the numbers in `run.json` are
+computed from the verified stream in memory, never from the file read again.
 
 ### Admission (0.2.4, F89-2 / F91-1 / F91-2)
 
@@ -306,3 +326,37 @@ Resume is NOT the `muse resume <id>` subcommand (interactive, no prompt/`--json`
 both creates and later continues the session (verified: a second exec on the same id recalled the
 first turn's work). The byteplus worker's ark model id is `deepseek-v4-1-flash-261017` (the roster
 now carries a second byteplus worker entry with it).
+
+## Waves 1–3: Isolation, All 10 Engines, Cross-Lab Board & Passive Arena
+
+1. **Transactional Isolated Worktrees (Wave 1a):**
+   - `--isolate` runs a worker inside a retained detached worktree under temp (`c3-work-wt-<32hex>`, marked with `c3-work-keep`) seeded with `HEAD` + live dirty overlay.
+   - Live-tree snapshots detect out-of-worktree writes across tracked, untracked, and git-ignored live paths plus shared `.git` admin state (`tampered: true`, blocking `--apply`); writes outside the repository remain outside worktree containment.
+   - `--apply [--id]`, `--revert [--id]`, and `--discard --discard-reason <operator|superseded|bad_code|tampered|check_failed|out_of_scope>` manage transactional landing and backup journals.
+   - `--reconcile --id <id>` closes a run whose worker launch was interrupted: the ledger says `launching`, or `running` without a worker it can name, and nobody can say from the record whether a worker started. It looks for the recorded processes, their children, and processes whose command line names the run's worktree, private storage or session (on Linux also processes that work in them); when none is left, the run becomes `died` and its worktree stays for a look. Until then `--resume` and `--discard` refuse and name this command. When the ledger was closed but `run.json` could not be written, the same command finishes that.
+   - Finding no worker is not always proof that there is none. When the ledger names the worker of the last launch, that one is looked at, on every system. Otherwise only Windows has a trace a worker cannot lose: the pid of the coordinator that started it, or a command line that names the run; an engine like `agy` or `mimo` names nothing of the run there, and a row an earlier version wrote may have no coordinator either. On Linux and macOS a process may change its working directory and its command line and gets another parent when its own dies: what C3 sees there finds a worker, but not seeing one proves nothing. Such a run is left as it is, with the reason, and `--reconcile --id <id> --confirm-no-worker` closes it after you have looked yourself (on Linux every C3 worker has `C3_CHILD_ROLE=worker` in `/proc/<pid>/environ`). The flag replaces only that missing proof: a process that is found, a live recorded worker and a live coordinator still refuse. It is not offered through MCP.
+   - `--status` and `--wait` start, stop and remove nothing. One thing they do write: a run whose coordinator died is recorded as such when they come across it. Given together with `--apply`, `--revert`, `--discard`, `--reconcile`, `--resume`, `--kick`, `--arena`, `--recommend` or a `--board-*` mode they are refused.
+   - `--discard --id <id>` also removes a run of which only the ledger is left (no `run.json`, or no run directory): it writes a closing `run.json` with `apply_state: discarded`. The id is matched against the records AND the ledger, whatever the state of the runs; a prefix that fits two is refused. Whether a coordinator still works on the run, or waits for its usage limit, is read from the ledger before anything else, not from `run.json`.
+   - Runs in parallel admission, and the runs that forbid a change of the live checkout, are read from the ledger too: a live worker whose public record is gone or says otherwise still counts.
+   - An engine's private home, the prompt files of file-reading engines and the output files of the workers live in `<codex home>/c3/work-ledger/run-rt/<repository>-<generation>/`, outside the worktree and `.collab/`. C3 records the identity of each directory it makes there, uses and removes only those, and checks right before each start of a worker that they still are the ones the launch was prepared with. A removal stays owed (tried again by the repository's next worker run, and by `--discard` or `--reconcile` of that run) when it fails, when another directory has taken the place, and when there is a directory C3 has no record of - an empty one too: an allocation that was interrupted before its record leaves one, and nothing tells it from somebody else's. The message names it; look at it and move it away.
+   - The backup of an apply (`.apply-backup/` and `pre/` in the run's record directory) has to belong to you with the permissions `700`. That is checked each time it is opened, before anything is written or restored; one that was there before with other permissions is refused, not taken over. A file system without permission bits (a Windows drive mounted into WSL without `metadata`, FAT) reports every directory as open to all, so `--apply` and `--revert` refuse there. The same holds for the private stage of a deletion. On Windows these directories have the access list of their parent, and C3 does not check it.
+   - POSIX limit: a rename or an unlink names a file, it does not hold it. C3 uses names of its own and checks identity and content right before each step, but it cannot stop a process that may write to the same directory from swapping such a name between two system calls; a file renamed over C3's own in exactly that step is removed without a message. The delete stages, the apply backup, the ledger and the runtime storage are private to the user (`0o700`); a temporary beside a file of the checkout and the run's record directory have the permissions of the checkout. On Windows C3 deletes the open file itself, so there a removal has no such gap.
+   - One clean-up of an EARLIER version's leftovers is not durable on POSIX: a delete stage it was interrupted in can hold a second link of a file that was already put back. C3 removes that link after checking that the file is there. If another process removes the file between that check and the removal, C3 writes the content back from its open handle - but when that write fails (a full disk; C3 reports it), or C3 is killed or the machine stops before it is done, the content is lost. No second copy is made beforehand. This version makes no such second link.
+   - What is private to the user is not protected from the user's own processes: whoever may write into `<codex home>/c3/work-ledger/` can change a worker's output in place, the ledger, or an engine's home.
+   - `--check <cmd>` + `--max-self-fix <0..=3>` runs baseline-aware verification and bounded self-fix resumes (stopping on `no_progress` or test-weakening guards).
+   - `--status --json` emits a compact machine digest; `c3_work` exposes worker operations to MCP coordinators while staying refused inside worker/reviewer children.
+
+2. **All 10 CLI Engines (Wave 1b):**
+   - `WorkerEngine` supports `claude`, `codex`, `muse`, `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok`, and `agy`.
+   - `muse` requires `--unrestricted` (`--disable-sandbox`); `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok`, and `agy` require `--isolate` or `--unrestricted`.
+   - `codex` and `muse` receive strict allow-listed child environments (foreign vendor API keys stripped).
+
+3. **Disjoint Parallel `--scope` & Cross-Lab Pointer Board (Wave 2):**
+   - Multiple `--isolate` runs on one task run concurrently when every live run and incoming run declare non-empty `--scope` globs that are provably disjoint (`scopes_disjoint`).
+   - `<collab>/<task>/board/board.json` stores capped (<=280 chars), redacted, pointer-only messages (`--board-read`, `--board-post`, `--board-resolve`), injected inside `<UNTRUSTED_BOARD_CONTEXT>` tags and harvested from `BOARD_NOTE:`, `INPUT_REQUIRED:`, and `POINTER:` lines.
+
+4. **Findings Tags & Passive Arena Advisor (Wave 3):**
+   - `c3 findings --same-as <id> --odc <tag>` deduplicates and tags findings with closed ODC categories without changing status formats.
+   - `c3 work --arena [--task <t>] [--task-kind <k>] [--json]` passively aggregates `run.json` metrics (apply/revert/discard rates, check outcomes, `c3 finish` survival ratios) with zero extra LLM runs.
+   - `c3 work --recommend [--task-kind <k>] [--json]` recommends the cheapest healthy worker tier (`NearFree` -> `Economy` -> `Frontier`), filters out `OUT` providers on quota/auth cooldown, and auto-escalates past tampered runs, high rework (`>= 45%` over `>= 3` runs), or low survival (`< 50%` over `>= 3` runs).
+

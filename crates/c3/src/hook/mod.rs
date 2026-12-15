@@ -925,6 +925,9 @@ fn compaction_line() -> Option<String> {
     let roster = crate::providers::read_reviewer_roster().ok();
     let entries = roster.as_ref().filter(|r| r.exists).map(|r| &r.entries[..]);
     let coord = crate::consult::orchestrate::resolve_coordinator(entries).ok()?;
+    if coord.source != "explicit" {
+        return None;
+    }
     coord.provider.as_ref()?;
     let id = c3_core::host::format_coordinator_id(&coord);
     Some(format!(

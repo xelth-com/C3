@@ -87,17 +87,102 @@ pub struct WorkArgs {
     /// outside it is listed as OUT OF SCOPE and the run exits 1.
     #[arg(long)]
     pub scope: Vec<String>,
+    /// Run the worker inside a retained isolated git worktree under temp (copied dirty overlay);
+    /// requires --apply or --discard afterwards to land or drop changes.
+    #[arg(long)]
+    pub isolate: bool,
+    /// Apply an isolated worker run's changes into the live checkout (transactional + journaled).
+    #[arg(long)]
+    pub apply: bool,
+    /// Revert a previously applied isolated worker run using its backup journal.
+    #[arg(long)]
+    pub revert: bool,
+    /// Discard an unapplied isolated worker run and delete its retained worktree.
+    #[arg(long)]
+    pub discard: bool,
+    /// Required reason for --discard (operator | superseded | bad_code | tampered | check_failed | out_of_scope).
+    #[arg(long, default_value = "")]
+    pub discard_reason: String,
+    /// Close a run whose launch was interrupted (needs --id): looks for a worker it may have left,
+    /// refuses while there is one, else records the run as died; then --discard removes it.
+    #[arg(long)]
+    pub reconcile: bool,
+    /// With --reconcile: you looked yourself, and no worker of the run is left. Only asked for where
+    /// the search cannot show it (on Linux and macOS: whenever the ledger does not name the worker);
+    /// a process that IS found, or a live coordinator, still refuses.
+    #[arg(long)]
+    pub confirm_no_worker: bool,
+    /// Post-run verification gate command (and optional pre-run baseline check).
+    #[arg(long, default_value = "")]
+    pub check: String,
+    /// Maximum bounded self-fix retries when --check fails (capped at 3).
+    #[arg(long, default_value_t = 0)]
+    pub max_self_fix: u32,
+    /// Emit compact machine-readable JSON for --status/--wait.
+    #[arg(long)]
+    pub json: bool,
+    /// Passive task category hint recorded in Arena telemetry (e.g. bugfix, feature, refactor, test, docs).
+    #[arg(long, default_value = "")]
+    pub task_kind: String,
+    /// Aggregate passive worker Arena statistics from existing `run.json` records (no LLM calls).
+    #[arg(long)]
+    pub arena: bool,
+    /// Recommend the cheapest healthy worker tier using passive Arena metrics & health state.
+    #[arg(long)]
+    pub recommend: bool,
+    /// Read the task's cross-lab pointer-only collaboration board.
+    #[arg(long)]
+    pub board_read: bool,
+    /// Post a pointer-only message to the task's cross-lab collaboration board.
+    #[arg(long)]
+    pub board_post: bool,
+    /// Mark a board message id (e.g. B001) resolved.
+    #[arg(long, default_value = "")]
+    pub board_resolve: String,
+    /// Board message kind (interface | note | question | answer | blocker | handoff).
+    #[arg(long, default_value = "note")]
+    pub board_kind: String,
+    /// Target recipient label for --board-post (default "all").
+    #[arg(long, default_value = "all")]
+    pub board_to: String,
+    /// Author label for --board-post / --board-resolve (default "coordinator").
+    #[arg(long, default_value = "coordinator")]
+    pub board_author: String,
+    /// Short redacted summary (<= 280 chars) for --board-post.
+    #[arg(long, default_value = "")]
+    pub board_summary: String,
+    /// Repo-relative file/line pointer for --board-post (repeatable).
+    #[arg(long = "board-pointer", value_name = "PATH")]
+    pub board_pointer: Vec<String>,
+    /// Optional parent board message id (e.g. B001) when posting an answer/reply.
+    #[arg(long, default_value = "")]
+    pub board_reply_to: String,
+    /// Override the task board round cap (1..=12; default 6) when posting.
+    #[arg(long)]
+    pub board_max_rounds: Option<usize>,
     /// INTERNAL: the background process of --detach; never pass it yourself.
     #[arg(long, default_value = "", hide = true)]
     pub detach_id: String,
 }
 
 impl WorkArgs {
-    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): the listing (`--status`
-    /// without `--wait`; the runner takes `--status` before every other flag) is a local read;
-    /// a run, `--wait`, `--resume` and `--kick` are refused as `c3 work`.
+    /// (0.2.16, F04) This form inside a child ([`super::ChildGate`]): only `--status` without
+    /// mutations/waits/resumes/apply/revert/discard/reconcile is a local read; everything else is refused as `c3 work`.
     pub fn child_gate(&self) -> super::ChildGate {
-        if self.status && !self.wait {
+        if self.status
+            && !self.wait
+            && !self.apply
+            && !self.revert
+            && !self.discard
+            && !self.reconcile
+            && self.resume.is_none()
+            && !self.kick
+            && !self.board_read
+            && !self.board_post
+            && self.board_resolve.trim().is_empty()
+            && !self.arena
+            && !self.recommend
+        {
             super::ChildGate::LocalRead
         } else {
             super::ChildGate::Refused("c3 work")
@@ -146,5 +231,28 @@ pub fn run(args: WorkArgs) -> i32 {
         role: args.role,
         of: args.of,
         scope: args.scope,
+        isolate: args.isolate,
+        apply: args.apply,
+        revert: args.revert,
+        discard: args.discard,
+        discard_reason: args.discard_reason,
+        reconcile: args.reconcile,
+        confirm_no_worker: args.confirm_no_worker,
+        check: args.check,
+        max_self_fix: args.max_self_fix,
+        json: args.json,
+        task_kind: args.task_kind,
+        board_read: args.board_read,
+        board_post: args.board_post,
+        board_resolve: args.board_resolve,
+        board_kind: args.board_kind,
+        board_to: args.board_to,
+        board_author: args.board_author,
+        board_summary: args.board_summary,
+        board_pointer: args.board_pointer,
+        board_reply_to: args.board_reply_to,
+        board_max_rounds: args.board_max_rounds,
+        arena: args.arena,
+        recommend: args.recommend,
     })
 }

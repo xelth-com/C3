@@ -3,7 +3,7 @@
     "findings":  [
                      {
                          "id":  "F02-1",
-                         "status":  "proposed",
+                         "status":  "implemented",
                          "severity":  "blocker",
                          "locations":  [
                                            {
@@ -71,6 +71,15 @@
                                              "evidence":  "",
                                              "base_commit":  "7a64cb647c770231451cbd29fb56827fe0798f4e",
                                              "tree_sha256":  "3b6b15bb00e9b04047c5750740e2afa1543fdaf9d81a6a5751ad43e476497e2c"
+                                         },
+                                         {
+                                             "when":  "2026-12-09T21:07:16+01:00",
+                                             "status":  "implemented",
+                                             "by":  "coordinator",
+                                             "note":  "arrived with the merge of 0.2.18 into the draft (9e41098): endpoint_url_host / agreed_host replace base_url_ok, the guarded host is the host the CLI connects to",
+                                             "evidence":  "",
+                                             "base_commit":  "9e410986f870f54af38f772a336616793d9164ff",
+                                             "tree_sha256":  "16f18898e05b1cf58b6d299bff929c3304521b32643771c6c01b472cb5680612"
                                          }
                                      ],
                          "reviewer_checks":  [

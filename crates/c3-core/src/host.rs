@@ -414,6 +414,117 @@ pub fn coordinator_host_detection() -> HostDetection {
     coordinator_host_detection_from(&|k| std::env::var(k).ok())
 }
 
+/// The `coordinator.source` value when the host's active model was read from its session transcript.
+pub const HOST_MODEL_SOURCE: &str = "host-model";
+
+/// Return the Antigravity conversation transcript path when `ANTIGRAVITY_CONVERSATION_ID` is a
+/// clean `[A-Za-z0-9-]` id (1..=64 bytes, no traversal) and the app data dir resolves to an
+/// absolute directory (`ANTIGRAVITY_APP_DATA_DIR`, else `USERPROFILE`/`HOME` + `.gemini/antigravity`).
+pub fn antigravity_transcript_path(
+    get: &dyn Fn(&str) -> Option<String>,
+) -> Option<std::path::PathBuf> {
+    let id_raw = get("ANTIGRAVITY_CONVERSATION_ID")?;
+    let id = id_raw.trim();
+    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return None;
+    }
+    let app_dir = match get("ANTIGRAVITY_APP_DATA_DIR").map(|s| s.trim().to_string()) {
+        Some(d) if !d.is_empty() => {
+            let p = std::path::PathBuf::from(d);
+            if !p.is_absolute() {
+                return None;
+            }
+            p
+        }
+        _ => {
+            let home = get("USERPROFILE")
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| get("HOME").filter(|s| !s.trim().is_empty()))?;
+            let p = std::path::PathBuf::from(home.trim());
+            if !p.is_absolute() {
+                return None;
+            }
+            p.join(".gemini").join("antigravity")
+        }
+    };
+    Some(
+        app_dir
+            .join("brain")
+            .join(id)
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript.jsonl"),
+    )
+}
+
+fn valid_host_model_id(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() || bytes.len() > 80 {
+        return false;
+    }
+    bytes[0].is_ascii_alphanumeric()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+}
+
+/// Return the latest valid model id from an Antigravity transcript tail. When `starts_mid_line`
+/// is true (after seeking past the start of the file), the first line is discarded.
+pub fn last_model_in_transcript_tail(text: &str, starts_mid_line: bool) -> Option<String> {
+    let mut lines = text.lines();
+    if starts_mid_line {
+        let _ = lines.next();
+    }
+    for line in lines.rev() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(serde_json::Value::Object(obj)) = serde_json::from_str::<serde_json::Value>(trimmed)
+        else {
+            continue;
+        };
+        let source_ok = match obj.get("source") {
+            None => true,
+            Some(serde_json::Value::String(s)) => s == "MODEL",
+            Some(_) => false,
+        };
+        if !source_ok {
+            continue;
+        }
+        if let Some(serde_json::Value::String(model)) = obj.get("model") {
+            if valid_host_model_id(model) {
+                return Some(model.clone());
+            }
+        }
+    }
+    None
+}
+
+/// Read at most the last 1 MiB of the Antigravity transcript (read-only) and return the latest
+/// valid MODEL entry's `model` id. Any I/O or parse failure returns `None`.
+pub fn antigravity_agent_model_from(get: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const MAX_TAIL_BYTES: u64 = 1 << 20;
+    let path = antigravity_transcript_path(get)?;
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let offset = len.saturating_sub(MAX_TAIL_BYTES);
+    if offset > 0 {
+        file.seek(SeekFrom::Start(offset)).ok()?;
+    }
+    let mut buf = Vec::new();
+    file.take(MAX_TAIL_BYTES).read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    last_model_in_transcript_tail(&text, offset > 0)
+}
+
+/// [`antigravity_agent_model_from`] reading THIS process's environment.
+pub fn antigravity_agent_model() -> Option<String> {
+    antigravity_agent_model_from(&|k| std::env::var(k).ok())
+}
+
 /// A parsed `CODEX_CONSULT_COORDINATOR` value (`ConvertFrom-ReviewerMatcher`): the provider, the
 /// model (`None` = every model of the provider) and the engine (`None` = any engine).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -762,6 +873,11 @@ pub fn format_coordinator_text(c: &Coordinator) -> String {
         },
         c.source
     );
+    if c.source == HOST_MODEL_SOURCE {
+        text.push_str(
+            " (the model of the latest Antigravity turn; CODEX_CONSULT_COORDINATOR overrides)",
+        );
+    }
     if c.in_roster == Some(false) && c.unresolved.as_deref().is_none_or(|u| u.is_empty()) {
         text.push_str(" (not in the roster - no reviewer can match it)");
     }
@@ -782,8 +898,13 @@ pub fn coordinator_reviewer_warning_auth(
     reviewer_lineage: &str,
     auth: &str,
 ) -> Option<String> {
+    let origin = if c.source == HOST_MODEL_SOURCE {
+        "the Antigravity transcript"
+    } else {
+        "CODEX_CONSULT_COORDINATOR"
+    };
     if reviewer_engine == "claude" && auth != "endpoint" {
-        if c.source != "explicit" {
+        if !c.named() {
             return None;
         }
         let p = c.provider.as_deref()?;
@@ -800,11 +921,11 @@ pub fn coordinator_reviewer_warning_auth(
         }
         return match &c.model {
             Some(m) if crate::claude::model_match(m, reviewer_model, false) => Some(format!(
-                "coordinator: {reviewer_lineage} is the coordinator's own model (CODEX_CONSULT_COORDINATOR) - a second opinion from the coordinator's own model, not an independent one"
+                "coordinator: {reviewer_lineage} is the coordinator's own model ({origin}) - a second opinion from the coordinator's own model, not an independent one"
             )),
             Some(_) => None,
             None => Some(format!(
-                "coordinator: {reviewer_lineage} is a reviewer from the coordinator's own provider (model not named) (CODEX_CONSULT_COORDINATOR) - CODEX_CONSULT_COORDINATOR named the provider but not the model"
+                "coordinator: {reviewer_lineage} is a reviewer from the coordinator's own provider (model not named) ({origin}) - CODEX_CONSULT_COORDINATOR named the provider but not the model"
             )),
         };
     }
@@ -851,9 +972,14 @@ pub fn coordinator_reviewer_warning(
     reviewer_engine: &str,
     reviewer_lineage: &str,
 ) -> Option<String> {
-    if c.source != "explicit" {
+    if !c.named() {
         return None;
     }
+    let origin = if c.source == HOST_MODEL_SOURCE {
+        "the Antigravity transcript"
+    } else {
+        "CODEX_CONSULT_COORDINATOR"
+    };
     let p = c.provider.as_deref()?;
     if p != reviewer_provider {
         return None;
@@ -868,11 +994,11 @@ pub fn coordinator_reviewer_warning(
     // the coordinator's own provider, but which model the coordinator ran was not named.
     match &c.model {
         Some(m) if m == reviewer_model => Some(format!(
-            "coordinator: {reviewer_lineage} is the coordinator's own model (CODEX_CONSULT_COORDINATOR) - a second opinion from the coordinator's own model, not an independent one"
+            "coordinator: {reviewer_lineage} is the coordinator's own model ({origin}) - a second opinion from the coordinator's own model, not an independent one"
         )),
         Some(_) => None,
         None => Some(format!(
-            "coordinator: {reviewer_lineage} is a reviewer from the coordinator's own provider (model not named) (CODEX_CONSULT_COORDINATOR) - CODEX_CONSULT_COORDINATOR named the provider but not the model"
+            "coordinator: {reviewer_lineage} is a reviewer from the coordinator's own provider (model not named) ({origin}) - CODEX_CONSULT_COORDINATOR named the provider but not the model"
         )),
     }
 }
@@ -2097,5 +2223,153 @@ mod tests {
         );
         assert_eq!(format_coordinator_id(&codex), "openai :: gpt-5.1");
         assert_eq!(format_coordinator_id(&agy), "google [agy]");
+    }
+
+    #[test]
+    fn antigravity_transcript_tail_selects_last_valid_model() {
+        let text = concat!(
+            "{\"source\":\"USER_EXPLICIT\",\"model\":\"ignored-user\"}\n",
+            "{\"source\":\"MODEL\",\"model\":\"gemini-4-neon-medium\"}\n",
+            "{\"source\":\"TOOL\",\"model\":\"ignored-tool\"}\n",
+            "{\"source\":\"MODEL\",\"model\":\"a b\"}\n",
+            "{\"source\":\"MODEL\",\"model\":\"x::y\"}\n",
+            "{\"source\":\"MODEL\",\"model\":\"claude-opus-5-5-high\"}\n",
+            "{\"source\":\"MODEL\",\"model\":\"",
+        );
+        assert_eq!(
+            last_model_in_transcript_tail(text, false).as_deref(),
+            Some("claude-opus-5-5-high")
+        );
+        let with_long = format!(
+            "{{\"source\":\"MODEL\",\"model\":\"claude-opus-5-5-high\"}}\n{{\"source\":\"MODEL\",\"model\":\"{}\"}}\n",
+            "m".repeat(81)
+        );
+        assert_eq!(
+            last_model_in_transcript_tail(&with_long, false).as_deref(),
+            Some("claude-opus-5-5-high")
+        );
+        // When starts_mid_line is true, the first line is dropped even if valid JSON.
+        let mid = "{\"source\":\"MODEL\",\"model\":\"claude-opus-5-5-high\"}\n{\"source\":\"USER_EXPLICIT\"}\n";
+        assert_eq!(last_model_in_transcript_tail(mid, true), None);
+        assert_eq!(
+            last_model_in_transcript_tail(mid, false).as_deref(),
+            Some("claude-opus-5-5-high")
+        );
+    }
+
+    #[test]
+    fn antigravity_transcript_path_rejects_traversal_and_relative_dirs() {
+        let abs_dir = if cfg!(windows) {
+            "C:/Users/tester/.gemini/antigravity"
+        } else {
+            "/home/tester/.gemini/antigravity"
+        };
+        for bad_id in [
+            "",
+            "..",
+            "../x",
+            "a/b",
+            "a\\b",
+            "has space",
+            &"a".repeat(65),
+        ] {
+            let get = |k: &str| match k {
+                "ANTIGRAVITY_CONVERSATION_ID" => Some(bad_id.to_string()),
+                "ANTIGRAVITY_APP_DATA_DIR" => Some(abs_dir.to_string()),
+                _ => None,
+            };
+            assert_eq!(antigravity_transcript_path(&get), None, "{bad_id:?}");
+        }
+        let rel = |k: &str| match k {
+            "ANTIGRAVITY_CONVERSATION_ID" => Some("0f0e1d2c-1234".to_string()),
+            "ANTIGRAVITY_APP_DATA_DIR" => Some("relative/dir".to_string()),
+            "HOME" => Some(abs_dir.to_string()),
+            _ => None,
+        };
+        assert_eq!(antigravity_transcript_path(&rel), None);
+    }
+
+    #[test]
+    fn antigravity_agent_model_reads_end_to_end_from_temp_dir() {
+        let base = std::env::temp_dir().join(format!(
+            "c3-agy-transcript-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let conv = "0f0e1d2c-3b4a-5968-7766-554433221100";
+        let log_dir = base
+            .join("brain")
+            .join(conv)
+            .join(".system_generated")
+            .join("logs");
+        std::fs::create_dir_all(&log_dir).unwrap();
+        let path = log_dir.join("transcript.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                "{\"source\":\"MODEL\",\"model\":\"gemini-4-neon-medium\"}\n",
+                "{\"source\":\"MODEL\",\"model\":\"claude-opus-5-5-high\"}\n",
+                "{\"source\":\"MODEL\",\"model\":\"partial"
+            ),
+        )
+        .unwrap();
+        let abs = base.to_string_lossy().to_string();
+        let get = |k: &str| match k {
+            "ANTIGRAVITY_CONVERSATION_ID" => Some(conv.to_string()),
+            "ANTIGRAVITY_APP_DATA_DIR" => Some(abs.clone()),
+            _ => None,
+        };
+        assert_eq!(
+            antigravity_agent_model_from(&get).as_deref(),
+            Some("claude-opus-5-5-high")
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn host_model_source_formats_text_and_warnings() {
+        let mut c = build_coordinator(
+            "antigravity",
+            Some(&CoordinatorMatch {
+                provider: Some("anthropic-agy".into()),
+                model: Some("claude-opus-5-5-high".into()),
+                engine: Some("agy".into()),
+                in_roster: Some(true),
+                ..Default::default()
+            }),
+        );
+        c.source = HOST_MODEL_SOURCE.to_string();
+        assert!(c.named());
+        assert_eq!(
+            format_coordinator_text(&c),
+            "anthropic-agy :: claude-opus-5-5-high [agy]; host antigravity (inferred, a hint); source host-model (the model of the latest Antigravity turn; CODEX_CONSULT_COORDINATOR overrides)"
+        );
+        let w = coordinator_reviewer_warning(
+            &c,
+            "anthropic-agy",
+            "claude-opus-5-5-high",
+            "agy",
+            "anthropic-agy :: claude-opus-5-5-high [agy]",
+        )
+        .unwrap();
+        assert!(w.contains("(the Antigravity transcript)"), "{w}");
+        assert!(!w.contains("CODEX_CONSULT_COORDINATOR"), "{w}");
+
+        let mut c_claude = c.clone();
+        c_claude.provider = Some("anthropic".into());
+        c_claude.engine = Some("claude".into());
+        let wa = coordinator_reviewer_warning_auth(
+            &c_claude,
+            "anthropic",
+            "opus",
+            "claude",
+            "anthropic :: opus [claude]",
+            "subscription",
+        )
+        .unwrap();
+        assert!(wa.contains("(the Antigravity transcript)"), "{wa}");
     }
 }

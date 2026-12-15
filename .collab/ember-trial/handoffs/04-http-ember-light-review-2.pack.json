@@ -1,0 +1,71 @@
+{
+  "pack_version": 1,
+  "kind": "reviewer",
+  "generated": "2026-12-10T02:17:03.096634500+01:00",
+  "index": {
+    "used": false,
+    "source": "feature-off",
+    "hits": 0,
+    "files_added": 0
+  },
+  "peers": [],
+  "recipe": {
+    "brief": ".collab/ember-trial/handoffs/03-claude-ember-light-review-2.md",
+    "focus": [
+      ".collab/ember-trial/artifacts/ranking.rs"
+    ],
+    "budget": 12000,
+    "task": "ember-trial",
+    "anchor": "fd80b96ce82622492ba85eed48c37c33c399c28c"
+  },
+  "revision": {
+    "reviewed_revision": "efd0e04",
+    "content_sha256": "dae3e9efcdfe4783288df3cf7d3bf643e93268f144577ba881d579b3d3d90c0a"
+  },
+  "redactions": 0,
+  "coverage": {
+    "focus_files": 1,
+    "periphery_shown": 3,
+    "periphery_candidates": 409
+  },
+  "files": [
+    {
+      "path": ".collab/ember-trial/handoffs/03-claude-ember-light-review-2.md",
+      "sha256": "0d6fbc81ee6a818a8771df962ef9fa4276c3d21de5f5fd05dff2810baef6db27",
+      "role": "brief"
+    },
+    {
+      "path": ".collab/ember-trial/artifacts/ranking.rs",
+      "sha256": "4c0a782811faef8e4ae001e26fa7f6e6550a282fa1ef375b3411ac3c6e0ca93d",
+      "role": "focus"
+    },
+    {
+      "path": "crates/c3/src/findings_tool/mod.rs",
+      "sha256": "ca10b56f4e1f38a00cbea130ab610b0893b044c93078de8ce066cada12da3c0a",
+      "role": "periphery"
+    },
+    {
+      "path": "plugin/templates/role-edge-cases.md",
+      "sha256": "d63d8c0d4bc50975b377127088e657bf6c83ffa513bf0895223b8b7c8cb0797c",
+      "role": "periphery"
+    },
+    {
+      "path": "plugin/evals/command-plan/graders/nothing-written.md",
+      "sha256": "771c0c36925f48cb400b425c5252f09d31b1e7186e4829a17c8341c9ab9fdaca",
+      "role": "periphery"
+    }
+  ],
+  "path_map": {
+    ".collab/ember-trial/handoffs/03-claude-ember-light-review-2.md": "0d6fbc81ee6a818a8771df962ef9fa4276c3d21de5f5fd05dff2810baef6db27",
+    ".collab/ember-trial/artifacts/ranking.rs": "4c0a782811faef8e4ae001e26fa7f6e6550a282fa1ef375b3411ac3c6e0ca93d",
+    "crates/c3/src/findings_tool/mod.rs": "ca10b56f4e1f38a00cbea130ab610b0893b044c93078de8ce066cada12da3c0a",
+    "plugin/templates/role-edge-cases.md": "d63d8c0d4bc50975b377127088e657bf6c83ffa513bf0895223b8b7c8cb0797c",
+    "plugin/evals/command-plan/graders/nothing-written.md": "771c0c36925f48cb400b425c5252f09d31b1e7186e4829a17c8341c9ab9fdaca"
+  },
+  "request": {
+    "url": "https://openrouter.ai/api/v1/chat/completions",
+    "model": "meta/muse-ember-1.1:free",
+    "response_format": "json_object",
+    "prompt_sha256": "1165a1dbd6d9806200583562aca7897608f28dd4002b2eea9b2251dbf5ee4ede"
+  }
+}

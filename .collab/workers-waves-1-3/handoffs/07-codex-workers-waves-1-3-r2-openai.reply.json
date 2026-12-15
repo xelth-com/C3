@@ -1,0 +1,810 @@
+{
+  "schema_version": "1",
+  "verdict": "REJECT",
+  "verdict_reason": "The remediation improves several important controls, but remaining transaction recovery, worktree ownership, mutable-record trust and filesystem containment defects can still lose operator data or accept unverified worker output.",
+  "reply_markdown": "## Acceptance decision\n\n**REJECT `0334d05` for merge.** The remediation makes meaningful progress, but the transactional isolation guarantees remain incomplete.\n\nHandoff 06 contains two numbered sections and no explicit question list. I used the four acceptance questions from handoff 01 to evaluate its remediation claims.\n\n## Q1 — Isolation and tamper guard\n\n**Partially remediated.** The ZCode private configuration guard, check-command environment clearing, ignored-file coverage and deferred terminal status are improvements. The principal remaining issue is that collaboration records are excluded from snapshots while subsequent operations trust their contents. Worktree registration also establishes repository membership without establishing run ownership.\n\nSnapshot failures can still disappear into ordinary fingerprints. Permission-only changes can escape detection. The sibling ledger is keyed by task-local run IDs, and the new forged-sibling test never exercises the exemption logic.\n\n## Q2 — Parallel admission and transactions\n\n**Insufficient for acceptance.** The repository mutation lock, placeholder scope and backup preflight improve ordinary execution. Recovery remains incomplete across journal/record publication boundaries and interrupted reverts. A pending record with an applied journal can be discarded. Concurrent external edits can still be overwritten between validation and publication.\n\nSeveral claims in handoff 06 exceed the implementation. Apply iterates recorded paths without recomputing the complete changed set or scope. It writes the applied journal before the trusted ledger. Resume performs a separate single check with zero self-fix attempts.\n\n## Q3 — Cross-lab board\n\n**Partially remediated.** Closing-tag escaping and bounded posting address important defects. Existing board files bypass ingest validation, pointer text bypasses redaction, and the storage checks omit the collaboration root. These matter because board content crosses model boundaries and the collaboration directory is excluded from worker snapshots.\n\n## Q4 — Findings and passive Arena\n\n**Partially remediated.** Optional string fields preserve ordinary untagged records. Cycle detection and CLI clearing are present. MCP still rejects ODC clearing. The rework calculation, worker-role filter and filesystem repository discovery improve Arena. Muse recommendations still misstate the required launch permission, and health records are loaded twice. The acknowledged heuristic tier limitation remains.\n\n## Verification and coverage\n\nI confirmed HEAD `0334d05`, the supplied patch SHA-256, the 38-file full-range statistic, and the ledger's 40 verified and two wontfix statuses. I reviewed the remediation patch by path and traced relevant full-range code and dependencies. I did not rerun Cargo or execute workers in this read-only consultation. The reported passing suites establish useful baseline coverage but do not settle the blockers below.\n\nI did not read every line of the full implementation, prior consultation transcripts, generated ledger history, all engine parsers, or every test body. The findings identify the inspected paths and distinguish observed code from inferred failure scenarios.\n\n## Requested checks\n\n- **RC1** — Repository root, workspace-write, 30 minutes. Extend `work_isolate` with deterministic interruption points after journal publication, after each revert mutation and before record publication. Run `cargo test -p c3-cli --test work_isolate -j 2 -- --test-threads=1`. Require safe, repeatable recovery without lost edits or accepted discard of landed work.\n- **RC2** — Repository root, workspace-write, 25 minutes. In the temporary-repository integration harness, test two retained worktrees, substituted run metadata, linked backup destinations and changed worker modes. Require refusal with both worktrees and every external sentinel intact.\n- **RC3** — Repository root, workspace-write, 20 minutes. Exercise a quota resume with a failing check and one permitted self-fix, plus a failed artifact refresh. Require observed bounded retry, correct terminal telemetry and refusal of stale verification artifacts.\n- **RC4** — Repository root, workspace-write, 20 minutes. Run board and sibling-attribution regression fixtures with valid matching journal schemas, nonempty disjoint scopes, duplicate run IDs across tasks, oversized stored messages and a linked collaboration root. Require correct attribution, bounded redacted prompts and no external writes.",
+  "findings": [
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 212
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 1735
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 1777
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1037
+        }
+      ],
+      "claim": "Isolation excludes collaboration state from its snapshot but trusts mutable run metadata to determine scope, worktree identity, overlay expectations and verification state. A worker-modified record can therefore undermine the controls that are intended to constrain its output.",
+      "trigger": "A sandboxless worker changes its collaboration record during execution, including the declared scope, or another process alters a pending record before apply.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:210-215 and crates/c3/src/consult/revision.rs:207-227,250-253",
+          "observation": "The live snapshot explicitly excludes the collaboration directory."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/mod.rs:1735-1778",
+          "observation": "Artifact refresh rereads run.json, defaults on a read failure and computes violations using the reread scope."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:1035-1090,1177-1202",
+          "observation": "Apply accepts the persisted record as its source of authoritative transaction metadata."
+        }
+      ],
+      "verification": "Use a temporary isolated-run fixture that changes the persisted scope during execution and verify that the original coordinator-approved scope remains authoritative.",
+      "remedy": "Keep immutable run identity, approved scope, baseline and verification binding in coordinator-controlled state and validate collaboration records against it. Treat metadata read failures or unexpected changes as terminal integrity errors.",
+      "supersedes": []
+    },
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 796
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 895
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1653
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 2075
+        }
+      ],
+      "claim": "A registered worker worktree belonging to a different run in the same repository passes cleanup validation. A stale or substituted worktree_path can consequently cause discard or cleanup to delete another run's retained output. Resume uses an even weaker shape-only check.",
+      "trigger": "Two worker worktrees exist in the same repository and one record points at the other's valid worktree.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:762-868,895-914",
+          "observation": "Validation checks the temporary name, parent, directory type and matching repository admin directory. It takes no expected run identity."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/setup/branches.rs:968-976",
+          "observation": "The retained marker contains a process ID without a binding to the task and run."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/mod.rs:2072-2076 and crates/c3/src/work/isolate.rs:872-892",
+          "observation": "Resume accepts a shaped directory with a regular .git file without checking repository registration."
+        }
+      ],
+      "verification": "Create two legitimate retained worktrees in a disposable repository, substitute the second path in the first record and require discard, apply and resume to refuse while preserving both directories.",
+      "remedy": "Bind the canonical worktree and Git admin identity to a trusted per-run identifier at creation. Verify that binding for every use and retain the verified directory handle through cleanup.",
+      "supersedes": []
+    },
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 965
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1252
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1267
+        }
+      ],
+      "claim": "Apply writes backups and transaction temporary files through ordinary filesystem paths. Linked backup directories or existing linked file destinations can redirect or truncate files outside the intended backup storage.",
+      "trigger": "A retained run directory contains a linked .apply-backup component, pre directory, numbered backup file or journal temporary file before apply.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:965-985,1251-1273",
+          "observation": "The implementation uses create_dir_all and File::create on predictable path names without contained exclusive creation or component checks."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:1437-1470",
+          "observation": "The contained backup root is opened during revert, after the unsafe creation path has already been used."
+        }
+      ],
+      "verification": "Use a disposable backup fixture with linked components and external sentinel files, then require apply to fail before any sentinel or live file changes.",
+      "remedy": "Create and access transaction storage through verified directory handles. Use exclusive no-follow temporary creation, reject linked or unexpected existing entries and verify persisted backups before live mutation.",
+      "supersedes": []
+    },
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1361
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1373
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1424
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1639
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 2735
+        }
+      ],
+      "claim": "An interruption after the journal becomes applied but before the run record is updated leaves landed changes eligible for discard and ineligible for direct revert. Discard can finalize the run as discarded while its changes remain live.",
+      "trigger": "Ledger append or final record publication fails after a successful live apply, followed by discard or revert.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:1361-1390",
+          "observation": "The applied journal is published before ledger append and write_record, contrary to the handoff's stated order."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:1424-1429,1630-1655",
+          "observation": "Revert requires an applied record unless the journal is applying. Discard only blocks a successfully parsed applying journal."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/mod.rs:2730-2737",
+          "observation": "Implicit revert selection also excludes pending records with applied journals."
+        }
+      ],
+      "verification": "Interrupt apply immediately after publishing the applied journal and verify both explicit and implicit revert recovery and refusal of discard.",
+      "remedy": "Reconcile journal and record states under the repository lock before every transaction operation. Support recovery of fully landed pending records and reject discard whenever the journal indicates a possible live mutation or cannot be read safely.",
+      "supersedes": []
+    },
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1424
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1497
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1532
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1578
+        }
+      ],
+      "claim": "Revert has no durable in-progress state or restart protocol. A crash during restoration, failed rollback or failure to publish its final journal or record can leave an unrecoverable mixture of pre-apply and post-apply files.",
+      "trigger": "A multi-file revert stops after restoring one file, or publication fails after restoration but before metadata is reconciled.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:1485-1502,1531-1591",
+          "observation": "Only applying journals accept already-restored pre hashes. Ordinary revert insists on post hashes, mutates in reverse, and writes reverted only after all mutations."
+        },
+        {
+          "kind": "inferred",
+          "reference": "crates/c3/src/work/isolate.rs:1424-1429,1497-1502",
+          "observation": "Retry after a partially completed ordinary revert rejects already-restored entries. A reverted journal with an applied record is also rejected."
+        }
+      ],
+      "verification": "Stop a two-file revert after its first successful restoration, restart the command and require deterministic completion without changing independent edits.",
+      "remedy": "Persist a reverting journal before restoration, support idempotent pre/post reconciliation, preserve durable rollback material and reconcile terminal journal and record publication on restart.",
+      "supersedes": []
+    },
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 469
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 478
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1470
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1490
+        }
+      ],
+      "claim": "Recovery accepts missing intended-post hashes and missing backup checksums. An incomplete or older applying journal can therefore authorize overwriting unrelated current content or restoring unverified backup bytes.",
+      "trigger": "An applying journal omits intended_post_hash or a restoration entry omits backup_sha256, and the current file differs from the original pre-apply state.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:468-479",
+          "observation": "Both integrity fields default to empty strings during deserialization."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:1461-1477,1485-1496",
+          "observation": "Checksum verification and interrupted-post conflict detection are conditional on nonempty fields."
+        }
+      ],
+      "verification": "Exercise a legacy or incomplete applying journal with a separately edited live file and require refusal with the file and backups unchanged.",
+      "remedy": "Version the strengthened journal format, require integrity fields for every applicable entry and provide a conservative explicit migration or manual recovery route for legacy journals.",
+      "supersedes": []
+    },
+    {
+      "severity": "blocker",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 593
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1298
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1314
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1532
+        },
+        {
+          "path": "crates/c3/src/contain.rs",
+          "line": 577
+        }
+      ],
+      "claim": "Live file publication and rollback remain vulnerable to lost concurrent edits. The repository lock coordinates participating transactions, while publication checks only destination type after the content comparison. Revert has no fresh content check at each mutation.",
+      "trigger": "An editor, non-isolated worker or another nonparticipating writer saves a live file during apply, revert or rollback.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:590-603,1296-1324,1531-1548",
+          "observation": "Apply checks a path hash before publication. The publication callback checks replaceability only. Revert and rollback publish saved bytes without validating the currently displaced content."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/contain.rs:577-582,607-631,722",
+          "observation": "publish stages and renames a temporary file. The repository also contains a separate publish_exchange primitive with a basis argument."
+        }
+      ],
+      "verification": "Use the existing containment race hooks to save a competing edit immediately before publication and require that the competing content survives.",
+      "remedy": "Use compare-and-exchange publication against the expected bytes or an equivalent recoverable protocol for apply, revert, deletion and rollback. Preserve conflicting content and refuse when safe replacement cannot be established.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1063
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1070
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1177
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1195
+        }
+      ],
+      "claim": "Apply does not recompute the full retained change set or reevaluate scope as claimed. It validates only recorded paths and accepts a missing check result even when a check command was requested.",
+      "trigger": "Additional retained files appear after verification, scope metadata becomes inconsistent, or a record contains a requested check with no CheckRecord.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:1063-1075,1156-1212",
+          "observation": "Only existing scope violations and an explicitly failed check cause rejection. The preflight iterates rec.files_changed and hashes those paths."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:924-962 and crates/c3/src/work/mod.rs:1751-1777",
+          "observation": "The complete change computation and scope check exist during artifact refresh but are absent from apply preflight."
+        }
+      ],
+      "verification": "After a successful scoped check, add an unrecorded retained file and separately remove the requested check result in a fixture. Require apply to refuse both inconsistencies.",
+      "remedy": "Recompute and compare the complete changed-path set, hashes and scope immediately before planning apply. Require a matching successful check whenever the approved run requested verification.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 952
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1201
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 1228
+        },
+        {
+          "path": "crates/c3/src/work/record.rs",
+          "line": 754
+        }
+      ],
+      "claim": "The worker output binding omits file modes and uses Git content hashes separately from the bytes that are copied. A permission change after verification is accepted and published. Mode-only changes to already overlaid paths can also disappear from the reported change set.",
+      "trigger": "A retained executable bit changes after a successful check, or an overlaid file changes permissions without changing its content.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:949-960,1195-1202,1225-1231",
+          "observation": "End hashes contain content only. Apply reads the current mode and bytes after comparing the worker hash."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/record.rs:752-762",
+          "observation": "hash_of uses Git hash-object and contains no permission information."
+        }
+      ],
+      "verification": "On Unix, change only the executable bit of a checked retained file and verify that application refuses the drift.",
+      "remedy": "Record and compare a fingerprint including raw published bytes, file type and relevant permission bits. Bind the actual captured bytes and mode to the verified result and include overlay mode changes in change detection.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 153
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 182
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 415
+        },
+        {
+          "path": "crates/c3/src/consult/revision.rs",
+          "line": 303
+        },
+        {
+          "path": "crates/c3/src/consult/revision.rs",
+          "line": 407
+        }
+      ],
+      "claim": "The new tamper snapshot is still fail-open for partial observations. Git admin enumeration and read errors are silently skipped, unreadable blobs can be hashed as a constant sentinel, and the normal content comparison ignores permissions.",
+      "trigger": "A monitored admin directory cannot be enumerated, a dirty or ignored file cannot be hashed consistently, or a worker changes only live executable permissions.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:153-206,414-435",
+          "observation": "Admin reads use early returns, flatten and conditional successes. The completeness test only checks whether tree_sha256 is empty."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/consult/revision.rs:280-306,343-381,407-425",
+          "observation": "Unreadable entries contribute a sentinel and a note while a nonempty fingerprint is still produced. Normal comparison uses a content map containing blob IDs without modes."
+        }
+      ],
+      "verification": "Inject an admin enumeration failure, an unreadable dirty-file hash and a live mode-only change independently. Require an integrity failure or a named tamper path in every case.",
+      "remedy": "Return explicit snapshot completeness and errors, reject incomplete captures, fingerprint relevant permission and link metadata, and include the actual live worktree's admin state where Git common and worktree directories differ.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 303
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 347
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 357
+        },
+        {
+          "path": "crates/c3/src/work/record.rs",
+          "line": 619
+        }
+      ],
+      "claim": "The repository-wide trusted ledger treats task-local run IDs as globally unique. Applying a run in another task can erase an earlier task's legitimate attribution, and filtering does not compare the stored task identity.",
+      "trigger": "Two tasks allocate the same sequence, provider and model, then both apply while a sibling is active.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/record.rs:617-640",
+          "observation": "Run IDs are derived from a task-local sequence, provider and model."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:301-309,344-375",
+          "observation": "Ledger replacement uses run_id alone, and filtering joins task-local journals by run_id without testing rec.task."
+        }
+      ],
+      "verification": "Apply identical run IDs from two distinct task roots and verify that both ledger entries remain independently attributable during sibling snapshot comparison.",
+      "remedy": "Key ledger entries and journal joins by repository, task and immutable run generation. Require matching task identity and preserve both tasks' records.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3-cli/tests/work_isolate.rs",
+          "line": 1673
+        },
+        {
+          "path": "crates/c3-cli/tests/work_isolate.rs",
+          "line": 1680
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 331
+        },
+        {
+          "path": "crates/c3/src/work/isolate.rs",
+          "line": 349
+        }
+      ],
+      "claim": "The forged-sibling regression test cannot demonstrate that the private ledger prevents an otherwise eligible fabricated exemption.",
+      "trigger": "The reported forged-sibling test runs with its current fixture.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-cli/tests/work_isolate.rs:1673-1697",
+          "observation": "The tested run has no scope. The fixture writes journal.json directly under the fake run directory with incompatible entry fields and placeholder hashes."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/isolate.rs:331-333,347-355,384-393",
+          "observation": "An empty self scope returns immediately. The filter otherwise reads .apply-backup/journal.json and requires a matching post hash."
+        }
+      ],
+      "verification": "Use nonempty disjoint scopes and a valid applied journal with the actual matching hash. Demonstrate rejection without the ledger and exemption with the corresponding genuine ledger entry.",
+      "remedy": "Replace the fixture with a positive/negative pair differing only in trusted attribution, and include a collision case across tasks.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 2321
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 2375
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 2417
+        }
+      ],
+      "claim": "Quota and timeout resume bypass the persisted self-fix policy. Successful resumed execution receives one verification command, reports zero self-fix attempts and records zero wall time even when the original run requested retries.",
+      "trigger": "A resumed run reaches done with a newly failing check, a green baseline and a positive max_self_fix.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/mod.rs:2321-2382,2413-2417",
+          "observation": "resume_once calls run_check_cmd directly, constructs CheckRecord with self_fix_attempts zero and populates Arena with zero elapsed time."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/mod.rs:3163-3198",
+          "observation": "The ordinary check path implements the baseline-aware bounded retry loop."
+        }
+      ],
+      "verification": "Run a quota-resume fixture whose first resumed verification fails and whose first corrective attempt succeeds. Require the persisted retry count and nonzero elapsed telemetry.",
+      "remedy": "Share the check and self-fix implementation across first execution and resume using persisted options, and accumulate measured attempt durations.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 2327
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 3242
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 3248
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 3338
+        }
+      ],
+      "claim": "Verification and self-fix silently ignore failed artifact refreshes and failed self-fix event appends. A run can publish a successful check with stale file or scope metadata and lose the corrective attempt's evidence.",
+      "trigger": "A check succeeds after changing the retained tree but artifact refresh fails, or the self-fix event append cannot be persisted.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/mod.rs:2326-2340,3240-3263,3337-3367",
+          "observation": "Refreshes use if let Ok, append errors are discarded, temporary event files are deleted, and the successful check result can still be committed."
+        }
+      ],
+      "verification": "Inject a final artifact-refresh or self-fix append failure after an otherwise successful check and require artifact_error, retained recovery evidence and blocked apply.",
+      "remedy": "Propagate artifact and append failures, retain failed attempt files, and publish done only after the final scope and output manifest has been durably refreshed.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/board.rs",
+          "line": 151
+        },
+        {
+          "path": "crates/c3/src/work/board.rs",
+          "line": 175
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 2755
+        }
+      ],
+      "claim": "Board storage validation omits the repository-local collaboration root and its parent components. A linked collaboration root can redirect board writes outside the repository even when the task and board entries pass inspection.",
+      "trigger": "The default .collab directory or an intermediate component of a repository-local collaboration path is a symlink or junction.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/board.rs:151-182",
+          "observation": "The inspected paths begin at collab_root.join(task). Directory creation follows ordinary filesystem paths."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/mod.rs:222-240,2755-2778 and crates/c3/src/state_dir.rs:1749-1769",
+          "observation": "Standalone board commands resolve the supplied path directly and omit the existing run-directory containment walk."
+        }
+      ],
+      "verification": "Point a disposable repository's local collaboration root at an external sentinel directory and verify board post and resolve refuse without creating external files.",
+      "remedy": "Use contained directory traversal from the repository root for repository-local storage and a verified explicit anchor for operator-selected external storage. Open the board and lock relative to verified handles.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/board.rs",
+          "line": 205
+        },
+        {
+          "path": "crates/c3/src/work/board.rs",
+          "line": 448
+        },
+        {
+          "path": "crates/c3/src/work/board.rs",
+          "line": 517
+        },
+        {
+          "path": "crates/c3/src/work/board.rs",
+          "line": 584
+        }
+      ],
+      "claim": "Board redaction and bounds are not enforced at every trust boundary. Direct pointer text and resolver labels bypass redaction, and previously persisted messages can reach prompts and status without field-length or pointer-count validation.",
+      "trigger": "A coordinator supplies a sensitive-looking pointer or resolver label, or a pre-existing or externally modified board contains excessive or unredacted fields.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/board.rs:205-218,278-382,447-451,514-520",
+          "observation": "Reading deserializes messages without validation. Pointers use path validation without redact, and resolved_by is copied directly."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/board.rs:539-548,578-606",
+          "observation": "Digest copies stored fields and prompt rendering escapes delimiters but iterates every stored pointer without reapplying bounds or redaction."
+        }
+      ],
+      "verification": "Load a stored board with an oversized pointer array and synthetic secret-shaped fields, then inspect board read, status JSON and the captured next-worker prompt.",
+      "remedy": "Centralize validation and redaction for all board fields at write and read boundaries. Reject sensitive pointers, cap input bytes and message collections, and enforce a bounded rendered context.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/detach.rs",
+          "line": 455
+        },
+        {
+          "path": "crates/c3/src/work/detach.rs",
+          "line": 476
+        },
+        {
+          "path": "crates/c3/src/mcp/mod.rs",
+          "line": 947
+        }
+      ],
+      "claim": "The new --wait --json interface emits a human-readable waiting line before the JSON document, breaking consumers that parse stdout as a single JSON value.",
+      "trigger": "A CLI or MCP caller requests wait with JSON enabled.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/detach.rs:454-478",
+          "observation": "The waiting banner is printed unconditionally to stdout before print_status_json."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/mcp/mod.rs:947-962",
+          "observation": "The MCP wait action exposes this flag combination."
+        }
+      ],
+      "verification": "Capture all stdout from a completed --wait --json call and require serde_json::from_slice to parse the complete buffer.",
+      "remedy": "Suppress progress output in JSON mode or direct it to stderr. Add CLI and MCP regression coverage for whole-stream parsing.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        {
+          "path": "crates/c3/src/mcp/mod.rs",
+          "line": 690
+        },
+        {
+          "path": "crates/c3/src/mcp/mod.rs",
+          "line": 1535
+        },
+        {
+          "path": "crates/c3/src/findings_tool/mod.rs",
+          "line": 1468
+        }
+      ],
+      "claim": "The CLI supports clearing ODC with none, but the MCP findings adapter rejects that value before invoking the CLI.",
+      "trigger": "An MCP coordinator attempts to clear an existing ODC tag.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/mcp/mod.rs:690-695,1534-1535 and crates/c3-core/src/findings.rs:39-50",
+          "observation": "MCP validates against ODC_TAGS, whose members exclude none."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/findings_tool/mod.rs:1464-1472",
+          "observation": "The findings implementation explicitly handles none as a clearing operation."
+        }
+      ],
+      "verification": "Add an MCP argv-builder test for odc set to none and confirm that it reaches the clearing branch.",
+      "remedy": "Accept the clearing sentinel in the MCP adapter and document clearing for both findings tags.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/arena.rs",
+          "line": 566
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 465
+        },
+        {
+          "path": "docs/work-mode.md",
+          "line": 321
+        }
+      ],
+      "claim": "Arena labels Muse as requiring isolation although the actual launch gate requires unrestricted authorization and rejects isolation alone.",
+      "trigger": "Muse is recommended and the coordinator follows requires_isolate without enabling unrestricted execution.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/arena.rs:566-567",
+          "observation": "requires_isolate is set for Muse explicitly."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/mod.rs:459-476 and docs/work-mode.md:319-322",
+          "observation": "Muse requires unrestricted authorization even when isolation is enabled."
+        }
+      ],
+      "verification": "Recommend an otherwise eligible Muse-only roster and compare the returned launch requirements with the actual CLI admission decision.",
+      "remedy": "Return distinct launch requirements for unrestricted-only and isolate-or-unrestricted engines, derived from the same policy used during admission.",
+      "supersedes": []
+    },
+    {
+      "severity": "minor",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/arena.rs",
+          "line": 376
+        },
+        {
+          "path": "crates/c3/src/providers.rs",
+          "line": 3533
+        }
+      ],
+      "claim": "Passive recommendation loads machine-health consults twice, duplicating records and unnecessary filesystem work.",
+      "trigger": "The machine-health journal contains any records.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/arena.rs:374-379",
+          "observation": "passive_out_providers extends read_all_task_consults_health with machine_health_consults."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/providers.rs:3533-3536",
+          "observation": "read_all_task_consults_health already appends machine_health_consults."
+        }
+      ],
+      "verification": "Use a single synthetic machine-health entry and assert that the health evaluator receives it exactly once.",
+      "remedy": "Remove the redundant extension and test health aggregation with both task-local and machine-wide records.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 734
+        },
+        {
+          "path": "crates/c3/src/work/mod.rs",
+          "line": 847
+        }
+      ],
+      "claim": "The shared worker environment allow-list passes every CARGO_ variable, including registry authentication tokens, to multiple model-provider processes. This exposes unrelated credentials beyond the documented foreign-vendor-key tests.",
+      "trigger": "The coordinator environment contains CARGO_REGISTRY_TOKEN or a CARGO_REGISTRIES_*_TOKEN variable when launching a worker using the shared environment builder.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/work/mod.rs:713-738,839-853",
+          "observation": "The environment predicate accepts the entire CARGO_ prefix, and seven worker engines use the shared builder."
+        }
+      ],
+      "verification": "Use synthetic registry-token variables in the worker environment unit tests and require their names to be absent from every unrelated child environment.",
+      "remedy": "Replace broad Cargo inheritance with explicitly required non-secret build variables and deny credential-bearing variables before any prefix-based allowance.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "The handoff's reported formatting, clippy and test results were not independently reproduced in this read-only review.",
+    "Real quota, timeout, self-fix and detached alarm behavior across all ten provider CLIs remains unverified.",
+    "Crash recovery at every journal, ledger and record publication boundary, including failed rollback and interrupted revert, was not executed.",
+    "Concurrent external editor saves, cross-task mutation races and path replacement during cleanup were not exercised.",
+    "Unix permission preservation, raw-byte fidelity with Git filters, Windows junction handling and linked-worktree admin coverage were not tested on their respective platforms.",
+    "The existing forged-sibling test does not establish trusted-ledger protection under otherwise eligible attribution conditions.",
+    "Passive Arena's absence of subprocesses, network requests and token usage was assessed statically without runtime tracing.",
+    "The compatibility of existing findings ledgers containing non-string legacy extension values and the accuracy of heuristic cost tiers remain outside the demonstrated guarantees.",
+    "I did not exhaustively read all 25,904 changed lines, prior reviewer transcripts, generated ledger history, every engine parser or every integration-test body."
+  ],
+  "first_run_checklist": [
+    "Confirm the binary revision and observe a newly allocated run ID, the expected task, approved scope, isolated worktree path, base HEAD and retained marker.",
+    "While a deliberately delayed check runs, status JSON must show running with no terminal result. Competing apply and discard must refuse.",
+    "Observe the expected baseline check, final check exit code, bounded self-fix count and stop reason. A resumed run must retain the original verification policy.",
+    "Verify that check and worker child environments contain the required child markers and no unrelated synthetic credential variables. Confirm no plaintext provider configuration remains in collaboration artifacts.",
+    "Compare live checkout content, relevant permissions and Git admin state before and after the isolated run. The ordinary run must show tampered false and no scope violations.",
+    "For controlled ignored-file, Git-admin and out-of-scope changes, require explicit named violations, nonzero foreground/status/wait results and apply refusal.",
+    "Observe two genuinely disjoint runs admitted concurrently, an overlapping run refused, and a legitimate sibling apply attributed using matching task, run, journal and trusted-ledger evidence.",
+    "Before believing apply success, compare the complete reviewed change manifest with landed bytes and modes. Confirm matching applied journal, run record and trusted-ledger entry, plus successful cleanup of only the intended worktree.",
+    "After fault injection during apply and revert, observe a recoverable transaction state, refusal of unsafe discard, repeatable recovery and preservation of independent operator edits.",
+    "Confirm that board read, status and captured worker prompts contain bounded redacted fields and exactly one intact untrusted-context closing delimiter. Linked storage must be refused.",
+    "Parse the entire stdout of --status --json and --wait --json as one JSON document and verify that the expected run is present.",
+    "Confirm findings tag clearing through CLI and MCP, rejected duplicate cycles, unchanged unrelated-task survival metrics, bounded Arena rework rates and recommendation launch requirements consistent with actual admission.",
+    "Trace passive Arena and recommendation execution and observe no Git or model subprocess, network request or provider usage event."
+  ]
+}

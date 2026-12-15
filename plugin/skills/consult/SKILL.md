@@ -1,6 +1,6 @@
 ---
 name: consult
-description: Consult OpenAI Codex (or another wired reviewer - Gemini via agy, Meta Muse via muse, an OpenRouter/API model via the http engine) as a second reasoning partner through the `c3` binary - at task framing, before a major decision, at a checkpoint, before accepting a result, for a diff review, or when stuck. One command runs a single reviewer or a whole panel, keeps each reviewer's thread alive, and records the brief, the verbatim reply and a ledger entry as files.
+description: Consult a second model - any reviewer wired in the roster - as a reasoning partner through the `c3` binary - at task framing, before a major decision, at a checkpoint, before accepting a result, for a diff review, or when stuck. One command runs a single reviewer or a whole panel, keeps each reviewer's thread alive, and records the brief, the verbatim reply and a ledger entry as files.
 argument-hint: <task-id> [what you want the reviewer to judge]
 allowed-tools: Bash(c3:*), Read, Write, Glob, Grep
 disable-model-invocation: false
@@ -8,8 +8,7 @@ disable-model-invocation: false
 
 # Consult (c3)
 
-The C3 port of the `codex-consult` plugin's `consult-codex` skill: a thin layer over the `c3`
-binary. The reviewer is a reasoning partner, not an executor — it runs **read-only** by
+A thin layer over the `c3` binary. The reviewer is a reasoning partner, not an executor — it runs **read-only** by
 default and **you keep the final word**. Every consultation leaves two files you can commit
 (your brief and the verbatim reply) plus one ledger entry (`sessions.json`). A `<task-id>`
 groups one conversation: reuse the id and the thread continues.
@@ -49,9 +48,10 @@ consultations you mean: health comes from THAT repository's ledgers. **If a prov
 is missing**, follow the `setup-providers` skill; never handle the key yourself.
 
 **Quota windows (wave 8).** A subscription's 5-hour window can be spent by ONE review. The
-bridge reads the windows Codex writes into each thread's rollout and, for z.ai, MiniMax, Kimi, muse, agy and Grok, the
-vendor's own usage read: `c3 providers` shows them in
-its QUOTA column (`5h 96% until 18:32; wk 15% until Oct 20`), a window at 98 % or more is
+bridge reads the windows Codex writes into each thread's rollout and, where a vendor offers one, the
+vendor's own usage read: `c3 providers` shows the quota windows the bridge can read in
+its QUOTA column (`5h 96% until 18:32; wk 15% until Oct 20`); where it shows none, a limit is known only from a
+`failed: quota` outcome. A window at 98 % or more is
 `unavailable (5-hour window 99 % used, resets <iso>)` exactly like a usage limit, 80 % or more adds
 `low quota: ...` to an available verdict - plan around it like any other outage. A failed vendor read keeps
 the last reading (`seen 10m ago, refresh failed: auth`) and is named in the column (`fetch failed: timeout`). Every codex run
@@ -95,11 +95,21 @@ reviewer: add `--provider <name> --model <id>`. Set `CODEX_CONSULT_COORDINATOR` 
 own model: the bridge warns when it seats it as a reviewer and keeps your lab out of automatic seating — keep the operator's value when
 set; do not guess your own.
 
-**Which reviewer.** A bare consultation (no `--provider`) is routed by purpose:
+**Which reviewer.** Rules that belong to one project or one operator (which plans to favour, which model to save) live in that project's own notes - `.c3/CONTEXT.md` - not in this skill; read them there. A bare consultation (no `--provider`) is routed by purpose:
 
-- **acceptance, core-contract** - the standing partner answers (the roster's first available entry,
-  on this roster Astra); its reserve is never held back on these purposes. A reviewer of the
-  coordinator's lab is not seated by itself: see the lab rule below.
+- **acceptance, core-contract** - when the roster marks acceptors (`ext.c3.acceptor: true`), the bare
+  default draws ONE acceptor among the available ones. The weight is the model's rank on a public
+  coding leaderboard times the plan's remaining-budget multiplier, so a stronger model is drawn more
+  often and a plan running ahead of its calendar less often (`--panel-seed` reproduces a draw;
+  `c3 router explain --purpose acceptance` shows each acceptor's rank, multiplier and weight; the
+  ranking table is `<codex home>/c3/maintain/arena.json`, refreshed weekly by `c3 maintain` while the
+  roster marks an acceptor; `C3_MODEL_RANKING=off` switches it off - without a fresh one every rank is 1.0 and
+  the budget decides alone). `--mode resume|fork` keeps the task's previous reviewer. When no acceptor
+  is available the first available entry stands in and the run says "not an acceptor": its ACCEPT is
+  recorded, a release tag waits for an acceptor. A panel on these purposes seats acceptors first, one
+  per lab. A roster without the mark behaves as before: the first available entry answers. A reserve
+  is never held back on these purposes. A reviewer of the coordinator's lab is not seated by itself:
+  see the lab rule below.
 - **every other purpose** (diff-review, checkpoint, framing, decision, stuck, chore, none) - the
   router picks ONE reviewer by the same seeded weighted draw a panel uses, among the entries a panel
   of that purpose would seat (usefulness score x remaining-budget multiplier). So repeated bare
@@ -107,15 +117,20 @@ set; do not guess your own.
   another. The bare run prints the pick, its weight and why the first entry was not it. Pass
   `--provider`/`--model` to name a reviewer yourself, or `--panel-seed` to reproduce a draw.
 
-**The coordinator's lab.** The bare default, the standing partner and every panel draw (`--panel-all` included)
+**Stand-in routes.** An entry with `ext.c3.stands_in_for` is a second route to the same or a
+neighbouring model on another plan. It is skipped while its primary is available and takes its place
+when the primary is out (refused or unavailable, e.g. out of quota); naming it (`--provider`/`--model`, `--require`) runs it at any time;
+a stand-in that is also `ext.on_request` runs only when named.
+
+**The coordinator's lab.** The bare default, the acceptor draw and every panel draw (`--panel-all` included)
 skip reviewers of the coordinator's own lab (from `CODEX_CONSULT_COORDINATOR`, else the detected host) unless
 `--require`, `--provider` or `--model` names one; the run says so in one line. When only that lab is available
 the old choice stands and is said.
 
-You can still name a reviewer explicitly (`--provider meta`, `--provider grok`) whenever you want a
-particular second opinion. The operator's goal is to **drain every plan's allowance by the end of
-its window, not long before it** - a window spent on day one means days of waiting; one left half
-full is paid for nothing. Two protections back this up:
+You can still name a reviewer explicitly (`--provider <label>`) whenever you want a particular second
+opinion. The budget weighting aims to **drain every plan's allowance by the end of its window, not
+long before it** - a window spent on day one means days of waiting; one left half full is paid for
+nothing. Two protections back this up:
 
 - **A protected entry** (`ext.reserve_percent: N` in the roster) is HELD on non-standing purposes
   once its usage runs past the reserve line on a long budget window (`used% >= min(elapsed% + N,
@@ -123,34 +138,30 @@ full is paid for nothing. Two protections back this up:
   acceptance / core-contract. A held reviewer is skipped by the bare default and the panel, and an
   explicit `--provider` naming it is refused ("is held ...; kept for acceptance and core-contract").
   Pass `--spend-reserve` to spend the reserve anyway, or choose another reviewer.
-- **The heavy Muse model** (`meta :: muse-wonder-1.0`) is marked `ext.on_request` and is never seated
-  automatically - not by the bare default, a panel draw or `--panel-all`. Run it ONLY when the
-  operator's own prompt asks for the strongest models, and then name it explicitly
-  (`--provider meta --model muse-wonder-1.0`, or `--require` it into a panel). The **Muse
-  contributor** (`--provider meta`) stays the near-constant, near-free companion.
+- **An entry marked `ext.on_request`** is never seated automatically - not by the bare default, a
+  panel draw or `--panel-all`. Run it only when the operator's own prompt asks for it, and then name
+  it (`--provider`/`--model`, or `--require` it into a panel).
 
 Do not let one reviewer take every consultation: the track record that seats panels is built from
 marks, and a reviewer that is never asked never earns a seat. So:
 
-- A **cheap, near-free reviewer** (on this roster the Muse contributor, `--provider meta`) may be
-  asked on almost every consultation, as the constant second opinion.
-- A plan in a **trial or oversized month** (Grok until about 2026-11-29) is asked as readily as
-  the standing partner; afterwards back to its normal share.
+- A **cheap, near-free reviewer** may be asked on almost every consultation, as the constant second
+  opinion.
+- A plan in a **trial or oversized period** is asked as readily as an acceptor; afterwards back to
+  its normal share.
 - **diff-review, checkpoint, chore, a plain second opinion** - alternate the cheap and the
-  generous reviewers (`--provider grok`, `--provider meta`); the standing partner only when the
-  change is security-, contract- or release-shaped.
+  generous reviewers (`--provider <label>`); an acceptor only when the change is security-, contract-
+  or release-shaped.
 - **framing, decision, stuck** - a panel (below), so several labs answer the same brief.
-- **acceptance, core-contract** - the standing partner (or the reviewer who raised the findings).
-- A reviewer that **hits its limit** (Kimi: `failed: quota` on the scoreboard, `c3 providers`
-  QUOTA column for codex plans) keeps a small share; a plan the operator is **not renewing**
-  but has allowance left on is **used up**, not saved (MiMo: the last ~10 % of its yearly limit -
-  an ordinary panel seat until it fails `quota`, then it goes to `ext.c3.inactive`); a plan paid
-  for the year (Alibaba Qwen) is an ordinary seat.
+- **acceptance, core-contract** - an acceptor (or the reviewer who raised the findings).
+- A reviewer that **hits its limit** (`failed: quota` on the scoreboard, the `c3 providers` QUOTA
+  column where it shows one) keeps a small share; a plan the operator is **not renewing** but has
+  allowance left on is **used up**, not saved - an ordinary seat until it fails `quota`, then it goes
+  to `ext.c3.inactive`.
 
 Before choosing, glance at `c3 scoreboard` (per-reviewer counts of this repository) and
-`c3 providers` (quota windows where the bridge can read them: codex plans and the vendor reads of z.ai,
-MiniMax, Kimi, muse, agy and Grok; a plan with no readable window shows its limit only through
-`failed: quota` outcomes).
+`c3 providers` (the quota windows the bridge can read; where it shows none, a limit is known only from
+a `failed: quota` outcome).
 
 A panel (same brief to several roster reviewers, sized by purpose, seated by track record):
 

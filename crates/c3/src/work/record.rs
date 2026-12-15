@@ -3,6 +3,8 @@
 //! the child, and the summary parsed from the child's event stream.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -145,6 +147,130 @@ pub struct RunRecord {
     /// [`DeathRecord`]: crate::consult::detached::DeathRecord
     #[serde(default)]
     pub death: Option<crate::consult::detached::DeathRecord>,
+    /// Whether this run ran inside an isolated worker worktree (`--isolate`).
+    #[serde(default)]
+    pub isolated: bool,
+    /// Coordinator-minted per-run generation token binding worktree ownership & ledger records.
+    #[serde(default)]
+    pub generation: String,
+    /// Path of the retained isolated worker worktree (under the OS temp dir).
+    #[serde(default)]
+    pub worktree_path: String,
+    /// Full HEAD SHA of the repository at the start of the isolated run.
+    #[serde(default)]
+    pub base_head: String,
+    /// Transaction state of an isolated run: `""`, `"pending"`, `"applied"`, `"reverted"`, or
+    /// `"discarded"`.
+    #[serde(default)]
+    pub apply_state: String,
+    /// RFC3339 timestamp when `--apply` committed this run's diff to the live tree.
+    #[serde(default)]
+    pub applied_at: String,
+    /// Whether the live working tree changed concurrently (or unexpectedly) during this run.
+    #[serde(default)]
+    pub tampered: bool,
+    /// Relative paths whose live-tree change triggered [`Self::tampered`].
+    #[serde(default)]
+    pub tampered_paths: Vec<String>,
+    /// Content hashes (`git hash-object`) of pre-existing dirty/untracked files overlaid from the
+    /// live checkout when the isolated worktree was created (allows detecting dirty-to-clean resets).
+    #[serde(default)]
+    pub overlay_hashes: BTreeMap<String, String>,
+    /// Raw byte+mode fingerprints of overlaid live files (`sha256:<hex>:mode:<exec>`).
+    #[serde(default)]
+    pub overlay_fingerprints: BTreeMap<String, String>,
+    /// Content hashes (`git hash-object`) of `files_changed` at the moment the worker run ended,
+    /// so `c3 finish` can measure unmodified survival and rework mechanically.
+    #[serde(default)]
+    pub worker_end_hashes: BTreeMap<String, String>,
+    /// Raw byte+mode fingerprints of `files_changed` at verification/completion.
+    #[serde(default)]
+    pub worker_end_fingerprints: BTreeMap<String, String>,
+    /// Result of `--check` gate and any bounded self-fix loop.
+    #[serde(default)]
+    pub check: Option<CheckRecord>,
+    /// Passive mechanical metrics for Arena / routing telemetry (zero extra tokens).
+    #[serde(default)]
+    pub arena: Option<WorkArenaRecord>,
+    /// Persisted `--check` command so quota/timeout resumes also enforce verification.
+    #[serde(default)]
+    pub check_cmd: String,
+    /// Persisted `--max-self-fix` budget.
+    #[serde(default)]
+    pub max_self_fix: u32,
+    /// Persisted `--baseline_red` flag for the initial `--check`.
+    #[serde(default)]
+    pub baseline_red: bool,
+    /// Cumulative worker execution wall time across initial + quota/self-fix attempts (ms).
+    #[serde(default)]
+    pub elapsed_wall_ms: u64,
+    /// Persisted `--task-kind` category hint across detached/resumed runs.
+    #[serde(default)]
+    pub task_kind: String,
+}
+
+/// Mechanical record of the `--check` gate and bounded self-fix attempts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CheckRecord {
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub baseline_red: bool,
+    #[serde(default)]
+    pub passed: bool,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub duration_ms: u64,
+    #[serde(default)]
+    pub self_fix_attempts: u32,
+    #[serde(default)]
+    pub stop_reason: String,
+    #[serde(default)]
+    pub log_path: String,
+    #[serde(default)]
+    pub weakened_tests: bool,
+}
+
+/// Passive mechanical outcome record collected at zero extra token cost.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WorkArenaRecord {
+    #[serde(default)]
+    pub task_kind: String,
+    #[serde(default)]
+    pub isolated: bool,
+    #[serde(default)]
+    pub apply_state: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub discard_reason: String,
+    #[serde(default)]
+    pub wall_ms: u64,
+    #[serde(default)]
+    pub quota_resumes: u32,
+    #[serde(default)]
+    pub self_fix_used: u32,
+    #[serde(default)]
+    pub check_passed: Option<bool>,
+    #[serde(default)]
+    pub baseline_red: bool,
+    #[serde(default)]
+    pub scope_violations_count: u64,
+    #[serde(default)]
+    pub lines_added: u64,
+    #[serde(default)]
+    pub lines_removed: u64,
+    #[serde(default)]
+    pub substantive_added: u64,
+    #[serde(default)]
+    pub revert_count: u32,
+    #[serde(default)]
+    pub survived_to_finish: Option<bool>,
+    #[serde(default)]
+    pub survival_ratio: Option<f64>,
+    #[serde(default)]
+    pub post_finish_edit_ratio: Option<f64>,
+    #[serde(default)]
+    pub schema_version: u32,
 }
 
 impl RunRecord {
@@ -177,6 +303,127 @@ pub fn read_record(dir: &Path) -> Result<Option<RunRecord>, String> {
     };
     let rec: RunRecord = serde_json::from_slice(&bytes)
         .map_err(|e| format!("{} does not parse: {e}", p.display()))?;
+    Ok(Some(rec))
+}
+
+/// Read `run.json` strictly through a verified [`crate::contain::Root`] directory handle
+/// (`F12-6`). Fail closed on links, non-files, I/O errors, or parse errors.
+pub(crate) fn read_record_in(
+    dir: &cap_std::fs::Dir,
+    display_dir: &Path,
+) -> Result<Option<RunRecord>, String> {
+    let p = display_dir.join("run.json");
+    let bytes = match crate::contain::read_file_in(dir, OsStr::new("run.json")) {
+        Ok(b) => b,
+        Err(crate::contain::Step::Missing) => return Ok(None),
+        Err(crate::contain::Step::Link { .. }) => {
+            return Err(format!(
+                "{} is a link or reparse point; refusing access",
+                p.display()
+            ));
+        }
+        Err(crate::contain::Step::NotFile) => {
+            return Err(format!("{} is not a regular file", p.display()));
+        }
+        Err(e) => return Err(format!("{} could not be read ({e})", p.display())),
+    };
+    let rec: RunRecord = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("{} does not parse: {e}", p.display()))?;
+    Ok(Some(rec))
+}
+
+/// Read `run.json` through `rec_root` and verify `rec.task` and `rec.id` match
+/// `expected_task` and `expected_run_id` (`F10-2`, `F12-6`).
+pub(crate) fn read_record_for_root(
+    rec_root: &crate::contain::Root,
+    expected_task: &str,
+    expected_run_id: &str,
+) -> Result<Option<RunRecord>, String> {
+    let Some(rec) = read_record_in(rec_root.dir(), rec_root.path())? else {
+        return Ok(None);
+    };
+    if rec.task != expected_task || rec.id != expected_run_id {
+        return Err(format!(
+            "work record in {} claims identity {}/{} (expected {expected_task}/{expected_run_id})",
+            rec_root.path().display(),
+            rec.task,
+            rec.id
+        ));
+    }
+    Ok(Some(rec))
+}
+
+/// Atomically publish `run.json` relative to an already-open non-following directory handle (`F12-6`).
+pub(crate) fn write_record_in(
+    dir: &cap_std::fs::Dir,
+    display_dir: &Path,
+    rec: &RunRecord,
+) -> Result<(), String> {
+    let bytes = rec.to_bytes()?;
+    let leaf = OsStr::new("run.json");
+    let tmp = format!(".run.json.{}.tmp", uuid::Uuid::new_v4().simple());
+    let check = |_: crate::contain::Stage| match crate::contain::entry(dir, leaf) {
+        Ok(None) | Ok(Some(crate::contain::Kind::File)) => Ok(()),
+        Ok(Some(crate::contain::Kind::Link { .. })) => Err(format!(
+            "{} is a link or reparse point; refusing write",
+            display_dir.join("run.json").display()
+        )),
+        Ok(Some(_)) => Err(format!(
+            "{} is not a regular file",
+            display_dir.join("run.json").display()
+        )),
+        Err(e) => Err(format!(
+            "{} cannot be inspected ({e})",
+            display_dir.join("run.json").display()
+        )),
+    };
+    crate::contain::publish(&crate::contain::Publish {
+        dir,
+        leaf,
+        tmp: OsStr::new(&tmp),
+        bytes: &bytes,
+        permissions: None,
+        check: &check,
+        race: "work-record",
+    })
+    .map(|_| ())
+    .map_err(|f| {
+        let msg = match &f.error {
+            crate::contain::PublishError::Check(why) => why.clone(),
+            crate::contain::PublishError::Create(e)
+            | crate::contain::PublishError::Write(e)
+            | crate::contain::PublishError::Rename(e) => {
+                format!(
+                    "{} could not be written ({e})",
+                    display_dir.join("run.json").display()
+                )
+            }
+        };
+        f.with_cleanup(msg)
+    })
+}
+
+/// Read `run.json` from `rec_dir` and verify that deserialized `rec.task` and `rec.id` match
+/// `expected_task` and the record directory's basename (`F10-2`).
+pub fn read_record_for_dir(
+    rec_dir: &Path,
+    expected_task: &str,
+) -> Result<Option<RunRecord>, String> {
+    let Some(rec) = read_record(rec_dir)? else {
+        return Ok(None);
+    };
+    let dir_name = rec_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| format!("work directory {} has invalid name", rec_dir.display()))?;
+    if rec.task != expected_task || rec.id != dir_name {
+        return Err(format!(
+            "work record in {} claims identity {}/{} (expected {expected_task}/{dir_name})",
+            rec_dir.display(),
+            rec.task,
+            rec.id
+        ));
+    }
     Ok(Some(rec))
 }
 
@@ -264,7 +511,7 @@ fn last_event_time(path: &Path) -> String {
 /// `died`. The owning process (the run's "bridge") is gone — that is why the reader got here — and a
 /// work run tracks no separate engine pid, so `vanished` reads `bridge`. The consult
 /// [`build_death_record`] builder is reused over the run dir's console log (`.log`, detached runs
-/// only) and event stream (`events.jsonl`). The two file reads are best-effort.
+/// only) and event stream (`events.jsonl`, when an attempt has ended). Both reads are best-effort.
 ///
 /// [`build_death_record`]: crate::consult::detached::build_death_record
 fn build_reader_death(
@@ -288,7 +535,12 @@ fn build_reader_death(
         engine_alive: None,
         child_exit: rec.exit_code,
         log_text: &log_text,
-        events_file: "events.jsonl",
+        // a first attempt that was interrupted has none: its stream is in the run's private storage
+        events_file: if events_mtime.is_some() {
+            "events.jsonl"
+        } else {
+            ""
+        },
         events_mtime,
         last_event: &last_event,
         partial_hint: "",
@@ -308,6 +560,11 @@ pub fn read_for_display(work_root: &Path, dir: &Path) -> Result<Option<RunRecord
         return recover_dead_run(work_root, dir, &rec);
     }
     Ok(Some(rec))
+}
+
+/// Check whether an owner process `(pid, pid_start)` is currently alive (`F14-13`).
+pub(crate) fn is_owner_alive(pid: i64, pid_start: &str) -> bool {
+    pid > 0 && crate::liveness::proc::pid_alive(pid as u32, pid_start)
 }
 
 /// How long a pending record may go without a reported pid before it counts as dead
@@ -413,6 +670,103 @@ pub fn other_live_run(work_root: &Path, exclude: &Path) -> Result<Option<String>
     Ok(None)
 }
 
+/// Enumerate verified contained run directories inside `work_root` without mutating disk or
+/// following links (`F12-5`, `F12-6`). If `id_prefix` is non-empty, only candidates matching the
+/// prefix are opened.
+pub(crate) fn scan_run_dirs_in(
+    work_root: &crate::contain::Root,
+    id_prefix: &str,
+) -> Result<Vec<(i64, String, crate::contain::Root, RunRecord)>, String> {
+    let id_lower = id_prefix.trim().to_lowercase();
+    let entries = work_root.dir().entries().map_err(|e| {
+        format!(
+            "could not enumerate the work directory {} ({e})",
+            work_root.path().display()
+        )
+    })?;
+    let mut out = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| {
+            format!(
+                "could not read an entry of the work directory {} ({e})",
+                work_root.path().display()
+            )
+        })?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        let first = name.split('-').next().unwrap_or("");
+        if first.is_empty() || !first.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let seq: i64 = first.parse().unwrap_or(0);
+        if seq <= 0 {
+            continue;
+        }
+        if !id_lower.is_empty() && !name.to_lowercase().starts_with(&id_lower) {
+            continue;
+        }
+        let meta = work_root.dir().symlink_metadata(&name).map_err(|e| {
+            format!(
+                "could not inspect work run entry `{name}` under {} ({e})",
+                work_root.path().display()
+            )
+        })?;
+        match crate::contain::kind_of(&meta) {
+            crate::contain::Kind::Dir => {}
+            crate::contain::Kind::Link { .. } => {
+                return Err(format!(
+                    "refusing linked work run directory `{}` under {}",
+                    name,
+                    work_root.path().display()
+                ));
+            }
+            _ => continue,
+        }
+        let rec_root = work_root
+            .open_child_root(Path::new(&name), false)
+            .map_err(|e| format!("refusing unsafe work run `{name}`: {}", e.why))?;
+        if let Some(rec) = read_record_in(rec_root.dir(), rec_root.path())? {
+            out.push((seq, name, rec_root, rec));
+        }
+    }
+    out.sort_by_key(|(seq, _, _, _)| *seq);
+    Ok(out)
+}
+
+/// Every live run (`running` or `waiting_quota`) in `work_root`, optionally excluding `exclude`.
+/// Fails closed (`Err`) when any candidate record cannot be inspected.
+pub fn other_live_runs(work_root: &Path, exclude: Option<&Path>) -> Result<Vec<RunRecord>, String> {
+    let mut out = Vec::new();
+    for (_, dir) in run_dirs(work_root)? {
+        if exclude == Some(dir.as_path()) {
+            continue;
+        }
+        if let Some(r) = read_record(&dir)? {
+            if is_pending(&r.status) && is_live(&r) {
+                out.push(r);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Every live run inside a verified contained `work_root`, without following links or writing
+/// anything (`F12-6`).
+pub(crate) fn other_live_runs_in(
+    work_root: &crate::contain::Root,
+    exclude_id: Option<&str>,
+) -> Result<Vec<RunRecord>, String> {
+    let mut out = Vec::new();
+    for (_, name, _, r) in scan_run_dirs_in(work_root, "")? {
+        if exclude_id == Some(name.as_str()) {
+            continue;
+        }
+        if is_pending(&r.status) && is_live(&r) {
+            out.push(r);
+        }
+    }
+    Ok(out)
+}
+
 /// (0.2.4, F89-1/F89-2) This c3 process's own pid and start time: the owner written into a
 /// record when it is claimed `running` before the child is spawned.
 pub fn self_owner() -> (i64, String) {
@@ -431,6 +785,58 @@ pub const ADMISSION_LOCK: &str = ".admission.lock";
 /// (or when the process dies). The same advisory-lock mechanism the telemetry spool uses.
 pub struct AdmissionLock {
     _file: std::fs::File,
+}
+
+/// Take the task's admission lock via a verified [`crate::contain::Root`] handle without
+/// following any symlink/reparse point on `.admission.lock` (`F12-6`).
+pub(crate) fn admission_lock_in(work_root: &crate::contain::Root) -> Result<AdmissionLock, String> {
+    use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+    let lock_os = OsStr::new(ADMISSION_LOCK);
+    match crate::contain::entry(work_root.dir(), lock_os) {
+        Ok(None) | Ok(Some(crate::contain::Kind::File)) => {}
+        Ok(Some(crate::contain::Kind::Link { .. })) => {
+            return Err("task admission lock is a link or reparse point; refusing".into());
+        }
+        Ok(Some(_)) => {
+            return Err("task admission lock is not a regular file; refusing".into());
+        }
+        Err(e) => return Err(format!("could not inspect the task admission lock ({e})")),
+    }
+    let mut o = cap_std::fs::OpenOptions::new();
+    o.read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .follow(FollowSymlinks::No);
+    let cap_file = work_root
+        .dir()
+        .open_with(lock_os, &o)
+        .map_err(|e| format!("could not open the task admission lock ({e})"))?;
+    let meta = cap_file
+        .metadata()
+        .map_err(|e| format!("could not stat the task admission lock ({e})"))?;
+    if crate::contain::kind_of(&meta) != crate::contain::Kind::File {
+        return Err("task admission lock opened as non-regular file; refusing".into());
+    }
+    let file = cap_file.into_std();
+    let started = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(AdmissionLock { _file: file }),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if started.elapsed() >= std::time::Duration::from_secs(10) {
+                    return Err(
+                        "the task's admission lock stayed busy (another c3 work is admitting a run)"
+                            .into(),
+                    );
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(format!("could not take the task admission lock ({e})"))
+            }
+        }
+    }
 }
 
 /// (0.2.4, F89-2) Take the task's admission lock (one claim at a time across starts, resumes and
@@ -520,10 +926,11 @@ pub fn allocate(
 // ------------------------------------------------------------------ the git diff (c3 runs git, not the worker)
 
 /// One read-only git command's stdout lines (empty on any failure).
-fn git_lines(repo: &Path, args: &[&str]) -> Vec<String> {
+pub(crate) fn git_lines(repo: &Path, args: &[&str]) -> Vec<String> {
     std::process::Command::new("git")
         .arg("-C")
         .arg(repo)
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .args(args)
         .output()
         .map(|o| {
@@ -539,6 +946,67 @@ fn git_lines(repo: &Path, args: &[&str]) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Parsed record from `git status --porcelain=v1 -z -uall`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StatusEntry {
+    pub xy: [u8; 2],
+    pub path: String,
+    pub orig_path: Option<String>,
+}
+
+/// Parse NUL-delimited `git status --porcelain=v1 -z` bytes into [`StatusEntry`] records.
+pub(crate) fn parse_status_porcelain_z(raw: &[u8]) -> Result<Vec<StatusEntry>, String> {
+    let mut out = Vec::new();
+    let mut iter = raw.split(|b| *b == 0);
+    while let Some(rec) = iter.next() {
+        if rec.is_empty() {
+            continue;
+        }
+        if rec.len() < 4 || rec[2] != b' ' {
+            return Err(format!(
+                "unexpected git status -z record: {:?}",
+                String::from_utf8_lossy(rec)
+            ));
+        }
+        let xy = [rec[0], rec[1]];
+        let path = String::from_utf8_lossy(&rec[3..]).to_string();
+        let orig_path = if matches!(xy[0], b'R' | b'C') || matches!(xy[1], b'R' | b'C') {
+            let orig = iter.next().ok_or_else(|| {
+                format!("git status -z rename/copy entry for '{path}' missing origin path")
+            })?;
+            Some(String::from_utf8_lossy(orig).to_string())
+        } else {
+            None
+        };
+        out.push(StatusEntry {
+            xy,
+            path,
+            orig_path,
+        });
+    }
+    Ok(out)
+}
+
+/// Fallible `git -C <repo> status --porcelain=v1 -z -uall` (`GIT_OPTIONAL_LOCKS=0`).
+pub(crate) fn status_porcelain_z(repo: &Path) -> Result<Vec<StatusEntry>, String> {
+    let o = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(["status", "--porcelain=v1", "-z", "-uall"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("git status -z failed to launch: {e}"))?;
+    if !o.status.success() {
+        return Err(format!(
+            "git status -z failed ({}): {}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    parse_status_porcelain_z(&o.stdout)
+}
+
 /// `git status --short` lines (the baseline before the run, the state after it).
 pub fn status_short(repo: &Path) -> Vec<String> {
     git_lines(repo, &["status", "--short"])
@@ -550,7 +1018,7 @@ pub fn diff_stat(repo: &Path) -> Vec<String> {
 }
 
 /// The path a `git status --short` line names (the `R  old -> new` form names the new path).
-fn path_of_status_line(line: &str) -> String {
+pub(crate) fn path_of_status_line(line: &str) -> String {
     let p = line.get(3..).unwrap_or("").trim();
     match p.split_once(" -> ") {
         Some((_, new)) => new.trim().to_string(),
@@ -568,6 +1036,80 @@ pub fn hash_of(repo: &Path, path: &str) -> String {
         .into_iter()
         .next()
         .unwrap_or_default()
+}
+
+/// Run `git hash-object --stdin --path=<rel>` (optionally `-w`) without deadlocking on stdout/stderr
+/// while streaming large inputs (`F12-7`, `F15-9`).
+fn git_hash_object_stdin(
+    repo: &Path,
+    rel: &str,
+    bytes: &[u8],
+    write_obj: bool,
+) -> Result<String, String> {
+    let path_arg = format!("--path={rel}");
+    let mut args = vec!["hash-object"];
+    if write_obj {
+        args.push("-w");
+    }
+    args.push("--stdin");
+    args.push(&path_arg);
+    let mut child = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(&args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not spawn git hash-object for `{rel}` ({e})"))?;
+    let stdin = child.stdin.take();
+    let (write_res, wait_res) = std::thread::scope(|s| {
+        let writer = s.spawn(move || {
+            if let Some(mut st) = stdin {
+                st.write_all(bytes)
+            } else {
+                Ok(())
+            }
+        });
+        let out = child.wait_with_output();
+        (writer.join(), out)
+    });
+    let out = wait_res.map_err(|e| format!("git hash-object wait failed for `{rel}` ({e})"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(format!("git hash-object failed for `{rel}`: {stderr}"));
+    }
+    match write_res {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            return Err(format!(
+                "could not stream bytes to git hash-object for `{rel}` ({e})"
+            ));
+        }
+        Err(_) => {
+            return Err(format!(
+                "git hash-object stdin writer thread panicked for `{rel}`"
+            ));
+        }
+    }
+    let h = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if h.is_empty() {
+        return Err(format!("git hash-object returned empty hash for `{rel}`"));
+    }
+    Ok(h)
+}
+
+/// Compute Git's exact blob hash (applying `--path=<rel>` clean/smudge filters) directly from an
+/// already-captured byte slice, avoiding TOCTOU races between Git hashing and byte reads (`F12-7`).
+pub(crate) fn hash_bytes_for_path(repo: &Path, rel: &str, bytes: &[u8]) -> Result<String, String> {
+    git_hash_object_stdin(repo, rel, bytes, false)
+}
+
+/// Store and hash an already-captured byte slice directly into Git's object store using
+/// `git hash-object -w --stdin --path=<rel>` (`F14-17`, `F15-5`).
+pub(crate) fn store_blob_bytes(repo: &Path, rel: &str, bytes: &[u8]) -> Result<String, String> {
+    git_hash_object_stdin(repo, rel, bytes, true)
 }
 
 /// (0.2.4, F89-7) The content hash of every path dirty at the baseline (`git status --short`
@@ -622,6 +1164,7 @@ fn git_raw(repo: &Path, args: &[&str]) -> Option<String> {
     let o = std::process::Command::new("git")
         .arg("-C")
         .arg(repo)
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()
@@ -632,21 +1175,22 @@ fn git_raw(repo: &Path, args: &[&str]) -> Option<String> {
 }
 
 /// (0.2.4) Write a working-tree file's content to the object store; its blob id.
-fn store_blob(repo: &Path, path: &str) -> Option<String> {
+pub(crate) fn store_blob(repo: &Path, path: &str) -> Option<String> {
     git_raw(repo, &["hash-object", "-w", "--", path])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
 /// (0.2.4) The empty blob, written so a diff against it (a new or a deleted file) resolves.
-fn empty_blob(repo: &Path) -> Option<String> {
+#[allow(dead_code)]
+pub(crate) fn empty_blob(repo: &Path) -> Option<String> {
     git_raw(repo, &["hash-object", "-w", "--stdin"])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
 /// (0.2.4) The blob of `path` at HEAD; `None` when HEAD has no such path.
-fn head_blob(repo: &Path, path: &str) -> Option<String> {
+pub(crate) fn head_blob(repo: &Path, path: &str) -> Option<String> {
     git_raw(
         repo,
         &["rev-parse", "--verify", "-q", &format!("HEAD:{path}")],
@@ -657,7 +1201,7 @@ fn head_blob(repo: &Path, path: &str) -> Option<String> {
 
 /// (0.2.4) A `git status --short` path that names an untracked DIRECTORY (`?? dir/`) stands for
 /// every untracked file under it.
-fn expand_path(repo: &Path, p: &str) -> Vec<String> {
+pub(crate) fn expand_path(repo: &Path, p: &str) -> Vec<String> {
     if p.ends_with('/') {
         git_lines(
             repo,
@@ -948,6 +1492,159 @@ pub fn summarize_events(text: &str) -> EventSummary {
         }
     }
     s
+}
+
+/// Count `(added, removed)` content lines in a unified diff (excluding `+++ ` and `--- ` file headers).
+pub fn count_diff_lines(patch: &str) -> (u64, u64) {
+    let mut added = 0u64;
+    let mut removed = 0u64;
+    for line in patch.lines() {
+        if line.starts_with("+++ ") || line.starts_with("--- ") {
+            continue;
+        }
+        if line.starts_with('+') {
+            added += 1;
+        } else if line.starts_with('-') {
+            removed += 1;
+        }
+    }
+    (added, removed)
+}
+
+/// Count substantive added lines (excluding file headers, blank additions, and single/block comment lines).
+pub fn substantive_added_lines(patch: &str) -> u64 {
+    let mut count = 0u64;
+    let mut in_collab = false;
+    for line in patch.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            in_collab = rest.contains(" b/.collab/") || rest.contains(" a/.collab/");
+            continue;
+        }
+        if in_collab || line.starts_with("+++ ") || line.starts_with("--- ") {
+            continue;
+        }
+        if let Some(body) = line.strip_prefix('+') {
+            let t = body.trim();
+            if t.is_empty()
+                || t.starts_with("//")
+                || t.starts_with('#')
+                || t.starts_with("/*")
+                || t.starts_with("*/")
+                || t.starts_with('*')
+            {
+                continue;
+            }
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Update [`WorkArenaRecord`] survival fields on completed work runs under `collab_root` after
+/// `c3 finish` creates a commit touching `committed_paths`. Strictly mechanical and zero tokens.
+pub fn record_finish_survival(repo_root: &Path, collab_root: &Path, committed_paths: &[String]) {
+    if committed_paths.is_empty() || !collab_root.is_dir() {
+        return;
+    }
+    let committed: std::collections::HashSet<&str> =
+        committed_paths.iter().map(String::as_str).collect();
+    let Ok(tasks) = std::fs::read_dir(collab_root) else {
+        return;
+    };
+    for task_entry in tasks.flatten() {
+        let work_dir = task_entry.path().join("work");
+        if !work_dir.is_dir() {
+            continue;
+        }
+        let Ok(runs) = std::fs::read_dir(&work_dir) else {
+            continue;
+        };
+        for run_entry in runs.flatten() {
+            let run_dir = run_entry.path();
+            if !run_dir.is_dir() {
+                continue;
+            }
+            let Ok(Some(rec)) = read_record(&run_dir) else {
+                continue;
+            };
+            let Some(arena) = rec.arena.as_ref() else {
+                continue;
+            };
+            // Only runs with worker changes that have not finalized survival yet (or still wait on apply/commit)
+            if arena.survived_to_finish.is_some() || rec.files_changed.is_empty() {
+                continue;
+            }
+            if rec.isolated && rec.apply_state == "reverted" {
+                if let Ok(_lock) = admission_lock(&work_dir) {
+                    if let Ok(Some(mut locked_rec)) = read_record(&run_dir) {
+                        if let Some(mut locked_arena) = locked_rec.arena.clone() {
+                            if locked_arena.survived_to_finish.is_none() {
+                                locked_arena.survived_to_finish = Some(false);
+                                locked_arena.survival_ratio = Some(0.0);
+                                locked_arena.post_finish_edit_ratio = Some(0.0);
+                                locked_rec.arena = Some(locked_arena);
+                                let _ = write_record(&run_dir, &locked_rec);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            let applicable = if rec.isolated {
+                rec.apply_state == "applied"
+            } else {
+                rec.status == "done"
+            };
+            if !applicable {
+                continue;
+            }
+            let mut in_commit = 0usize;
+            for f in &rec.files_changed {
+                if committed.contains(f.as_str()) {
+                    in_commit += 1;
+                }
+            }
+            // Leave runs whose files do not appear in this commit unevaluated so committing one
+            // task never zeroes out another independent task's pending work.
+            if in_commit == 0 {
+                continue;
+            }
+            if let Ok(_lock) = admission_lock(&work_dir) {
+                if let Ok(Some(mut locked_rec)) = read_record(&run_dir) {
+                    if let Some(mut locked_arena) = locked_rec.arena.clone() {
+                        if locked_arena.survived_to_finish.is_some()
+                            || locked_rec.files_changed.is_empty()
+                        {
+                            continue;
+                        }
+                        let mut in_commit_locked = 0usize;
+                        let mut edited_before_commit = 0usize;
+                        for f in &locked_rec.files_changed {
+                            if committed.contains(f.as_str()) {
+                                in_commit_locked += 1;
+                                if let Some(end_hash) = locked_rec.worker_end_hashes.get(f) {
+                                    if head_blob(repo_root, f).as_deref() != Some(end_hash.as_str())
+                                    {
+                                        edited_before_commit += 1;
+                                    }
+                                }
+                            }
+                        }
+                        if in_commit_locked == 0 {
+                            continue;
+                        }
+                        let total = locked_rec.files_changed.len() as f64;
+                        locked_arena.survived_to_finish = Some(true);
+                        locked_arena.survival_ratio = Some(in_commit_locked as f64 / total);
+                        locked_arena.post_finish_edit_ratio =
+                            Some(edited_before_commit as f64 / total);
+                        locked_rec.arena = Some(locked_arena);
+                        let _ = write_record(&run_dir, &locked_rec);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1377,5 +2074,62 @@ mod tests {
         assert_eq!(again.status, "died");
         assert_eq!(again.death, Some(d));
         let _ = std::fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn diff_line_counters_ignore_headers_comments_and_blanks() {
+        let patch = "\
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,5 @@
++// header comment
++
++pub fn answer() -> u32 {
++    42
++}
+-pub fn old() {}
+";
+        assert_eq!(count_diff_lines(patch), (5, 1));
+        assert_eq!(substantive_added_lines(patch), 3);
+    }
+
+    #[test]
+    fn status_porcelain_z_parses_renames_without_dropping() {
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"R  src/new.rs");
+        raw.push(0);
+        raw.extend_from_slice(b"src/old.rs");
+        raw.push(0);
+        raw.extend_from_slice(b"?? src/untracked.rs");
+        raw.push(0);
+        let parsed = parse_status_porcelain_z(&raw).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].path, "src/new.rs");
+        assert_eq!(parsed[0].orig_path.as_deref(), Some("src/old.rs"));
+        assert_eq!(parsed[1].path, "src/untracked.rs");
+    }
+
+    #[test]
+    fn store_blob_bytes_matches_hash_bytes_for_large_payload() {
+        let base = std::env::temp_dir().join(format!(
+            "c3-record-blob-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&base)
+            .status()
+            .unwrap();
+        assert!(init.success());
+        let payload = vec![b'a'; 512 * 1024];
+        let h_ro = hash_bytes_for_path(&base, "big.txt", &payload).unwrap();
+        let h_wr = store_blob_bytes(&base, "big.txt", &payload).unwrap();
+        assert_eq!(h_ro, h_wr);
+        let cat = git_raw(&base, &["cat-file", "-t", &h_wr]).unwrap();
+        assert_eq!(cat.trim(), "blob");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

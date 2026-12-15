@@ -1,6 +1,6 @@
 ---
 name: setup-providers
-description: Wire reviewers for the c3 bridge on a machine - verify the Codex CLI and its login, add a [model_providers.<name>] table for a third-party plan (z.ai GLM, Xiaomi MiMo or any Responses-API provider) with an env_key the user sets, supply per-run model catalogs, write the reviewer roster, and verify with `c3 providers` and a dry run. Use when a provider is missing or unavailable, on a new machine, or when the user asks to add a reviewer.
+description: Wire reviewers for `c3` on a machine - any engine (a vendor CLI the user signs into) or an API endpoint with a key the user sets - write the reviewer roster, and verify with `c3 providers` and a dry run. Use when a provider is missing or unavailable, on a new machine, or when the user asks to add a reviewer.
 argument-hint: "[provider name, e.g. ZAI or mimo]"
 allowed-tools: Bash(c3:*), Bash(codex:*), Read, Write, Edit, Glob, Grep, WebFetch
 disable-model-invocation: false
@@ -8,9 +8,9 @@ disable-model-invocation: false
 
 # Set up reviewers for c3
 
-This is the C3 port of the `codex-consult` plugin's `setup-providers` skill: the same
-procedure, verified with the `c3` binary instead of `codex-providers.ps1` /
-`codex-consult.ps1`. `c3` runs these engines — `codex` (`codex exec`, the default), `agy`
+This skill wires the reviewers `c3` can ask. An engine is a vendor CLI the USER signs into; the
+`http` engine is one API request with a key the user sets. No engine is required: wire the ones the
+user has, and run `c3 providers` first - it lists what is already usable. `c3` runs these engines — `codex` (`codex exec`, the default), `agy`
 (Gemini through Google's Antigravity CLI), `muse` (Meta's Muse Code CLI), `claude` (Claude Code
 headless, section 4c), `grok` (xAI's Grok Build CLI as a read-only reviewer, section 4d), `kimi` (Moonshot's Kimi CLI as a
 read-only reviewer, section 4e), `vibe` (Mistral's Vibe CLI), `mcode` (MiniMax Code CLI), `zcode` (Z Code, GLM), `mimo` (Xiaomi MiMo Code CLI, section 4f) and `http` (an OpenAI-compatible API request, section 4b).
@@ -49,7 +49,9 @@ Sections 4b-4e are in `engines.md` next to this file.
 6. **Ask before** installing software, editing `config.toml`, downloading a catalog, or
    running a first live consultation (it spends quota).
 
-## 1. Verify the Codex CLI and the login
+## 1. The codex engine (only if the user wants it)
+
+Codex is one engine among several; skip this section when the user does not use it. Verify the CLI and the login:
 
 ```
 codex --version                 # expect: codex-cli 0.148 or newer
@@ -136,7 +138,7 @@ the z.ai route works without one).
 
 ## 4. Write the roster
 
-`<codex home>/codex-consult-roster.json`, first choice first:
+`<codex home>/codex-consult-roster.json`. Order decides only on a roster without acceptor marks (the first available entry answers the standing purposes) and for the tie rules that use file order:
 
 ```json
 {
@@ -155,10 +157,17 @@ the z.ai route works without one).
 
 - Allowed keys only: `roster_version` (must be `1`), `reviewers[]` with `provider`
   (required), `model`, `codex_config` (array of `key=value` strings), `auth`, `panel`,
-  `engine` (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode` or `zcode`; an `http` reviewer goes under `ext.c3.reviewers`,
+  `engine` (`codex`, `agy`, `muse`, `claude`, `grok`, `kimi`, `vibe`, `mcode`, `zcode` or `mimo`; an `http` reviewer goes under `ext.c3.reviewers`,
   section 4b), the optional top-level `require`, `parallel` and `ext`. An unknown key, an
   unknown engine, a duplicate `(provider, model)`, or invalid JSON refuses EVERY run that
   reads the roster.
+- Routing marks under an entry's `ext.c3` (for an `http` reviewer under `ext.c3.reviewers` they are
+  plain keys): `acceptor` (boolean: strong enough to accept a result; when any entry has it, a bare
+  acceptance / core-contract consultation draws one acceptor), `stands_in_for` (a reviewer matcher,
+  `provider` or `provider :: model`, that must resolve to exactly one OTHER entry which is not itself a
+  stand-in - no chains; the entry is used only while that primary is out of quota, or when named) and
+  `arena` (the row name on the ranking board, at most 80 characters, when automatic matching cannot
+  find the model). A value of the wrong type refuses the roster, naming the key and the type found.
 - `"panel": "weighty"` marks the expensive reviewer so it only joins the weighty purposes
   (`framing`, `decision`, `core-contract`, `acceptance`, `stuck`) unless `--panel-all` is
   passed; it has no effect on a single-reviewer `c3 consult` run.
@@ -235,7 +244,7 @@ consent, run one live `--purpose chore` consultation to confirm the route end to
 
 - **Peak windows:** the user sets `CODEX_CONSULT_PEAK_<PROVIDER>="Mon-Fri 14:00-18:00 +08:00"`
   (days, start-end, fixed offset; schedule from the plan's own page) and optionally
-  `CODEX_CONSULT_PEAK_<PROVIDER>_EXCEPT="2026-10-01..2026-10-07"`. A run at peak warns;
+  `CODEX_CONSULT_PEAK_<PROVIDER>_EXCEPT="<first day>..<last day>"`. A run at peak warns;
   `--off-peak-only` refuses at peak and when no schedule is set.
 - **`--schema-transport output-schema|prompt-only`:** a one-run override of caps-v1's
   declared transport, only when you know the declared one is wrong for that endpoint.

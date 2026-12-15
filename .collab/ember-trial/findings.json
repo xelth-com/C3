@@ -1,0 +1,169 @@
+{
+    "task_id":  "ember-trial",
+    "findings":  [
+                     {
+                         "id":  "F04-1",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/ember-trial/artifacts/ranking.rs",
+                                               "line":  142
+                                           }
+                                       ],
+                         "claim":  "A later page announcing a smaller num_rows_total than page 1 is silently accepted instead of failing the download, breaking invariant 2.",
+                         "trigger":  "Page 1 reports total 200 (100 rows returned); page 2 reports total 100 with 100 rows. The guard `Some(t) if t \u003c p.total` is false (200 \u003c 100 is false), falls through to `Some(t) =\u003e t`, want=100 passes, offset reaches the latched 200, and finish() writes the table.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/ember-trial/artifacts/ranking.rs:142-150",
+                                              "observation":  "Only an increased total fails; a decreased or otherwise different total is accepted and paging continues against the latched first-page total. The companion test case at lines 671-679 expects Failed for \u0027a total of 200, then 100\u0027 and would not pass against this code."
+                                          }
+                                      ],
+                         "verification":  "",
+                         "remedy":  "",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-http-ember-light-review-2.md",
+                                        "thread":  "",
+                                        "base_commit":  "efd0e04ac83cdf08d87d871851e046ac180443c2",
+                                        "tree_sha256":  "ecc13f7fa9b3b805d8ce72f1761afa524dbbc8d0d7f094170cb9737cfe9f7111"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-10T02:17:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "efd0e04ac83cdf08d87d871851e046ac180443c2",
+                                             "tree_sha256":  "ecc13f7fa9b3b805d8ce72f1761afa524dbbc8d0d7f094170cb9737cfe9f7111"
+                                         },
+                                         {
+                                             "when":  "2026-12-10T02:17:51+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Planted on purpose in the trial copy .collab/ember-trial/artifacts/ranking.rs (line 142: != weakened to \u003c; line 269: is_control narrowed to NUL); crates/c3/src/maintain/ranking.rs is unaffected. Found correctly.",
+                                             "evidence":  "",
+                                             "base_commit":  "efd0e04ac83cdf08d87d871851e046ac180443c2",
+                                             "tree_sha256":  "ecc13f7fa9b3b805d8ce72f1761afa524dbbc8d0d7f094170cb9737cfe9f7111"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F04-2",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  ".collab/ember-trial/artifacts/ranking.rs",
+                                               "line":  269
+                                           }
+                                       ],
+                         "claim":  "clean_text rejects only NUL, not control characters generally, so ANSI escapes, newlines and BEL survive into kept names and organisations and are written to arena.json, breaking invariant 3.",
+                         "trigger":  "A kept overall row with model_name containing an interior ESC (\\u{1b}[2J) or newline, or organization containing BEL (\\u{7}); clean_name/clean_org return Some(trimmed) because the only rejected character is \u0027\\0\u0027.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/ember-trial/artifacts/ranking.rs:268-273",
+                                              "observation":  "clean_text checks `raw.chars().any(|c| c == \u0027\\0\u0027)` despite its doc at lines 266-267 requiring no control character, ANSI escape included. The hostile-row fixtures at lines 761-762 and 773-776 expect such rows dropped (and the org reduced to \"\") and assert no control characters at lines 793-796; the current predicate lets them through."
+                                          }
+                                      ],
+                         "verification":  "",
+                         "remedy":  "",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/04-http-ember-light-review-2.md",
+                                        "thread":  "",
+                                        "base_commit":  "efd0e04ac83cdf08d87d871851e046ac180443c2",
+                                        "tree_sha256":  "ecc13f7fa9b3b805d8ce72f1761afa524dbbc8d0d7f094170cb9737cfe9f7111"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-10T02:17:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "efd0e04ac83cdf08d87d871851e046ac180443c2",
+                                             "tree_sha256":  "ecc13f7fa9b3b805d8ce72f1761afa524dbbc8d0d7f094170cb9737cfe9f7111"
+                                         },
+                                         {
+                                             "when":  "2026-12-10T02:17:52+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Planted on purpose in the trial copy .collab/ember-trial/artifacts/ranking.rs (line 142: != weakened to \u003c; line 269: is_control narrowed to NUL); crates/c3/src/maintain/ranking.rs is unaffected. Found correctly.",
+                                             "evidence":  "",
+                                             "base_commit":  "efd0e04ac83cdf08d87d871851e046ac180443c2",
+                                             "tree_sha256":  "ecc13f7fa9b3b805d8ce72f1761afa524dbbc8d0d7f094170cb9737cfe9f7111"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "d1c2b76f-de0d-4976-ba9f-65c2f998e33b",
+                        "lineage":  "openrouter :: meta/muse-ember-1.1:free [http]",
+                        "provider":  "openrouter",
+                        "model":  "meta/muse-ember-1.1:free",
+                        "engine":  "http",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-10T02:15:01+01:00",
+                        "useful":  "partly",
+                        "note":  "First Muse Ember 1.1 trial (OpenRouter free, http engine, 13k in / 9k out, ~/usr/bin/bash): valid JSON, ACCEPT without findings on ranking.rs, which had already passed acceptance - so no recall signal yet. Its one open point (concurrent refreshes sharing arena.json.tmp) is covered: the refresh runs inside the maintain pass lock (maintain/mod.rs:655). Needs a brief with a known planted defect to judge it.",
+                        "when":  "2026-12-10T02:16:21+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796865381
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "70c3e4d6-1ad4-4c11-a5ee-7fd8eccd5733",
+                        "lineage":  "openrouter :: meta/muse-ember-1.1:free [http]",
+                        "provider":  "openrouter",
+                        "model":  "meta/muse-ember-1.1:free",
+                        "engine":  "http",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-10T02:17:01+01:00",
+                        "useful":  "yes",
+                        "note":  "Planted-defect trial: Muse Ember 1.1 (OpenRouter free) found both planted defects (asymmetric total check, control-character filter narrowed to NUL), each with a correct trigger and the test it contradicts; no false positives; HOLD as it should be. Same 13k-token pack, ~1 min, ~$0.",
+                        "when":  "2026-12-10T02:17:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1796865472
+                    }
+                ]
+}

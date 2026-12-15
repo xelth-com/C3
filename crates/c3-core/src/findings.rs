@@ -36,6 +36,19 @@ use serde_json::{Map, Value};
 
 use crate::ps_json;
 
+/// Closed set of Orthogonal Defect Classification (ODC) tags for findings (`--odc`).
+pub const ODC_TAGS: &[&str] = &[
+    "checking",
+    "interface",
+    "algorithm",
+    "assignment",
+    "timing",
+    "build",
+    "docs",
+    "security",
+    "performance",
+];
+
 /// The whole `findings.json` document.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FindingsFile {
@@ -144,6 +157,12 @@ pub struct Finding {
     pub history: Vec<HistoryEvent>,
     #[serde(default)]
     pub reviewer_checks: Vec<ReviewerCheck>,
+    /// Optional canonical finding id this finding duplicates (`--same-as`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<String>,
+    /// Optional Orthogonal Defect Classification tag (`--odc`, one of [`ODC_TAGS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub odc: Option<String>,
     /// Unknown members, preserved in place on rewrite.
     #[serde(flatten)]
     pub extra: Map<String, Value>,

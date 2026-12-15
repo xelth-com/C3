@@ -1,0 +1,247 @@
+codex-consult: detached run c0d08fdb (detach id c0d08fdb-9bc5-4b45-9442-ca6fc756e6b9) - pid 23432 on LAPTOP-9SGIHQ03, started 2026-12-09T23:48:44+01:00; status file C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\.consult.detached-c0d08fdb.status.json
+Panel be013b8e: 2 of 29 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id be013b8e-5be7-418e-94da-61c952862c4e)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - member, n=3, handoff 05, required
+  #2 openai :: gpt-6.2-astra - not picked: panel size 2
+  #3 openai :: gpt-6.2-sol - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #4 zai :: GLM-5.4 [zcode] - not picked: panel size 2
+  #5 zai :: GLM-5.3-Flash [zcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: usage limit until 2026-12-14T01:00:00+01:00
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 2
+  #13 mistral :: mistral-large-4 [vibe] - not picked: panel size 2
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #15 minimax :: MiniMax-M4 [mcode] - member, n=4, handoff 06, required
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - not picked: panel size 2
+  #18 alibaba-claude :: qwen4-max [claude] - not picked: panel size 2
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: coordinator's lab (anthropic) - name it with --require
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: coordinator's lab (anthropic) - name it with --require
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #31 alibaba-claude :: qwen3.8-flash [claude] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed 3b7b335516a6 (nonce 2026-12-09 from date); exploration 0.2 per slot
+  eligible: #1 gemini :: gemini-4-neon-high [agy] (lab google by vendor; score 1.125 neutral; required), #2 openai :: gpt-6.2-astra (lab openai by vendor; score 1.625 purpose of 5), #4 zai :: GLM-5.4 [zcode] (lab zhipu by vendor; score 1.125 neutral), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 0.95 purpose of 3), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.125 neutral), #15 minimax :: MiniMax-M4 [mcode] (lab minimax by vendor; score 1.125 neutral; required), #17 mimo-claude :: mimo-v2.6-pro [claude] (lab xiaomi by vendor; score 1.65 all-purpose of 3), #18 alibaba-claude :: qwen4-max [claude] (lab alibaba by vendor; score 1.781 all-purpose of 10), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral)
+  picked  : 1. #1 gemini :: gemini-4-neon-high [agy] (required), 2. #15 minimax :: MiniMax-M4 [mcode] (required)
+  required: gemini :: gemini-4-neon-high [agy], minimax :: MiniMax-M4 [mcode]
+2 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require
+Concurrency: at once - endpoint groups: gemini x1, minimax x1; -PanelConcurrency 0 (no cap)
+Timeout: 3600 s per member (the default of purpose acceptance); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 2 finished: gemini :: gemini-4-neon-high [agy] - usable reply (551.9 s)
+  panel member 2 of 2 finished: minimax :: MiniMax-M4 [mcode] - usable reply (633.2 s)
+
+=== panel be013b8e member 1 of 2: gemini :: gemini-4-neon-high [agy] (roster #1) ===
+codex-consult: usable reply - gemini :: gemini-4-neon-high [agy], mode new, thread cfa621d8-e732-449f-8f6e-7ba3f9c86145 (source: events), wall 434.7 s
+verdict    : HOLD - Hold v0.2.19 for a pagination bug in the ranking-table downloader that stops early on any non-overall page (blocker) and a cross-lab false-positive match in match_row that violates I6 (major).
+findings   : 1 blocker, 1 major, 0 minor, 0 note -> F05-1..F05-2 in findings.json
+prior      : F02-1 fixed, F02-2 fixed, F02-3 fixed, F03-1 fixed, F03-2 fixed, F03-3 fixed, F03-4 fixed, F03-5 fixed, F03-6 fixed, F03-8 still-open
+reply file : C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\05-agy-acceptance-gemini.md
+reply json : C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\05-agy-acceptance-gemini.reply.json
+events file: C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\05-agy-acceptance-gemini.events.jsonl
+
+**Verdict: HOLD** — do not tag `v0.2.19` yet. Commit `e914b12` cleanly closed prior findings `F02-1..3` and `F03-1..6`, and invariants **I1**, **I2**, and **I3** hold across every path I read. However, two defects remain: a **blocker** pagination bug in `crates/c3/src/maintain/ranking.rs` that terminates the Hugging Face download early on any page with zero `overall` rows, and a **major** cross-lab false-positive matching bug in `crates/c3/src/router/arena.rs` that violates **I6** and the CHANGELOG.
+
+### 1. Invariant I1 (unmarked roster parity with 0.2.18)
+**Holds** across all five commands:
+- **`c3 consult`**: `acceptors` is `false` in `crates/c3/src/consult/orchestrate/mod.rs:1913`; `prev_position`, `route_single_default`, and `walk_full_ctx` run identically to 0.2.18 (`walk_gate` preserves the exact gate order and messages), with no `arena::load` and no extra printed line.
+- **`c3 consult --panel`**: `panel/run.rs:435` skips `arena::load`; `panel/plan.rs` sets `acceptor_tier = false`, `UpperTier::weighty(&tier)` (`seats: 1`, no `tier_weights`, no `tier_kind`), producing identical seating, reasons, warnings, and `ext.c3.seating`.
+- **`c3 providers`**: `routing_marks` and `acceptor_draw_note` return `""`; `select_pass` skips the `stands_in_for` check.
+- **`c3 router explain`**: `ranking` is `None` (`cli/router.rs:488`), no table is read, `apply_stand_in_rule` is a no-op, and no acceptor section is printed.
+- **`c3 maintain`**: both `run_models` (`maintain/mod.rs:1621`) and `run_report` (`maintain/mod.rs:2011-2017`) gate on `roster.active_entries().any(|e| e.acceptor)`—no request, no table read, no `ranking table:` line.
+
+### 2. Invariants I2 / I3 (stand-in and `on_request` automatic seating)
+**Hold** across all automatic paths (bare default standing/non-standing, `resume`/`fork` continuation, `--model` walk, panel, `--panel-all`, acceptor draw, and coordinator-lab fallback):
+- `on_request` is rejected first in `walk_gate` (`providers.rs:765`) and in `panel_members_of` (`providers.rs:1166`, independent of `all`), keeping `skip_kind = "request"`, which neither `apply_stand_in_rule`, `stand_in_light_members`, nor `apply_coordinator_lab_rule` ever promotes; only explicit naming (`--provider`/`--model`, or `is_req` via `--require`/roster `require`) admits it.
+- `stands_in_for` is checked in `walk_gate` (including `acceptor_candidates` and `walk_gate_at`), `select_pass`, and `apply_stand_in_rule` (before `stand_in_light_members`, and with `--panel-all`). Policy holds on the primary (`reserve`, `request`, `weighty`, `light`, `context`, `coordinator-lab`, `inactive`) never release the stand-in; only `refused` or `unavailable` (checked via `primary_outage` when the primary has no panel row) do.
+
+### 3. Invariants I5 / I6 (untrusted table safety and row matching)
+- **I5 (terminal/path/decision safety) holds on the read path**: `arena.json` is never used as a path or URL, only affects clamped `0.10..=1.0` weights, and `load_from`/`parse_table` (`router/arena.rs:157-248`) now enforce the 8 MiB file cap, 4000-row cap, control-character/length limits on metadata and rows, `300..=4000` finite ratings, and `fetched_at` staleness/future bounds without quoting file text.
+- **Download pagination defect (finding #1, blocker)**: in `crates/c3/src/maintain/ranking.rs:131-164`, `parse_page` returns the **filtered** `overall` rows (`Vec<Kept>`), and `refresh` stops when `offset >= t || got == 0`. Any 100-row page containing only non-`overall` categories (e.g. `coding`, `hard_prompts`) terminates pagination early—either failing with `no usable row` or silently writing a truncated/older-date `arena.json` over a valid prior file.
+- **I6 fails on cross-lab prefix stripping (finding #2, major)**: in `crates/c3/src/router/arena.rs:426-443`, `match_row` merges `r.org` and `labs` into one `lab_words(&r.org, labs)` list and strips prefixes from both sides without checking lab agreement. Against the shipped `arena_webdev_2026-12-08.json` fixture, `openai-m3` (lab `openai`) matches `MiniMax-M3` (`minimax`), `google-large-4` (`google`) matches `Mistral Large 4` (`mistral`), `meta-v4-pro` (`meta`) matches `DeepSeek-V4-Pro` (`deepseek`), and `zhipu-k3` (`zhipu`) matches `Kimi K3 (Max)` (`moonshot`).
+
+### 4. CHANGELOG 0.2.19 accuracy
+Mostly accurate (marks, stand-in rule, reader checks, endpoint pre-walk check, Gemini 4 telemetry, yearless quota reset, and neutralised skills match the code), with two overclaims tied to the findings above:
+- **"different models never match"** is contradicted by finding #2 (`match_row` cross-lab stripping).
+- **The weekly download's multi-page `overall` extraction** is broken whenever a page holds only non-`overall` rows (finding #1) and has no live-endpoint test. Also note `F03-8` remains partially open in `crates/c3-cli/tests/acceptor_routing.rs` (tests #2 and #6 never assert that both acceptors win across the 8 seeds; distribution is unit-tested only).
+
+### Scope not read / not run
+Read the full diff `f386849..e914b12` and surrounding code in all touched Rust modules plus `maintain/env.rs` and `plugin/skills/consult/reference.md`. Did not run `cargo test`/`clippy`/`fmt` or live network checks (read-only consultation).
+
+## Requested checks
+- **RC1** (finding #1): In the repo root (`workspace-write`, <2 min), add a 3-page unit test to `crates/c3/src/maintain/ranking.rs` with 100 `category: "coding"` rows on page 2 and 25 newer `overall` rows on page 3, then run `cargo test -p c3 maintain::ranking`; settling observation: test fails before the fix (stops after page 2) and passes after fixing `raw_len == 0`.
+- **RC2** (finding #2, I6): In the repo root (`workspace-write`, <2 min), add unit assertions `match_row(&t, "openai-m3", &labs(&["openai"]), None) == None` and `match_row(&t, "google-large-4", &labs(&["google"]), None) == None` in `crates/c3/src/router/arena.rs` and run `cargo test -p c3 router::arena`; settling observation: currently returns `MiniMax-M3` / `Mistral Large 4`, returns `None` after fix.
+- **RC3** (full verification): In the repo root (`read-only`, <10 min), run `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`; settling observation: 0 warnings and all unit plus Windows CLI integration tests (`acceptor_routing`, `maintain`, `mimo_engine`) pass.
+
+### Findings
+
+- **F05-1** [blocker] `crates/c3/src/maintain/ranking.rs:131`, `crates/c3/src/maintain/ranking.rs:153` - `ranking::refresh` stops paginating the Hugging Face datasets-server split as soon as any page yields zero filtered `overall` rows (`got == 0`), because `parse_page` returns the filtered `Vec<Kept>` rather than the raw JSON `rows` length. On a multi-page split where any 100-row page contains only non-`overall` categories (or dropped rows), the download terminates early—either failing with `no usable row` or silently writing a truncated or older-date `arena.json` (overwriting a good prior file whenever >= 20 `overall` rows appeared on earlier pages). Trigger: A multi-page Hugging Face `lmarena-ai/leaderboard-dataset` (`webdev`/`latest`) response where any 100-row page before the end has only non-`overall` rows (e.g., `category: "coding"` or `"hard_prompts"`). Evidence: read-code: `parse_page` filters `rows.iter().filter_map(kept_row).collect()` (which keeps only `category == "overall"` with valid fields) and returns `(Vec<Kept>, total)`. In `refresh`, `let got = rows.len(); ... if offset >= t || got == 0 { return finish(dir, now, kept); }` checks the filtered count, not the raw page length.; read-code: The multi-page unit test `good_pages` places `overall` rows on both page 0 and page 1, so no test exercises an intermediate or leading page with zero `overall` rows. Verify: Add a 3-page test in `crates/c3/src/maintain/ranking.rs` where page 2 has 100 `category: "coding"` rows and page 3 has 25 `overall` rows of a newer publish date, or run `c3 maintain --models` against the live HF endpoint; verify all pages up to `num_rows_total` are read and page 3's rows are written. Remedy: Have `parse_page` return the raw JSON `rows.len()` alongside the filtered `Vec<Kept>` and `num_rows_total` (also rejecting a page whose raw count exceeds `PAGE_ROWS` if appropriate), and stop pagination in `refresh` on `offset >= t || raw_len == 0` instead of `kept_on_page == 0`. Add a unit test where page 0 or an intermediate page contains only non-`overall` rows and a later page contains the latest `overall` rows.
+- **F05-2** [major] `crates/c3/src/router/arena.rs:428` - `router::arena::match_row`'s prefix-stripping fallback merges the board row's `org` and the roster entry's `labs` into a single `lab_words(&r.org, labs)` set and strips prefixes from both the board key and the roster key without checking that the two labs agree. This pairs unrelated models from different labs whenever both names share a post-lab suffix (violating invariant I6 and CHANGELOG's claim that different models never match). Trigger: A roster model whose normalised name is `<labA><suffix>` (with lab `labA`) when the board contains a row `<labB><suffix>` from a different org `labB` (e.g., `openai-m3` against `MiniMax-M3` or `google-large-4` against `Mistral Large 4` in `tests/fixtures/arena_webdev_2026-12-08.json`). Evidence: read-code: For each row `(r, bk, _)`, `let words = lab_words(&r.org, labs);` combines `r.org` and `labs`; `prefix_forms(bk, &words)` strips `r.org` from the board key while `prefix_forms(&mk.full, &words)` strips the entry's lab from the roster key, then `board.iter().any(|b| mine.contains(b))` declares a match. Against the shipped fixture (`MiniMax-M3` org `minimax`, `Mistral Large 4` org `mistral`, `DeepSeek-V4-Pro` org `deepseek`, `Kimi K3 (Max)` org `moonshot`), roster models such as `openai-m3` (lab `openai`), `google-large-4` (lab `google`), `meta-v4-pro` (lab `meta`), or `zhipu-k3` (lab `zhipu`) reduce to `m3`, `large4`, `v4pro`, `k3` on both sides and match the other vendor's row.; read-code: `CHANGELOG.md` line 29 asserts "and different models never match", and `arena.rs` module doc states "different models never match". Verify: Add a unit test calling `match_row(&fixture(), "openai-m3", &["openai".into()], None)` and `match_row(&fixture(), "google-large-4", &["google".into()], None)` and run `cargo test -p c3 router::arena`; confirm `match_row` returns `None` instead of `MiniMax-M3` / `Mistral Large 4`. Remedy: In `match_row`'s prefix-stripping fallback, never strip a board row's `org` and a different roster `lab` at the same time. Add `("zai", "zhipu")` to `LAB_ALIASES`, require lab/org compatibility before stripping prefixes across sides (e.g. only strip `r.org`+aliases from `bk` when `r.org` is compatible with `labs`, and only strip `r.org`+aliases from `mk` to meet an unprefixed row of `r.org`), and add negative unit tests (`openai-m3`, `google-large-4`, `meta-v4-pro`, `zhipu-k3` -> `None`) against the shipped fixture.
+
+### Prior findings
+
+- F02-1 - fixed - `crates/c3/src/maintain/mod.rs:2011-2017` now checks `roster.active_entries().any(|e| e.acceptor)` before calling `arena::load` or printing `ranking table:`, verified by CLI tests in `crates/c3-cli/tests/maintain.rs`.
+- F02-2 - fixed - `crates/c3/src/providers.rs:2635-2641,2882` appends `; acceptance and core-contract draw an acceptor first (c3 router explain --purpose acceptance)` to the `would select` line only when the roster has an active acceptor, covered by unit and CLI tests.
+- F02-3 - fixed - `crates/c3/src/router/arena.rs` now enforces the 8 MiB file cap (`load_from`), 4000-row cap (`parse_table`), clean name/org checks (<=120 / <=60 chars, no control chars), and 300..=4000 finite rating bounds (`table_row`), with unit tests.
+- F03-1 - fixed - Resolved by the same `acceptor_draw_note` addition in `crates/c3/src/providers.rs:2635-2641,2882` as F02-2.
+- F03-2 - fixed - `crates/c3/src/cli/router.rs:289-294,590-596` collects resolved identity models in `seat_marks` and uses them in `acceptor_lines`, verified by `router_explain_matches_an_acceptor_row_on_its_resolved_model` in `crates/c3-cli/tests/acceptor_routing.rs`.
+- F03-3 - fixed - `crates/c3/src/router/arena.rs:199-226` validates all metadata strings with `clean_text(..., 120)` (rejecting control characters/ANSI escapes), rejects `fetched_at` > 1 day in the future, and caps file reads at 8 MiB.
+- F03-4 - fixed - Resolved by the same active-acceptor guard in `crates/c3/src/maintain/mod.rs:2011-2017` as F02-1.
+- F03-5 - fixed - `crates/c3/src/panel/plan.rs:1414` now writes `ext.c3.seating` (with `tier_kind: "acceptor"` and `tier_weights`) whenever `lab_rule && (labs_shared || tier_seated || acceptor_tier)`, covered by unit test and `replay_record`.
+- F03-6 - fixed - The doc contradiction was resolved by explicitly documenting in `crates/c3/src/router/arena.rs` and `CHANGELOG.md` that the same model at an unlisted effort falls back to its highest-rated variant row (needed for e.g. `gemini-4-neon-high` -> `Gemini 4 Neon (xHigh)`), while different models never match; the fallback itself was intentionally kept.
+- F03-8 - still-open - `e914b12` added e2e tests for a real `arena.json` (#6) and excluding a stand-in acceptor (#7), but neither test #2 nor test #6 asserts that both acceptors are drawn across the 8 seeds (`picks` in #6 is only checked at `picks[0]` for determinism, so an always-first bug still passes the CLI tests; distribution is unit-tested only), and test #7 does not cover releasing a stand-in acceptor when its primary is out.
+
+## Verdict: HOLD
+
+Hold v0.2.19 for a pagination bug in the ranking-table downloader that stops early on any non-overall page (blocker) and a cross-lab false-positive match in match_row that violates I6 (major).
+
+### Blockers
+
+- **F05-1** `crates/c3/src/maintain/ranking.rs:131`, `crates/c3/src/maintain/ranking.rs:153` - `ranking::refresh` stops paginating the Hugging Face datasets-server split as soon as any page yields zero filtered `overall` rows (`got == 0`), because `parse_page` returns the filtered `Vec<Kept>` rather than the raw JSON `rows` length. On a multi-page split where any 100-row page contains only non-`overall` categories (or dropped rows), the download terminates early—either failing with `no usable row` or silently writing a truncated or older-date `arena.json` (overwriting a good prior file whenever >= 20 `overall` rows appeared on earlier pages). Verify: Add a 3-page test in `crates/c3/src/maintain/ranking.rs` where page 2 has 100 `category: "coding"` rows and page 3 has 25 `overall` rows of a newer publish date, or run `c3 maintain --models` against the live HF endpoint; verify all pages up to `num_rows_total` are read and page 3's rows are written. Remedy: Have `parse_page` return the raw JSON `rows.len()` alongside the filtered `Vec<Kept>` and `num_rows_total` (also rejecting a page whose raw count exceeds `PAGE_ROWS` if appropriate), and stop pagination in `refresh` on `offset >= t || raw_len == 0` instead of `kept_on_page == 0`. Add a unit test where page 0 or an intermediate page contains only non-`overall` rows and a later page contains the latest `overall` rows.
+
+### Unproven scenarios
+
+- No commands were run in this read-only consultation (`cargo fmt`, `cargo clippy -D warnings`, `cargo test --workspace` are unverified by this reviewer).
+- Live Hugging Face datasets-server pagination and row ordering for `lmarena-ai/leaderboard-dataset` (`config=webdev`, `split=latest`) have not been exercised end to end; Finding #1 will trigger if any 100-row page contains only non-`overall` rows.
+- CLI integration tests in `crates/c3-cli/tests/acceptor_routing.rs` are Windows-only (`#![cfg(windows)]`), do not assert that both acceptors are drawn across seeds (F03-8), and do not cover `--panel --purpose acceptance`, standing-purpose `--mode resume|fork`, or releasing a stand-in acceptor when its primary is out through the compiled binary (unit-tested only).
+- First real-world run of `c3 maintain --models` writing `arena.json` followed by `c3 router explain --purpose acceptance` and `c3 consult --purpose acceptance` on a real operator roster.
+
+### First-run checklist (observable)
+
+- [ ] Unmarked roster parity (I1): run `c3 maintain`, `c3 providers`, `c3 router explain --purpose acceptance`, and `c3 consult --purpose acceptance --dry-run` on a roster without `acceptor`/`stands_in_for`/`arena`; observe no `ranking table:` line, no `acceptor draw` note, and no network call to `datasets-server.huggingface.co`.
+- [ ] Live download after fixing Finding #1: on a marked roster, run `c3 maintain --models` and observe `c3 maintain: ranking table: <N> rows of the Arena coding board of <YYYY-MM-DD> written` where `<N>` matches the full `overall` row count of the latest publish date (not stopped at an intermediate non-`overall` page), with `<codex home>/c3/maintain/arena.json` present and no leftover `arena.json.tmp`.
+- [ ] Report and explain output: run `c3 maintain` and `c3 router explain --purpose acceptance` on the marked roster; observe `ranking table: Arena coding board of <date>, fetched <date>, <N> rows` in `c3 maintain`, and in `c3 router explain` observe each active acceptor's expected board row (including codex entries inheriting `config.toml`'s model, with no cross-lab mismatches), rank factor, budget multiplier, weight, and CC BY 4.0 attribution line.
+- [ ] Acceptor draw and switch: run `c3 consult --purpose acceptance --panel-seed s1 --dry-run` twice and once with `C3_MODEL_RANKING=off`; observe deterministic `roster: acceptor draw (acceptance purpose) picked <acceptor> (...; Arena coding board of <date>)` when on, and `no ranking table - equal ranks (switched off)` with `rank 1.000` when off.
+- [ ] Stand-in and on-request gates (I2/I3): run `c3 providers` and `c3 consult --panel --purpose acceptance --dry-run` (and with `--panel-all`) on a roster with a stand-in whose primary is available and an `on_request` entry; observe `[acceptor]` / `[stand-in for #n]` marks, the acceptor-draw tail on `would select`, the stand-in skipped (`stand-in for #<p>; it runs when #<p> is out (...)`), and the `on_request` entry skipped (`on request only`).
+
+=== panel be013b8e member 2 of 2: minimax :: MiniMax-M4 [mcode] (roster #15) ===
+codex-consult: usable reply - minimax :: MiniMax-M4 [mcode], mode new, thread mvs_f13b396e81844e2db84ad0c4ebef1134 (source: events), wall 511.5 s
+verdict    : ACCEPT - Every earlier blocker-class finding is closed in the code and covered by a test, the four invariants hold on the paths I read, and the residual issues are minor or note-level.
+findings   : 0 blocker, 0 major, 3 minor, 1 note -> F06-1..F06-4 in findings.json
+prior      : F02-1 fixed, F02-2 fixed, F02-3 fixed, F03-1 fixed, F03-2 fixed, F03-3 fixed, F03-4 fixed, F03-5 fixed, F03-6 fixed, F03-8 fixed
+reply file : C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\06-mcode-acceptance-minimax.md
+reply json : C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\06-mcode-acceptance-minimax.reply.json
+events file: C:\Users\Dmytro\C3-hosts\acceptors\.collab\release-0.2.19\handoffs\06-mcode-acceptance-minimax.events.jsonl
+
+# 0.2.19 acceptance review (`f386849..e914b12`)
+
+**Verdict: ACCEPT.** No blocker. Four minor/note findings below. This was a read-only review: no command was run, so the first-run checklist is the gate before an exit code 0 is believed.
+
+## 1. I1 — a roster without the marks
+
+Every new path sits behind an acceptor or stand-in guard, and I checked each one.
+
+- **Consult:** `acceptors = standing && roster.active_entries().any(|e| e.acceptor)`; only then is the table loaded and `route_acceptor_default` called (`consult/orchestrate/mod.rs`, patch 1863-1907). The walk was refactored into `walk_gate` with the gates in the same order and the same reasons (`providers.rs:755`).
+- **Panel:** the acceptor tier needs an eligible acceptor (`panel/plan.rs`, `acceptor_idx`); `arena_rating` is filled only when a member is an acceptor (`panel/run.rs:3355`). `invoke_lab_draw_tiered` with `UpperTier::weighty` reproduces the old single tier pick (one loop turn, unchanged weights and exploration).
+- **`c3 providers` / `router explain`:** `routing_marks` and `acceptor_draw_note` return `""` for an unmarked roster; the table is read only for a standing purpose with an acceptor (`cli/router.rs:1669`). The `not_checked` retain cannot drop a mark for an unmarked roster.
+- **`c3 maintain`:** both the download and the report line are guarded (`maintain/mod.rs:2011`, `:2013-2016`) — F02-1/F03-4 closed, with a test.
+
+Residual: a stored note from an earlier marked pass still prints (finding #4).
+
+## 2. I2/I3 — stand-ins and on-request
+
+No path seats a stand-in beside a running primary. `walk_gate` ends with the stand-in rule; `panel_members` applies `apply_stand_in_rule` before the light stand-in; the acceptor candidates run through `walk_gate`. Release needs the primary refused or unavailable (`primary_outage`, `providers.rs:840`); reserve, on-request, gates, the coordinator's lab and inactive never release. `--panel-all` keeps the hold with its own wording. On-request is judged first in `walk_gate`, and `apply_stand_in_rule` leaves kind `request` untouched, so an on-request stand-in is never released. Naming it runs it: `panel_members_of` skips the rule for named positions, and `prepare` re-admits kind `standin` for required entries.
+
+## 3. I5/I6 — the table
+
+`parse_table` now applies the download's rules (format 1, clean metadata, `fetched_at` at most a day ahead and at most 35 days old, 4000 rows, 8 MiB, rows with a clean name/org and a rating in 300..4000), and reasons never quote the file. The download writes a fixed path atomically, caps pages and size, and keeps the old file on any failure. Matching: exact `ext.c3.arena`, else normalised keys; the only fuzziness is one lab word stripped from the front of either key. Same model at an unlisted effort takes its highest-rated variant — documented, not a cross-model match (F03-6 closed as designed).
+
+## 4. CHANGELOG vs code and tests
+
+The claims match what I read. Two small over-claims: "a panel on a standing purpose seats the acceptors first" holds only when the one-per-lab rule is on (not `--panel-all`, not plugin-compat), and "without an active acceptor it neither prints the line nor reads the file" ignores the stored note (finding #4).
+
+## Findings
+
+1. **minor** — the acceptor draw ignores `--panel-order roster`; the routed bare default honours it.
+2. **minor** — `c3 providers` now probes a stand-in's primary (an extra preflight that may start an engine CLI).
+3. **note** — an inactive primary never releases its stand-in.
+4. **minor** — a stored ranking note still prints for a roster whose marks were removed.
+
+## Requested checks
+
+- **RC1** (workspace-write, ~15 min): `cargo test -p c3 -p c3-core` and `cargo test -p c3-cli --test acceptor_routing --test maintain` in the repository root; any failure blocks the tag.
+- **RC2** (read-only, 2 min): on a marked roster, `c3 consult --purpose acceptance --panel-order roster --panel-seed s1 --dry-run` twice; if the pick is not the first available acceptor, finding #1 is confirmed.
+- **RC3** (read-only, 2 min): with a stand-in at position 1 and its primary at position 2, run `c3 providers` with process logging; an extra engine CLI start for the primary confirms finding #2.
+- **RC4** (read-only, 3 min): run `c3 maintain --models` on a marked roster, remove the marks, run `c3 maintain`; a `ranking table` note line confirms finding #4.
+- **RC5** (read-only, 5 min, one network request): one real `c3 maintain --models` against the datasets server; check the written `arena.json` has format 1, at least 20 rows and one publish date.
+
+### Findings
+
+- **F06-1** [minor] `crates/c3/src/panel/run.rs:3063`, `crates/c3/src/panel/run.rs:2930` - route_acceptor_default always draws with the seeded weighted pick and never reads o.panel_order, while the routed bare default (route_single_default) passes --panel-order through to select_panel_routing_with; on a marked roster `c3 consult --purpose acceptance --panel-order roster` therefore still draws by weight instead of taking the first available acceptor, and neither the CHANGELOG nor the consult skill says so. Trigger: A roster with two or more available acceptors; `c3 consult --purpose acceptance --panel-order roster --panel-seed s1 --dry-run`. Evidence: read-code: The function builds Candidate values and calls routing::weighted_pick(&candidates, &seed, 1, 0.0); o.panel_order is never read in it.; read-code: route_single_default computes `order` from o.panel_order and passes it to select_panel_routing_with. Verify: Run the command in RC2 on a two-acceptor roster and compare the picked reviewer with the first available acceptor. Remedy: Either honour `roster` order in route_acceptor_default (first available acceptor) or state in the CHANGELOG, the README and the consult skill that the acceptor draw is always weighted and ignores --panel-order.
+- **F06-2** [minor] `crates/c3/src/providers.rs:1872`, `crates/c3/src/providers.rs:840` - The `c3 providers` 'would select' walk now calls primary_outage(p, false) for every stand-in whose own verdict is available, which runs the primary's preflight (an engine CLI start such as `--version` / `mimo models`, or a vendor read) even when the walk would have stopped at that entry; a display command starts a process it did not start in 0.2.18. Trigger: A roster whose stand-in precedes its primary in roster order, both available; run `c3 providers`. Evidence: read-code: Inside `if verdict.state == "available"`, a stand-in entry calls self.primary_outage(p, false), which re-runs entry_launch_block, entry_identity, preflight and plan_verdict for the primary.; read-code: With skip_preflight false it calls self.preflight(...) and self.plan_verdict(...), the same calls the walk makes for an entry it is about to seat. Verify: RC3: with process logging, compare the engine CLI starts of `c3 providers` before and after the patch on such a roster. Remedy: Judge the primary from the recorded health and the launch block only on the display path (a `no_network` / recorded variant of primary_outage), or accept the extra probe and say so in the CHANGELOG.
+- **F06-3** [note] `crates/c3/src/providers.rs:840` - primary_outage returns None for an inactive primary, so an operator who marks a primary `ext.c3.inactive` permanently holds its stand-in: the stand-in is never released automatically, although the primary can never run. This is documented in the CHANGELOG as intended policy, but it is the one case where 'the primary is out' is true and the stand-in still does not run. Trigger: A roster with stands_in_for whose primary is set inactive; a bare consult or panel on any purpose. Evidence: read-code: `if e.inactive { return None; }` comes before the launch-block and preflight judgement, so no outage is ever reported for an inactive primary.; read-code: The text lists `inactive` among the policy holds that do not release the stand-in. Verify: Mark a primary inactive in a two-entry roster and run `c3 consult --purpose acceptance --dry-run`; the stand-in is skipped with the stand-in reason. Remedy: Either treat an inactive primary as an outage for the stand-in rule, or warn in the roster documentation that a stand-in of an inactive entry never runs automatically.
+- **F06-4** [minor] `crates/c3/src/maintain/mod.rs:2018` - The ranking note a marked pass stored in `model_notes` is printed by `c3 maintain` for every roster, so after the operator removes the acceptor marks the report of an unmarked roster still shows ` - ranking table: N rows of the Arena coding board of <date> written` (or `ranking table not updated (...)`) until the next pass overwrites the notes; the CHANGELOG's 'without an active acceptor it neither prints the line nor reads the file' is true only of the status line. Trigger: One `c3 maintain --models` on a marked roster, then the marks removed, then `c3 maintain`. Evidence: read-code: The status line is guarded by `roster.active_entries().any(|e| e.acceptor)`, but the following `for n in &s.model_notes` loop prints every stored note unconditionally.; read-code: The new test asserts exactly this: with the roster unmarked again the report has no ` ranking table: ` status line but still contains ` - ranking table: 25 rows of the Arena coding board of 2026-12-08 written`. Verify: RC4. Remedy: Filter stored notes that start with `ranking table` when the roster marks no active acceptor, or reword the CHANGELOG to say that only the status line is suppressed.
+
+### Prior findings
+
+- F02-1 - fixed - run_report prints the status line and reads arena.json only when `roster.active_entries().any(|e| e.acceptor)` (maintain/mod.rs:2011-2016); the maintain test asserts no line and no request for an unmarked roster.
+- F02-2 - fixed - `acceptor_draw_note` appends '; acceptance and core-contract draw an acceptor first (c3 router explain --purpose acceptance)' to the would-select line, and only for a roster with an active acceptor (providers.rs:2659); unit and e2e tests cover both cases.
+- F02-3 - fixed - parse_table/table_row now enforce clean names and orgs, ratings 300..4000, an 8 MiB cap, 4000 rows and clean metadata, so a hand-edited arena.json can no longer put a control character or an unbounded rating into `c3 router explain`.
+- F03-1 - fixed - Same fix as F02-2: the would-select line now says the standing purposes draw an acceptor first, and the rows carry `[acceptor]` / `[stand-in for #n]`.
+- F03-2 - fixed - seat_marks returns the resolved identity models and acceptor_lines matches rows on them, falling back to the declared model only when the identity does not resolve (cli/router.rs:289-294, 1725); e2e test 8 covers a codex entry without `model`.
+- F03-3 - fixed - Metadata strings are cleaned, a `fetched_at` more than a day ahead is refused and the file size is capped in load_from; the staleness rule still applies.
+- F03-4 - fixed - Same guard as F02-1, plus the maintain test that re-reads the report after the marks are removed.
+- F03-5 - fixed - The record now keeps `ext.c3.seating` whenever the acceptor tier was in force (`lab_rule && (labs_shared || tier_seated || acceptor_tier)`), with `tier_kind` and `tier_weights`, and replay reads them; a plan test replays the tier-in-force-without-a-seat case.
+- F03-6 - fixed - Accepted as designed: the module doc and the CHANGELOG now state that the same model at an effort the board does not list takes its highest-rated variant row, and that different models never match. Only the lab-word retry is fuzzy, and it can only join names that differ by a lab word.
+- F03-8 - fixed - The weighting is now exercised: a unit test tallies 2000 draws of acceptor_weights + weighted_pick (80/20 and 20/80 shares), a unit test draws through route_acceptor_default with the shipped fixture, and e2e tests 6 and 7 cover a real arena.json and an acceptor that is also a stand-in. The e2e test still does not assert that the lower-ranked acceptor is ever picked, but the frequency test would fail for constant weights.
+
+## Verdict: ACCEPT
+
+Every earlier blocker-class finding is closed in the code and covered by a test, the four invariants hold on the paths I read, and the residual issues are minor or note-level.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- No test was executed in this consultation (read-only, no shell): the Windows-only e2e suite and all unit tests are unverified by me.
+- Linux behaviour of the e2e suite (the acceptor/stand-in tests are `#![cfg(windows)]`).
+- The real download against the live Hugging Face datasets server: pagination, `num_rows_total`, redirect policy and the actual row names of the current board.
+- Matching of the operator's real roster models against the live board (only the shipped 2026-12-08 fixture is covered).
+- `--skip-preflight` combined with acceptors and stand-ins (primary_outage returns None, so no stand-in is released).
+- `--panel-all` and plugin-compat on a standing purpose, where the acceptor tier is not in force.
+- The yearless quota reset and the Gemini 4 telemetry fix on a live provider.
+
+### First-run checklist (observable)
+
+- [ ] `c3 maintain --models` on the marked roster prints `c3 maintain: ranking table: <n> rows of the Arena coding board of <date> written`, and `<codex home>/c3/maintain/arena.json` exists with format 1, one publish date and at least 20 rows; with `C3_MODEL_RANKING=off` nothing is requested and no file appears.
+- [ ] `c3 maintain` on the marked roster prints ` ranking table: Arena coding board of <date>, fetched <date>, <n> rows`; on a roster without the marks there is no ` ranking table: ` line and no arena.json read.
+- [ ] A bare `c3 consult --purpose acceptance --dry-run` on a marked roster prints `roster: acceptor draw (acceptance purpose) picked <lineage> (weight <w> = rank <r> x budget <b>, <n> acceptors; Arena coding board of <date>)` and the reviewer line names an acceptor; with every acceptor out it prints `roster: no acceptor is available (<n> out or held); <lineage> stands in - not an acceptor`.
+- [ ] With a stand-in whose primary is available, the walk and the panel say `stand-in for #<n>; it runs when #<n> is out (name it to run it now)` and the primary runs; after a usage limit on the primary the line becomes `stands in for #<n> (usage limit until <time>)`.
+- [ ] `c3 router explain --purpose acceptance` prints one line per active acceptor with `rank <r> (row "<name>" <rating>)` or `no row`, the budget multiplier and the weight, plus the source line carrying the CC BY 4.0 attribution; `c3 router replay` on a recorded acceptor-tier panel reports no deviation.
+- [ ] On a roster without the marks, `c3 providers` shows no `[acceptor]` / `[stand-in for #n]` marks and no acceptor note on the would-select line, and a consult prints neither an acceptor draw nor a ranking note.
+- [ ] With no arena.json present, an exit code 0 must still carry `no ranking table - equal ranks (no arena.json under <codex home>/c3/maintain)` in the draw line - never an error and never a crash.
+
+Panel be013b8e: 2 of 29 entries ran (asked 2, started 2, usable 2; wall clock 633.3 s; at once)
+  gemini :: gemini-4-neon-high [agy]             HOLD     1 blocker, 1 major, 0 minor          prior: 9 fixed, 1 still-open  434.7 s  handoffs/05-agy-acceptance-gemini.md
+  openai :: gpt-6.2-sol                          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  zai :: GLM-5.3-Flash [zcode]                   skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  gemini :: gemini-4-hydrogen-high [agy]         skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-spark-1.3-contributor [muse]      skipped  usage limit until 2026-12-14T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  usage limit until 2026-12-14T01:00:00+01:00
+  mistral :: deepseek-v4-1-flash-1017 [vibe]     skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  minimax :: MiniMax-M4 [mcode]                  ACCEPT   0 blocker, 0 major, 3 minor, 1 note  prior: 10 fixed               511.5 s  handoffs/06-mcode-acceptance-minimax.md
+  minimax :: MiniMax-M3.1-Flash [mcode]          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  coordinator's lab (anthropic) - name it with --require
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  coordinator's lab (anthropic) - name it with --require
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  alibaba-claude :: qwen3.8-flash [claude]       skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  not picked (panel size 2): openai :: gpt-6.2-astra, zai :: GLM-5.4 [zcode], grok :: grok-4.7 [grok], mistral :: mistral-large-4 [vibe], mimo-claude :: mimo-v2.6-pro [claude], alibaba-claude :: qwen4-max [claude], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], mimo :: mimo-v2.6-pro [mimo]

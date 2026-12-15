@@ -1,0 +1,575 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ee16a516..35fbaf35 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -12,10 +12,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
+ ### Added
+ 
+ - **Three roster marks: `acceptor`, `stands_in_for`, `arena`.** Under an entry's `ext.c3` (and as plain keys of an `ext.c3.reviewers[]` http reviewer): `acceptor: true` marks an entry strong enough to accept a result; `stands_in_for` names, in the syntax of `require`, the one other entry this one stands in for (it must name exactly one other entry, and that entry is never a stand-in itself - no chains); `arena` names the entry's row on the Arena board when its model id does not match it (a non-empty string of at most 80 characters). A value of the wrong JSON type refuses the roster, naming the key and the type found, never the value. A roster without the marks routes exactly as before.
+-- **The acceptor draw.** On a standing purpose (`acceptance`, `core-contract`) of a roster with at least one active acceptor, the bare default draws ONE acceptor among those the standing walk would seat (seeded like the routed bare default; `--panel-seed` reproduces it), with `weight = rank factor x budget multiplier`, and prints `roster: acceptor draw (...) picked ...`. `--mode resume|fork` keeps the task's previous reviewer and continues its thread. With no acceptor available the walk picks as before and the line says that the pick is not an acceptor. A panel on a standing purpose seats the acceptors first (one per lab, by the same weight) and fills only the seats left over by the ordinary draw; the seating reasons say `acceptor` / `not an acceptor`, and `c3 router replay` replays the acceptor tier from the record.
++- **The acceptor draw.** On a standing purpose (`acceptance`, `core-contract`) of a roster with at least one active acceptor, the bare default draws ONE acceptor among those the standing walk would seat (seeded like the routed bare default; `--panel-seed` reproduces it), with `weight = rank factor x budget multiplier`, and prints `roster: acceptor draw (...) picked ...`; with `--panel-order roster` it takes the first available acceptor in roster order instead (no draw, and the line says so). `--mode resume|fork` keeps the task's previous reviewer and continues its thread. With no acceptor available the walk picks as before and the line says that the pick is not an acceptor. A panel on a standing purpose seats the acceptors first (one per lab, by the same weight) and fills only the seats left over by the ordinary draw; the seating reasons say `acceptor` / `not an acceptor`, and `c3 router replay` replays the acceptor tier from the record.
+ - **The stand-in rule.** A reviewer chosen without being named (the panel's eligibility pass, the routed bare default, the standing walk, the `c3 providers` "would select" line) skips a stand-in while its primary would run (`stand-in for #<n>; it runs when #<n> is out (name it to run it now)`) and seats it when the primary is refused or unavailable (`stands in for #<n> (<reason>)`). A policy hold of the primary (reserve, on request, the weighty/light gate, the brief's size, the coordinator's lab, inactive) does not release the stand-in; an on-request stand-in is never released automatically; `--panel-all` does not seat a stand-in beside its running primary; a stand-in named by `--provider`/`--model`, `--require` or a roster `require` runs. `c3 providers` and `c3 router explain` mark the rows `[acceptor]` and `[stand-in for #n]`; for a roster with an active acceptor the "would select" line (the plain walk's pick) adds that acceptance and core-contract draw an acceptor first (`c3 router explain --purpose acceptance`).
+-- **The ranking-table reader.** `<codex home>/c3/maintain/arena.json` (format 1, rows of the Arena leaderboard dataset, lmarena-ai/leaderboard-dataset, CC BY 4.0) gives each acceptor a rank factor `10^((rating - top) / 400)`, clamped to 0.10..1.0, `top` the highest rating among the draw's matched candidates; a candidate without a row takes the median factor. The file is judged by the download's own rules: a row is left out unless its name is clean (at most 120 characters, no control character), its org absent or clean (at most 60 characters) and its rating within 300..4000. A missing, unreadable, larger than 8 MiB, foreign-format, empty or stale (older than 35 days) file, one with more than 4000 rows, a metadata string (source, table, category, licence, publish date) with a control character or over 120 characters, or a `fetched_at` more than a day ahead means no table: every rank is 1.0 and the draw line says why, never quoting the file - never an error. A roster model meets a board row by its normalised name; the same model at an effort the board does not list takes that model's highest-rated variant, and different models never match. `c3 router explain --purpose acceptance|core-contract` prints each acceptor's rank factor, matched row (or `no row`, matched on the model the entry's identity resolves to, as the draw does), budget multiplier and weight, and the table's source line.
+-- **The weekly download of the ranking table.** `c3 maintain` reads the board's `overall` rows from the Hugging Face datasets server (`lmarena-ai/leaderboard-dataset`, config `webdev`, split `latest`, 100 rows a page) as a second public source of the model step, for a roster that marks an active acceptor (nothing is requested otherwise): the same keyless GET as the public catalogs (no cookie, no token, the generic `c3/<version>` User-Agent), the same weekly pass, forced by `c3 maintain --models`. The answer is untrusted - at most 40 pages of at most 2 MB, a row only with a clean name of at most 120 characters and a rating within 300..4000, only the latest publish date, at least 20 rows - and anything else leaves the old `arena.json` untouched; the file is written atomically. `c3 maintain` prints `ranking table: Arena coding board of <date>, fetched <date>, <n> rows` (or `none (<why>)`) for such a roster only; without an active acceptor it neither prints the line nor reads the file. `C3_MODEL_RANKING=off` (default ON) stops the download and the reading - every acceptor ranks equal, `switched off`; `C3_MAINTAIN_MODELS=off` and `C3_MODEL_WEB=off` stop the download too. Ranking data: Arena leaderboard dataset (lmarena-ai/leaderboard-dataset on Hugging Face) by Arena, licensed CC BY 4.0.
++- **The ranking-table reader.** `<codex home>/c3/maintain/arena.json` (format 1, rows of the Arena leaderboard dataset, lmarena-ai/leaderboard-dataset, CC BY 4.0) gives each acceptor a rank factor `10^((rating - top) / 400)`, clamped to 0.10..1.0, `top` the highest rating among the draw's matched candidates; a candidate without a row takes the median factor. The file is judged by the download's own rules: a row is left out unless its name is clean (at most 120 characters, no control character), its org absent or clean (at most 60 characters) and its rating within 300..4000. A missing, unreadable, larger than 8 MiB, foreign-format, empty or stale (older than 35 days) file, one with more than 4000 rows, a metadata string (source, table, category, licence, publish date) with a control character or over 120 characters, or a `fetched_at` more than a day ahead means no table: every rank is 1.0 and the draw line says why, never quoting the file - never an error. A roster model meets a board row by its normalised name; failing that, a lab word may be stripped from the front of either name, but only for a row whose org agrees with one of the entry's labs (`moonshot`/`kimi` and `zai`/`zhipu` count as one) and only that lab's words - a row without an org, or an entry without a lab, is met by its exact name only, so one lab's model never meets another lab's row. The same model at an effort the board does not list takes that model's highest-rated variant, and different models never match. `c3 router explain --purpose acceptance|core-contract` prints each acceptor's rank factor, matched row (or `no row`, matched on the model the entry's identity resolves to, as the draw does), budget multiplier and weight, and the table's source line.
++- **The weekly download of the ranking table.** `c3 maintain` reads the board's `overall` rows from the Hugging Face datasets server (`lmarena-ai/leaderboard-dataset`, config `webdev`, split `latest`, 100 rows a page) as a second public source of the model step, for a roster that marks an active acceptor (nothing is requested otherwise): the same keyless GET as the public catalogs (no cookie, no token, the generic `c3/<version>` User-Agent), the same weekly pass, forced by `c3 maintain --models`. The pages are read until the split's `num_rows_total` or a page that holds no row at all (a page whose rows are all of another category does not end it). The answer is untrusted - at most 40 pages of at most 2 MB and at most 100 rows each, a row only with a clean name of at most 120 characters and a rating within 300..4000, only the latest publish date, at least 20 rows - and anything else leaves the old `arena.json` untouched; the file is written atomically. `c3 maintain` prints `ranking table: Arena coding board of <date>, fetched <date>, <n> rows` (or `none (<why>)`) for such a roster only; without an active acceptor it neither prints the line nor reads the file, and the report leaves out the last pass's ranking note. `C3_MODEL_RANKING=off` (default ON) stops the download and the reading - every acceptor ranks equal, `switched off`; `C3_MAINTAIN_MODELS=off` and `C3_MODEL_WEB=off` stop the download too. Ranking data: Arena leaderboard dataset (lmarena-ai/leaderboard-dataset on Hugging Face) by Arena, licensed CC BY 4.0.
+ 
+ ### Changed
+ 
+diff --git a/crates/c3-cli/tests/maintain.rs b/crates/c3-cli/tests/maintain.rs
+index bd0aa548..5db1422f 100644
+--- a/crates/c3-cli/tests/maintain.rs
++++ b/crates/c3-cli/tests/maintain.rs
+@@ -2464,18 +2464,16 @@ fn the_ranking_table_is_downloaded_by_the_model_step_and_its_switch_stops_it() {
+             && r.contains(", 25 rows"),
+         "{r}"
+     );
+-    // (F02-1/F03-4) the table on disk, the roster unmarked again: the report has no status line of
+-    // the table (the last pass's note stays its record)
+-    std::fs::write(&m.roster, &plain).unwrap();
+-    let r = text(&e.run(&["maintain"], &m.env()));
+-    assert!(
+-        !r.lines().any(|l| l.starts_with("  ranking table: ")),
+-        "{r}"
+-    );
+     assert!(
+         r.contains("    - ranking table: 25 rows of the Arena coding board of 2026-12-08 written"),
+         "{r}"
+     );
++    // (F02-1/F03-4, F06-4) the table on disk, the roster unmarked again: the report says nothing of
++    // the table - neither its status line nor the last pass's ranking note
++    std::fs::write(&m.roster, &plain).unwrap();
++    let r = text(&e.run(&["maintain"], &m.env()));
++    assert!(!r.contains("ranking table"), "{r}");
++    assert!(r.contains("  report:    "), "{r}");
+     std::fs::write(&m.roster, &marked).unwrap();
+ 
+     // a broken answer: the failure is said and recorded, the file stays byte for byte
+diff --git a/crates/c3/src/maintain/mod.rs b/crates/c3/src/maintain/mod.rs
+index 9652792e..e53f9887 100644
+--- a/crates/c3/src/maintain/mod.rs
++++ b/crates/c3/src/maintain/mod.rs
+@@ -2009,13 +2009,19 @@ pub fn run_report() -> i32 {
+     // active acceptor (the table's only reader, as for the download): no roster, an unreadable one
+     // or no acceptor -> no line, and the file is not read
+     let roster = crate::providers::read_reviewer_roster().unwrap_or_default();
+-    if roster.active_entries().any(|e| e.acceptor) {
++    let acceptors = roster.active_entries().any(|e| e.acceptor);
++    if acceptors {
+         println!(
+             "  {}",
+             crate::router::arena::status_line(&crate::router::arena::load(Utc::now()))
+         );
+     }
+-    for n in &s.model_notes {
++    // (F06-4) the last pass's ranking note too: said only while the roster marks an acceptor
++    for n in s
++        .model_notes
++        .iter()
++        .filter(|n| acceptors || !n.starts_with("ranking table"))
++    {
+         println!("    - {}", one_line_capped(n, 400));
+     }
+     if !s.report.is_empty() {
+diff --git a/crates/c3/src/maintain/ranking.rs b/crates/c3/src/maintain/ranking.rs
+index 36ccd713..737a378f 100644
+--- a/crates/c3/src/maintain/ranking.rs
++++ b/crates/c3/src/maintain/ranking.rs
+@@ -14,7 +14,11 @@
+ //! switch, default ON: `C3_MODEL_RANKING=off` - no download, and the table is not read either
+ //! (every acceptor ranks equal; the draw line says `switched off`).
+ //!
+-//! The answer is UNTRUSTED: at most [`MAX_PAGES`] pages of at most [`PAGE_CAP`] bytes each; a row
++//! The pages are read until the split's `num_rows_total` or a page with no row at all - never until
++//! a page whose rows were all left out (a category's rows may come in any order).
++//!
++//! The answer is UNTRUSTED: at most [`MAX_PAGES`] pages of at most [`PAGE_CAP`] bytes and
++//! [`PAGE_ROWS`] rows each; a row
+ //! is kept only with a clean name ([`clean_name`]), a finite rating within [`RATING_MIN`]..
+ //! [`RATING_MAX`], category `overall` and the latest publish date among such rows; fewer than
+ //! [`MIN_ROWS`] kept rows, or any failed page, is a failed download - the old file stays as it is.
+@@ -118,20 +122,22 @@ pub fn refresh(env: &dyn Env, dir: &Path, now: DateTime<Utc>, on: bool) -> Refre
+                 page + 1
+             ));
+         };
+-        let (rows, n_total) = match parse_page(&body) {
++        let p = match parse_page(&body) {
+             Ok(p) => p,
+             Err(why) => return Refresh::Failed(format!("page {}: {why}", page + 1)),
+         };
+-        let t = *total.get_or_insert(n_total);
++        let t = *total.get_or_insert(p.total);
+         if t > MAX_PAGES * PAGE_ROWS {
+             return Refresh::Failed(format!(
+                 "the split holds {t} rows, more than {MAX_PAGES} pages"
+             ));
+         }
+-        let got = rows.len();
+-        kept.extend(rows);
++        kept.extend(p.kept);
+         offset += PAGE_ROWS;
+-        if offset >= t || got == 0 {
++        // (F05-1) the end of the split is the total or a page that holds no row at all - never a
++        // page whose rows were all left out (another category, a dropped row): the rows of a
++        // category may come in any order
++        if offset >= t || p.raw == 0 {
+             return finish(dir, now, kept);
+         }
+     }
+@@ -148,9 +154,17 @@ struct Kept {
+     date: NaiveDate,
+ }
+ 
+-/// One page body: its `overall` rows that pass the checks, and `num_rows_total`. `Err` for a body
+-/// that is not JSON, has no `rows` array or no `num_rows_total`.
+-fn parse_page(body: &str) -> Result<(Vec<Kept>, usize), String> {
++/// One page as read: the `overall` rows that pass the checks, the split's `num_rows_total` and how
++/// many rows the page held at all (kept or not - the pagination counts these).
++struct Page {
++    kept: Vec<Kept>,
++    total: usize,
++    raw: usize,
++}
++
++/// One page body ([`Page`]). `Err` for a body that is not JSON, has no `rows` array or no
++/// `num_rows_total`, or holds more than the [`PAGE_ROWS`] rows asked for.
++fn parse_page(body: &str) -> Result<Page, String> {
+     let v: Value = serde_json::from_str(body).map_err(|_| "not JSON".to_string())?;
+     let total = v
+         .get("num_rows_total")
+@@ -160,7 +174,17 @@ fn parse_page(body: &str) -> Result<(Vec<Kept>, usize), String> {
+         .get("rows")
+         .and_then(Value::as_array)
+         .ok_or_else(|| "no rows array".to_string())?;
+-    Ok((rows.iter().filter_map(kept_row).collect(), total))
++    if rows.len() > PAGE_ROWS {
++        return Err(format!(
++            "{} rows, more than the {PAGE_ROWS} asked for",
++            rows.len()
++        ));
++    }
++    Ok(Page {
++        kept: rows.iter().filter_map(kept_row).collect(),
++        total,
++        raw: rows.len(),
++    })
+ }
+ 
+ /// A row kept: `row.category == "overall"`, a clean `model_name` ([`clean_name`]), a finite JSON
+@@ -353,7 +377,7 @@ mod tests {
+             .with_timezone(&Utc)
+     }
+ 
+-    /// Two pages of 150 rows: 30 `overall` rows of 2026-12-08 spread over both pages, older
++    /// Two pages, 131 rows (100 + 31): 30 `overall` rows of 2026-12-08 spread over both pages, older
+     /// `overall` rows of 2026-12-01 and rows of another category - only the 30 are kept.
+     fn good_pages() -> Vec<(usize, u16, String)> {
+         let mut first: Vec<Value> = Vec::new();
+@@ -373,7 +397,13 @@ mod tests {
+         }
+         for i in 0..50 {
+             first.push(row(&format!("Model {i}"), 1400.0, "overall", "2026-12-01"));
+-            first.push(row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08"));
++            // at most PAGE_ROWS rows a page: the other category's rows spill onto the second
++            let coder = row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08");
++            if i < 30 {
++                first.push(coder);
++            } else {
++                second.push(coder);
++            }
+         }
+         // a later date in another category does not move the publish date
+         second.push(row("Model X", 1500.0, "coding", "2026-12-20"));
+@@ -447,6 +477,19 @@ mod tests {
+             ("five rows", vec![(0, 200, page(few, 5))]),
+             ("too many pages", vec![(0, 200, page(vec![], 4001))]),
+             ("page too big", vec![(0, 200, " ".repeat(PAGE_CAP + 1))]),
++            (
++                "a page of more rows than asked for",
++                vec![(
++                    0,
++                    200,
++                    page(
++                        (0..101)
++                            .map(|i| row(&format!("M{i}"), 1500.0, "overall", "2026-12-08"))
++                            .collect(),
++                        101,
++                    ),
++                )],
++            ),
+         ];
+         for (what, pages) in cases {
+             let dir = temp_dir("fail");
+@@ -464,6 +507,84 @@ mod tests {
+         }
+     }
+ 
++    /// (F05-1) A page whose rows are all of another category does not end the download: the split
++    /// ends at its total (or at a page with no row at all), so `overall` rows after such a page
++    /// are read and written.
++    #[test]
++    fn a_page_without_an_overall_row_does_not_end_the_download() {
++        let mut first: Vec<Value> = (0..15)
++            .map(|i| {
++                row(
++                    &format!("Model {i}"),
++                    1500.0 + i as f64,
++                    "overall",
++                    "2026-12-08",
++                )
++            })
++            .collect();
++        first.extend((0..85).map(|i| row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08")));
++        let second: Vec<Value> = (85..185)
++            .map(|i| row(&format!("Coder {i}"), 1600.0, "coding", "2026-12-08"))
++            .collect();
++        let third: Vec<Value> = (0..10)
++            .map(|i| {
++                row(
++                    &format!("Late {i}"),
++                    1700.0 + i as f64,
++                    "overall",
++                    "2026-12-08",
++                )
++            })
++            .collect();
++        let dir = temp_dir("late");
++        let env = fake(vec![
++            (0, 200, page(first, 210)),
++            (100, 200, page(second, 210)),
++            (200, 200, page(third, 210)),
++        ]);
++        let r = refresh(&env, &dir, now(), true);
++        assert_eq!(
++            r,
++            Refresh::Written {
++                publish_date: "2026-12-08".into(),
++                rows: 25
++            }
++        );
++        let urls: Vec<String> = env
++            .seen
++            .borrow()
++            .iter()
++            .map(|(u, _, _)| u.clone())
++            .collect();
++        assert_eq!(urls, vec![page_url(0), page_url(100), page_url(200)]);
++        let t = crate::router::arena::load_from(&dir.join("arena.json"), now());
++        let t = t.table().expect("a table");
++        assert_eq!(t.rows[0].name, "Late 9");
++        assert_eq!(
++            t.rows
++                .iter()
++                .filter(|r| r.name.starts_with("Late "))
++                .count(),
++            10
++        );
++        // a page with no row at all ends the split before its total
++        let dir2 = temp_dir("short");
++        let rows: Vec<Value> = (0..25)
++            .map(|i| row(&format!("Model {i}"), 1500.0, "overall", "2026-12-08"))
++            .collect();
++        let env = fake(vec![
++            (0, 200, page(rows, 300)),
++            (100, 200, page(vec![], 300)),
++        ]);
++        assert!(matches!(
++            refresh(&env, &dir2, now(), true),
++            Refresh::Written { rows: 25, .. }
++        ));
++        assert_eq!(env.seen.borrow().len(), 2);
++        let _ = std::fs::remove_dir_all(&dir);
++        let _ = std::fs::remove_dir_all(&dir2);
++    }
++
+     #[test]
+     fn switched_off_sends_no_request() {
+         let dir = temp_dir("off");
+diff --git a/crates/c3/src/panel/run.rs b/crates/c3/src/panel/run.rs
+index 57ada8a1..6688b8d6 100644
+--- a/crates/c3/src/panel/run.rs
++++ b/crates/c3/src/panel/run.rs
+@@ -3126,6 +3126,44 @@ pub(crate) fn route_acceptor_default(
+             out: found.skipped.len(),
+         };
+     }
++    let n = found.passed.len();
++    let held_by_lab = found.held_by_lab;
++    let lab_note = |line: String| {
++        if held_by_lab > 0 {
++            format!(
++                "{}\n{line}",
++                plan::coordinator_lab_note(held_by_lab, lab, "--provider")
++            )
++        } else {
++            line
++        }
++    };
++    let not_continued_note = |line: &mut String| {
++        if let Some((pos, why)) = &not_continued {
++            line.push_str(&format!(
++                "; the task's previous reviewer #{pos} was not continued ({why}) - a new thread starts"
++            ));
++        }
++    };
++    // (F06-1) `--panel-order roster`, as the routed bare default honours it: the first available
++    // acceptor in roster order - no draw, so no weight
++    if o.panel_order.trim().eq_ignore_ascii_case("roster") {
++        let (entry, id) = found.passed[0].clone();
++        let mut line = format!(
++            "roster: first available acceptor in roster order ({} purpose, --panel-order roster) picked {} ({n} acceptor{} available; no draw)",
++            if o.purpose.is_empty() { "none" } else { &o.purpose },
++            shown(&entry, &id),
++            if n == 1 { "" } else { "s" },
++        );
++        not_continued_note(&mut line);
++        let line = lab_note(line);
++        return AcceptorRoute::Picked {
++            entry,
++            skipped: found.skipped,
++            line,
++            continued: false,
++        };
++    }
+     let active: Vec<c3_core::roster::RosterEntry> = ctx.roster.active_entries().cloned().collect();
+     // (F07-3) the network mode of the walk's own judgement
+     let mults = crate::budget::multipliers_for(&active, utc_now, !ctx.no_network);
+@@ -3172,7 +3210,6 @@ pub(crate) fn route_acceptor_default(
+         };
+     };
+     let (entry, _) = found.passed[i].clone();
+-    let n = found.passed.len();
+     let mut line = format!(
+         "roster: acceptor draw ({} purpose) picked {} (weight {:.3} = rank {:.3} x budget {:.2}, {n} acceptor{}; {})",
+         if o.purpose.is_empty() { "none" } else { &o.purpose },
+@@ -3183,17 +3220,8 @@ pub(crate) fn route_acceptor_default(
+         if n == 1 { "" } else { "s" },
+         ranking.note()
+     );
+-    if let Some((pos, why)) = not_continued {
+-        line.push_str(&format!(
+-            "; the task's previous reviewer #{pos} was not continued ({why}) - a new thread starts"
+-        ));
+-    }
+-    if found.held_by_lab > 0 {
+-        line = format!(
+-            "{}\n{line}",
+-            plan::coordinator_lab_note(found.held_by_lab, lab, "--provider")
+-        );
+-    }
++    not_continued_note(&mut line);
++    let line = lab_note(line);
+     AcceptorRoute::Picked {
+         entry,
+         skipped: found.skipped,
+@@ -3749,6 +3777,72 @@ mod acceptor_tests {
+         assert_eq!(pick("seven"), pick("seven"));
+     }
+ 
++    // (F06-1) `--panel-order roster`: the first available acceptor in roster order, every seed, and
++    // the line says there was no draw; `routed` (or no order) draws as before
++    #[test]
++    fn panel_order_roster_takes_the_first_available_acceptor() {
++        let ctx = ctx_of(three(), "");
++        let cwd = std::env::temp_dir();
++        let with_order = |seed: &str, order: &str| Options {
++            panel_order: order.into(),
++            ..opts(seed)
++        };
++        for n in 1..=20 {
++            let r = route_acceptor_default(
++                &ctx,
++                &with_order(&n.to_string(), "roster"),
++                Utc::now(),
++                &cwd,
++                0,
++                None,
++                &equal(),
++            );
++            let AcceptorRoute::Picked { entry, line, .. } = r else {
++                panic!("seed {n}: no pick");
++            };
++            assert_eq!(entry.position, 2, "seed {n}");
++            assert_eq!(
++                line,
++                format!(
++                    "roster: first available acceptor in roster order (acceptance purpose, --panel-order roster) picked {} (2 acceptors available; no draw)",
++                    lineage("ZAI", "glm-5.3")
++                )
++            );
++        }
++        // the first acceptor out: the next one in roster order
++        let ctx_out = ctx_of(three(), "ZAI");
++        let AcceptorRoute::Picked { entry, line, .. } = route_acceptor_default(
++            &ctx_out,
++            &with_order("1", "roster"),
++            Utc::now(),
++            &cwd,
++            0,
++            None,
++            &equal(),
++        ) else {
++            panic!("no pick");
++        };
++        assert_eq!(entry.position, 3, "{line}");
++        assert!(line.contains("(1 acceptor available; no draw)"), "{line}");
++        // routed: the weighted draw reaches both acceptors
++        let mut seen = [0usize; 4];
++        for n in 1..=60 {
++            if let AcceptorRoute::Picked { entry, line, .. } = route_acceptor_default(
++                &ctx,
++                &with_order(&n.to_string(), "routed"),
++                Utc::now(),
++                &cwd,
++                0,
++                None,
++                &equal(),
++            ) {
++                assert!(line.starts_with("roster: acceptor draw "), "{line}");
++                seen[entry.position] += 1;
++            }
++        }
++        assert!(seen[2] > 0 && seen[3] > 0, "{seen:?}");
++    }
++
+     #[test]
+     fn the_board_ranks_weigh_the_draw() {
+         // the fixture board: GLM-5.3 (Max) 1621.9, MiMo-V2.6-Pro 1625.4 - top 1625.4
+diff --git a/crates/c3/src/router/arena.rs b/crates/c3/src/router/arena.rs
+index d46008c0..025a2db3 100644
+--- a/crates/c3/src/router/arena.rs
++++ b/crates/c3/src/router/arena.rs
+@@ -15,9 +15,12 @@
+ //! row exactly (case-insensitive, trimmed); otherwise both names are normalised (a board name loses
+ //! its trailing `(...)` variant tag and a trailing 6- or 8-digit date; a roster model loses a
+ //! `vendor/` prefix, a trailing `[1m]`, a trailing effort suffix and a trailing 4-, 6- or 8-digit
+-//! date; both are lower-cased to letters and digits) and equal keys match. When nothing matches, the
+-//! board row's `org` word and the entry's lab are stripped from the front of either key (`moonshot`
+-//! and `kimi` count as one lab). When the keys meet several rows - the variants of ONE model - the
++//! date; both are lower-cased to letters and digits) and equal keys match. When nothing matches, a
++//! row may still be met with a lab word stripped from the front of either key - but only a row
++//! whose `org` agrees with one of the entry's labs (`moonshot` and `kimi`, `zai` and `zhipu` count
++//! as one lab), and only that one lab's words are stripped (`k3.1-pro` of lab `kimi` meets `Kimi
++//! K3.1 Pro`, while `openai-m3` of lab `openai` never meets minimax's `MiniMax-M3`). A row without
++//! an org, or an entry without a lab, is met by its exact key only. When the keys meet several rows - the variants of ONE model - the
+ //! row whose variant tag names the roster's effort wins; the SAME model at an effort the board does
+ //! not list (`gemini-4-neon-high` while the board lists only `Gemini 4 Neon (xHigh)`) takes that
+ //! model's highest-rated variant row. Nothing fuzzier: different models never match (no similarity,
+@@ -51,8 +54,9 @@ pub const FACTOR_MAX: f64 = 1.0;
+ const EFFORT_SUFFIXES: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+ 
+ /// Lab words that name one lab on the board and in the roster (the board's `org` and a roster lab
+-/// or brand): both are stripped when either is. Kept to the pairs a roster really meets.
+-const LAB_ALIASES: &[(&str, &str)] = &[("moonshot", "kimi")];
++/// or brand): they agree, and both are stripped when either is. Kept to the pairs a roster really
++/// meets (the vendor table names z.ai's models `zhipu`, the board `zai`).
++const LAB_ALIASES: &[(&str, &str)] = &[("moonshot", "kimi"), ("zai", "zhipu")];
+ 
+ /// One row of the board.
+ #[derive(Debug, Clone, PartialEq)]
+@@ -353,32 +357,49 @@ fn prefix_forms(key: &str, words: &[String]) -> Vec<String> {
+     forms
+ }
+ 
+-/// The lab words stripped on the retry: the board row's `org`, the entry's labs, and their aliases
+-/// ([`LAB_ALIASES`]), each as a key (letters and digits, lower-case).
+-fn lab_words(org: &str, labs: &[String]) -> Vec<String> {
+-    let mut words: Vec<String> = Vec::new();
+-    let mut add = |w: String| {
+-        if !w.is_empty() && !words.contains(&w) {
+-            words.push(w);
+-        }
+-    };
+-    for raw in std::iter::once(org.to_string()).chain(labs.iter().cloned()) {
+-        let w = alnum_lower(&raw);
+-        for (a, b) in LAB_ALIASES {
+-            if w == *a {
+-                add(b.to_string());
+-            } else if w == *b {
+-                add(a.to_string());
+-            }
++/// One lab's words as keys (letters and digits, lower-case): the lab itself and its aliases
++/// ([`LAB_ALIASES`]); empty for an empty lab.
++fn lab_group(lab: &str) -> Vec<String> {
++    let w = alnum_lower(lab);
++    if w.is_empty() {
++        return Vec::new();
++    }
++    let mut words = vec![w.clone()];
++    for (a, b) in LAB_ALIASES {
++        let alias = if w == *a {
++            b
++        } else if w == *b {
++            a
++        } else {
++            continue;
++        };
++        if !words.iter().any(|x| x == alias) {
++            words.push(alias.to_string());
+         }
+-        add(w);
+     }
+     words
+ }
+ 
++/// (F05-2) The lab words the retry may strip for a board row: the words of the ONE entry lab that
++/// agrees with the row's `org` (aliases counted on both sides); `None` when the row names no org,
++/// the entry no lab, or none of its labs agrees - then the row is met by its exact key only.
++fn agreed_lab_words(org: &str, labs: &[String]) -> Option<Vec<String>> {
++    let org_words = lab_group(org);
++    if org_words.is_empty() {
++        return None;
++    }
++    labs.iter()
++        .map(|l| lab_group(l))
++        .find(|g| g.iter().any(|w| org_words.contains(w)))
++}
++
+ /// The board row a roster entry's model meets, or `None` ([`board_key`], [`model_keys`]). `labs` are
+ /// the entry's lab words (its declared lab, the lab the vendor table gives its model); `arena` is its
+ /// `ext.c3.arena` (then only the row of exactly that name, case-insensitive and trimmed, matches).
++/// The exact keys first (the name as written, then without its effort suffix); then the lab retry
++/// (F05-2): a row whose `org` agrees with one of `labs` ([`agreed_lab_words`], aliases counted) is
++/// compared with that lab's words stripped from the front of either key - a row of another lab, a
++/// row without an org, or an entry without a lab gets no retry.
+ /// Several matching rows - the variants of one model, whose keys are equal once the variant tag is
+ /// dropped: the one whose variant tag's first word equals the model's effort suffix, else the
+ /// highest rating (the first on a tie). So the SAME model at an effort level the board does not list
+@@ -428,7 +449,9 @@ pub fn match_row<'a>(
+         hits = keyed
+             .iter()
+             .filter(|(r, bk, _)| {
+-                let words = lab_words(&r.org, labs);
++                let Some(words) = agreed_lab_words(&r.org, labs) else {
++                    return false;
++                };
+                 let board = prefix_forms(bk, &words);
+                 let mut mine = prefix_forms(&mk.full, &words);
+                 for f in prefix_forms(&mk.stripped, &words) {
+@@ -712,6 +735,26 @@ mod tests {
+                 None,
+                 Some(("Claude Sonnet 5.5 (xHigh)", 1772.0)),
+             ),
++            (
++                "kimi-code/k3.1-pro",
++                &["moonshot"],
++                None,
++                Some(("Kimi K3.1 Pro (Max)", 1680.1)),
++            ),
++            (
++                "gpt-6.2-astra",
++                &[],
++                None,
++                Some(("GPT-6.2 Astra (Max)", 1769.3)),
++            ),
++            // (F05-2) the lab retry pairs a row only with an entry lab its org agrees with: a
++            // lab word stripped never lets one lab's model meet another lab's row
++            ("openai-m3", &["openai"], None, None),
++            ("google-large-4", &["google"], None, None),
++            ("meta-v4-pro", &["meta"], None, None),
++            ("zhipu-k3", &["zhipu"], None, None),
++            // ... and an entry without a lab gets no retry
++            ("k3.1-pro", &[], None, None),
+             ("MiniMax-M4", &["minimax"], None, None),
+             ("opus", &["anthropic"], None, None),
+             ("muse-wonder-1.0", &["meta"], None, None),

@@ -1,0 +1,65 @@
+{
+  "pack_version": 1,
+  "kind": "reviewer",
+  "generated": "2026-12-10T02:15:03.298233100+01:00",
+  "index": {
+    "used": false,
+    "source": "feature-off",
+    "hits": 0,
+    "files_added": 0
+  },
+  "peers": [],
+  "recipe": {
+    "brief": ".collab/ember-trial/handoffs/01-claude-ember-light-review.md",
+    "focus": [
+      "crates/c3/src/maintain/ranking.rs"
+    ],
+    "budget": 12000,
+    "task": "ember-trial",
+    "anchor": "fd80b96ce82622492ba85eed48c37c33c399c28c"
+  },
+  "revision": {
+    "reviewed_revision": "efd0e04",
+    "content_sha256": "dae3e9efcdfe4783288df3cf7d3bf643e93268f144577ba881d579b3d3d90c0a"
+  },
+  "redactions": 0,
+  "coverage": {
+    "focus_files": 1,
+    "periphery_shown": 2,
+    "periphery_candidates": 408
+  },
+  "files": [
+    {
+      "path": ".collab/ember-trial/handoffs/01-claude-ember-light-review.md",
+      "sha256": "146fb5da50fc4e2c18b95385dd5f7b1871fb9d4e4740c4f96ba799fad5be3055",
+      "role": "brief"
+    },
+    {
+      "path": "crates/c3/src/maintain/ranking.rs",
+      "sha256": "9544867d3d7cee56b463b0e8a7874ec2b1699e4ed9b5763e8478d34d3d6971a1",
+      "role": "focus"
+    },
+    {
+      "path": "crates/c3/src/findings_tool/mod.rs",
+      "sha256": "ca10b56f4e1f38a00cbea130ab610b0893b044c93078de8ce066cada12da3c0a",
+      "role": "periphery"
+    },
+    {
+      "path": "plugin/evals/providers-listing/graders/report.md",
+      "sha256": "834f00370001c683cca3ef8a3db68aa1210ab29095328ed8dcbad275a429bbbb",
+      "role": "periphery"
+    }
+  ],
+  "path_map": {
+    ".collab/ember-trial/handoffs/01-claude-ember-light-review.md": "146fb5da50fc4e2c18b95385dd5f7b1871fb9d4e4740c4f96ba799fad5be3055",
+    "crates/c3/src/maintain/ranking.rs": "9544867d3d7cee56b463b0e8a7874ec2b1699e4ed9b5763e8478d34d3d6971a1",
+    "crates/c3/src/findings_tool/mod.rs": "ca10b56f4e1f38a00cbea130ab610b0893b044c93078de8ce066cada12da3c0a",
+    "plugin/evals/providers-listing/graders/report.md": "834f00370001c683cca3ef8a3db68aa1210ab29095328ed8dcbad275a429bbbb"
+  },
+  "request": {
+    "url": "https://openrouter.ai/api/v1/chat/completions",
+    "model": "meta/muse-ember-1.1:free",
+    "response_format": "json_object",
+    "prompt_sha256": "33fbd93505d872fee155cbcc57c29a3d644a9bca8e431b92eb8665d840a6b62f"
+  }
+}

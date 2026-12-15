@@ -1,0 +1,255 @@
+codex-consult: detached run 819acce7 (detach id 819acce7-8b6b-4e55-b187-ea6bee85bab8) - pid 22580 on LAPTOP-9SGIHQ03, started 2026-12-15T17:04:44+01:00; status file C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\.consult.detached-819acce7.status.json
+Panel 739b4555: 2 of 32 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id 739b4555-bf64-42b7-a26d-cccd678bace3)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - member, n=21, handoff 35, required, acceptor
+  #2 openai :: gpt-6.3-astra - member, n=22, handoff 36, required, acceptor
+  #3 openai :: gpt-6.2-sol - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #4 zai :: GLM-5.4 [zcode] - not picked: panel size 2
+  #5 zai :: GLM-5.3-Flash [zcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - not picked: panel size 2
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 2
+  #13 mistral :: mistral-large-4 [vibe] - not picked: panel size 2
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #15 minimax :: MiniMax-M4 [mcode] - not picked: panel size 2
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - not picked: panel size 2
+  #18 alibaba-claude :: qwen4-max [claude] - not picked: panel size 2
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: coordinator's lab (anthropic) - name it with --require
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: stand-in for #4; it runs when #4 is out (name it to run it now)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+Routing: routed by the ratings - size 2 (-PanelSize); seed d9487fda8adc (nonce 2026-12-15 from date); exploration 0.2 per slot
+  eligible: #1 gemini :: gemini-4-neon-high [agy] (lab google by vendor; score 1.562 purpose of 6; required), #2 openai :: gpt-6.3-astra (lab openai by vendor; score 1.883 purpose of 13; required), #4 zai :: GLM-5.4 [zcode] (lab zhipu by vendor; score 1.125 neutral), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.772 all-purpose of 21), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 0.95 purpose of 3), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.125 neutral), #15 minimax :: MiniMax-M4 [mcode] (lab minimax by vendor; score 1.708 all-purpose of 4), #17 mimo-claude :: mimo-v2.6-pro [claude] (lab xiaomi by vendor; score 1.65 all-purpose of 3), #18 alibaba-claude :: qwen4-max [claude] (lab alibaba by vendor; score 1.781 all-purpose of 10), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral)
+  picked  : 1. #1 gemini :: gemini-4-neon-high [agy] (required), 2. #2 openai :: gpt-6.3-astra (required)
+  required: gemini :: gemini-4-neon-high [agy], openai :: gpt-6.3-astra
+1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require
+Concurrency: at once - endpoint groups: gemini x1, openai x1; -PanelConcurrency 0 (no cap)
+Timeout: 3600 s per member (the default of purpose acceptance); continuation after a timeout kill: up to 900 s on the same thread
+Range: 448ee14..ed33101 - the range changes 15 files, 5810 lines (5622 insertions, 188 deletions)
+  panel member 2 of 2 finished: openai :: gpt-6.3-astra - usable reply (261.1 s)
+  panel member 1 of 2 finished: gemini :: gemini-4-neon-high [agy] - usable reply (506.4 s)
+
+=== panel 739b4555 member 1 of 2: gemini :: gemini-4-neon-high [agy] (roster #1) ===
+codex-consult: usable reply - gemini :: gemini-4-neon-high [agy], mode new, thread ec6c2584-2670-4b13-a18e-53a8e24facac (source: events), wall 433.7 s
+verdict    : HOLD - contain::extend_in_place opens the first-stream (basis == None) file without append(true), so a concurrent in-place write to events.jsonl can be overwritten from offset 0 and silently destroyed with Ok(()).
+findings   : 1 blocker, 0 major, 1 minor, 1 note -> F35-1..F35-3 in findings.json
+prior      : F32-1 still-open, F32-2 still-open, F32-3 still-open, F32-4 still-open, F32-5 still-open, F33-3 still-open, F33-4 still-open, F33-5 still-open, F33-6 still-open, F33-7 still-open, F33-8 still-open
+reply file : C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\35-agy-acceptance-r14-gemini.md
+reply json : C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\35-agy-acceptance-r14-gemini.reply.json
+events file: C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\35-agy-acceptance-r14-gemini.events.jsonl
+
+## 1. F33-1
+
+**Fixed.** In `crates/c3/src/work/isolate/reconcile.rs:295-299`, `why_absence_is_unproven` now treats `active_child_pid` as proof of worker absence only when `row.active_child_pid.is_some() && row.outcome == "running" && row.pending_claim.is_none()`.
+
+Keeping the prior turn's `active_child_pid` in the row across `claiming` and `launching` is sound:
+- Every transition that can spawn a new worker moves to `claiming` -> `launching` (with `pending_claim = Some(...)`) before spawn, and only returns to `(outcome == "running", pending_claim == None)` when `commit_trusted_resume_claim_locked` (`isolate.rs:1459-1462`) overwrites `active_child_pid` with the new worker's PID, or when `rollback_trusted_resume_claim_locked` (`isolate.rs:1493-1499`) rolls back an unstarted claim—in which case the prior turn's PID really is the last launched worker.
+- Already-persisted ambiguous rows (`launching`, or legacy pre-v5 `claiming` which `read_trusted_ledger` at `isolate.rs:901-910` also rewrites to `launching`) fail the check and require `--confirm-no-worker` on Unix.
+- No other code path takes a dead prior `active_child_pid` as proof for a newer launch: `launch_is_uncertain` (`reconcile.rs:17-28`), `busy_reason` (`reconcile.rs:82-98`), `discard_run` (`isolate.rs:6416-6427`), `record_trusted_resume_claim_locked` (`isolate.rs:1127-1138`), `resume_env_with_prompt` (`work/mod.rs:3557`), and `ensure_no_conflicting_live_runs_for_mutation` (`isolate.rs:147-160`) all gate on `outcome == "launching"` / `launch_is_uncertain` independently of `active_child_pid`.
+
+## 2. F33-2 (`contain::extend_in_place`)
+
+**Not completely fixed — blocker (finding #1).**
+
+- **Can `extend_in_place` destroy or cut bytes another program saved as `events.jsonl`?** **Yes, on the first stream (`basis == None`).** At `crates/c3/src/contain.rs:1649`, the `None` branch calls `create_new_file_nofollow_in`, which opens with `opts.write(true).create_new(true).follow(FollowSymlinks::No)` (`contain.rs:293`)—**without `append(true)`**. Its file offset stays at `0`. If another program writes `E` into the newly created `events.jsonl` in place between line 1649 and `write_hook(&mut f, more)` at line 1671 (right at `work-events-in-place`), `write_hook` writes from offset `0` and overwrites `E[..min(E.len(), more.len())]`. Whenever `more.len() >= E.len()` (the normal case for an event stream vs. a short edit), `E` is completely obliterated, the file holds exact `more` under the same `FileId`, and line 1675 (`open_read_and_id_in`) matches `now == id && bytes == whole` and returns **`Ok(())`**.
+  - **Concrete state / bar:** First attempt of a `c3 work` run on a filesystem without atomic no-replace rename (e.g. WSL `/mnt/c` DrvFs, or under `NO_NOREPLACE_HOOK`) concurrent with another program in the checkout saving to `events.jsonl` after creation; the other program's bytes are destroyed (and silently when `more.len() >= E.len()`), violating Handoff 34's bar. `tests_r13.rs:104-129` missed this because `02-r` (`basis == None`) only hooked `work-events-publish`, not `work-events-in-place`.
+  - In the `basis == Some(...)` branch (`contain.rs:1650-1667`), `opts.append(true)` is set, `Kind::File` and `nlink == 1` are checked, and nothing truncates or replaces the file, so competing bytes are preserved (with `more` appended after them, as documented).
+- **Can it report success for a file that is not `basis + more`?** No at the verification read: `f` stays open across `open_read_and_id_in` (pinning `id`), which checks `Kind::File`, `now == id`, and `bytes == [basis, more].concat()` (`events.rs:192-216` strictly extends `basis`). In the `basis == None` bug above, however, it reports `Ok(())` *after destroying* a shorter competing write because the overwritten file equals `more`.
+
+## 3. `verify_published_held` in `contain.rs`
+
+`verify_published_held` (`contain.rs:708-727`) retries `verify_published_in` only when the first look returns `ErrorKind::NotFound`, after calling `drop(staged)`.
+
+- It **never** accepts wrong bytes, a symlink/non-regular file, or wrong permission bits: the second `verify_published_in` still enforces `open_read_and_id_in` (`Kind::File`, no follow), `id == staged_id`, `bytes == p.bytes`, and `expected_mode` (`contain.rs:748-774`).
+- **Caveat (finding #3, note):** Dropping `staged` at line 720 unpins `staged_id`. On Unix filesystems with immediate inode reuse, if an external process unlinked `p.leaf` before the first look and then created a new regular file at `p.leaf` that recycled `(dev, ino) == staged_id` with identical `p.bytes` and `expected_mode`, the second look would accept that distinct file. The doc comments at `contain.rs:707` and `731` should be narrowed to reflect this.
+
+## 4. Other defects introduced
+
+- **Finding #2 (minor follow-up):** `publish_exchange_strict` (`contain.rs:1149`, `1218`) still calls `verify_published_in` directly while holding `staged` open rather than `verify_published_held`. Dormant on DrvFs today (which returns `Unsupported` for `RENAME_NOREPLACE`/`RENAME_EXCHANGE`), but inconsistent with `publish_with`.
+
+## Verdict: HOLD
+
+One small fix is required before merge: open the `basis == None` branch of `contain::extend_in_place` with `append(true)` (alongside `create_new(true)` and `FollowSymlinks::No`) and add the missing `basis == None` `work-events-in-place` write-race tests in `tests_r13.rs`.
+
+**Reading scope:** Read Handoff 34, the full filtered patch (`448ee14..ed33101`), Handoff 33, `contain.rs` (publication/exchange/in-place/race helpers), `work/isolate/events.rs`, `work/isolate/reconcile.rs`, `work/isolate/tests_r13.rs`, and the relevant claim/launch/discard paths in `work/isolate.rs`, `work/mod.rs`, and `work/detach.rs`. Did not run builds/tests or re-review unchanged modules and recorded follow-ups (`F32-1..5`, `F33-3..8`).
+
+## Requested checks
+
+- **RC1** — Repository root, workspace-write, 5 minutes. In `crates/c3/src/work/isolate/tests_r13.rs::f33_2_without_an_exchange_nothing_is_replaced`, add two `basis == None` cases with `hook("write", "work-events-in-place", &rec)` (attempt bytes shorter and longer than `edit`), and run `cargo test -p c3 work::isolate::tests_r13::f33_2`. Confirm failure before adding `append(true)` to `extend_in_place`'s `None` branch (overwriting `edit` / returning `Ok`) and pass after (finding #1).
+- **RC2** — Repository root (WSL with `TMPDIR` on `/mnt/c`), workspace-write, 10 minutes. After fixing finding #1, rerun `cargo test -p c3 work::isolate::tests_r13` and `cargo test -p c3-cli --test work` on `/mnt/c` to confirm `O_CREAT | O_EXCL | O_APPEND` behaves cleanly on DrvFs (finding #1).
+
+### Findings
+
+- **F35-1** [blocker] `crates/c3/src/contain.rs:1649`, `crates/c3/src/contain.rs:293`, `crates/c3/src/contain.rs:1671`, `crates/c3/src/contain.rs:1675`, `crates/c3/src/work/isolate/tests_r13.rs:105` - In contain::extend_in_place, the basis == None branch creates the new file via create_new_file_nofollow_in without append(true), so its handle writes from offset 0 instead of EOF. If another program writes bytes E into events.jsonl in place between exclusive creation and write_hook, C3 overwrites and destroys E[..min(E.len(), more.len())]; whenever more.len() >= E.len(), E is completely obliterated and the post-write FileId + content check sees exact bytes == more and returns Ok(()). Trigger: First attempt (basis == None) of a c3 work run on a filesystem lacking atomic no-replace rename (such as WSL /mnt/c DrvFs, or under NO_NOREPLACE_HOOK). After extend_in_place exclusively creates empty events.jsonl and before write_hook executes, another program writes to events.jsonl in place. Evidence: read-code: create_new_file_nofollow_in configures opts.write(true).create_new(true).follow(FollowSymlinks::No) without opts.append(true).; read-code: extend_in_place uses create_new_file_nofollow_in for basis == None (unlike basis == Some, which sets opts.append(true) at line 1654), then writes via write_hook(&mut f, more) and accepts Ok(()) when open_read_and_id_in sees now == id && bytes == whole.; read-code: f33_2_without_an_exchange_nothing_is_replaced hooks write at work-events-in-place only for the basis == Some(1) case (04-r); for the first stream (02-r, basis == None) it hooks only work-events-publish, before extend_in_place runs. Verify: In tests_r13.rs::f33_2_without_an_exchange_nothing_is_replaced, add two basis == None cases hooking write at work-events-in-place (one with attempt_events shorter than edit and one with attempt_events longer than edit); observe the current code overwrites edit (and returns Ok(()) on the longer stream) and that opening with append(true) makes both return Err("...was changed while...") with edit preserved at the front of events.jsonl. Remedy: Open the basis == None branch of extend_in_place with append(true).create_new(true).follow(FollowSymlinks::No) (e.g. a create_new_append_nofollow_in helper keeping the Kind::File and file_nlink == 1 checks) so write_hook always appends after any competing write, and add basis == None work-events-in-place write-race tests (both more.len() < edit.len() and more.len() >= edit.len()).
+- **F35-2** [minor] `crates/c3/src/contain.rs:1149`, `crates/c3/src/contain.rs:1218`, `crates/c3/src/contain.rs:708` - Follow-up. publish_exchange_strict still calls verify_published_in directly while holding staged open in both publish_create_noreplace and Exchange::Swapped, instead of using verify_published_held as publish_with now does. On any filesystem that supports RENAME_NOREPLACE or RENAME_EXCHANGE while hiding renamed-open files until closed, publish_exchange_strict would fail with NotFound ('was gone again') and in Exchange::Swapped keep an unnecessary displaced copy. Trigger: Calling publish_exchange or publish_exchange_strict on a filesystem (or under HELD_IS_HIDDEN_HOOK) where rename_noreplace_in or exchange succeeds while the renamed open file is hidden from lookup until closed. Evidence: read-code: publish_with delegates post-rename verification to verify_published_held, which drops staged and retries once on NotFound.; read-code: publish_create_noreplace and Exchange::Swapped call verify_published_in directly while staged remains open in the outer Option<File>.; read-code: Exchange::Swapped calls verify_published_in while staged is still held and preserves the displaced file on error. Verify: Add a unit test exercising publish_exchange_strict (MustNotExist and Exchange::Swapped) with HELD_IS_HIDDEN_HOOK set and verify both succeed once wired through verify_published_held. Remedy: Use verify_published_held (taking staged out of Option<File>) in publish_create_noreplace and Exchange::Swapped inside publish_exchange_strict.
+- **F35-3** [note] `crates/c3/src/contain.rs:720`, `crates/c3/src/contain.rs:723`, `crates/c3/src/contain.rs:731` - Follow-up/note. verify_published_held drops staged before its second verify_published_in call, so staged_id is no longer pinned against inode reuse on Unix if another process unlinked p.leaf before the first look. A newly created regular file that recycles (dev, ino) == staged_id AND contains byte-for-byte identical p.bytes and matching expected_mode would pass the second look (though wrong bytes, links, or mismatched permissions are still rejected). The doc comments at lines 707 and 731 overstate inode pinning for the second look. Trigger: On Unix, an external process unlinks p.leaf before the first verify_published_in call, waits for drop(staged) to free the unlinked inode, and creates a new file at p.leaf that receives the same (dev, ino) with identical p.bytes and expected_mode. Evidence: read-code: verify_published_held calls drop(staged) at line 720 and retries verify_published_in at line 723 on ErrorKind::NotFound.; read-code: verify_published_in checks regular file (open_read_and_id_in), id == staged_id, bytes == p.bytes, and expected_mode, while its doc comment says the caller keeps staged open so its id cannot have been reused. Verify: Inspect crates/c3/src/contain.rs:704-775 and confirm the doc comments match the implemented post-close guarantee. Remedy: Clarify the doc comments on verify_published_held and verify_published_in to state that the second look after closing staged no longer pins staged_id against post-unlink inode reuse and relies on matching FileId, exact bytes, and expected mode.
+
+### Prior findings
+
+- F32-1 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F32-2 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F32-3 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F32-4 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F32-5 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F33-3 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F33-4 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F33-5 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F33-6 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F33-7 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+- F33-8 - still-open - Unchanged in 448ee14..ed33101 (recorded follow-up).
+
+## Verdict: HOLD
+
+contain::extend_in_place opens the first-stream (basis == None) file without append(true), so a concurrent in-place write to events.jsonl can be overwritten from offset 0 and silently destroyed with Ok(()).
+
+### Blockers
+
+- **F35-1** `crates/c3/src/contain.rs:1649`, `crates/c3/src/contain.rs:293`, `crates/c3/src/contain.rs:1671`, `crates/c3/src/contain.rs:1675`, `crates/c3/src/work/isolate/tests_r13.rs:105` - In contain::extend_in_place, the basis == None branch creates the new file via create_new_file_nofollow_in without append(true), so its handle writes from offset 0 instead of EOF. If another program writes bytes E into events.jsonl in place between exclusive creation and write_hook, C3 overwrites and destroys E[..min(E.len(), more.len())]; whenever more.len() >= E.len(), E is completely obliterated and the post-write FileId + content check sees exact bytes == more and returns Ok(()). Verify: In tests_r13.rs::f33_2_without_an_exchange_nothing_is_replaced, add two basis == None cases hooking write at work-events-in-place (one with attempt_events shorter than edit and one with attempt_events longer than edit); observe the current code overwrites edit (and returns Ok(()) on the longer stream) and that opening with append(true) makes both return Err("...was changed while...") with edit preserved at the front of events.jsonl. Remedy: Open the basis == None branch of extend_in_place with append(true).create_new(true).follow(FollowSymlinks::No) (e.g. a create_new_append_nofollow_in helper keeping the Kind::File and file_nlink == 1 checks) so write_hook always appends after any competing write, and add basis == None work-events-in-place write-race tests (both more.len() < edit.len() and more.len() >= edit.len()).
+
+### Unproven scenarios
+
+- Read-only review: no Cargo build, unit tests, or CLI integration tests were executed.
+- Actual DrvFs (WSL /mnt/c) behavior of O_CREAT|O_EXCL|O_APPEND in extend_in_place was reasoned from POSIX/9p/Windows semantics rather than measured on /mnt/c.
+- macOS behavior and work_isolate on DrvFs remain unexecuted (as also noted in Handoff 34).
+- Unchanged code outside the delta and the previously recorded follow-ups (F32-1..5, F33-3..8) were not re-audited.
+
+### First-run checklist (observable)
+
+- [ ] Run an isolated self-fix that interrupts in launching (after spawn, before commit) on Unix with a markerless surviving worker and prior dead active_child_pid; observe unconfirmed --reconcile refuse with --confirm-no-worker, --discard refuse, and the worktree stay intact until confirmed.
+- [ ] Run a first-attempt c3 work publication on a filesystem lacking RENAME_NOREPLACE (e.g. WSL /mnt/c or NO_NOREPLACE_HOOK) with a competing in-place write to events.jsonl after creation; observe the competing bytes remain intact at the start of events.jsonl and c3 work fail with artifact_error rather than overwriting them or returning Ok.
+- [ ] Run a multi-attempt c3 work run (initial + resume/self-fix) on WSL /mnt/c DrvFs; observe run.json, events.jsonl, report.md, diff.txt, and ledger publications succeed without 'was gone again' errors and with no leftover temporary files.
+- [ ] Run ordinary --reconcile on a running row without pending_claim whose recorded active_child_pid is dead; observe Reconciled::Closed without requiring --confirm-no-worker.
+
+=== panel 739b4555 member 2 of 2: openai :: gpt-6.3-astra (roster #2) ===
+codex-consult: usable reply - openai :: gpt-6.3-astra, mode new, thread 01a27a73-f7bf-70d3-a3d3-7161410f784a (source: events), wall 214.4 s
+quota      : 5h 48% until 17:54; wk 50% until Dec 19; this run 592542 input tokens (535345 cached) in 17 calls, max 57149 per call of 258400; sub-agents 0
+verdict    : HOLD - The first unsupported-rename publication can still silently overwrite another program's saved bytes after exclusive creation and before C3's first write.
+findings   : 1 blocker, 0 major, 2 minor, 0 note -> F36-1..F36-3 in findings.json
+prior      : F32-1 not-checked, F32-2 not-checked, F32-3 not-checked, F32-4 not-checked, F32-5 not-checked, F33-1 fixed, F33-2 still-open, F33-3 not-checked, F33-4 not-checked, F33-5 not-checked, F33-6 not-checked, F33-7 not-checked, F33-8 not-checked
+unknown ids: F33-1, F33-2 (not in findings.json; ignored)
+reply file : C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\36-codex-acceptance-r14-openai.md
+reply json : C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\36-codex-acceptance-r14-openai.reply.json
+events file: C:\Users\Dmytro\C3-hosts\workers-wave1a\.collab\workers-waves-1-3\handoffs\36-codex-acceptance-r14-openai.events.jsonl
+
+## Round-14 acceptance — HOLD
+
+**One blocker remains.** Fix the first-stream write in `extend_in_place` before merging. The other two findings are follow-ups.
+
+### 1. F33-1 — Fixed
+
+Keeping the previous PID is correct. Claim rollback restores the previous outcome and attempt, for which that PID remains valid evidence. A successful launch commits the new PID, start time, `running` outcome and cleared claim together (`isolate.rs:1459–1463`).
+
+The new predicate at `reconcile.rs:295–299` correctly limits conclusive PID evidence to `running` without a pending claim. Positive process matches still refuse reconciliation before that predicate runs. I checked the other recorded-child consumers, including admission, resume and discard. I found no other path that treats the predecessor's death as proof that a newer launch has ended. The new regression exercises the relevant persisted state.
+
+### 2. F33-2 — Still open, through a different write operation
+
+**Finding #1 is blocking.** The overwrite-capable rename is gone. However, the first-stream branch creates `events.jsonl` with `write(true).create_new(true)` and writes at offset zero. Exclusive creation protects the name only at creation.
+
+On an unsupported no-replace filesystem, another checkout program can open the newly visible empty file and save `mine` before C3 writes its longer first event. C3 overwrites all four saved bytes. The file then contains exactly C3's expected stream, so verification succeeds and the ledger accepts it. This destroys independently saved work under Handoff 34's bar.
+
+The existing first-stream test injects the competing write at `work-events-publish`, too early to expose this. Use `work-events-in-place` instead. Require append semantics on the exclusive-create handle too, or refuse the fallback safely.
+
+For existing history, the append handle and byte comparison address the previous overwrite defect. The final readback still has a concurrent replacement window (finding #2).
+
+### 3. `verify_published_held` — Qualified yes for bytes, no absolute identity guarantee
+
+The retry is restricted to `NotFound` and repeats the file ID, byte and applicable mode checks. Different observed bytes fail. The consumable-marker exception remains intentional.
+
+Closing the staged handle permits file ID reuse before the retry. A replacement with a recycled ID and identical bytes can pass (finding #3). The new test replaces the file while the staged handle is still open, so it cannot establish identity across that gap. I found no concrete loss of work from this identical-content case.
+
+### 4. Other defects and scope
+
+Findings #2 and #3 are follow-ups. No additional blocker found. I verified HEAD, the supplied patch SHA-256 and equality of all six patch sections against the range. I read the relevant handoff and prior-review sections and traced the affected code. I skipped excluded collaboration artifacts, unrelated historical review material and unchanged implementation outside those traces. No build, Cargo command or write was performed.
+
+## Requested checks
+
+- **RC1** — Repository root, workspace-write, 15 minutes. Extend `f33_2_without_an_exchange_nothing_is_replaced` with a fresh first attempt, both unsupported hooks and `work-events-in-place|write:<events-path>|mine`. Use a longer first event. Run `cargo test -p c3 --lib f33_2_`. Finding #1 is resolved only if the saved bytes survive and publication refuses the conflicting stream.
+- **RC2** — Linux repository root, workspace-write, 15 minutes. Add a test barrier immediately after opening the final readback handle, replace the public name with a sentinel, then resume verification. Observe whether publication reports success despite the sentinel remaining at the name (finding #2).
+- **RC3** — Linux repository root, workspace-write, 20 minutes. Add a barrier after `drop(staged)` on the hidden-file retry and exercise recreation with identical bytes and a recycled file ID on a filesystem that reuses IDs. Record both IDs and the result. A successful replacement confirms finding #3; failure to obtain reuse is inconclusive.
+
+### Findings
+
+- **F36-1** [blocker] `crates/c3/src/contain.rs:293`, `crates/c3/src/contain.rs:1649`, `crates/c3/src/contain.rs:1670`, `crates/c3/src/contain.rs:1671`, `crates/c3/src/contain.rs:1676`, `crates/c3/src/work/isolate/events.rs:169`, `crates/c3/src/work/isolate/tests_r13.rs:107`, `docs/work-mode.md:73` - The first-stream fallback can overwrite independently saved bytes and report success. Exclusive creation returns a non-append handle positioned at offset zero. A competing in-place save after creation can be completely erased by C3's first write, leaving exactly the expected bytes and passing verification. Trigger: A filesystem returns Unsupported for the first no-replace rename. After C3 creates the empty events.jsonl, another checkout program writes a shorter payload into that same file before C3 writes the first event. The competing payload is lost without a displaced copy or error. Evidence: read-code: Unsupported strict publication with successful cleanup enters extend_in_place with basis None for the first stream.; read-code: The None branch uses write(true).create_new(true) without append. Only the Some branch enables append. The in-place race point precedes write_hook, and success requires only matching final ID and bytes.; read-code: The normal write uses write_all at the handle's current position. The existing write race hook performs an independent std::fs::write to the named file.; read-code: The first-stream test writes before exclusive creation. Only a later attempt is tested at work-events-in-place.; inferred: A four-byte competing save followed by an eight-byte C3 write from offset zero leaves only C3's eight bytes, so the final equality check succeeds. Verify: Run RC1 with a first-attempt payload longer than the competing sentinel and check both the returned result and the exact surviving bytes. Remedy: Create the first stream with exclusive creation, no-follow and append semantics on the same handle, retaining regular-file and link-count validation. Refuse publication where those guarantees cannot be provided. Add the post-creation competing-write regression and cover partial writes in this branch. Supersedes: F33-2.
+- **F36-2** [minor] `crates/c3/src/contain.rs:1675`, `crates/c3/src/contain.rs:1093`, `crates/c3/src/contain.rs:1095`, `crates/c3/src/contain.rs:723`, `crates/c3/src/work/isolate/events.rs:222` - Follow-up. The new publication checks can report success when the public name has already been replaced during readback. The comparison establishes the contents of the opened descriptor without revalidating the directory entry after reading. Trigger: On Unix, a checkout editor atomically replaces events.jsonl while C3 is reading a large final verification stream through the already-open descriptor. The old descriptor still returns the expected bytes and ID, while the named file contains the editor's replacement. Evidence: read-code: open_read_and_id_in opens the name once, obtains identity from that handle, reads to EOF and returns without checking the name again.; read-code: Both the new append verification and the new retry accept the descriptor's returned identity and bytes.; read-code: A successful publication advances the ledger to the expected digest without another public-name check.; inferred: A replacement during readback can preserve the competing file yet make publication report a success inconsistent with the public name. The next history digest check provides a subsequent refusal. Verify: Run RC2 and compare the reported publication result with the named file and trusted digest after releasing the readback barrier. Remedy: Revalidate the named file's identity after reading while retaining the readback handle. Document the observation boundary for concurrent changes and avoid promising that every concurrent edit necessarily produces artifact_error.
+- **F36-3** [minor] `crates/c3/src/contain.rs:397`, `crates/c3/src/contain.rs:720`, `crates/c3/src/contain.rs:723`, `crates/c3/src/contain.rs:731`, `crates/c3/src/contain.rs:4298` - Follow-up. The retry after closing the staged file cannot guarantee that the observed file is the original staged object. A replacement with the same recycled device/inode pair, exact bytes and applicable mode passes the retry. Trigger: The first verification sees a missing destination after another program unlinks the staged object. Closing the staged handle releases its ID. Before the retry, a program creates a replacement with identical contents and mode on a filesystem that reuses that ID. Evidence: read-code: FileId contains only device and inode or their Windows equivalents. The retry runs after the staged handle is dropped.; read-code: The verifier documents an open-handle guarantee against ID reuse, but the retry no longer holds that handle. Byte and mode checks still apply.; read-code: The replacement test runs at held-renamed, before the staged handle closes, and cannot exercise reuse after close.; inferred: An identical-content recreation with a recycled ID is indistinguishable to this verifier. No destructive consequence was established. Verify: Run RC3 with recorded original and replacement identities and a synchronization point between close and retry. Remedy: Use an additional stable creation or generation identity where supported, or explicitly narrow the retry's documented guarantee to matching observable identity, bytes and mode. Correct the verifier comment and test the post-close interval.
+
+### Prior findings
+
+- F32-1 - not-checked - Recorded follow-up outside this delta review.
+- F32-2 - not-checked - Recorded follow-up outside this delta review.
+- F32-3 - not-checked - Recorded follow-up outside this delta review.
+- F32-4 - not-checked - Recorded follow-up outside this delta review.
+- F32-5 - not-checked - Recorded follow-up outside this delta review.
+- F33-1 - fixed - The previous child is conclusive only for running without a pending claim. Rollback preserves the appropriate identity and launch commit replaces it.
+- F33-2 - still-open - The overwrite-capable rename was removed, but the replacement first-stream implementation still destroys competing saved bytes. Finding #1 supersedes the original mechanism.
+- F33-3 - not-checked - Recorded follow-up outside this delta review.
+- F33-4 - not-checked - Recorded follow-up outside this delta review.
+- F33-5 - not-checked - Recorded follow-up outside this delta review.
+- F33-6 - not-checked - Recorded follow-up outside this delta review.
+- F33-7 - not-checked - Recorded follow-up outside this delta review.
+- F33-8 - not-checked - Recorded follow-up outside this delta review.
+
+## Verdict: HOLD
+
+The first unsupported-rename publication can still silently overwrite another program's saved bytes after exclusive creation and before C3's first write.
+
+### Blockers
+
+- **F36-1** `crates/c3/src/contain.rs:293`, `crates/c3/src/contain.rs:1649`, `crates/c3/src/contain.rs:1670`, `crates/c3/src/contain.rs:1671`, `crates/c3/src/contain.rs:1676`, `crates/c3/src/work/isolate/events.rs:169`, `crates/c3/src/work/isolate/tests_r13.rs:107`, `docs/work-mode.md:73` - The first-stream fallback can overwrite independently saved bytes and report success. Exclusive creation returns a non-append handle positioned at offset zero. A competing in-place save after creation can be completely erased by C3's first write, leaving exactly the expected bytes and passing verification. Verify: Run RC1 with a first-attempt payload longer than the competing sentinel and check both the returned result and the exact surviving bytes. Remedy: Create the first stream with exclusive creation, no-follow and append semantics on the same handle, retaining regular-file and link-count validation. Refuse publication where those guarantees cannot be provided. Add the post-creation competing-write regression and cover partial writes in this branch.
+
+### Unproven scenarios
+
+- The corrected first-stream race and partial-write behavior have not been executed. The blocker follows from the inspected handle options and operation ordering.
+- A real interrupted self-fix with a surviving markerless Unix worker was not executed. The new test constructs the ledger state.
+- Concurrent replacement during final readback and actual file ID reuse after close were not reproduced.
+- Native Windows, WSL DrvFs and macOS behavior was not independently run. The handoff's test results were not independently verified.
+- Excluded collaboration artifacts, unrelated historical review sections, unchanged code outside the affected traces and the previously recorded follow-ups were intentionally omitted.
+
+### First-run checklist (observable)
+
+- [ ] On a filesystem without no-replace support, observe a competing first-stream save after exclusive creation. The competing bytes must survive, publication must refuse the conflict, and the run must report artifact_error without becoming apply-eligible.
+- [ ] For uncontested initial and resumed attempts, compare the exact public events.jsonl bytes with the expected history and attempt. Its SHA-256 must equal the sole final events_digests entry, with exactly one resume separator per resumed turn.
+- [ ] Interrupt a Unix self-fix after spawn and before PID commit. Observe launching with a pending claim and the previous PID. Unconfirmed reconciliation and discard must refuse while the worktree remains intact. A positively identified surviving worker must block even confirmed reconciliation.
+- [ ] On DrvFs, observe successful run.json and ledger publication with the expected generation and exact contents, without a spurious gone-again error. Removed or differently populated destinations must still fail verification.
+- [ ] After a successful worker launch, observe running with the new child PID and start time, no pending claim, and no second worker admitted for the same run.
+
+Panel 739b4555: 2 of 32 entries ran (asked 2, started 2, usable 2; wall clock 506.5 s; at once)
+  gemini :: gemini-4-neon-high [agy]             HOLD     1 blocker, 0 major, 1 minor, 1 note  prior: 11 still-open                          433.7 s  handoffs/35-agy-acceptance-r14-gemini.md
+  openai :: gpt-6.3-astra                        HOLD     1 blocker, 0 major, 2 minor          prior: 1 fixed, 1 still-open, 11 not-checked  214.4 s  handoffs/36-codex-acceptance-r14-openai.md
+  openai :: gpt-6.2-sol                          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  zai :: GLM-5.3-Flash [zcode]                   skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  gemini :: gemini-4-hydrogen-high [agy]         skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  mistral :: deepseek-v4-1-flash-1017 [vibe]     skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  minimax :: MiniMax-M3.1-Flash [mcode]          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  coordinator's lab (anthropic) - name it with --require
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-claude :: qwen3.8-flash [claude]       skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  stand-in for #4; it runs when #4 is out (name it to run it now)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): zai :: GLM-5.4 [zcode], meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok], mistral :: mistral-large-4 [vibe], minimax :: MiniMax-M4 [mcode], mimo-claude :: mimo-v2.6-pro [claude], alibaba-claude :: qwen4-max [claude], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], mimo :: mimo-v2.6-pro [mimo]

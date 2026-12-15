@@ -262,6 +262,9 @@ fn recorded_availability(
 /// eligible; one they say nothing about stays eligible and is marked `availability not checked`),
 /// and the seats are judged in the order the real panel would use (`--panel-order`, default
 /// routed with the panel's "no ratings" fallback to the roster order) - which one is returned.
+///
+/// (0.2.19, F03-2) Also the model each entry's identity resolves to, by position (only the resolved
+/// ones): the model the acceptor draw matches a board row on ([`acceptor_lines`]).
 fn seat_marks(
     roster: &c3_core::roster::Roster,
     ratings: &[crate::panel::routing::Rating],
@@ -269,7 +272,8 @@ fn seat_marks(
     ctx: &router::RouterContext,
     collab_root: &std::path::Path,
     now: DateTime<Utc>,
-) -> crate::panel::plan::SeatMarks {
+    ranking: Option<&crate::router::arena::Ranking>,
+) -> (crate::panel::plan::SeatMarks, ResolvedModels) {
     let launcher = crate::providers::resolve_codex_launcher("").unwrap_or_default();
     let consults = crate::providers::read_all_task_consults_health(collab_root);
     let mut pctx = crate::providers::Ctx::for_consult(
@@ -282,8 +286,19 @@ fn seat_marks(
     );
     pctx.no_network = true;
     let mut selection = pctx.panel_members("", "", &args.purpose, false, true, 0, false);
+    let models: ResolvedModels = selection
+        .members
+        .iter()
+        .filter(|m| m.identity.resolved && !m.identity.model.trim().is_empty())
+        .map(|m| (m.entry.position, m.identity.model.clone()))
+        .collect();
     let mut not_checked: Vec<i64> = Vec::new();
-    for m in selection.members.iter_mut().filter(|m| m.state == "run") {
+    // (0.2.19) a held stand-in is judged too: the stand-in rule may release it below
+    for m in selection
+        .members
+        .iter_mut()
+        .filter(|m| m.state == "run" || m.skip_kind == "standin")
+    {
         let health = m
             .identity
             .resolved
@@ -311,7 +326,31 @@ fn seat_marks(
             RecordedAvailability::Available => {}
         }
     }
+    // (0.2.19) the stand-in rule again, now that the recorded availability judged the primaries (no
+    // stand-in: nothing changes)
+    let purpose_label = if args.purpose.is_empty() {
+        "none"
+    } else {
+        args.purpose.as_str()
+    };
+    crate::providers::apply_stand_in_rule(
+        &mut selection.members,
+        false,
+        c3_core::purpose::is_weighty(&args.purpose),
+        purpose_label,
+        &|p| pctx.primary_outage(p, true),
+    );
+    not_checked.retain(|p| {
+        selection
+            .members
+            .iter()
+            .any(|m| m.entry.position as i64 == *p && m.state == "run")
+    });
     let mut members = crate::panel::run::member_inputs(&selection, now, false);
+    // (0.2.19) the acceptor tier of a standing purpose weighs the board's ranks, as the panel does
+    if let Some(r) = ranking {
+        crate::panel::run::fill_arena_ratings(&mut members, r);
+    }
     let required =
         crate::panel::plan::resolve_required_reviewers(roster, &[], &args.purpose, false, true);
     // (0.2.16) the same coordinator-lab rule a panel applies, so `router explain` shows what a
@@ -352,8 +391,11 @@ fn seat_marks(
     for p in not_checked {
         out.marks.push((p, "availability not checked".to_string()));
     }
-    out
+    (out, models)
 }
+
+/// The model each roster entry's identity resolves to, by position ([`seat_marks`]).
+type ResolvedModels = std::collections::HashMap<usize, String>;
 
 /// (0.2.5 D1, F31-6) The line that says in which order `explain` judged the seats.
 fn seat_order_line(marks: &crate::panel::plan::SeatMarks, asked: &str) -> String {
@@ -442,7 +484,19 @@ fn run_explain(args: ExplainArgs) -> i32 {
     );
     // (0.2.5, wave C1; R4) one seat per lab: which entry holds each lab's seat, judged as the panel
     // judges it.
-    let marks = seat_marks(&roster, &ratings, &args, &ctx, &collab_root, now);
+    // (0.2.19) the ranking table, read only for a standing purpose of a roster with acceptors
+    let ranking = (c3_core::purpose::is_standing(&args.purpose)
+        && roster.active_entries().any(|e| e.acceptor))
+    .then(|| crate::router::arena::load(now));
+    let (marks, resolved_models) = seat_marks(
+        &roster,
+        &ratings,
+        &args,
+        &ctx,
+        &collab_root,
+        now,
+        ranking.as_ref(),
+    );
     println!("{}", seat_order_line(&marks, &args.panel_order));
     // (ext.c3.inactive) an inactive entry is not a routing candidate.
     for e in roster.active_entries() {
@@ -482,6 +536,8 @@ fn run_explain(args: ExplainArgs) -> i32 {
         // (0.2.4, reviewer-protection) mark an on-request entry and a protected entry held by its
         // reserve on this purpose (the routed draw would skip both).
         let mut tail = prior;
+        // (0.2.19) [acceptor], [stand-in for #n]
+        tail.push_str(&crate::providers::routing_marks(e).replace(" [", "  ["));
         if e.on_request {
             tail.push_str("  [on request]");
         }
@@ -506,7 +562,74 @@ fn run_explain(args: ExplainArgs) -> i32 {
             tail
         );
     }
+    if let Some(r) = &ranking {
+        for l in acceptor_lines(&roster, r, &budget_mults, &resolved_models, &args.purpose) {
+            println!("{l}");
+        }
+    }
     0
+}
+
+/// (0.2.19) What `c3 router explain --purpose acceptance|core-contract` says of the acceptor draw:
+/// one line per active acceptor - its rank factor, the board row it matched (or `no row`), its plan's
+/// budget multiplier (cached windows only) and the weight - and the table's source line (source,
+/// publish date, licence, attribution). The ranks are taken over every active acceptor; a real draw
+/// ranks over the ones available at its start. (F03-2) A row is matched on the model the entry's
+/// identity resolves to (`models`, as the draw and the panel match it - a codex entry without
+/// `model` takes its config's), the declared model only when the identity does not resolve.
+fn acceptor_lines(
+    roster: &c3_core::roster::Roster,
+    ranking: &crate::router::arena::Ranking,
+    budget_mults: &std::collections::HashMap<String, f64>,
+    models: &ResolvedModels,
+    purpose: &str,
+) -> Vec<String> {
+    let acceptors: Vec<&c3_core::roster::RosterEntry> =
+        roster.active_entries().filter(|e| e.acceptor).collect();
+    let rows: Vec<Option<&crate::router::arena::ArenaRow>> = acceptors
+        .iter()
+        .map(|e| {
+            ranking.table().and_then(|t| {
+                let model = models.get(&e.position).unwrap_or(&e.model);
+                crate::router::arena::entry_row(t, e, model)
+            })
+        })
+        .collect();
+    let ratings: Vec<Option<f64>> = rows.iter().map(|r| r.map(|r| r.rating)).collect();
+    let budgets: Vec<f64> = acceptors
+        .iter()
+        .map(|e| {
+            budget_mults
+                .get(&crate::budget::budget_key(e))
+                .copied()
+                .unwrap_or(1.0)
+        })
+        .collect();
+    let weights = crate::router::arena::acceptor_weights(&ratings, &budgets);
+    let mut out = vec![format!(
+        "acceptors ({purpose} purpose): weight = rank x budget; ranks over every active acceptor, a draw ranks over the available ones"
+    )];
+    for ((e, row), w) in acceptors.iter().zip(&rows).zip(&weights) {
+        let engine = if e.engine.is_empty() {
+            "codex"
+        } else {
+            &e.engine
+        };
+        let row_text = match row {
+            Some(r) => format!("row \"{}\" {:.1}", r.name, r.rating),
+            None => "no row".to_string(),
+        };
+        out.push(format!(
+            "  #{} {}: rank {:.3} ({row_text}), budget {:.2}, weight {:.3}",
+            e.position,
+            c3_core::lineage::format_reviewer_lineage(&e.provider, &e.model, engine),
+            w.rank,
+            w.budget,
+            w.weight
+        ));
+    }
+    out.push(ranking.source_line());
+    out
 }
 
 #[cfg(test)]

@@ -350,6 +350,53 @@ mod child_gate_tests {
         ),
         (&["work", "--task", "t", "--resume"], Refused("c3 work")),
         (&["work", "--task", "t", "--kick"], Refused("c3 work")),
+        (&["work", "--task", "t", "--apply"], Refused("c3 work")),
+        (&["work", "--task", "t", "--revert"], Refused("c3 work")),
+        (
+            &[
+                "work",
+                "--task",
+                "t",
+                "--discard",
+                "--discard-reason",
+                "operator",
+            ],
+            Refused("c3 work"),
+        ),
+        (
+            &["work", "--task", "t", "--reconcile", "--id", "01"],
+            Refused("c3 work"),
+        ),
+        (
+            &[
+                "work",
+                "--task",
+                "t",
+                "--reconcile",
+                "--id",
+                "01",
+                "--confirm-no-worker",
+            ],
+            Refused("c3 work"),
+        ),
+        (
+            &["work", "--task", "t", "--status", "--reconcile"],
+            Refused("c3 work"),
+        ),
+        (&["work", "--task", "t", "--board-read"], Refused("c3 work")),
+        (
+            &[
+                "work",
+                "--task",
+                "t",
+                "--board-post",
+                "--board-summary",
+                "hi",
+            ],
+            Refused("c3 work"),
+        ),
+        (&["work", "--arena"], Refused("c3 work")),
+        (&["work", "--recommend"], Refused("c3 work")),
         (
             &["finish", "--message", "m", "--status", "s"],
             Refused("c3 finish"),

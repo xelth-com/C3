@@ -378,6 +378,14 @@ fn recorded(source: String, url: String, public: bool, list: SourceList) -> Sour
 /// is appended to `C3_MAINTAIN_TEST_HTTP_LOG` when set - so the integration tests can both feed a
 /// catalog and prove that a switched-off pass fetched nothing.
 fn keyless_get(env: &dyn Env, url: &str) -> Option<String> {
+    keyless_get_capped(env, url, BODY_CAP)
+}
+
+/// (0.2.19) [`keyless_get`] with its own body cap (at most [`BODY_CAP`]): the ranking table's pages
+/// ([`super::ranking`]) are read through exactly this GET, test-mode routing included, with a
+/// smaller cap.
+pub(super) fn keyless_get_capped(env: &dyn Env, url: &str, cap: usize) -> Option<String> {
+    let cap = cap.min(BODY_CAP);
     if !url.starts_with("https://") || !super::env::is_named_public_host(url) {
         return None;
     }
@@ -400,13 +408,9 @@ fn keyless_get(env: &dyn Env, url: &str) -> Option<String> {
             (u.trim() == url).then(|| f.trim().to_string())
         });
         // the real environment under test mode never reaches the network: an unmapped URL fails
-        return file.and_then(|f| {
-            std::fs::read_to_string(f)
-                .ok()
-                .filter(|b| b.len() <= BODY_CAP)
-        });
+        return file.and_then(|f| std::fs::read_to_string(f).ok().filter(|b| b.len() <= cap));
     }
-    get_via_env(env, url)
+    get_via_env(env, url, cap)
 }
 
 /// The policy of a public GET (F02-12, F02-13): redirects only to the start's own host and port
@@ -420,9 +424,10 @@ pub const PUBLIC_GET: GetPolicy = GetPolicy {
     cap: BODY_CAP,
 };
 
-fn get_via_env(env: &dyn Env, url: &str) -> Option<String> {
-    match env.http_get(url, &[], PUBLIC_GET) {
-        Ok((status, body)) if (200..300).contains(&status) && body.len() <= BODY_CAP => Some(body),
+fn get_via_env(env: &dyn Env, url: &str, cap: usize) -> Option<String> {
+    let policy = GetPolicy { cap, ..PUBLIC_GET };
+    match env.http_get(url, &[], policy) {
+        Ok((status, body)) if (200..300).contains(&status) && body.len() <= cap => Some(body),
         _ => None,
     }
 }

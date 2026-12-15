@@ -78,6 +78,14 @@ struct WorkWire {
     of: String,
     #[serde(default)]
     scope: Vec<String>,
+    #[serde(default)]
+    isolate: bool,
+    #[serde(default)]
+    check: String,
+    #[serde(default)]
+    max_self_fix: u32,
+    #[serde(default)]
+    task_kind: String,
 }
 
 fn eighty() -> i64 {
@@ -107,6 +115,10 @@ impl WorkWire {
             role: o.role.clone(),
             of: o.of.clone(),
             scope: o.scope.clone(),
+            isolate: o.isolate,
+            check: o.check.clone(),
+            max_self_fix: o.max_self_fix,
+            task_kind: o.task_kind.clone(),
         }
     }
 
@@ -128,6 +140,10 @@ impl WorkWire {
             role: self.role,
             of: self.of,
             scope: self.scope,
+            isolate: self.isolate,
+            check: self.check,
+            max_self_fix: self.max_self_fix,
+            task_kind: self.task_kind,
             ..Default::default()
         }
     }
@@ -308,7 +324,7 @@ pub fn background(o: &Options) -> i32 {
     // pid + start time (the liveness owner) and refuse if another run of the task went live in the
     // meantime, all BEFORE the child is spawned.
     let work_root = rec_dir.parent().map(Path::to_path_buf).unwrap_or_default();
-    if let Err(e) = super::claim_start(&work_root, &rec_dir) {
+    if let Err(e) = super::claim_start(&opts, &work_root, &rec_dir) {
         rec.status = "refused".into();
         rec.ended = Some(iso_now());
         let _ = write_record(&rec_dir, &rec);
@@ -374,12 +390,10 @@ fn exit_of(runs: &[WorkRun]) -> i32 {
         }
     }
     for r in runs {
-        let st = r
-            .record
-            .as_ref()
-            .map(|x| x.status.as_str())
-            .unwrap_or("unreadable");
-        if st != "done" {
+        let Some(rec) = &r.record else {
+            return 1;
+        };
+        if rec.status != "done" || rec.tampered || !rec.scope_violations.is_empty() {
             return 1;
         }
     }
@@ -438,12 +452,14 @@ pub fn query(o: &Options) -> i32 {
                 .unwrap_or(3600)
         };
         let waiting: Vec<String> = runs.iter().map(|r| r.id.clone()).collect();
-        println!(
-            "{TOOL}: waiting for {} work run{} of task '{}' - up to {limit} s, checking every 2 s",
-            waiting.len(),
-            if waiting.len() != 1 { "s" } else { "" },
-            o.task
-        );
+        if !o.json {
+            println!(
+                "{TOOL}: waiting for {} work run{} of task '{}' - up to {limit} s, checking every 2 s",
+                waiting.len(),
+                if waiting.len() != 1 { "s" } else { "" },
+                o.task
+            );
+        }
         let watch = std::time::Instant::now();
         loop {
             runs = select(&want);
@@ -459,13 +475,36 @@ pub fn query(o: &Options) -> i32 {
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
     }
+    if o.json {
+        print_status_json(o, &collab_root_for_board(&task_dir), &work_root, &runs);
+        return exit_of(&runs);
+    }
+    let board_digest = read_board_digest(&task_dir);
     if runs.is_empty() {
         println!(
             "{TOOL}: no work run in task '{}' ({}).",
             o.task,
             work_root.display()
         );
+        if board_digest.total > 0 {
+            println!(
+                "  board: {}/{} rounds (open questions={}, blockers={})",
+                board_digest.rounds_used,
+                board_digest.max_rounds,
+                board_digest.open_questions,
+                board_digest.open_blockers
+            );
+        }
         return 0;
+    }
+    if board_digest.total > 0 {
+        println!(
+            "board: {}/{} rounds (open questions={}, blockers={})",
+            board_digest.rounds_used,
+            board_digest.max_rounds,
+            board_digest.open_questions,
+            board_digest.open_blockers
+        );
     }
     let mut first = true;
     for r in &runs {
@@ -526,6 +565,33 @@ pub fn query(o: &Options) -> i32 {
         if !rec.scope_violations.is_empty() {
             println!("  OUT OF SCOPE: {}", rec.scope_violations.join(", "));
         }
+        if rec.isolated {
+            let apply_s = if rec.apply_state.is_empty() {
+                "pending"
+            } else {
+                rec.apply_state.as_str()
+            };
+            let wt_s = if rec.worktree_path.is_empty() {
+                "(none)"
+            } else {
+                rec.worktree_path.as_str()
+            };
+            println!("  isolated: true (apply_state {apply_s}, worktree {wt_s})");
+        }
+        if rec.tampered {
+            println!("  TAMPERED: {}", rec.tampered_paths.join(", "));
+        }
+        if let Some(chk) = &rec.check {
+            let stop = if chk.stop_reason.is_empty() {
+                String::new()
+            } else {
+                format!(", stop={}", chk.stop_reason)
+            };
+            println!(
+                "  check: {} (passed={}, baseline_red={}, self_fix={}{stop})",
+                chk.command, chk.passed, chk.baseline_red, chk.self_fix_attempts
+            );
+        }
         if let Some(q) = &rec.quota {
             if rec.status == "waiting_quota" {
                 // (0.2.4, F89-6) The persisted cap, unless the operator overrode it on this call.
@@ -556,6 +622,84 @@ pub fn query(o: &Options) -> i32 {
         }
     }
     exit_of(&runs)
+}
+
+fn read_report_preview(rec_dir: &Path) -> String {
+    let Ok(raw) = std::fs::read_to_string(rec_dir.join("report.md")) else {
+        return String::new();
+    };
+    let trimmed = raw.trim();
+    if trimmed.chars().count() <= 500 {
+        trimmed.to_string()
+    } else {
+        let mut s: String = trimmed.chars().take(500).collect();
+        s.push_str("...");
+        s
+    }
+}
+
+fn collab_root_for_board(task_dir: &Path) -> std::path::PathBuf {
+    task_dir.parent().unwrap_or(task_dir).to_path_buf()
+}
+
+fn read_board_digest(task_dir: &Path) -> super::board::BoardDigest {
+    let collab_root = collab_root_for_board(task_dir);
+    let task = task_dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let repo_root = task_dir
+        .ancestors()
+        .find(|a| a.join(".git").exists())
+        .map(Path::to_path_buf);
+    match super::board::read_board_in(repo_root.as_deref(), &collab_root, task) {
+        Ok(b) => super::board::digest(&b, 5),
+        Err(_) => super::board::BoardDigest::default(),
+    }
+}
+
+fn print_status_json(o: &Options, _collab_root: &Path, work_root: &Path, runs: &[WorkRun]) {
+    let task_dir = work_root.parent().unwrap_or(work_root);
+    let board = read_board_digest(task_dir);
+    let entries: Vec<serde_json::Value> = runs
+        .iter()
+        .map(|r| {
+            let rec_dir = work_root.join(&r.id);
+            match &r.record {
+                Some(rec) => serde_json::json!({
+                    "id": rec.id,
+                    "provider": rec.provider,
+                    "model": rec.model,
+                    "engine": rec.engine,
+                    "status": rec.status,
+                    "isolated": rec.isolated,
+                    "worktree_path": rec.worktree_path,
+                    "base_head": rec.base_head,
+                    "apply_state": rec.apply_state,
+                    "applied_at": rec.applied_at,
+                    "tampered": rec.tampered,
+                    "tampered_paths": rec.tampered_paths,
+                    "files_changed": rec.files_changed,
+                    "scope_violations": rec.scope_violations,
+                    "check": rec.check,
+                    "arena": rec.arena,
+                    "report_preview": read_report_preview(&rec_dir),
+                    "error": rec.error,
+                }),
+                None => serde_json::json!({
+                    "id": r.id,
+                    "status": "unreadable",
+                    "error": r.error,
+                }),
+            }
+        })
+        .collect();
+    let payload = serde_json::json!({
+        "task": o.task,
+        "board": board,
+        "runs": entries,
+    });
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".into())
+    );
 }
 
 /// Print a died run's post-mortem (the record's `death` block), mirroring the consult detach's
@@ -729,11 +873,19 @@ mod tests {
             role: "tests".into(),
             of: "01".into(),
             scope: vec!["crates/x/src/lib.rs".into()],
+            isolate: true,
+            check: "cargo test".into(),
+            max_self_fix: 2,
+            task_kind: "bugfix".into(),
         };
         let text = serde_json::to_string(&w).unwrap();
         let back: WorkWire = serde_json::from_str(&text).unwrap();
         let o = back.into_options();
         assert_eq!(o.task, "t");
+        assert!(o.isolate);
+        assert_eq!(o.check, "cargo test");
+        assert_eq!(o.max_self_fix, 2);
+        assert_eq!(o.task_kind, "bugfix");
         assert_eq!(o.model, "glm-5.3");
         assert_eq!(o.max_turns, 40);
         assert_eq!(o.timeout_sec, 120);

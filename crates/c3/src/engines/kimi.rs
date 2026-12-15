@@ -101,10 +101,9 @@ pub fn add_resume_note(t: &mut KimiTurn, note: &str) {
 /// never the checkout the operator works in, nor an operator's worktree that merely starts with the
 /// prefix (0.2.16, F02-4).
 pub(crate) fn is_throwaway_worktree(dir: &Path) -> bool {
-    dir.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| crate::setup::branches::is_throwaway_name(&n.to_ascii_lowercase()))
-        && std::fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_file())
+    dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        crate::setup::branches::c3_worktree_role(&n.to_ascii_lowercase()).is_some()
+    }) && std::fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_file())
 }
 
 /// One kimi stream-json line's effect on the tool calls in flight (`Update-ToolFlight`): an
@@ -1070,6 +1069,17 @@ mod tests {
         std::fs::create_dir_all(&linked).unwrap();
         std::fs::write(linked.join(".git"), "gitdir: x\n").unwrap();
         assert!(is_throwaway_worktree(&linked));
+        let worker_linked = base.join(format!(
+            "{}{}",
+            super::super::worktree::WORKER_WORKTREE_PREFIX,
+            "2".repeat(32)
+        ));
+        std::fs::create_dir_all(&worker_linked).unwrap();
+        std::fs::write(worker_linked.join(".git"), "gitdir: x\n").unwrap();
+        assert!(
+            is_throwaway_worktree(&worker_linked),
+            "isolated worker worktree must also trigger child/reviewer cwd refusal"
+        );
         let other = base.join("my-worktree");
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join(".git"), "gitdir: x\n").unwrap();

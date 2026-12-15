@@ -79,6 +79,7 @@ const MUSE_MODELS: &[&str] = &[
     "muse-spark-1.3",
     "muse-spark-1.3-contributor",
     "muse-wonder-1.0",
+    "muse-ember-1.1",
 ];
 
 /// The declared caps-v1 host keys (excluding `engine:*`), ordinal-sorted — for the "no effort

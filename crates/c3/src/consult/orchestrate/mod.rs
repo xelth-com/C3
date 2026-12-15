@@ -110,13 +110,49 @@ pub(crate) fn resolve_coordinator(
     let defaults = c3_core::host::codex_config_defaults(&providers::read_codex_config(
         &providers::get_codex_config_path(),
     ));
-    c3_core::host::resolve_coordinator_identity(
-        &value,
-        roster,
-        &defaults,
-        c3_core::host::coordinator_host(),
-    )
-    .map_err(|refusal| (refusal, 1))
+    let host = c3_core::host::coordinator_host();
+    if value.trim().is_empty()
+        && host == "antigravity"
+        && !c3_core::spelling::plugin()
+        && !std::env::var("C3_HOST_MODEL")
+            .unwrap_or_default()
+            .trim()
+            .eq_ignore_ascii_case("off")
+    {
+        if let Some(transcript_model) = c3_core::host::antigravity_agent_model() {
+            let (provider, model) = match roster.and_then(|entries| {
+                let mut hits = entries.iter().filter(|e| {
+                    !e.inactive
+                        && e.engine.eq_ignore_ascii_case("agy")
+                        && e.model.eq_ignore_ascii_case(&transcript_model)
+                });
+                let first = hits.next()?;
+                hits.next().is_none().then_some(first)
+            }) {
+                Some(entry) => (entry.provider.clone(), entry.model.clone()),
+                None => {
+                    let lab = crate::panel::plan::model_lab(&transcript_model);
+                    let prov = if lab.is_empty() {
+                        "antigravity".to_string()
+                    } else {
+                        lab
+                    };
+                    (prov, transcript_model)
+                }
+            };
+            if let Ok(m) = c3_core::host::resolve_coordinator_match(
+                &format!("{provider} :: {model} [agy]"),
+                roster,
+                &defaults,
+            ) {
+                let mut c = c3_core::host::build_coordinator(host, Some(&m));
+                c.source = c3_core::host::HOST_MODEL_SOURCE.to_string();
+                return Ok(c);
+            }
+        }
+    }
+    c3_core::host::resolve_coordinator_identity(&value, roster, &defaults, host)
+        .map_err(|refusal| (refusal, 1))
 }
 
 /// (wave 28b, D15) The `-c` items a codex reviewer with a roster `context_tokens` n gets on every
@@ -1540,6 +1576,51 @@ fn dispatch(built: Result<Context, (String, i32)>) -> i32 {
     }
 }
 
+/// (C3) Whether a direct run of `engine` may name its endpoint with `--base-url` / `--key-env`
+/// beside the http engine: the vendor CLIs with an `endpoint` mode of their own.
+fn takes_direct_endpoint(engine: &str) -> bool {
+    matches!(engine, "mimo" | "qwen")
+}
+
+/// (C3) A direct mimo or qwen run's endpoint: `--base-url` with `--key-env` (both), read by the
+/// roster's own parser; `None` without either (the CLI's own sign-in). The refusal never echoes the
+/// URL. (0.2.19, F08-1) Also judged before the roster walk on an explicit `--engine`.
+fn direct_cli_endpoint(
+    engine: &str,
+    base_url: &str,
+    key_env: &str,
+) -> Result<Option<c3_core::claude::ClaudeEndpoint>, (String, i32)> {
+    let (bu, ke) = (base_url.trim(), key_env.trim());
+    if bu.is_empty() && ke.is_empty() {
+        return Ok(None);
+    }
+    if bu.is_empty() || ke.is_empty() {
+        return Err((
+            format!("a direct {engine} run names its endpoint with both --base-url <https URL> and --key-env <VARIABLE NAME> (without them it uses the {engine} CLI's own sign-in)."),
+            1,
+        ));
+    }
+    c3_core::claude::endpoint_from_value(&serde_json::json!({"base_url": bu, "env_key": ke}), "")
+        .map(Some)
+        .map_err(|why| (format!("--base-url / --key-env: {why}."), 1))
+}
+
+/// (M7b-b) `--key-env` / `--base-url` / `--pack-budget` configure the http engine only (a direct
+/// mimo or qwen run names its endpoint with the first two). (0.2.19, F08-1) Also judged before the roster
+/// walk on an explicit `--engine`.
+fn http_only_flags(engine: &str, o: &Options) -> Result<(), (String, i32)> {
+    if ((!o.key_env.trim().is_empty() || !o.base_url.trim().is_empty())
+        && !takes_direct_endpoint(engine)
+        || o.pack_budget != -1)
+        && engine != "http"
+    {
+        return Err((format!(
+            "--key-env / --base-url / --pack-budget configure the http engine only (this run's engine is {engine})."
+        ), 1));
+    }
+    Ok(())
+}
+
 fn build_context(
     mut o: Options,
     mut r: Resolved,
@@ -1830,6 +1911,16 @@ fn build_context(
             roster_entry =
                 providers::find_roster_entry(&roster, &identity_provider, &identity_model).cloned();
         } else {
+            // (0.2.19, F08-1) an explicit --engine's endpoint flags are judged before the walk,
+            // whose preflight may start an engine CLI (`--version`, `mimo models`): a refused flag
+            // refuses before anything starts. Judged again below, once the engine is known (it may
+            // come from the roster entry the walk picks).
+            if !o.engine.is_empty() {
+                if takes_direct_endpoint(&o.engine) {
+                    direct_cli_endpoint(&o.engine, &o.base_url, &o.key_env)?;
+                }
+                http_only_flags(&o.engine, &o)?;
+            }
             roster_rule = "walk".into();
             // (0.2.16) neither the routed bare default nor the standing partner seats a reviewer of
             // the coordinator's lab on its own (a --model walk names its reviewer: the rule is off).
@@ -1865,27 +1956,55 @@ fn build_context(
             // thread starts (so a resume/fork of a held reviewer does not refuse for a missing
             // parent of the drawn lineage).
             let want_continue = matches!(o.mode.trim(), "resume" | "fork");
-            let prev_position: Option<i64> =
-                if want_continue && !c3_core::purpose::is_standing(&o.purpose) {
-                    ledger_entries
-                        .iter()
-                        .rev()
-                        .find(|c| {
-                            !c.thread.trim().is_empty()
-                                && !c.reviewer.provider_fingerprint.trim().is_empty()
-                        })
-                        .and_then(|c| {
-                            providers::find_roster_entry(
-                                &roster,
-                                &c.reviewer.provider,
-                                &c.reviewer.model,
-                            )
-                            .map(|e| e.position as i64)
-                        })
-                } else {
-                    None
-                };
-            let routed = if c3_core::purpose::is_standing(&o.purpose) {
+            // (0.2.19) On a standing purpose a roster that marks acceptors (`ext.c3.acceptor`) draws
+            // the bare default among them (`route_acceptor_default`); resume/fork keeps the task's
+            // previous reviewer as the routed path does. A roster without the mark walks as before.
+            let standing = c3_core::purpose::is_standing(&o.purpose);
+            let acceptors = standing && roster.active_entries().any(|e| e.acceptor);
+            let prev_position: Option<i64> = if want_continue && (!standing || acceptors) {
+                ledger_entries
+                    .iter()
+                    .rev()
+                    .find(|c| {
+                        !c.thread.trim().is_empty()
+                            && !c.reviewer.provider_fingerprint.trim().is_empty()
+                    })
+                    .and_then(|c| {
+                        providers::find_roster_entry(
+                            &roster,
+                            &c.reviewer.provider,
+                            &c.reviewer.model,
+                        )
+                        .map(|e| e.position as i64)
+                    })
+            } else {
+                None
+            };
+            let mut no_acceptor: Option<usize> = None;
+            let routed = if acceptors {
+                let ranking = crate::router::arena::load(utc_now);
+                match crate::panel::run::route_acceptor_default(
+                    &walk_ctx,
+                    &o,
+                    utc_now,
+                    &cwd,
+                    prompt_estimate,
+                    prev_position,
+                    &ranking,
+                ) {
+                    crate::panel::run::AcceptorRoute::Picked {
+                        entry,
+                        skipped,
+                        line,
+                        continued,
+                    } => Some((entry, skipped, line, continued)),
+                    crate::panel::run::AcceptorRoute::NoneAvailable { out } => {
+                        no_acceptor = Some(out);
+                        None
+                    }
+                    crate::panel::run::AcceptorRoute::NoAcceptors => None,
+                }
+            } else if standing {
                 None
             } else {
                 crate::panel::run::route_single_default(
@@ -1921,6 +2040,23 @@ fn build_context(
                 }
                 if !walk.note.is_empty() {
                     println!("{}", walk.note);
+                }
+                // (0.2.19) no acceptor was available: the walk's pick stands in, said once
+                if let (Some(out), Some(e), Some(id)) =
+                    (no_acceptor, walk.entry.as_ref(), walk.identity.as_ref())
+                {
+                    println!(
+                        "{}",
+                        crate::panel::run::no_acceptor_line(
+                            out,
+                            &c3_core::lineage::format_reviewer_lineage(
+                                &id.provider,
+                                &id.model,
+                                &entry_engine(e)
+                            ),
+                            e.acceptor
+                        )
+                    );
                 }
                 roster_skipped = walk.skipped;
                 walk.entry.expect("an available walk has an entry")
@@ -2118,31 +2254,21 @@ fn build_context(
     // (and the entry's billing acceptance), or - a direct run - `--base-url` with `--key-env` (both;
     // never mixed with an entry's own endpoint). The billing acceptance of a login entry is kept.
     let (engine_auth, engine_endpoint, engine_endpoint_from_roster, engine_api_billing_accepted) =
-        if engine_name == "mimo" || engine_name == "qwen" {
+        if takes_direct_endpoint(&engine_name) {
             let entry = roster_entry
                 .as_ref()
                 .filter(|e| entry_engine(e) == engine_name);
             let accepted = entry.map(|e| e.api_billing_accepted).unwrap_or(false);
-            let (bu, ke) = (o.base_url.trim(), o.key_env.trim());
-            if bu.is_empty() && ke.is_empty() {
+            if o.base_url.trim().is_empty() && o.key_env.trim().is_empty() {
                 (engine_auth, engine_endpoint, entry.is_some(), accepted)
             } else if engine_endpoint.is_some() {
                 return Err((
                     format!("--base-url / --key-env name the endpoint of a direct {engine_name} run; this roster entry names its own \"endpoint\" (change it there)."),
                     1,
                 ));
-            } else if bu.is_empty() || ke.is_empty() {
-                return Err((
-                    format!("a direct {engine_name} run names its endpoint with both --base-url <https URL> and --key-env <VARIABLE NAME> (without them it uses the {engine_name} CLI's own sign-in)."),
-                    1,
-                ));
             } else {
-                let ep = c3_core::claude::endpoint_from_value(
-                    &serde_json::json!({"base_url": bu, "env_key": ke}),
-                    "",
-                )
-                .map_err(|why| (format!("--base-url / --key-env: {why}."), 1))?;
-                ("endpoint".to_string(), Some(ep), false, false)
+                let ep = direct_cli_endpoint(&engine_name, &o.base_url, &o.key_env)?;
+                ("endpoint".to_string(), ep, false, false)
             }
         } else {
             (engine_auth, engine_endpoint, false, false)
@@ -2296,16 +2422,7 @@ fn build_context(
     // (M7b-b) --key-env / --base-url configure the http engine only; on an http run --base-url
     // must be https:// and the reviewer needs a provider label (from -Provider or the roster).
     // (C3) a direct mimo or qwen run names its endpoint with --key-env / --base-url too (taken above).
-    if ((!o.key_env.trim().is_empty() || !o.base_url.trim().is_empty())
-        && engine_name != "mimo"
-        && engine_name != "qwen"
-        || o.pack_budget != -1)
-        && engine_name != "http"
-    {
-        return Err((format!(
-            "--key-env / --base-url / --pack-budget configure the http engine only (this run's engine is {engine_name})."
-        ), 1));
-    }
+    http_only_flags(&engine_name, &o)?;
     if engine_name == "http" {
         // (S3) `--key-env` / `--base-url` are validated with the same S1/S2 rules the roster
         // parser uses: the base URL is parsed strictly and the key may go only to the host it
@@ -8387,6 +8504,7 @@ mod model_declared_tests {
             "muse-spark-1.3",
             "muse-spark-1.3-contributor",
             "muse-wonder-1.0",
+            "muse-ember-1.1",
         ];
         assert!(model_declared(&muse, "muse-spark-2.0"));
         assert!(model_declared(&muse, "muse-wonder-1.1"));

@@ -335,6 +335,8 @@ pub fn run_finish(opts: &FinishOpts) -> Result<FinishResult, FinishError> {
     // 7. Commit (the message verbatim; the coordinator adds its trailers).
     git::commit(repo, &opts.message, opts.allow_empty).map_err(FinishError::Other)?;
     let commit = git::head(repo).unwrap_or_default();
+    let committed_paths: Vec<String> = staged_entries.into_iter().map(|(_, p)| p).collect();
+    crate::work::record::record_finish_survival(repo, &collab, &committed_paths);
 
     // 8. The hand-off snapshot, only when asked (`--snapshot`).
     let (snapshot_path, snapshot_note, pruned) = if opts.snapshot {

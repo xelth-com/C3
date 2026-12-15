@@ -219,14 +219,14 @@ fn sweep_provider_leftovers_once(private_dir: Option<&Path>) {
     });
 }
 
-struct TempZcodeProviderConfig(PathBuf);
+pub(crate) struct TempZcodeProviderConfig(PathBuf);
 
 impl TempZcodeProviderConfig {
     /// Write the turn's provider file into the private folder ([`provider_config_dir`]). With a
     /// key and no such folder (no codex home, `HOME` or `USERPROFILE`) it refuses rather than use
     /// the shared temp folder; without a key the file holds no secret and may go there (still
     /// readable by this account alone).
-    fn create(
+    pub(crate) fn create(
         model: &str,
         effort: Option<&str>,
         zai_api_key: Option<&str>,
@@ -271,7 +271,7 @@ impl TempZcodeProviderConfig {
         Ok(Self(path))
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
