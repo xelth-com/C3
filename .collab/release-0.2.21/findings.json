@@ -1143,6 +1143,458 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  184
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  638
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6330
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6369
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2037
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4266
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5589
+                                           }
+                                       ],
+                         "claim":  "Ledger-only reconstruction restores the failed check gate without the command exit evidence needed to exclude an operator-caused tamper failure. The recovered run can count against the worker even though the same intact run would be excluded.",
+                         "trigger":  "An isolated check exits zero, an operator edit causes the subsequent snapshot to mark the check failed, run.json disappears, and the operator discards the run by ID with reason operator.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5582–5596,5981–5994",
+                                              "observation":  "Tamper detection forces passed=false and stop_reason=tampered while retaining the command exit code in CheckRecord."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2024–2040,4253–4269 and crates/c3/src/work/isolate.rs:638,1598",
+                                              "observation":  "The trusted verification record receives the final passed boolean. It has no corresponding command exit code or check stop reason."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6326–6370",
+                                              "observation":  "Reconstruction restores check_failed and arena.check_passed=false but leaves the missing CheckRecord absent."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:184–203",
+                                              "observation":  "The new exclusion requires rec.check with exit_code Some(0). Without it, the restored failed status and arena boolean establish an evaluated failure."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and compare the intact and reconstructed versions of both the zero-exit and nonzero-exit fixtures.",
+                         "remedy":  "Persist the independently observed check command outcome and enough attribution information in the trusted row, then restore that evidence during reconstruction. Preserve conservative handling of older rows with unknown results.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:36+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Tech debt (recorded 2026-12-15): a rebuilt record only; touches recommendations, never the apply gate",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6366
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6386
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6624
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  334
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  290
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  1594
+                                           }
+                                       ],
+                         "claim":  "A reconciled death with its original published run.json still present can disappear from task-kind statistics. The task-kind repair only runs during trusted-only reconstruction.",
+                         "trigger":  "A worker launched with a nonempty task kind is interrupted before normal arena population. Reconciliation marks its existing public record died, followed by an operator discard.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1575–1597",
+                                              "observation":  "The initial published record already carries the task kind, generation and isolation metadata."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:327–338",
+                                              "observation":  "The reconciliation sync sets died and the end timestamp without creating an arena record."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6364–6370,6386–6398,6465–6477,6623–6625",
+                                              "observation":  "Only the missing-record branch fills the arena task kind. The ordinary discard branch creates a default arena with an empty task kind."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:289–298",
+                                              "observation":  "Task-kind filtering reads arena.task_kind exclusively and skips a record whose value does not match the filter."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 and compare the filtered arena totals for otherwise identical reconciled runs.",
+                         "remedy":  "Initialize an absent or empty arena task kind from rec.task_kind in mark_arena_discarded and populate the top-level task kind from the trusted row when synthesizing a record.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:36+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Tech debt (recorded 2026-12-15): a rebuilt record only; touches recommendations, never the apply gate",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-3",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6336
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6351
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  151
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  181
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/arena.rs",
+                                               "line":  1010
+                                           }
+                                       ],
+                         "claim":  "Restoring trusted tampering while assigning the reconstruction time as the run\u0027s end can restart the 30-day tamper escalation window for a historical run.",
+                         "trigger":  "A tampered isolated run remains pending for more than 30 days after completion, loses its public record, and is subsequently discarded by ID with a non-operator reason.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:927–941,6336,6351–6362",
+                                              "observation":  "An active isolated row is retained. The reconstruction copies its tamper flag and original start but supplies the current time for a missing end."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:151–168,181,509–513",
+                                              "observation":  "The tamper window prefers ended over started and a recent tamper triggers escalation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/arena.rs:1010–1037",
+                                              "observation":  "The existing regression fixture explicitly expects a 31-day-old tampered run to avoid escalation."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 with equivalent intact and reconstructed records and compare the resulting tamper counts and candidate decisions.",
+                         "remedy":  "Persist the original terminal timestamp in the trusted ledger and restore it during synthesis. For legacy rows, distinguish an unknown completion time from the discard timestamp and define an explicit fallback for scoring.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:36+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Tech debt (recorded 2026-12-15): a rebuilt record only; touches recommendations, never the apply gate",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-4",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  910
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  2359
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  143
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  365
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  761
+                                           }
+                                       ],
+                         "claim":  "The acknowledged F06-7 warning gap remains. An Antigravity coordinator can receive a native Claude reviewer of its own model without the specific own-model warning, including through the lab fallback.",
+                         "trigger":  "Transcript resolution produces an agy coordinator running Claude and a matching native Claude subscription reviewer is explicitly seated or retained because the lab exclusion would leave no candidate.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:113–149",
+                                              "observation":  "Transcript-derived identities are resolved with engine agy."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:902–916,2358–2373",
+                                              "observation":  "The native Claude warning rejects the agy engine, while its test substitutes claude and the anthropic provider before asserting the warning."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:324–366 and crates/c3/src/panel/run.rs:761",
+                                              "observation":  "The lab rule keeps candidates when exclusion would leave none, and the panel uses the affected warning function."
+                                          }
+                                      ],
+                         "verification":  "Exercise coordinator_reviewer_warning_auth with the unmodified transcript-derived identity and a matching native subscription model, then cover the all-own-lab fallback.",
+                         "remedy":  "Track F06-7 as deferred debt and add a real agy identity regression test when implementing unambiguous cross-engine Claude matching or documenting the warning limitation.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:37+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Same as F06-7, tech debt",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  3482
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/work_isolate.rs",
+                                               "line":  3500
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4311
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4349
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/detach.rs",
+                                               "line":  465
+                                           }
+                                       ],
+                         "claim":  "The new resumed-alarm log assertion can race with the final recovery message because --wait observes terminal record publication before the alarm prints that message.",
+                         "trigger":  "The detached alarm publishes its final record and is delayed before print_tampered while the waiting process returns and the test immediately reads .log.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:4308–4349",
+                                              "observation":  "The resumed record is persisted before capture cleanup, the run line and the tamper advice."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/detach.rs:463–482",
+                                              "observation":  "The wait loop exits when no selected record has pending status. It does not await completion of final logging."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/work_isolate.rs:3475–3502",
+                                              "observation":  "The test reads the log once immediately after --wait and asserts that this snapshot contains the advice."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Ordering of record publication, wait completion and log capture",
+                                              "observation":  "The scheduling window permits a false-negative assertion even when the resumed worker eventually prints the expected advice."
+                                          }
+                                      ],
+                         "verification":  "Run the resumed-alarm test with a temporary synchronization delay between final record publication and print_tampered and observe whether the immediate assertion fails.",
+                         "remedy":  "Poll the log for the expected advice with a short bounded timeout, retaining the final log contents in the failure message.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/08-codex-acceptance-astra-2.md",
+                                        "thread":  "01a27b82-97a2-7763-90ae-a8b685563a74",
+                                        "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                        "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e",
+                                        "live_head":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-15T22:05:06+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7c0ae60a435e27080cdbebe348f6e2116ebe2d1b6ca21fab1e0ce0f45ec6087e"
+                                         },
+                                         {
+                                             "when":  "2026-12-15T22:06:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "the test polls the log for up to 10 s; r4_rc1 passes on Windows",
+                                             "base_commit":  "a4ef56da39caa314dbe46b1ab6e456d8737d34d9",
+                                             "tree_sha256":  "7113725698820851ca35c272992a366242b6593362680d4e611356acd390d5ba"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -1214,6 +1666,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797368406
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "97631598-40d2-4898-9ae3-0fd59d19a867",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-15T22:01:25+01:00",
+                        "useful":  "yes",
+                        "note":  "",
+                        "when":  "2026-12-15T22:06:38+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-opus-5-5",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797368798
                     }
                 ]
 }

@@ -3496,9 +3496,18 @@ fn r4_rc1_unregistered_resume_terminal_resume_and_tampered_alarm() {
         rj_alm["tampered"], true,
         "run.json must record tampered=true: {rj_alm}"
     );
+    // The record is published before the alarm prints its last line: give the line a moment (F08-5).
+    let mut log_alm = log_alm_dbg;
+    for _ in 0..100 {
+        if log_alm.contains("--discard-reason operator") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        log_alm = std::fs::read_to_string(rec_alm2.join(".log")).unwrap_or_default();
+    }
     assert!(
-        log_alm_dbg.contains("--discard-reason operator"),
-        "a resumed run gives the advice too (F06-6): {log_alm_dbg}"
+        log_alm.contains("--discard-reason operator"),
+        "a resumed run gives the advice too (F06-6): {log_alm}"
     );
     assert_eq!(
         rj_alm["quota"]["resumes"], 1,
