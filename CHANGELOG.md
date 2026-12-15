@@ -7,6 +7,40 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Added
+
+- **Isolated workers: `c3 work --isolate`, then `--apply`, `--revert` or `--discard`.** The worker writes into a
+  worktree of its own that starts from `HEAD` plus your uncommitted changes; nothing reaches the checkout before
+  `--apply`. `--apply` refuses a run that wrote outside its worktree or its `--scope`, or that failed its check, and
+  keeps a backup for `--revert`. The idea of an isolated worker with an apply step, and of claims per file, comes from
+  [frenemy](https://github.com/noblehacks/frenemy) by Zakariya Syed.
+- **All ten CLI engines as workers:** `claude`, `codex`, `muse`, `vibe`, `zcode`, `mcode`, `mimo`, `kimi`, `grok` and
+  `agy`. An engine without a sandbox of its own needs `--isolate` (or an explicit `--unrestricted`; `muse` always the
+  latter).
+- **`--check <cmd>` with `--max-self-fix <0..3>`:** C3 runs the check after the worker and gives a failure back to it a
+  limited number of times; it stops when nothing improves or tests are weakened.
+- **Several workers on one task** when all are isolated and their `--scope` cannot overlap, and a small **board**
+  (`--board-post`, `--board-read`, `--board-resolve`) where workers of different labs leave each other short,
+  redacted notes.
+- **`c3 work --arena` and `--recommend`.** Both only read the records of runs that happened anyway: how much was
+  applied, reverted, discarded or survived to `c3 finish`, and which is the cheapest worker tier that does not cause
+  rework. No model is ever started for them.
+- **`c3 work --reconcile --id <id>`** closes a run whose launch was interrupted, after looking for its worker. Where a
+  search cannot prove that there is none, `--confirm-no-worker` is your word for it.
+- **`c3 findings --same-as <id>` and `--odc <tag>`** mark a finding another reviewer raised too, and its kind.
+- **The MCP tool `c3_work`**, for the coordinator only.
+
+### Changed
+
+- The output of a worker is read from private storage, not from the public `events.jsonl`; C3 keeps the SHA-256 of that
+  file and does not continue a run whose history was edited. A run parked by an earlier version has no such record and
+  cannot be resumed.
+- `c3 work --status` and `--wait` refuse a second mode beside them.
+
+Details and limits: [`docs/work-mode.md`](docs/work-mode.md).
+
 ## [0.2.20] - 2026-12-10
 
 ### Fixed
