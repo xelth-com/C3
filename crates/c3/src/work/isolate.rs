@@ -5087,7 +5087,7 @@ pub fn apply_run(
     }
     if rec.tampered || trusted.tampered {
         return Err(format!(
-            "work run {} detected live-tree tampering ({}); apply is blocked - inspect and use --discard --discard-reason tampered",
+            "work run {} detected live-tree tampering ({}); apply is blocked - inspect and use --discard --discard-reason tampered. If those changes are your own (an edit, a commit or a fetch in this repository while the worker ran), the work is not lost: take it over by hand from the run's worktree (named by --status, kept until the discard) or with `git apply` from the record's `patch.diff` (text files only, secret-shaped values replaced), then discard the run with --discard-reason operator",
             rec.id,
             if rec.tampered_paths.is_empty() {
                 "working tree modified during worker execution".to_string()

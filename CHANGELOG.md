@@ -7,7 +7,7 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
-## [Unreleased]
+## [0.2.21] - 2026-12-15
 
 ### Added
 
@@ -41,6 +41,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - The README starts with a short part for humans; the rest is marked as the reference for agents and describes C3 as
   what it is today, the further development of `claude-codex-consult`, not a port of it. The skill `coordinate` now
   tells a coordinator how to run an isolated worker.
+- `c3 --help` says what C3 is today, without the milestones of the port. `c3 panel` no longer calls itself not
+  implemented: it names `c3 consult --panel`. (Written by GLM-5.3-flash as the first live isolated worker.)
+- The refusal of `--apply` after a change of the live checkout says how to take the work over by hand when the change
+  was your own.
 
 Details and limits: [`docs/work-mode.md`](docs/work-mode.md).
 

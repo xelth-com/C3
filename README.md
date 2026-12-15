@@ -326,8 +326,15 @@ c3 work --task <slug> --discard --id <id> --discard-reason bad_code
   pattern that names git (`--unrestricted` lifts that).
 
 The record is `<collab>/<task>/work/<NN>-<provider>-<model>/`: `brief.md`, `events.jsonl` (the raw
-stream, not redacted), `report.md`, `diff.txt`, `patch.diff` and `run.json`. The live-member rule of
-the reviews does not apply: you may keep working while a worker runs.
+stream, not redacted), `report.md`, `diff.txt`, `patch.diff` and `run.json`.
+
+While an ISOLATED worker runs, leave the repository alone: an edit in the checkout outside
+`.collab/`, and a commit, fetch or branch change in any worktree of it, looks like a worker that
+broke out, and `--apply` refuses the run. If it was you, the work is not lost: take it over by hand,
+then discard the run with `--discard-reason operator`. The run's worktree (named by `--status`) holds
+everything until the discard; `patch.diff` can be applied with `git apply`, but leaves out binary
+files and has secret-shaped values replaced. A worker in the checkout itself has no such guard; there
+you may keep working beside it.
 
 **Cross-model tests (`--role tests`, `--of`, `--scope`, `patch.diff`).** Every run's record
 holds `patch.diff`: the unified diff of what THIS run changed, from the content each file had

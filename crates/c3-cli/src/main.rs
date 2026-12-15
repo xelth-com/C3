@@ -1,4 +1,4 @@
-//! C3 — claude-codex-consult in Rust.
+//! C3 — AI models from other labs for your coding assistant.
 //!
 //! The consultation bridge: a coordinator (Claude Code, Codex CLI, any shell)
 //! asks a roster of read-only reviewers from different labs to look at a
@@ -6,11 +6,10 @@
 //! brief, the reply verbatim, a JSON ledger, findings tracked by id) and can
 //! run several reviewers as a panel.
 //!
-//! This is the Rust rewrite of the PowerShell plugin `codex-consult`
-//! (github.com/xelth-com/claude-codex-consult), made from a finished copy of
-//! it. The plugin stays and is the working implementation until this binary
-//! reaches parity; the design of record is `docs/DESIGN.md`, and its milestone
-//! table lists the port order. At milestone 1 only `c3 providers` is functional.
+//! C3 is the further development of the PowerShell plugin `codex-consult`
+//! (github.com/xelth-com/claude-codex-consult); the design of record is
+//! `docs/DESIGN.md`. A roster model can also work as a coding worker
+//! (`c3 work`).
 
 use clap::{Parser, Subcommand};
 
@@ -23,7 +22,7 @@ use c3::providers;
     // `C3_VERSION` is stamped by build.rs: `0.2.3 (035d386)` (`-dirty` when tracked files differ
     // from HEAD at build time), or the plain `CARGO_PKG_VERSION` when git/.git is absent.
     version = env!("C3_VERSION"),
-    about = "C3 — claude-codex-consult in Rust",
+    about = "C3 — AI models from other labs for your coding assistant: reviewers, panels and workers",
     disable_help_subcommand = true
 )]
 struct Cli {
@@ -39,35 +38,35 @@ struct Cli {
 enum Commands {
     /// List the Codex model providers and whether each one is usable right now.
     Providers(ProvidersArgs),
-    /// Ask one reviewer for a one-page consultation (milestone 2).
+    /// Ask one reviewer for a one-page consultation.
     Consult(c3::cli::consult::ConsultArgs),
-    /// Run several reviewers on one brief as a panel (milestone 4).
+    /// Not a command of its own: run a panel with `c3 consult --panel`.
     Panel,
-    /// List, move and rate tracked findings (milestone 3).
+    /// List, move and rate tracked findings.
     Findings(c3::cli::findings::FindingsArgs),
-    /// Per-reviewer usefulness scoreboard (milestone 3).
+    /// Per-reviewer usefulness scoreboard.
     Scoreboard(c3::cli::scoreboard::ScoreboardArgs),
-    /// The one-line SessionStart availability summary (milestone 3).
+    /// The one-line SessionStart availability summary.
     Hook(c3::cli::hook::HookArgs),
-    /// File a complaint to the maintainer's intake, with a public reference (milestone 5).
+    /// File a complaint to the maintainer's intake, with a public reference.
     Complain(c3::cli::telemetry::ComplainArgs),
-    /// Delete every event and complaint this installation ever sent (milestone 5).
+    /// Delete every event and complaint this installation ever sent.
     ForgetMe(c3::cli::telemetry::ForgetMeArgs),
-    /// Telemetry on/off status and the instance id (milestone 5).
+    /// Telemetry on/off status and the instance id.
     Telemetry(c3::cli::telemetry::TelemetryArgs),
-    /// Build a reviewer pack for the http engine, with a `.pack.json` sidecar (milestone 7).
+    /// Build a reviewer pack for the http engine, with a `.pack.json` sidecar.
     Pack(c3::cli::pack::PackArgs),
-    /// Build an explainer pack for one claim (milestone 7).
+    /// Build an explainer pack for one claim.
     Explain(c3::cli::explain::ExplainArgs),
-    /// Take a repository snapshot, optionally as a git delta (milestone 7).
+    /// Take a repository snapshot, optionally as a git delta.
     Snapshot(c3::cli::snapshot::SnapshotArgs),
-    /// Build or query the code index (milestone 8).
+    /// Build or query the code index.
     Index(c3::cli::index::IndexArgs),
-    /// Routing: RC2 simulation, ledger replay, priors and the score table (milestone 9).
+    /// Routing: the score table of the next draw, ledger replay, priors and a simulation.
     Router(c3::cli::router::RouterArgs),
-    /// Run the stdio MCP server (milestone 10).
+    /// Run the stdio MCP server.
     Mcp,
-    /// Run a roster model as an ordinary coding worker (docs/work-mode.md).
+    /// Run a roster model as a coding worker, also isolated with apply and revert (docs/work-mode.md).
     Work(c3::cli::work::WorkArgs),
     /// Commit the task with its report (supervisor-only: workers never call it).
     Finish(c3::cli::finish::FinishArgs),
@@ -85,11 +84,11 @@ enum Commands {
     Scout(c3::cli::scout::ScoutArgs),
     /// Write the full contents of matching files of THIS repo into `.c3/scouts/`.
     Fetch(c3::cli::fetch::FetchArgs),
-    /// Check for a newer C3 release and, only with `--apply`, install it (wave 11).
+    /// Check for a newer C3 release and, only with `--apply`, install it.
     Update(c3::cli::update::UpdateArgs),
     /// Keep the engine CLIs and seated model ids fresh by itself (`--run` / `--dry-run`).
     Maintain(c3::cli::maintain::MaintainArgs),
-    /// Budget snapshots for budget-aware routing: `set` / `show` (wave 9).
+    /// Budget snapshots for budget-aware routing: `set` / `show`.
     Budget(c3::cli::budget::BudgetArgs),
 }
 
@@ -116,11 +115,6 @@ struct ProvidersArgs {
     /// One line: what is OUT, per roster entry, and how many reviewers are available.
     #[arg(long)]
     short: bool,
-}
-
-fn stub(name: &str, milestone: u8) -> i32 {
-    eprintln!("c3 {name}: not implemented yet (milestone {milestone})");
-    2
 }
 
 /// (0.2.16, F04) The run guard's classification of every command, deny by default: inside a
@@ -185,7 +179,10 @@ fn main() {
             short: a.short,
         }),
         Some(Commands::Consult(a)) => c3::cli::consult::run(a),
-        Some(Commands::Panel) => stub("panel", 4),
+        Some(Commands::Panel) => {
+            eprintln!("c3 panel: run a panel with `c3 consult --panel` (see `c3 consult --help`)");
+            2
+        }
         Some(Commands::Findings(a)) => c3::cli::findings::run(a),
         Some(Commands::Scoreboard(a)) => c3::cli::scoreboard::run(a),
         Some(Commands::Hook(a)) => c3::cli::hook::run(a),

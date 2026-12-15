@@ -136,7 +136,12 @@ worker gets a worktree of its own; the checkout stays as it is until you land th
 repair a red check once). When `--status` says done, read `report.md` and `patch.diff`, then
 `c3 work --task <task> --apply --id <id>` (`--revert` takes it back) or `--discard --id <id>
 --discard-reason bad_code|superseded|...`. Never leave a run neither applied nor discarded: the
-reason is what `--arena` and `--recommend` learn from. All engines but `http` can work; `kimi`, `grok`,
+reason is what `--arena` and `--recommend` learn from. While it runs, do not
+edit the checkout (outside `.collab/`) and do not commit, fetch or change a branch in any worktree of
+the repository: C3 takes that for a worker that broke out and refuses `--apply`. If it was you, take
+the work over by hand - from the run's worktree (`--status` names it), or with `git apply` from
+`patch.diff`, which leaves out binary files and has secret-shaped values replaced - and only then
+discard the run with `--discard-reason operator`. All engines but `http` can work; `kimi`, `grok`,
 `agy`, `vibe`, `zcode`, `mcode` and `mimo` need `--isolate`, `muse` needs `--unrestricted`.
 `c3 work --recommend` names the cheapest tier that has not caused rework. Several isolated workers may
 share a task when their scopes cannot overlap; they talk over the task's board (`--board-read`). Look
