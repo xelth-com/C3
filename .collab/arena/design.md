@@ -12,7 +12,9 @@ outcome events), stage 3 (hub and page) and stage 4 (GitHub votes) come later an
    neither made the claim nor kept clear of it: no part in that unit (amended 2026-12-16).
 5. Only an entry of the findings list counts as named, whatever severity its author gave it. Prose does not.
 6. A severity counts only once the judge has confirmed it by a check; he may settle it lower, then it is no unit.
-7. One case is at most one duel per pair of models, split by share (3 against 1 = 75:25).
+7. Any number of models can take part in one case (two, three, four, ...): they all get the same prompt together,
+   and the result is counted one against one for every possible pair of them (operator, 2026-12-16). At most one duel
+   per pair and case, split by share (3 against 1 = 75:25).
 8. A model is not scored in the runs it judges or coordinates. Everyone starts equal.
 9. Clean sheet: records made before this version never count. A case counts only when at least one of its
    findings was created by a consultation that writes `by_model`; older cases are no cases at all (amended

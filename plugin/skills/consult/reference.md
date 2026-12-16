@@ -86,7 +86,7 @@ a case is the structured replies of one task on the same purpose, brief, tree, b
 diff; who named a proven (judged blocker/major, not rejected) problem beats the players who did
 not, a shared one is a draw at a quarter of the weight, a refuted blocker/major claim (rejected
 with evidence) loses to the players who did not name it at all (who named it minor or note takes
-no part in it). The coordinator's and the judge's model (by family) are not players. The table
+no part in it). Any number of models can share a case; every pair of them is counted. The coordinator's and the judge's model (by family) are not players. The table
 shows rating, range (90 % of 200 seeded resamples of the cases), cases, found alone, missed,
 shared, refuted and `provisional` (under 10 cases or a range over 200). `--cases` adds one line
 per case. A case counts only when one of its findings was created with `by_model` in its first

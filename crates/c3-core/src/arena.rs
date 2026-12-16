@@ -11,7 +11,8 @@
 //!   it as minor or note takes no part in that unit);
 //! - only an entry of the findings list counts as named, whatever severity its author gave it;
 //! - a severity counts only once the judge confirmed it (`judged`);
-//! - one case is at most one duel per pair of models, split by share;
+//! - any number of models can take part in one case; it is counted for every pair of them, at most one
+//!   duel per pair, split by share;
 //! - a model is not scored in the runs it judges or coordinates; everyone starts equal;
 //! - records made before this version never count: a case counts only when one of its findings
 //!   was created by a consultation that writes `by_model`; a rejection counts only with `by_model`.
@@ -791,6 +792,47 @@ mod tests {
         let d = duel(&player("x", &["1"], &[]), &player("y", &["1"], &[])).unwrap();
         assert_eq!((d.weight, d.score_a), (0.25, 0.5));
         assert!(duel(&player("x", &[], &[]), &player("y", &[], &[])).is_none());
+    }
+
+    // Four models on one prompt: every pair of them has its duel, six in all.
+    #[test]
+    fn four_models_in_one_case_are_counted_pair_by_pair() {
+        let mut fs = vec![
+            finding("F01-1", "blocker"),
+            finding("F01-2", "major"),
+            finding("F02-1", "major"),
+            finding("F04-1", "major"),
+        ];
+        judge(&mut fs[0], "blocker");
+        judge(&mut fs[1], "major");
+        fs[2].same_as = Some("F01-1".into());
+        reject(&mut fs[3], "ran it", Some("claude-fable-5-2"));
+        let replies = [
+            reply(1, "a", &["F01-1", "F01-2"], "HOLD"),
+            reply(2, "b", &["F02-1"], "HOLD"),
+            reply(3, "c", &[], "ACCEPT"),
+            reply(4, "d", &["F04-1"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(t.cases.len(), 1);
+        let got: Vec<(String, f64)> = case_duels(&t.cases[0])
+            .iter()
+            .map(|d| (format!("{}-{}", d.a, d.b), d.score_a))
+            .collect();
+        let want = [
+            ("a-b", 1.125 / 1.25), // one alone, one shared
+            ("a-c", 1.0),
+            ("a-d", 1.0),
+            ("b-c", 1.0),
+            ("b-d", 1.0),
+            ("c-d", 1.0), // only the refuted claim of d
+        ];
+        assert_eq!(got, want.map(|(p, s)| (p.to_string(), s)).to_vec());
+        let order: Vec<String> = standings(&t.cases, SEED)
+            .into_iter()
+            .map(|s| s.model)
+            .collect();
+        assert_eq!(order, ["a", "b", "c", "d"]);
     }
 
     // A major settled as minor: no unit. An unjudged blocker: waits, no unit.
