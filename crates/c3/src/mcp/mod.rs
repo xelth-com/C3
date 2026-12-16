@@ -1237,7 +1237,6 @@ fn validate_slug(val: &str, field: &str) -> Result<(), String> {
     }
 }
 
-/// Validate `val` against a fixed enumeration.
 /// (arena) The `severity` of `c3_findings_status`, lower-cased and checked; refused in the
 /// plugin-compatible run (`plugin`) with the command's own sentence.
 fn findings_severity(args: &Value, plugin: bool) -> Result<Option<String>, String> {
@@ -1253,6 +1252,7 @@ fn findings_severity(args: &Value, plugin: bool) -> Result<Option<String>, Strin
     Ok(Some(sev))
 }
 
+/// Validate `val` against a fixed enumeration.
 fn validate_enum(val: &str, allowed: &[&str], field: &str) -> Result<(), String> {
     if allowed.contains(&val) {
         Ok(())

@@ -2608,7 +2608,14 @@ fn kill_tree(child: &mut Child, spawned_at: Option<chrono::DateTime<chrono::Utc>
         }
     }
     let _ = child.kill();
-    let _ = child.wait();
+    // (F02-4 of release-0.2.23) never a wait without a limit: a process that does not end holds the
+    // other members and the panel's report otherwise
+    if !crate::engines::subprocess::root_exited_within(child, 10_000) {
+        eprintln!(
+            "c3: a panel member (pid {}) was told to stop and still runs; the panel goes on without it",
+            child.id()
+        );
+    }
 }
 
 /// The dry-run `pending :` tail for an inactive record (`the real run recovers it`).

@@ -1,0 +1,1389 @@
+{
+    "task_id":  "release-0.2.23",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  314
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  171
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  359
+                                           }
+                                       ],
+                         "claim":  "An unheld descendant PID reused and released between scans can cause C3 to terminate the replacement owner\u0027s surviving child on Windows.",
+                         "trigger":  "Round zero observes C3\u0027s descendant 101 under root 100. Process 101 exits before its identity check, so no handle is acquired. A foreign process gets PID 101, starts 102 and exits before round one. Round one lists only 102 with parent 101 and a creation time before that scan.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:309-326,348-365",
+                                              "observation":  "A taken process remains a root even when its identity is Gone. Without a held handle its upper bound becomes the time of the first scan that misses it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:156-175",
+                                              "observation":  "A missing replacement holder supplies no next_start bound. The foreign child satisfies both remaining time comparisons."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1348-1373",
+                                              "observation":  "Checking 102\u0027s own creation time through its termination handle cannot establish which generation of 101 created it."
+                                          }
+                                      ],
+                         "verification":  "Use the existing sweep_rounds fake callbacks with an initial 101 row, Gone on its first identity check, then only the foreign 102 row. Check that 102 is spared.",
+                         "remedy":  "Acquire and retain identity handles before relying on descendants as future roots. Treat newly discovered children of an unpinned, disappeared parent as uncertain unless ownership is independently established.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Real, in a window of milliseconds. A child of a parent that ended by itself before it was held is reported, not terminated, when it started after the parent was last seen.",
+                                             "evidence":  "bounded::tests::nothing_started_under_a_pid_that_was_free_is_terminated: with the old rule (stale_parents off) the sweep terminates 102 and 103; now terminated is empty and unknown is [102, 103]",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "bounded::tests::nothing_started_under_a_pid_that_was_free_is_terminated: with the old rule (stale_parents off) the sweep terminates 102 and 103; now terminated is empty and unknown is [102, 103]",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  "",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "bounded::tests::nothing_started_under_a_pid_that_was_free_is_terminated: with the old rule (stale_parents off) the sweep terminates 102 and 103; now terminated is empty and unknown is [102, 103]",
+                                        "when":  "2026-12-17T00:10:44+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb"
+                                    }
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1234
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1259
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1268
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  326
+                                           }
+                                       ],
+                         "claim":  "The Windows fallback process table can fabricate a valid-looking lineage by combining two generations of a PID.",
+                         "trigger":  "The NT table query fails. Toolhelp snapshots an owned child. That child exits and its PID is reused by an unrelated process before process_start_iso reads the PID.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1234-1291",
+                                              "observation":  "The fallback takes the parent from PROCESSENTRY32W but retrieves creation time separately by PID after the snapshot."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/bounded.rs:171-175,326-359",
+                                              "observation":  "The replacement\u0027s later creation time satisfies the original parent bound and matches the live replacement during termination."
+                                          }
+                                      ],
+                         "verification":  "Inject a snapshot row and a subsequent creation-time lookup from different PID generations. Assert the checked stop leaves that process alone and reports uncertainty.",
+                         "remedy":  "Require a generation-consistent table for destructive traversal. Otherwise stop only the held root and report the tree unconfirmed, or verify parent and creation identity through a pinned process object.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Real, only in the fallback table, which is read when NtQuerySystemInformation fails. A start time read after the list counts only when it is clearly older than the list.",
+                                             "evidence":  "liveness::proc::tests::a_start_read_after_the_list_counts_only_when_it_is_older_than_the_list passes; the old code took every start time",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "liveness::proc::tests::a_start_read_after_the_list_counts_only_when_it_is_older_than_the_list passes; the old code took every start time",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "liveness::proc::tests::a_start_read_after_the_list_counts_only_when_it_is_older_than_the_list passes; the old code took every start time",
+                                        "when":  "2026-12-17T00:10:45+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb"
+                                    }
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  276
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  365
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  610
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1243
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1288
+                                           }
+                                       ],
+                         "claim":  "A Linux checked stop can confirm success while a helper forked during the stop remains alive.",
+                         "trigger":  "The first scan sees a live intermediate process. It forks a helper and exits before the next scan. Linux reparents the helper before C3 observes it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:274-278,603-615",
+                                              "observation":  "The sweep comment explicitly describes this gap. stop_descendants supplies no process-group lookup."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:365-367 and crates/c3/src/engines/subprocess.rs:1267-1303",
+                                              "observation":  "An empty later round finishes the sweep. The final poll checks only enumerated or previously targeted descendants."
+                                          }
+                                      ],
+                         "verification":  "Use a synchronized Linux fixture whose observed intermediate forks during the pre-kill callback and exits. Compare helper liveness with KillCheck.confirmed.",
+                         "remedy":  "Give checked turns an owned process group or equivalent containment and verify remaining membership before confirmation. Report uncertainty when ownership cannot be established.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:45+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True and as in 0.2.22: an orphan\u0027s link to the run is gone on Linux. Not closed in this release; now named as a limit in the CHANGELOG and in README Known limits with its consequence (the stop reads as confirmed). A mark in the children\u0027s environment is the planned way.",
+                                             "evidence":  "read bounded.rs sweep_rounds and stop_descendants: on Linux nothing links a re-parented helper to the root; the engine turn leads no process group of its own",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:45+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read bounded.rs sweep_rounds and stop_descendants: on Linux nothing links a re-parented helper to the root; the engine turn leads no process group of its own",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read bounded.rs sweep_rounds and stop_descendants: on Linux nothing links a re-parented helper to the root; the engine turn leads no process group of its own",
+                                        "when":  "2026-12-17T00:10:45+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb"
+                                    }
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  2611
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/claude_auth.rs",
+                                               "line":  226
+                                           }
+                                       ],
+                         "claim":  "The panel guard and authentication timeout can wait indefinitely after their bounded sweep.",
+                         "trigger":  "The root remains alive after the sweep and the subsequent child.kill() fails or termination does not complete promptly.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:2604-2611",
+                                              "observation":  "The function logs sweep incompleteness, ignores the kill result and calls child.wait() without a deadline."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/claude_auth.rs:222-230",
+                                              "observation":  "The authentication timeout also calls child.wait() before reaching the bounded reader collection."
+                                          }
+                                      ],
+                         "verification":  "Exercise both paths with a test double that refuses termination and remains running. Require deadline-bounded return and an explicit survivor diagnostic.",
+                         "remedy":  "Replace unconditional waits with bounded try_wait polling and propagate a surviving root as an incomplete stop.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Both waits are bounded by ten seconds and say that the process still runs.",
+                                             "evidence":  "panel/run.rs kill_tree and claude_auth.rs use root_exited_within(child, 10_000); bounded::tests::a_held_child_is_stopped_whatever_its_start_time_says checks that this wait ends for a running child",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "panel/run.rs kill_tree and claude_auth.rs use root_exited_within(child, 10_000); bounded::tests::a_held_child_is_stopped_whatever_its_start_time_says checks that this wait ends for a running child",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "panel/run.rs kill_tree and claude_auth.rs use root_exited_within(child, 10_000); bounded::tests::a_held_child_is_stopped_whatever_its_start_time_says checks that this wait ends for a running child",
+                                        "when":  "2026-12-17T00:10:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb"
+                                    }
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  190
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1077
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1367
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/routing.rs",
+                                               "line":  554
+                                           }
+                                       ],
+                         "claim":  "The endpoint lab change alters the plugin-compatible draw despite the compatibility switch.",
+                         "trigger":  "C3_PLUGIN_COMPAT=1, routed size two, pinned MiniMax entry #1, DeepSeek-Flash on api.minimax.io without a declared lab at #2, Google at #3. Give both unpinned entries equal weights at or above neutral and sufficient rating history. Use a slot-two pick below 0.5.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:184-198,1077,1134-1135,1365-1367",
+                                              "observation":  "The new model-first endpoint rule applies before compatibility selects invoke_panel_draw. The removed code always used the recognized host."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/routing.rs:503-554,565-593",
+                                              "observation":  "The plugin draw excludes already seated labs from the reserve pool. Previously #2 shared #1\u0027s lab and #3 was mandatory. Now #2 can win."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "PowerShell SHA256 calculation following slot_uniforms at routing.rs:451-459",
+                                              "observation":  "For a 32-byte seed ending in 01 with all other bytes zero, slot two\u0027s pick starts with byte 34 and exploration with 179. Equal-weight selection therefore takes the first of two candidates."
+                                          }
+                                      ],
+                         "verification":  "Run the pinned fixture through the compatibility planner and compare its candidate labs and second seat with v0.2.22 using the same seed.",
+                         "remedy":  "Preserve host-first endpoint classification in plugin-compatible planning and test it separately from native maker-first classification.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The compat run goes by the host alone again.",
+                                             "evidence":  "panel::plan test: member_lab_in(DeepSeek-Flash on api.minimax.io, plugin) is minimax, deepseek without it; v0.2.22 plan.rs had the host rule only",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "panel::plan test: member_lab_in(DeepSeek-Flash on api.minimax.io, plugin) is minimax, deepseek without it; v0.2.22 plan.rs had the host rule only",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "panel::plan test: member_lab_in(DeepSeek-Flash on api.minimax.io, plugin) is minimax, deepseek without it; v0.2.22 plan.rs had the host rule only",
+                                        "when":  "2026-12-17T00:10:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb"
+                                    }
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1723
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1762
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  284
+                                           }
+                                       ],
+                         "claim":  "Compatibility-mode linking can leave a judgment on a duplicate and remove its effect from the arena.",
+                         "trigger":  "Judge F02-1 major in native mode. With C3_PLUGIN_COMPAT=1 link F02-1 to an unjudged F03-1 using --same-as. Return to native mode.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1722-1734,1761-1763,1790-1804",
+                                              "observation":  "Judgment handover requires plugin=false, while assigning the new same_as link is unconditional."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:284-289",
+                                              "observation":  "The arena evaluates only the canonical finding\u0027s judgment."
+                                          }
+                                      ],
+                         "verification":  "Perform the mixed-mode sequence in a disposable task and inspect both findings and the resulting arena case.",
+                         "remedy":  "Preserve canonical ownership across modes or atomically refuse a compatibility-mode link that would strand an existing judgment.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The judgment is handed over in every mode; the plugin itself never writes one.",
+                                             "evidence":  "apply_change no longer knows the mode; findings_tool tests a_judgment_follows_the_link and a_verdict_follows_the_cut_of_a_cycle pass",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "apply_change no longer knows the mode; findings_tool tests a_judgment_follows_the_link and a_verdict_follows_the_cut_of_a_cycle pass",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "apply_change no longer knows the mode; findings_tool tests a_judgment_follows_the_link and a_verdict_follows_the_cut_of_a_cycle pass",
+                                        "when":  "2026-12-17T00:10:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb"
+                                    }
+                     },
+                     {
+                         "id":  "F02-7",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  385
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1564
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1691
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1723
+                                           }
+                                       ],
+                         "claim":  "Breaking a stored same_as cycle can change the canonical finding without transferring its verdict.",
+                         "trigger":  "Start with F02-1 pointing to F03-1 and F03-1 pointing to F02-1. Judge F02-1, the smallest ID. Clear F03-1\u0027s link with --same-as none. F03-1 becomes canonical while F02-1 retains judged.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:372-389",
+                                              "observation":  "Stored cycles resolve to the smallest member ID."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1564-1566,1691-1696,1722-1734,1761-1763",
+                                              "observation":  "Clearing a link bypasses handover. The transfer logic considers only a judgment on the edited finding."
+                                          }
+                                      ],
+                         "verification":  "Create the two-member cycle fixture, judge its smallest ID, unlink the other member and assert exactly one judgment remains on the new canonical finding.",
+                         "remedy":  "Compare canonical ownership before and after the proposed graph edit and migrate affected judgments atomically or refuse ambiguous changes.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Only a hand-made cycle gets there (C3 refuses to make one). Every judgment whose finding stops being canonical moves in the same change, or the change is refused; a refutation left behind is named.",
+                                             "evidence":  "findings_tool::tests::a_verdict_follows_the_cut_of_a_cycle passes; the old code left the judgment on F02-1",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "findings_tool::tests::a_verdict_follows_the_cut_of_a_cycle passes; the old code left the judgment on F02-1",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "findings_tool::tests::a_verdict_follows_the_cut_of_a_cycle passes; the old code left the judgment on F02-1",
+                                        "when":  "2026-12-17T00:10:47+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb"
+                                    }
+                     },
+                     {
+                         "id":  "F02-8",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  169
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  477
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  481
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1862
+                                           }
+                                       ],
+                         "claim":  "Previously opaque extension fields with incompatible types can now prevent unrelated findings updates.",
+                         "trigger":  "An otherwise valid v0.2.22 finding contains an extension such as judged=true, or a history event contains a numeric severity. Run a status-only update.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs diff and crates/c3/src/findings_tool/mod.rs:1856-1868",
+                                              "observation":  "The formerly flattened fields now deserialize as Option\u003cJudged\u003e or Option\u003cString\u003e. A type mismatch rejects the entire typed store."
+                                          }
+                                      ],
+                         "verification":  "Read and update the same legacy extension fixture with both versions and compare acceptance and preservation.",
+                         "remedy":  "Preserve incompatible legacy extension values as opaque data or introduce explicit versioned migration with a regression fixture.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:48+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "No version ever wrote \u0027judged\u0027 on a finding or \u0027severity\u0027 on a history event before this one; a foreign value there is refused as any other broken field of the store.",
+                                             "evidence":  "git log --all -S\u0027\"judged\"\u0027 -- crates: first in 57ba321 (stage 1 of the arena, this release)",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-9",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  463
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  841
+                                           }
+                                       ],
+                         "claim":  "The deadline wrapper can omit any indication that descendant cleanup was incomplete.",
+                         "trigger":  "Every process-table read fails during a deadline stop, the held child exits, and neither unknown nor survivors contains a PID.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:460-466,840-867",
+                                              "observation":  "The report carries table_read and finished, but within_stopping logs only unknown and survivors before returning None."
+                                          }
+                                      ],
+                         "verification":  "Inject failed table reads and capture stderr from a deadline stop with a successfully stopped root. Require an explicit unconfirmed-tree diagnostic.",
+                         "remedy":  "Report failed enumeration or exhausted sweep rounds independently of the PID lists.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The deadline stop says when it could not read the table and when it gave up.",
+                                             "evidence":  "bounded::tests::a_deadline_stop_says_what_it_could_not_do passes",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "bounded::tests::a_deadline_stop_says_what_it_could_not_do passes",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "bounded::tests::a_deadline_stop_says_what_it_could_not_do passes",
+                                        "when":  "2026-12-17T00:10:49+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb"
+                                    }
+                     },
+                     {
+                         "id":  "F02-10",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  1049
+                                           },
+                                           {
+                                               "path":  "docs/DESIGN.md",
+                                               "line":  22
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  116
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  69
+                                           }
+                                       ],
+                         "claim":  "Release documentation retains conflicting descriptions of process termination and reviewer selection.",
+                         "trigger":  "Read the platform comparison, design vision and consultation lab rules alongside the release notes and current implementation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:1048-1049 and CHANGELOG.md:69-78",
+                                              "observation":  "README still attributes Windows termination to taskkill /T. The changelog removes it and makes an unconditional foreign-process safety claim contradicted by findings #1 and #2."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/DESIGN.md:22-23,165-170",
+                                              "observation":  "The opening vision still describes usefulness-driven participation while the revised routing section describes the neutral draw."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "plugin/skills/consult/reference.md:113-120 and crates/c3/src/panel/plan.rs:184-198",
+                                              "observation":  "The reference assigns Claude names to Anthropic without explaining that recognized endpoint hosts override those names."
+                                          }
+                                      ],
+                         "verification":  "Search the current documentation for taskkill, telemetry-driven participation and endpoint lab attribution, then compare each statement with the native and compatibility paths.",
+                         "remedy":  "Update the platform comparison, mark the old participation policy historical, document endpoint exceptions and qualify the stop guarantee until the ownership gaps are fixed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-codex-acceptance-openai.md",
+                                        "thread":  "01a280ee-e5dd-74c2-8378-aa96c22dfed9",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:23:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "README, docs/DESIGN.md, docs/port/linux-port.md and the skill\u0027s reference.md corrected.",
+                                             "evidence":  "grep taskkill README.md: only \u0027is not used\u0027; DESIGN.md names the arena and the plan\u0027s budget",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1352
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1359
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1581
+                                           }
+                                       ],
+                         "claim":  "Under C3_PLUGIN_COMPAT=1 a routed one-seat-per-lab panel also draws the entry that sits for a lab (LabModel::Draw is passed unconditionally), where 0.2.22 gave the lab\u0027s seat to its best entry. The rule \u0027with C3_PLUGIN_COMPAT=1 the draw is the plugin\u0027s\u0027 therefore holds for the weights and the first-seats floor only. The records carry ext.c3.seating.lab_model = draw and replay correctly.",
+                         "trigger":  "C3_PLUGIN_COMPAT=1, a routed panel on a roster with marks, a lab with two or more eligible entries whose weights differ.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1343-1360",
+                                              "observation":  "invoke_lab_draw_tiered and invoke_lab_draw_reserve are called with routing::LabModel::Draw; nothing tests ctx.neutral or weighs_marks()"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1574-1582",
+                                              "observation":  "every routed record gets ext.c3.seating.lab_model = draw, with no test of the run\u0027s mode"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/replay.rs:154-166",
+                                              "observation":  "the replay takes LabModel::Draw exactly when the record says lab_model = draw"
+                                          }
+                                      ],
+                         "verification":  "With C3_PLUGIN_COMPAT=1, run c3 router explain --purpose diff-review on a roster with marks and a lab of two eligible entries: a line \u0027its seat is drawn among\u0027 shows the drawn rule is active in the compat run.",
+                         "remedy":  "Pass LabModel::Best when ctx.neutral is false (and write no lab_model key for such records), or state in the CHANGELOG and the brief that the compat run draws the lab\u0027s entry too.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-acceptance-zai.md",
+                                        "thread":  "sess_c2693466-04ae-475e-ba26-580be38a25c7",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:42:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:50+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "The compat run does not draw one seat per lab at all: lab_rule is false there, so neither LabModel::Draw call is reached.",
+                                             "evidence":  "panel/plan.rs:1335 lab_rule = !compat \u0026\u0026 ...; the live compat dry run of the candidate printed the plugin\u0027s draw",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  1048
+                                           }
+                                       ],
+                         "claim":  "README still describes the Windows tree kill as taskkill /T (\u0027the tree kill come from /proc and kill instead of the Win32 APIs and taskkill /T\u0027). Since this change no platform uses taskkill, so the sentence is untrue.",
+                         "trigger":  "Reading the Platforms paragraph of README 0.2.23.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:1043-1053",
+                                              "observation":  "the sentence is there unchanged"
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Grep for taskkill over crates/c3/src",
+                                              "observation":  "only comments remain (bounded.rs:385, 578, 581; subprocess.rs:1195); no Command::new call for taskkill"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md, 0.2.23, Fixed",
+                                              "observation":  "says taskkill /T is not used any more"
+                                          }
+                                      ],
+                         "verification":  "grep -rn taskkill README.md crates/c3/src: the code has comments only, the README still names it as the Windows mechanism.",
+                         "remedy":  "Reword: process liveness and the tree kill come from /proc and kill instead of the Win32 process APIs; neither platform uses taskkill /T since 0.2.23.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-acceptance-zai.md",
+                                        "thread":  "sess_c2693466-04ae-475e-ba26-580be38a25c7",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:42:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "README corrected.",
+                                             "evidence":  "grep taskkill README.md: only \u0027is not used\u0027",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F02-10"
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  108
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  576
+                                           }
+                                       ],
+                         "claim":  "README does not document c3 arena or c3 findings --severity anywhere, while line 576 refers to \u0027the results of the arena\u0027 as the marks\u0027 future replacement; a reader of README alone cannot find the command.",
+                         "trigger":  "A reader who uses only README.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Grep for arena, judged, --severity and c3 findings over README.md",
+                                              "observation":  "no c3 arena and no --severity; the only arena commands are c3 work --arena (line 328) and the passing mention on line 576"
+                                          }
+                                      ],
+                         "verification":  "grep -nE \u0027c3 arena|--severity\u0027 README.md returns nothing.",
+                         "remedy":  "Add c3 findings --severity and c3 arena to the quick-start list and one short paragraph.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-acceptance-zai.md",
+                                        "thread":  "sess_c2693466-04ae-475e-ba26-580be38a25c7",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:42:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "README has a section \u0027The arena\u0027 with both commands.",
+                                             "evidence":  "grep \u0027c3 arena\u0027 README.md",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  4739
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  4744
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  486
+                                           }
+                                       ],
+                         "claim":  "When the registration of a running engine fails and stop_held_tree takes the child for another process\u0027s by its start time (foreign_root), nothing is terminated at all, yet the pending record\u0027s note and the error say the engine \u0027was stopped\u0027 and add \u0027nothing below it was stopped\u0027; the callback leaves the child running. Reachable only through the known clock limit, since launch is stamped just before the spawn.",
+                         "trigger":  "The system clock set back between the launch stamp and the child\u0027s creation, together with a failed write of the running record.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:486-497",
+                                              "observation":  "the Err arm of listed_start returns without terminate_started or terminate_pid; stop_descendants then returns foreign_root and terminates nothing"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:4739-4752",
+                                              "observation":  "the record\u0027s note \u0027the engine process could not be registered; it was stopped\u0027 is written whatever left says; the error only adds \u0027not everything below it may be stopped\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:753-762",
+                                              "observation":  "launch is taken immediately before cmd.spawn"
+                                          }
+                                      ],
+                         "verification":  "In a test set CODEX_CONSULT_TEST_REGISTER_FAIL and a launch stamp an hour ahead of the child\u0027s creation: after the callback the child is still alive while the pending record says it was stopped.",
+                         "remedy":  "In that branch either stop the root by its held pid as well (the caller holds it, so a by-pid kill is safe), or say in the note that the process was not stopped and why.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-acceptance-zai.md",
+                                        "thread":  "sess_c2693466-04ae-475e-ba26-580be38a25c7",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:42:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A held child is now stopped by its pid whatever its start time says; only what is below it is left and named.",
+                                             "evidence":  "bounded::tests::a_held_child_is_stopped_whatever_its_start_time_says passes",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  337
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  354
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  841
+                                           }
+                                       ],
+                         "claim":  "Sweep.unknown only grows: a pid recorded as not checkable in one round stays in the list when a later round shows it gone or readable. StopReport (the deadline stop) then prints \u0027left process(es) it could not check\u0027 for a process that may already be gone. kill_tree_checked is not affected, its poll re-evaluates each pid.",
+                         "trigger":  "A tree row whose start time is unreadable in one sweep round and gone or readable in a later one (Toolhelp table fallback on Windows, an unreadable /proc entry on Linux).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:335-338 and 352-355",
+                                              "observation":  "both sites push into out.unknown; nothing removes from it"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:461-465 and 841-851",
+                                              "observation":  "StopReport.unknown is sweep.unknown, and the deadline stop prints it as \u0027process(es) it could not check\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1260-1287",
+                                              "observation":  "kill_tree_checked asks each pid again in its poll, so its verdict does not depend on that list"
+                                          }
+                                      ],
+                         "verification":  "Drive sweep_rounds with a fake table that lists a row without a start time in one round and omits it in the next: Sweep.unknown still names it.",
+                         "remedy":  "Recompute unknown from the last table at the end of the sweep, or drop a pid once a later read shows it gone or terminated.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-acceptance-zai.md",
+                                        "thread":  "sess_c2693466-04ae-475e-ba26-580be38a25c7",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:42:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Only processes still listed at the last look and not terminated are reported.",
+                                             "evidence":  "bounded::tests::processes_without_a_start_time_are_reported_in_every_round: 102, gone at the last look, is not reported any more",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  1240
+                                           }
+                                       ],
+                         "claim":  "The doc comment \u0027Validate val against a fixed enumeration.\u0027 now sits on findings_severity, inserted between the comment and its function; validate_enum (line 1256) has no doc. Cosmetic.",
+                         "trigger":  "Reading or generating documentation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:1240-1265",
+                                              "observation":  "the first doc line lies above findings_severity; validate_enum follows without one"
+                                          }
+                                      ],
+                         "verification":  "Read crates/c3/src/mcp/mod.rs:1240-1265.",
+                         "remedy":  "Move the first doc line back above validate_enum.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-zcode-acceptance-zai.md",
+                                        "thread":  "sess_c2693466-04ae-475e-ba26-580be38a25c7",
+                                        "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                        "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T23:42:01+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "f637131389d3dfa8794f43c1b34e2820f6b44c2834610960cc44c0059655838d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:10:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Comment moved back to validate_enum.",
+                                             "evidence":  "crates/c3/src/mcp/mod.rs",
+                                             "base_commit":  "0a7feced1961528f18c87f7fe32a82bf5b298003",
+                                             "tree_sha256":  "c9e95aed6347b37f378f423e795e2eb75ba4afe4cff95ab67a675d1066a5f2bb",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "f3de9cae-b5ab-45fe-869c-1830ef07a0dd",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T23:17:47+01:00",
+                        "useful":  "yes",
+                        "note":  "Two real windows in the process stop, three smaller faults, all with exact places",
+                        "when":  "2026-12-17T00:10:55+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797462655
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "b71c355d-42a0-45a4-ab65-650afb5e8399",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T23:19:02+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT; useful small notes on the docs and the stop\u0027s report, one wrong claim about the compat draw",
+                        "when":  "2026-12-17T00:10:55+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797462655
+                    }
+                ]
+}

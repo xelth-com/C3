@@ -9,7 +9,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
-## [0.2.23] - 2026-12-16
+## [0.2.23] - 2026-12-17
 
 ### Added
 
@@ -19,7 +19,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   judged at its canonical one). It is kept on the finding as `judged` with one history event marked by `severity`,
   and every history event C3 writes now carries `by_model`, the coordinator's model as a consultation record
   resolves it. One problem has one verdict, kept at its canonical finding: linking a judged finding moves its
-  judgment there (or drops it when the canonical one has its own; refused while the canonical one is rejected); a
+  judgment there (or drops it when the canonical one has its own; refused while the canonical one is rejected), and
+  so does cutting a link that makes another finding the canonical one; a
   rejection takes the judged severity off, and a rejected finding is judged only after a reopening; a rejection
   counts only at the canonical finding, and a later one without evidence does not hide an earlier one with it;
   every member of a stored `same_as` cycle resolves to its smallest id. `--severity` is refused with
@@ -74,16 +75,22 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   is never C3 itself or one of its ancestors. `taskkill /T` is not used any more: where the process table cannot be
   read, only the run's own process is stopped and the stop is reported as not confirmed. A stop now looks again
   until nothing of the tree is left; a process that may belong to it but cannot be checked is named, and the stop is
-  not confirmed. Known limits: when the clock is set back during a run, a process started after that can look older
-  than its parent and is left running; a helper whose own parent had already ended when C3 looked is not found (as
-  before).
+  not confirmed. So is a process that names a parent which had ended by itself before C3 could hold it: the id may
+  have been another process's in between. Where the start times come from a second look (the fallback process table),
+  one that is not clearly older than the first look does not count. Known limits: when the clock is set back during a
+  run, a process started after that can look older than its parent and is left running; a helper whose own parent had
+  already ended when C3 looked is not found, and on Linux neither is one whose parent started it and ended by itself
+  while C3 was stopping the run. The stop then reads as confirmed although that helper still runs (as before).
+- **Two stops no longer wait without a limit.** A panel member and a `claude` sign-in check that had been told to end
+  were waited for until they did; a process that does not end held the whole panel. C3 waits ten seconds now and says
+  that it still runs. A stop at a deadline also says when it could not read the process table or gave up.
 - **A sign-in check of the `claude` engine no longer waits for a pipe somebody else holds.** `claude auth status`
   could end while a helper it had started kept its output open; the check then waited without a limit. What was
   printed until then is the answer, five seconds after the exit at the latest.
 - **A foreign model on a vendor's plan belongs to its maker.** An endpoint entry on the `claude` engine took its
   host's lab whatever its model was, so DeepSeek Flash on the MiniMax plan counted as MiniMax's and could have taken
   MiniMax's seat. A model id that names another maker decides now; a `claude` name on such an endpoint is still the
-  host's own model.
+  host's own model. With `C3_PLUGIN_COMPAT=1` the host decides alone, as in the plugin.
 
 ## [0.2.22] - 2026-12-16
 

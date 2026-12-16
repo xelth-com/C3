@@ -19,8 +19,9 @@ OpenRouter panel with an advisory judge, and the T-hub telemetry client.
 
 - The coordinator stays Claude Code; Fable is the lead. The panel is mandatory but variable in thickness, from one cheap
   reviewer shadowing a checkpoint (`shadow`) to every available reviewer on a framing (`consilium`).
-- Participation is telemetry-driven: a reviewer that was more useful on a purpose and topic before is drawn more often;
-  exploration keeps everyone in rotation; new models start neutral.
+- Participation is to follow proven results: a reviewer that found real problems others missed is to be drawn more
+  often (the arena). Until it has enough cases every reviewer weighs the same, changed only by what is left of its plan
+  (since 0.2.23; before that the coordinators' marks of usefulness decided); exploration keeps everyone in rotation.
 - Subscriptions are the primary path. An API path exists for people who will not juggle subscriptions and rarely consult:
   OpenRouter as the concentrator, any OpenAI-compatible endpoint behind it.
 - Packs: (a) a slice of a project for a chat model; (b) an explainer, a claim plus a curated slice that anyone pastes into

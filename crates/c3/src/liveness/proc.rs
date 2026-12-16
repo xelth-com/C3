@@ -32,6 +32,20 @@ pub fn process_start_iso(pid: u32) -> Option<String> {
     Some(live)
 }
 
+/// The start time a process table may give for a process it listed, when that time was read by pid only
+/// after the list was (F02-2 of release-0.2.23): the one listed may have ended in between and its pid
+/// may be another's, whose start would then stand beside the first one's parent. So only a time well
+/// before the list was read is the listed process's own; a younger one is `None` - unreadable, as far
+/// as a stop is concerned: such a process is never terminated, and a later look can tell.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn start_of_listed(
+    created: Option<chrono::DateTime<chrono::Utc>>,
+    list_read_after: chrono::DateTime<chrono::Utc>,
+) -> Option<chrono::DateTime<chrono::Utc>> {
+    // the kernel may stamp a start with the time of its last clock tick (about 16 ms)
+    created.filter(|c| *c < list_read_after - chrono::Duration::milliseconds(50))
+}
+
 /// The pids of `CODEX_CONSULT_TEST_START_UNREADABLE` (test mode only; empty otherwise).
 fn start_unreadable_hook() -> Vec<u32> {
     pid_list_hook("CODEX_CONSULT_TEST_START_UNREADABLE")
@@ -1238,9 +1252,11 @@ mod imp {
         }
     }
 
-    /// The process table from a Toolhelp snapshot, each start time through `GetProcessTimes`.
+    /// The process table from a Toolhelp snapshot, each start time through `GetProcessTimes` - read
+    /// after the snapshot, so only one that [`super::start_of_listed`] accepts is taken.
     fn toolhelp_table() -> Result<Vec<super::ScanProc>, String> {
         let mut out = Vec::new();
+        let before = chrono::Utc::now();
         // SAFETY: the snapshot handle is checked and closed; the PROCESSENTRY32W is owned and its
         // dw_size is set as the API requires.
         unsafe {
@@ -1278,7 +1294,7 @@ mod imp {
                         pid,
                         ppid,
                         name,
-                        created,
+                        created: super::start_of_listed(created, before),
                         command_line: String::new(),
                     });
                     if Process32NextW(snap, &mut entry) == 0 {
@@ -2240,6 +2256,19 @@ mod tests {
             .collect();
         d.sort_unstable();
         d
+    }
+
+    /// (F02-2 of release-0.2.23) Windows' fallback table reads each start time by pid after the list:
+    /// a pid given out again in between would stand beside the first owner's parent.
+    #[test]
+    fn a_start_read_after_the_list_counts_only_when_it_is_older_than_the_list() {
+        let listed = chrono::Utc::now();
+        let at = |ms: i64| Some(listed + chrono::Duration::milliseconds(ms));
+        assert_eq!(start_of_listed(at(-5000), listed), at(-5000));
+        for young in [-20, 0, 3] {
+            assert_eq!(start_of_listed(at(young), listed), None, "{young} ms");
+        }
+        assert_eq!(start_of_listed(None, listed), None);
     }
 
     /// A pid given out again (the Windows CI run of 2026-12-16): the orphans of its earlier owner

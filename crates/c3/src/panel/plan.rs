@@ -180,14 +180,29 @@ pub fn entry_lab(declared_lab: &str, model: &str, lineage: &str) -> (String, Lab
 /// without a declared `lab` takes the lab of its base URL's host first, else [`entry_lab`] on the
 /// resolved `model` / `lineage`. (0.2.23) A model id that names another maker wins over the host: a
 /// plan may serve a foreign model (`DeepSeek-Flash` on MiniMax's endpoint is DeepSeek's). Only a
-/// `claude` id does not: such an endpoint maps Claude's names to its own model.
+/// `claude` id does not: such an endpoint maps Claude's names to its own model. In the plugin-compat
+/// run the host decides alone, as in the plugin (F02-5 of release-0.2.23).
 pub fn member_lab(entry: &RosterEntry, model: &str, lineage: &str) -> (String, LabSource) {
+    member_lab_in(entry, model, lineage, c3_core::spelling::plugin())
+}
+
+/// [`member_lab`] with the plugin-compatible run named (`plugin`).
+fn member_lab_in(
+    entry: &RosterEntry,
+    model: &str,
+    lineage: &str,
+    plugin: bool,
+) -> (String, LabSource) {
     let host_lab = match (&entry.endpoint, entry.lab.trim().is_empty()) {
         (Some(ep), true) if entry.auth == "endpoint" => c3_core::claude::lab_of_host(&ep.host_name),
         _ => "",
     };
     if !host_lab.is_empty() {
-        let named = model_lab(model);
+        let named = if plugin {
+            String::new()
+        } else {
+            model_lab(model)
+        };
         let lab = if named.is_empty() || named == "anthropic" {
             host_lab.to_string()
         } else {
@@ -3769,6 +3784,12 @@ mod tests {
         );
         assert_eq!(
             member_lab(&ep, "claude-opus-5-5", "minimax-claude :: claude-opus-5-5").0,
+            "minimax"
+        );
+        // (F02-5 of release-0.2.23) the plugin goes by the host alone, and so does its compat run
+        let lineage = "minimax-claude :: DeepSeek-Flash";
+        assert_eq!(
+            member_lab_in(&ep, "DeepSeek-Flash", lineage, true).0,
             "minimax"
         );
     }

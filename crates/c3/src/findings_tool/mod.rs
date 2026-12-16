@@ -1602,7 +1602,6 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
             by_model,
             base_commit: &rev.base_commit,
             tree_sha256: &rev.tree_sha256,
-            plugin: c3_core::spelling::plugin(),
         },
     )?;
     let history_len = findings.findings[idx].history.len();
@@ -1657,7 +1656,6 @@ struct Change<'a> {
     by_model: Option<String>,
     base_commit: &'a str,
     tree_sha256: &'a str,
-    plugin: bool,
 }
 
 /// The index of the canonical finding of `id` (see [`c3_core::findings::canonical_of`]).
@@ -1672,9 +1670,11 @@ fn canonical_index(findings: &[Finding], id: &str) -> Option<usize> {
 ///
 /// (arena) One problem has one verdict, kept at its canonical finding: a duplicate is not judged
 /// (refused with the canonical id); a rejected finding is not judged (reopen it first); a
-/// rejection takes the judged severity off; a judgment on a finding linked now moves to its
-/// canonical finding, or gives way to that one's own; a link to a rejected canonical finding is
-/// refused while the finding carries a judgment.
+/// rejection takes the judged severity off; a judgment whose finding is no longer canonical after the
+/// change - the one linked now, or another one when a link of a stored cycle is cut (F02-7 of
+/// release-0.2.23) - moves to the canonical finding, or gives way to that one's own; the change is
+/// refused while that one is rejected. The plugin-compat run keeps to this too (F02-6): the plugin
+/// itself never writes a judgment, so nothing of its own changes.
 fn apply_change(findings: &mut [Finding], idx: usize, c: &Change) -> Result<Vec<String>, String> {
     let f = &findings[idx];
     let current = f.status().clone();
@@ -1718,22 +1718,53 @@ fn apply_change(findings: &mut [Finding], idx: usize, c: &Change) -> Result<Vec<
             return Err(format!("{} has no judged severity to take back.", f.id));
         }
     }
-    // a judgment on a finding linked now: moves to the canonical finding, or gives way to its own
-    let mut hand_over: Option<(usize, bool)> = None;
-    if let (Some(Some(_)), Some(ci), false) = (&c.same_as, canon_after, c.plugin) {
-        if f.judged.is_some() && !rejecting {
+    // judgments whose finding is another one's duplicate after the change: (from, its canonical one)
+    let mut hand_over: Vec<(usize, usize)> = Vec::new();
+    let mut notices = Vec::new();
+    if let Some(link) = &c.same_as {
+        let mut after = findings.to_vec();
+        after[idx].same_as = link.clone();
+        // a refutation stays where it was written and no longer counts there: said, not moved
+        for (j, f) in findings.iter().enumerate().filter(|&(j, _)| j != idx) {
+            if f.refutation().is_none() || canonical_index(findings, &f.id) != Some(j) {
+                continue;
+            }
+            if let Some(ci) = canonical_index(&after, &f.id).filter(|&ci| ci != j) {
+                if findings[ci].refutation().is_none() {
+                    notices.push(format!(
+                        "{TOOL}: {} is now the same problem as {}; the rejection of {} counts for the arena only there.",
+                        f.id, findings[ci].id, f.id
+                    ));
+                }
+            }
+        }
+        for (j, judged) in findings.iter().enumerate() {
+            if judged.judged.is_none() || (j == idx && rejecting) {
+                continue;
+            }
+            let was_canonical = canonical_index(findings, &judged.id) == Some(j);
+            let Some(ci) = canonical_index(&after, &judged.id).filter(|&ci| ci != j) else {
+                continue;
+            };
+            if j != idx && !was_canonical {
+                continue;
+            }
             let canon = &findings[ci];
-            if *canon.status() == FindingStatus::Rejected {
+            let canon_rejected = if ci == idx && !c.status.is_empty() {
+                rejecting
+            } else {
+                *canon.status() == FindingStatus::Rejected
+            };
+            if canon_rejected {
                 return Err(format!(
-                    "{} has a judged severity and {}, the same problem, is rejected: settle that first (reopen {}, or take the judgment of {} back with --severity none --note \"<why>\"), then link.",
-                    f.id, canon.id, canon.id, f.id
+                    "{} has a judged severity and {}, the same problem, is rejected: settle that first (reopen {}, or take the judgment of {} back with --severity none --note \"<why>\"), then change the link.",
+                    judged.id, canon.id, canon.id, judged.id
                 ));
             }
-            hand_over = Some((ci, canon.judged.is_none()));
+            hand_over.push((j, ci));
         }
     }
 
-    let mut notices = Vec::new();
     let target = &mut findings[idx];
     if !c.status.is_empty() {
         let had = target.judged.clone();
@@ -1751,7 +1782,7 @@ fn apply_change(findings: &mut [Finding], idx: usize, c: &Change) -> Result<Vec<
             last.tree_sha256 = c.tree_sha256.to_string();
             last.by_model = c.by_model.clone();
         }
-        if let (Some(j), None, false) = (had, &target.judged, c.plugin) {
+        if let (Some(j), None) = (had, &target.judged) {
             notices.push(format!(
                 "{TOOL}: {} judged severity {} taken off by the rejection.",
                 target.id, j.severity
@@ -1787,10 +1818,11 @@ fn apply_change(findings: &mut [Finding], idx: usize, c: &Change) -> Result<Vec<
             ));
         }
     }
-    if let Some((ci, moved)) = hand_over {
-        let from = findings[idx].id.clone();
+    for (from_at, ci) in hand_over {
+        let moved = findings[ci].judged.is_none();
+        let from = findings[from_at].id.clone();
         let canon_id = findings[ci].id.clone();
-        if let Some(j) = findings[idx].hand_over_judged(
+        if let Some(j) = findings[from_at].hand_over_judged(
             &canon_id,
             moved,
             c.when,
@@ -2229,7 +2261,6 @@ mod tests {
             by_model: Some("m".into()),
             base_commit: "",
             tree_sha256: "",
-            plugin: false,
         }
     }
 
@@ -2331,6 +2362,66 @@ mod tests {
         apply_change(&mut list, 1, &link("F02-1")).unwrap();
         let err = apply_change(&mut list, 1, &change("", "major")).unwrap_err();
         assert!(err.starts_with("F03-1 is the same problem as F02-1: judge the severity there"));
+    }
+
+    // F02-7 of release-0.2.23: cutting one link of a stored cycle makes another finding canonical; the
+    // verdict kept at the former one moves with it, or the cut is refused
+    #[test]
+    fn a_verdict_follows_the_cut_of_a_cycle() {
+        let cycle = || {
+            let mut list = vec![
+                created("F02-1", "blocker"),
+                created("F03-1", "major"),
+                created("F04-1", "major"),
+            ];
+            apply_change(&mut list, 0, &change("", "blocker")).unwrap();
+            for (i, to) in [(0, "F03-1"), (1, "F04-1"), (2, "F02-1")] {
+                list[i].same_as = Some(to.into());
+            }
+            list
+        };
+        let cut = || Change {
+            same_as: Some(None),
+            ..change("", "")
+        };
+        let canon = |l: &[Finding]| {
+            c3_core::findings::canonical_of(l, "F04-1")
+                .unwrap()
+                .id
+                .clone()
+        };
+        let mut list = cycle();
+        assert_eq!(canon(&list), "F02-1");
+        let notices = apply_change(&mut list, 1, &cut()).unwrap();
+        assert_eq!(canon(&list), "F03-1");
+        assert_eq!(
+            notices,
+            ["codex-findings: F02-1 judged severity blocker moved to F03-1, the canonical finding."]
+        );
+        assert!(list[0].judged.is_none());
+        assert_eq!(list[1].judged.as_ref().unwrap().severity, "blocker");
+        // the next canonical finding is rejected: refused, nothing written
+        let mut list = cycle();
+        apply_change(&mut list, 1, &change("rejected", "")).unwrap();
+        let before = snapshot(&list);
+        let err = apply_change(&mut list, 1, &cut()).unwrap_err();
+        assert!(
+            err.starts_with("F02-1 has a judged severity and F03-1"),
+            "{err}"
+        );
+        assert_eq!(snapshot(&list), before);
+        // the former canonical finding was refuted: that does not move, and is said
+        let mut list = cycle();
+        apply_change(&mut list, 0, &change("rejected", "")).unwrap();
+        let notices = apply_change(&mut list, 1, &cut()).unwrap();
+        assert_eq!(
+            notices,
+            ["codex-findings: F02-1 is now the same problem as F03-1; the rejection of F02-1 counts for the arena only there."]
+        );
+        // the cut at the canonical finding itself changes nothing
+        let mut list = cycle();
+        assert!(apply_change(&mut list, 0, &cut()).unwrap().is_empty());
+        assert_eq!(list[0].judged.as_ref().unwrap().severity, "blocker");
     }
 
     // F02-1: a rejection written on a duplicate, or a rejected finding linked now, gets the hint

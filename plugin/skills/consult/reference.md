@@ -114,7 +114,8 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
   the entry's `"lab"` or its model id's prefix (`glm` and `zai-<id>` zhipu, `qwen` alibaba, `deepseek`, `kimi`/`k3`
   moonshot, `mimo` xiaomi, `gemini` google, `muse` meta, `mistral`/`devstral` mistral, `grok` xai,
   `gpt`/`o<n>` openai, `claude` anthropic, `dola`/`seed` bytedance), NOT the provider label: `kimi` and `kimi-claude`
-  are one lab, Qwen and DeepSeek behind `alibaba-claude` are two. The labs are drawn
+  are one lab, Qwen and DeepSeek behind `alibaba-claude` are two (a `claude` name on a vendor's endpoint is
+  that vendor's own model and counts as its lab). The labs are drawn
   by weight (a lab weighs what its best entry weighs); then the entry that sits for a lab is drawn
   among its eligible entries, with a chance that grows with the cube of the weight; the weakest
   keeps about 5 %, a little less in a lab with many entries (roster order: the first one). A sibling shows `not picked: lab zhipu already seated by #3`; a size above the lab

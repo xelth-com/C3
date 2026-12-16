@@ -1045,8 +1045,8 @@ C3 is developed on Windows 11; the same tree builds, lints and tests on Ubuntu x
 `windows-latest` (the `index-surreal` build only on Ubuntu). macOS is not supported yet: C3 builds
 there, but it cannot see processes, so a hung reviewer's children are not confirmed as ended and an
 interrupted isolated worker cannot be settled (one trial on 2026-12-15, macOS 15 on Intel: 1844 tests
-passed, 28 failed, all for this reason). What differs on Linux: process liveness and the tree kill come from `/proc` and `kill` instead of the Win32 APIs and
-`taskkill /T`, the file locks are `flock` advisory locks instead of share modes, and a detached run
+passed, 28 failed, all for this reason). What differs on Linux: process liveness and the tree kill come from `/proc` and `kill` instead of the Win32 APIs
+(both go by parent and start time, `taskkill /T` is not used), the file locks are `flock` advisory locks instead of share modes, and a detached run
 is a child in its own process group; the files written are the same bytes. For a sandbox whose
 egress proxy carries the credential and re-terminates TLS, the `http` engine honours `HTTPS_PROXY`,
 `C3_HTTP_AUTH_PROXY=<host,...>` (no `Authorization` header, no key read) and
@@ -1054,6 +1054,14 @@ egress proxy carries the credential and re-terminates TLS, the `http` engine hon
 
 The workspace has three crates: `crates/c3-core` (contracts and file formats), `crates/c3` (the
 runtime modules) and `crates/c3-cli` (the binary).
+
+#### The arena
+
+A local rating of the reviewers by the problems the judge proved. After checking a finding, record its
+severity and what you ran: `c3 findings --task <task> --id F02-1 --severity blocker|major|minor|note
+--evidence "<what was run>"`; a false claim is `--status rejected --note "<why>" --evidence "<what was
+run>"`. `c3 arena` then compares every two models that answered the same brief on the same tree (`--cases`
+lists the cases, `--json` for a program). Nothing is sent, and it does not decide who reviews.
 
 #### Known limits
 
@@ -1070,6 +1078,9 @@ runtime modules) and `crates/c3-cli` (the binary).
   EXTERNAL death of its recorded ancestors (not by C3), below an unrecorded intermediate and with a
   command line unrelated to codex, is not detectable -
   `docs/port/wave7-acceptance-fixes.md`, "7b".
+- **A helper whose parent has gone:** a stop follows parents and start times. A helper whose own parent had
+  ended by itself before C3 looked is not found, and on Linux neither is one whose parent started it and
+  ended while C3 was stopping the run; the stop then reads as confirmed although that helper still runs.
 
 ### License
 

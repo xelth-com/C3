@@ -223,9 +223,12 @@ pub fn probe(launcher: &str, args: &[&str], timeout_sec: u64, env: &ChildEnv) ->
                     let tree = hung_tree(child.id());
                     let left = super::subprocess::kill_tree_by_pid(child.id(), spawned_at);
                     let _ = child.kill();
-                    let _ = child.wait();
+                    let gone = super::subprocess::root_exited_within(&mut child, 10_000);
                     p.timed_out = true;
                     p.hung = hung_note(&tree, &printed_so_far(readers));
+                    if !gone {
+                        p.hung += "; the process itself still runs";
+                    }
                     if let Some(why) = left {
                         p.hung += &format!("; not everything may be stopped: {why}");
                     }

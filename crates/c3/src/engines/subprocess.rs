@@ -1149,9 +1149,9 @@ fn descendant_tree(
     let parents = known.iter().map(|&(d, _)| d).chain([root]).collect();
     let never = crate::liveness::proc::own_line(table, std::process::id());
     tree.extend(
-        crate::bounded::unreadable_below(table, &parents, &never)
+        crate::bounded::unreadable_below(table, &parents, &[], &never)
             .into_iter()
-            .map(|p| (p, String::new())),
+            .map(|(p, _)| (p, String::new())),
     );
     tree
 }
@@ -1171,7 +1171,7 @@ fn table_before_kill() -> Result<Vec<crate::liveness::proc::ScanProc>, String> {
 }
 
 /// Whether the root has exited, waiting up to `ms` for it (the handle is immune to pid reuse).
-fn root_exited_within(child: &mut Child, ms: u64) -> bool {
+pub(crate) fn root_exited_within(child: &mut Child, ms: u64) -> bool {
     let deadline = Instant::now() + Duration::from_millis(ms);
     loop {
         match child.try_wait() {
@@ -1197,7 +1197,8 @@ fn root_exited_within(child: &mut Child, ms: u64) -> bool {
 /// The killed pids are polled (100 ms steps, up to 3 s): only those still alive then are survivors (a
 /// process merely still exiting is none). A descendant whose start time cannot be read is neither
 /// killed by its pid nor counted as gone - it is listed as unverified and the kill is "not confirmed:
-/// start time of pid <n> unreadable". When the children cannot be enumerated (a restricted host) only
+/// start time of pid <n> unreadable"; so is one whose parent had ended by itself when it was started
+/// (Windows: another process may have had that pid then). When the children cannot be enumerated (a restricted host) only
 /// the root is stopped and the kill is not confirmed; nor is it when new processes of the tree kept
 /// turning up.
 /// (wave 3e, F30-2) `on_kill` hears [`KillEvent::Before`] once the tree is enumerated, before
@@ -1244,10 +1245,20 @@ fn kill_tree_checked(
     } else {
         crate::bounded::Stopped::default()
     };
-    // seen only after the enumeration, and not to be verified
-    for &p in &stopped.unknown {
-        if descendants.iter().all(|(d, _)| *d != p) {
-            descendants.push((p, String::new()));
+    // seen only after the enumeration, and not to be verified: without a readable start time, or
+    // (F02-1 of release-0.2.23) with one that does not say whose child it is
+    let mut doubtful: Vec<u32> = Vec::new();
+    for &(p, created) in &stopped.unknown {
+        if descendants.iter().any(|(d, _)| *d == p) {
+            continue;
+        }
+        match crate::liveness::proc::process_start_iso(p) {
+            Some(st) if created.is_some_and(|c| crate::bounded::still_same(p, c)) => {
+                doubtful.push(p);
+                descendants.push((p, st));
+            }
+            Some(st) if st.is_empty() || created.is_none() => descendants.push((p, String::new())),
+            _ => {} // it has ended
         }
     }
     let _ = root_exited_within(child, 10_000);
@@ -1269,6 +1280,7 @@ fn kill_tree_checked(
                 continue;
             }
             match pid_identity(*d, st) {
+                PidIdentity::Alive if doubtful.contains(d) => unknown.push(*d),
                 PidIdentity::Alive => alive.push(*d),
                 PidIdentity::Unknown => unknown.push(*d),
                 PidIdentity::Gone => {}
@@ -1288,14 +1300,25 @@ fn kill_tree_checked(
     let mut check = c3_core::engine::KillCheck::confirmed(root);
     if !unknown.is_empty() {
         check.confirmed = false;
-        check.why = format!(
-            "start time of pid {} unreadable",
+        let list = |of_doubtful: bool| {
             unknown
                 .iter()
+                .filter(|p| doubtful.contains(p) == of_doubtful)
                 .map(|p| p.to_string())
                 .collect::<Vec<_>>()
                 .join(", ")
-        );
+        };
+        let (unread, unsure) = (list(false), list(true));
+        let mut why: Vec<String> = Vec::new();
+        if !unread.is_empty() {
+            why.push(format!("start time of pid {unread} unreadable"));
+        }
+        if !unsure.is_empty() {
+            why.push(format!(
+                "whether pid {unsure} belongs to the stopped tree cannot be told"
+            ));
+        }
+        check.why = why.join("; ");
         check.unverified = unknown;
     } else if !stopped.finished {
         check.confirmed = false;
