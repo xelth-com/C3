@@ -16,10 +16,12 @@
 //! through every other check of `--apply` unchanged.
 //!
 //! The check counts only for the files C3 verified when the worker ended: they are compared before
-//! and after it. It is reserved in the ledger before it starts ([`OwnCheck`]), so it never runs twice
-//! at a time, and what it did to the checkout is in the ledger before anything else is written. A
-//! reservation whose process is gone says that nobody compared the checkout after that check: the
-//! run can be confirmed only while the checkout is still as it was before it.
+//! and after it. It is reserved in the ledger first ([`OwnCheck`]): from then on the run counts as
+//! busy, so no second confirmation, no discard and no overlapping worker of the task comes between.
+//! Whoever reserved it holds a file lock until the end, which the system takes back when that C3
+//! dies. What the check did is in the ledger before anything else is written. A reservation that
+//! nobody holds any more says that nobody compared the checkout after that check: the run can be
+//! confirmed only while the checkout is still as it was before it.
 
 use super::*;
 use crate::work::record::{CheckRecord, OwnChanges};
@@ -31,35 +33,87 @@ const CODE_LEN: usize = 12;
 /// before that check.
 const INTERRUPTED_CHECK: &str = "<interrupted-check>";
 
-/// A confirmation's check that was started and not settled yet: who runs it, and the digest of the
-/// live checkout right before it ([`live_digest`]).
+/// A confirmation's check that was reserved and is not settled yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnCheck {
+    /// The file whose lock the C3 that reserved it holds until the check is settled.
+    #[serde(default)]
+    pub lock: String,
+    /// Who that is, for messages only.
     #[serde(default)]
     pub owner_pid: i64,
     #[serde(default)]
-    pub owner_start: String,
-    #[serde(default)]
     pub started: String,
-    #[serde(default)]
+    /// The live checkout right before the check ([`live_digest`]). Empty: no check was started yet.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub live_digest: String,
 }
 
 impl OwnCheck {
-    /// Whether the C3 that reserved the check still runs. A pid whose start time cannot be read now may
-    /// belong to another program by then; only one that can be C3 counts, else a reservation would
-    /// hold the run for as long as that program runs (`F05-1` of release-0.2.22).
+    /// Whether the C3 that reserved the check still holds its lock. What cannot be told counts as
+    /// held. Askers take a shared lock for that moment, so they never see one another.
     pub(crate) fn is_running(&self) -> bool {
-        use crate::liveness::proc::{pid_identity, process_info, PidIdentity};
-        let Ok(pid) = u32::try_from(self.owner_pid) else {
+        if self.lock.is_empty() {
             return false;
-        };
-        match pid_identity(pid, &self.owner_start) {
-            PidIdentity::Alive => true,
-            PidIdentity::Gone => false,
-            PidIdentity::Unknown => process_info(pid)
-                .is_some_and(|p| !p.inspected || p.name.to_ascii_lowercase().starts_with("c3")),
         }
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&self.lock)
+        {
+            Ok(file) => file.try_lock_shared().is_err(),
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        }
+    }
+
+    /// What the run is busy with, in the words of every refusal about it.
+    pub(crate) fn busy_with(&self) -> String {
+        format!(
+            "its check runs for --own-changes (pid {}, since {})",
+            self.owner_pid, self.started
+        )
+    }
+}
+
+/// The lock of a reservation, held. It ends with this process, whatever happens to it.
+struct CheckHold {
+    file: std::fs::File,
+    path: PathBuf,
+}
+
+impl CheckHold {
+    /// Take the lock of the run `generation` (under the repository lock). An asker may hold it for a
+    /// moment ([`OwnCheck::is_running`]).
+    fn take(repo_root: &Path, generation: &str) -> Result<CheckHold, String> {
+        let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+        let path = ledger_path.with_extension(format!("{generation}.check.lock"));
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| format!("could not open {}: {e}", path.display()))?;
+        for _ in 0..80 {
+            match file.try_lock() {
+                Ok(()) => return Ok(CheckHold { file, path }),
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(e) => return Err(format!("could not lock {}: {e}", path.display())),
+            }
+        }
+        Err(format!(
+            "{} is held by another process; nothing was done",
+            path.display()
+        ))
+    }
+
+    /// Let it go and remove the file (under the repository lock, so nobody takes it meanwhile).
+    fn release(self) {
+        let CheckHold { file, path } = self;
+        drop(file);
+        let _ = std::fs::remove_file(path);
     }
 }
 
@@ -308,8 +362,14 @@ pub(crate) fn tampered_refusal(row: &TrustedRunRecord, rec: &RunRecord, cli: &st
 enum Admitted {
     /// The confirmation is recorded: `--apply` may go on.
     Confirmed,
-    /// The run's check has to pass first; the row as it was when that was decided.
-    NeedsCheck(Box<TrustedRunRecord>),
+    /// The run's check has to pass first, and is reserved.
+    NeedsCheck(Box<Reserved>),
+}
+
+/// A reserved check: the row with the reservation in it, and its lock.
+struct Reserved {
+    row: TrustedRunRecord,
+    hold: CheckHold,
 }
 
 /// What has to be known before a confirmation's check may start.
@@ -341,32 +401,44 @@ struct Locked<'a> {
     row: TrustedRunRecord,
 }
 
+/// Change the ledger row of one run and generation (under the repository lock), and return it as
+/// written.
+fn edit_ledger_row(
+    repo_root: &Path,
+    collab_root: &Path,
+    task: &str,
+    run_id: &str,
+    generation: &str,
+    f: impl FnOnce(&mut TrustedRunRecord),
+) -> Result<TrustedRunRecord, String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    let mut ledger = read_trusted_ledger(&ledger_path)?;
+    let cid = collab_identity(repo_root, collab_root);
+    let row = ledger
+        .runs
+        .iter_mut()
+        .find(|r| row_is(r, &cid, task, run_id, generation))
+        .ok_or_else(|| {
+            format!("trusted run record missing for {task}/{run_id} while recording own changes")
+        })?;
+    f(row);
+    let written = row.clone();
+    write_trusted_ledger(&ledger_path, &ledger)?;
+    Ok(written)
+}
+
 impl Locked<'_> {
-    /// Change the ledger row of this run and generation (the ledger is read again under the held
-    /// lock), and return the row as written.
-    fn edit_row(
-        &mut self,
-        f: impl FnOnce(&mut TrustedRunRecord),
-    ) -> Result<TrustedRunRecord, String> {
-        let (_, ledger_path) = repo_ledger_paths(self.repo_root)?;
-        let mut ledger = read_trusted_ledger(&ledger_path)?;
-        let cid = collab_identity(self.repo_root, self.collab_root);
-        let generation = self.row.generation.clone();
-        let row = ledger
-            .runs
-            .iter_mut()
-            .find(|r| row_is(r, &cid, self.task, self.run_id, &generation))
-            .ok_or_else(|| {
-                format!(
-                    "trusted run record missing for {}/{} while recording own changes",
-                    self.task, self.run_id
-                )
-            })?;
-        f(row);
-        let written = row.clone();
-        write_trusted_ledger(&ledger_path, &ledger)?;
-        self.row = written.clone();
-        Ok(written)
+    /// [`edit_ledger_row`] of this run.
+    fn edit_row(&mut self, f: impl FnOnce(&mut TrustedRunRecord)) -> Result<(), String> {
+        self.row = edit_ledger_row(
+            self.repo_root,
+            self.collab_root,
+            self.task,
+            self.run_id,
+            &self.row.generation,
+            f,
+        )?;
+        Ok(())
     }
 
     /// Bring `run.json` in line with the row (after the ledger was written), also where C3 ended
@@ -414,20 +486,19 @@ impl Locked<'_> {
     /// Promote `apply_eligible` once `run.json` is written (`F14-14`).
     fn promote(&mut self) -> Result<(), String> {
         self.edit_row(|r| r.apply_eligible = eligible(r))
-            .map(|_| ())
     }
 }
 
-/// Read run `run_id` of `task` under the repository lock, then the admission lock (the order every
-/// mutation keeps), verify `run.json` against the ledger, and hand both to `f`.
-fn with_run_locked<T>(
+/// Read run `run_id` of `task` under the held repository lock, then the admission lock (the order
+/// every mutation keeps), verify `run.json` against the ledger, and hand both to `f`.
+fn with_run_open<T>(
+    _repo_lock: &RepoMutationLock,
     repo_root: &Path,
     collab_root: &Path,
     task: &str,
     run_id: &str,
-    f: impl FnOnce(&mut Locked<'_>) -> Result<T, String>,
+    f: impl FnOnce(&mut Locked<'_>, &Root) -> Result<T, String>,
 ) -> Result<T, String> {
-    let _repo_lock = repo_mutation_lock(repo_root)?;
     let work_root = open_contained_work_root(repo_root, collab_root, task)?;
     let rec_root = work_root
         .open_child_root(Path::new(run_id), false)
@@ -437,24 +508,18 @@ fn with_run_locked<T>(
         .ok_or_else(|| format!("no work record in {}", rec_root.path().display()))?;
     let row = load_trusted_run(repo_root, collab_root, task, run_id)?;
     verify_rec_matches_trusted(&rec, &row, task, run_id, "--apply --own-changes")?;
-    ensure_no_conflicting_live_runs_for_mutation(
-        repo_root,
-        collab_root,
-        task,
+    f(
+        &mut Locked {
+            repo_root,
+            collab_root,
+            task,
+            run_id,
+            rec_root,
+            rec,
+            row,
+        },
         &work_root,
-        run_id,
-        &row.verified_files,
-        "--apply",
-    )?;
-    f(&mut Locked {
-        repo_root,
-        collab_root,
-        task,
-        run_id,
-        rec_root,
-        rec,
-        row,
-    })
+    )
 }
 
 /// Everything that refuses a confirmation without running anything. `Err` changes nothing.
@@ -557,7 +622,7 @@ fn holds_verified_output(
     ))
 }
 
-/// What the check needs, read WITHOUT the repository lock: the verified worktree with the verified
+/// What the check needs, read by its holder WITHOUT the repository lock: the verified worktree with the verified
 /// files in it, and the live checkout as it is. `Err` changes nothing.
 fn prepare_check(
     repo_root: &Path,
@@ -602,51 +667,66 @@ fn changed_meanwhile(id: &str) -> String {
     )
 }
 
-/// Reserve the check under the locks, before it starts. A reservation somebody else holds refuses; one
-/// whose process is gone is taken over only while the live checkout is as it was before that check,
-/// else what that check changed is unknown for good.
-fn reserve_check(
-    l: &mut Locked<'_>,
-    before: &TrustedRunRecord,
+/// Reserve the check (under the locks, after every refusal): the lock first, then the ledger. A
+/// reservation that nobody holds any more is taken over with its digest - until the checkout was
+/// compared with it ([`arm_check`]), it still says what it said.
+fn reserve_check(l: &mut Locked<'_>) -> Result<Reserved, String> {
+    let hold = CheckHold::take(l.repo_root, &l.row.generation)?;
+    let left = l.row.own_check.take();
+    let mine = OwnCheck {
+        lock: hold.path.to_string_lossy().into_owned(),
+        owner_pid: i64::from(std::process::id()),
+        started: crate::work::iso_now(),
+        live_digest: left.map(|c| c.live_digest).unwrap_or_default(),
+    };
+    l.edit_row(|r| r.own_check = Some(mine))?;
+    Ok(Reserved {
+        row: l.row.clone(),
+        hold,
+    })
+}
+
+/// The last step before the check starts, under the repository lock: the checkout as it is now goes
+/// into the reservation. When that was taken over from a C3 that ended during its check and the
+/// checkout is another one by now, what that check changed is unknown for good.
+fn arm_check(
+    repo_root: &Path,
+    collab_root: &Path,
+    reserved: &mut Reserved,
     prepared: &Prepared,
-    code: &str,
-    cli: &str,
-) -> Result<OwnCheck, String> {
-    let id = l.run_id;
-    refuse_unless_confirmable(l, code, cli)?;
-    if !same_run_state(&l.row, before) {
-        return Err(changed_meanwhile(id));
-    }
-    if let Some(held) = l.row.own_check.clone() {
-        if held.is_running() {
-            return Err(format!(
-                "work run {id}: its check runs already for a confirmation given at {} (pid {}); nothing was done",
-                held.started, held.owner_pid
-            ));
-        }
-        if held.live_digest != prepared.live_digest {
-            l.edit_row(|r| {
+) -> Result<(), String> {
+    let _repo_lock = repo_mutation_lock(repo_root)?;
+    let was = reserved.row.clone();
+    let cut_off = was
+        .own_check
+        .as_ref()
+        .is_some_and(|c| !c.live_digest.is_empty() && c.live_digest != prepared.live_digest);
+    let mut ours = false;
+    let now = edit_ledger_row(
+        repo_root,
+        collab_root,
+        &was.task,
+        &was.run_id,
+        &was.generation,
+        |r| {
+            ours = r.own_check == was.own_check && same_run_state(r, &was);
+            if !ours {
+                return;
+            }
+            if cut_off {
                 r.own_check = None;
                 r.apply_eligible = false;
                 note_changes(r, &[INTERRUPTED_CHECK.to_string()]);
-            })?;
-            l.mirror(|_| {})?;
-            return Err(format!(
-                "{}\nNothing was applied.",
-                tampered_refusal(&l.row, &l.rec, cli)
-            ));
-        }
+            } else if let Some(c) = r.own_check.as_mut() {
+                c.live_digest = prepared.live_digest.clone();
+            }
+        },
+    )?;
+    if !ours {
+        return Err(changed_meanwhile(&was.run_id));
     }
-    let (owner_pid, owner_start) = crate::work::record::self_owner();
-    let mine = OwnCheck {
-        owner_pid,
-        owner_start,
-        started: crate::work::iso_now(),
-        live_digest: prepared.live_digest.clone(),
-    };
-    let reserved = mine.clone();
-    l.edit_row(|r| r.own_check = Some(reserved))?;
-    Ok(mine)
+    reserved.row = now;
+    Ok(())
 }
 
 /// The run's check, once, in its verified worktree, without a self-fix, between two snapshots of the
@@ -689,53 +769,124 @@ fn run_check_once(
 /// failed makes the run `check_failed`, and a check that passed is recorded with the confirmation -
 /// only when nothing else changed, the row and `run.json` are still confirmable with this code, and the
 /// worker's files were the verified ones before and after. `check.log` and `run.json` follow; what
-/// cannot be written there loses nothing (`F03-2` of release-0.2.22).
+/// cannot be read or written there loses nothing (`F03-2` of release-0.2.22), and neither does
+/// another run of the task (`F08-1`, `F09-1`): the live checkout is not touched here.
 fn settle(
-    l: &mut Locked<'_>,
-    before: &TrustedRunRecord,
-    mine: &OwnCheck,
+    repo_root: &Path,
+    collab_root: &Path,
+    reserved: Reserved,
     ran: CheckRan,
     code: &str,
     cli: &str,
 ) -> Result<(), String> {
-    let id = l.run_id.to_string();
-    if l.row.own_check.as_ref() != Some(mine) {
-        return Err(changed_meanwhile(&id));
-    }
-    let refused = if same_run_state(&l.row, before) {
-        refuse_unless_confirmable(l, code, cli).err()
-    } else {
-        Some(changed_meanwhile(&id))
+    let Reserved { row: before, hold } = reserved;
+    // a lock that stays busy for a while is no reason to lose the result
+    let repo_lock = (0..5)
+        .find_map(|_| repo_mutation_lock(repo_root).ok())
+        .map_or_else(|| repo_mutation_lock(repo_root), Ok)?;
+    let (task, id) = (before.task.as_str(), before.run_id.as_str());
+    let written = std::cell::Cell::new(false);
+    let record = |refused: Option<&String>| {
+        let state = write_result(repo_root, collab_root, &before, &ran, refused, code)?;
+        written.set(true);
+        Ok::<_, String>(state)
     };
-    let failed = !ran.passed && ran.drift.is_none() && refused.is_none();
-    let confirmed = ran.passed && ran.drift.is_none() && refused.is_none() && ran.hits.is_empty();
-    let now = crate::work::iso_now();
-    l.edit_row(|r| {
-        r.own_check = None;
-        r.apply_eligible = false;
-        // Also a snapshot that failed stays on the list for good, although the next one may succeed:
-        // the check runs what the worker wrote, and the next attempt would start from a checkout that
-        // may hold what this one let through unseen (`F05-3`, not changed).
-        if !ran.hits.is_empty() {
-            note_changes(r, &ran.hits);
-        }
-        if failed {
-            r.outcome = "check_failed".to_string();
-            r.check_passed = Some(false);
-            r.check_stopped_by_tamper = false;
-        }
-        if confirmed {
-            r.outcome = "done".to_string();
-            r.check_passed = Some(true);
-            r.check_stopped_by_tamper = false;
-            r.own_changes = Some(OwnChanges {
-                code: code.to_string(),
-                paths: r.tampered_paths.clone(),
-                confirmed_at: now,
-            });
-        }
-    })?;
-    contain::race_point("work-own-changes-settled");
+    let told = with_run_open(&repo_lock, repo_root, collab_root, task, id, |l, _| {
+        let refused = refuse_unless_confirmable(l, code, cli).err();
+        let (row, end) = record(refused.as_ref())?;
+        l.row = row;
+        contain::race_point("work-own-changes-settled");
+        tell_result(l, &ran, end, refused, cli)
+    });
+    let result = match told {
+        // `run.json` could not even be read: the ledger still hears what the check did
+        Err(why) if !written.get() => record(Some(&why)).and(Err(why)),
+        told => told,
+    };
+    if written.get() {
+        hold.release();
+    }
+    result
+}
+
+/// How a confirmation's check ended for the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CheckEnd {
+    /// It passed, and the confirmation stands.
+    Confirmed,
+    /// It failed: the run is `check_failed`.
+    Failed,
+    /// Neither: something else changed, or somebody has to look again.
+    Open,
+}
+
+/// The one ledger write after the check (see [`settle`]).
+fn write_result(
+    repo_root: &Path,
+    collab_root: &Path,
+    before: &TrustedRunRecord,
+    ran: &CheckRan,
+    refused: Option<&String>,
+    code: &str,
+) -> Result<(TrustedRunRecord, CheckEnd), String> {
+    let mut end = CheckEnd::Open;
+    let mut ours = false;
+    let row = edit_ledger_row(
+        repo_root,
+        collab_root,
+        &before.task,
+        &before.run_id,
+        &before.generation,
+        |r| {
+            ours = r.own_check == before.own_check;
+            if !ours {
+                return;
+            }
+            let same = same_run_state(r, before);
+            r.own_check = None;
+            r.apply_eligible = false;
+            // Also a snapshot that failed stays on the list for good, although the next one may
+            // succeed: the check runs what the worker wrote, and the next attempt would start from a
+            // checkout that may hold what this one let through unseen (`F05-3`, not changed).
+            if !ran.hits.is_empty() {
+                note_changes(r, &ran.hits);
+            }
+            if !same || ran.drift.is_some() {
+                return;
+            }
+            if !ran.passed {
+                r.outcome = "check_failed".to_string();
+                r.check_passed = Some(false);
+                r.check_stopped_by_tamper = false;
+                end = CheckEnd::Failed;
+            } else if refused.is_none() && ran.hits.is_empty() {
+                r.outcome = "done".to_string();
+                r.check_passed = Some(true);
+                r.check_stopped_by_tamper = false;
+                r.own_changes = Some(OwnChanges {
+                    code: code.to_string(),
+                    paths: r.tampered_paths.clone(),
+                    confirmed_at: crate::work::iso_now(),
+                });
+                end = CheckEnd::Confirmed;
+            }
+        },
+    )?;
+    if !ours {
+        return Err(changed_meanwhile(&before.run_id));
+    }
+    Ok((row, end))
+}
+
+/// What follows the ledger: `check.log`, `run.json`, the eligibility - and the words for whoever asked.
+fn tell_result(
+    l: &mut Locked<'_>,
+    ran: &CheckRan,
+    end: CheckEnd,
+    refused: Option<String>,
+    cli: &str,
+) -> Result<(), String> {
+    let id = l.run_id.to_string();
     let log_path =
         match crate::work::write_contained_file(&l.rec_root, "check.log", ran.output.as_bytes()) {
             Ok(()) => "check.log".to_string(),
@@ -747,28 +898,29 @@ fn settle(
                 String::new()
             }
         };
-    if failed || confirmed {
+    if end != CheckEnd::Open {
+        let passed = end == CheckEnd::Confirmed;
         let check = CheckRecord {
             command: l.row.check_cmd.clone(),
             baseline_red: l.row.baseline_red,
-            passed: confirmed,
+            passed,
             exit_code: ran.exit_code,
             duration_ms: ran.duration_ms,
             self_fix_attempts: l.rec.check.as_ref().map_or(0, |c| c.self_fix_attempts),
-            stop_reason: if failed { "check_failed" } else { "" }.to_string(),
+            stop_reason: if passed { "" } else { "check_failed" }.to_string(),
             log_path: log_path.clone(),
             weakened_tests: false,
         };
         l.mirror(|rec| {
             rec.check = Some(check);
             if let Some(a) = rec.arena.as_mut() {
-                a.check_passed = Some(confirmed);
+                a.check_passed = Some(passed);
             }
         })?;
     } else if refused.is_none() {
         l.mirror(|_| {})?;
     }
-    if confirmed {
+    if end == CheckEnd::Confirmed {
         return l.promote();
     }
     if !ran.hits.is_empty() {
@@ -778,26 +930,29 @@ fn settle(
             tampered_refusal(&l.row, &l.rec, cli)
         ));
     }
+    if end == CheckEnd::Failed {
+        return Err(format!(
+            "the check `{}` failed in the worktree of work run {id} (exit {}{}); the run is check_failed and nothing was applied",
+            l.row.check_cmd,
+            ran.exit_code
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "none".into()),
+            if log_path.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", l.rec_root.path().join(&log_path).display())
+            }
+        ));
+    }
     if let Some(why) = refused {
         return Err(why);
     }
-    if let Some(why) = ran.drift {
-        return Err(format!(
+    Err(match ran.drift.as_ref() {
+        Some(why) => format!(
             "work run {id}: after the check, {why}. The check says nothing about the worker's output then: its result was not kept and nothing was applied. If the check itself writes there, take the work over by hand: {TAMPERED_ADVICE}"
-        ));
-    }
-    Err(format!(
-        "the check `{}` failed in the worktree of work run {id} (exit {}{}); the run is check_failed and nothing was applied",
-        l.row.check_cmd,
-        ran.exit_code
-            .map(|c| c.to_string())
-            .unwrap_or_else(|| "none".into()),
-        if log_path.is_empty() {
-            String::new()
-        } else {
-            format!("; {}", l.rec_root.path().join(&log_path).display())
-        }
-    ))
+        ),
+        None => changed_meanwhile(&id),
+    })
 }
 
 /// `--apply --own-changes <code>` up to the point where the ordinary `--apply` takes over: refuse,
@@ -812,25 +967,93 @@ pub(crate) fn confirm(
     cli: &str,
 ) -> Result<(), String> {
     let code = code.trim().to_ascii_lowercase();
-    let admitted = with_run_locked(repo_root, collab_root, task, run_id, |l| {
-        refuse_unless_confirmable(l, &code, cli)?;
-        if check_needed(&l.row) {
-            return Ok(Admitted::NeedsCheck(Box::new(l.row.clone())));
-        }
-        record_confirmation(l, &code)?;
-        Ok(Admitted::Confirmed)
-    })?;
-    let Admitted::NeedsCheck(before) = admitted else {
+    let admitted = {
+        let repo_lock = repo_mutation_lock(repo_root)?;
+        with_run_open(
+            &repo_lock,
+            repo_root,
+            collab_root,
+            task,
+            run_id,
+            |l, work| {
+                // the task's other runs, and a check of this one that is running
+                ensure_no_conflicting_live_runs_for_mutation(
+                    repo_root,
+                    collab_root,
+                    task,
+                    work,
+                    run_id,
+                    &l.row.verified_files,
+                    "--apply",
+                )?;
+                refuse_unless_confirmable(l, &code, cli)?;
+                if check_needed(&l.row) {
+                    return Ok(Admitted::NeedsCheck(Box::new(reserve_check(l)?)));
+                }
+                record_confirmation(l, &code)?;
+                Ok(Admitted::Confirmed)
+            },
+        )?
+    };
+    let Admitted::NeedsCheck(mut reserved) = admitted else {
         return Ok(());
     };
-    let prepared = prepare_check(repo_root, collab_root, &before)?;
-    let mine = with_run_locked(repo_root, collab_root, task, run_id, |l| {
-        reserve_check(l, &before, &prepared, &code, cli)
-    })?;
+    contain::race_point("work-own-changes-reserved");
+    let armed = prepare_check(repo_root, collab_root, &reserved.row).and_then(|prepared| {
+        arm_check(repo_root, collab_root, &mut reserved, &prepared)?;
+        Ok(prepared)
+    });
+    let prepared = match armed {
+        Ok(p) if reserved.row.own_check.is_some() => p,
+        stopped => {
+            return Err(give_back(
+                repo_root,
+                collab_root,
+                *reserved,
+                stopped.err(),
+                cli,
+            ))
+        }
+    };
     contain::race_point("work-own-changes-before-check");
-    let ran = run_check_once(repo_root, collab_root, &before, &prepared);
+    let ran = run_check_once(repo_root, collab_root, &reserved.row, &prepared);
     contain::race_point("work-own-changes-after-check");
-    with_run_locked(repo_root, collab_root, task, run_id, |l| {
-        settle(l, &before, &mine, ran, &code, cli)
-    })
+    settle(repo_root, collab_root, *reserved, ran, &code, cli)
+}
+
+/// The check was not started: end the reservation and say why (`None`: an earlier check was cut off
+/// and the checkout is another one, which [`arm_check`] has put down). One that was taken over keeps
+/// its digest for the next attempt; when nothing can be written, it stays and nobody holds it.
+fn give_back(
+    repo_root: &Path,
+    collab_root: &Path,
+    reserved: Reserved,
+    why: Option<String>,
+    cli: &str,
+) -> String {
+    let Reserved { row, hold } = reserved;
+    let Ok(repo_lock) = repo_mutation_lock(repo_root) else {
+        return why.unwrap_or_else(|| changed_meanwhile(&row.run_id));
+    };
+    let (task, id) = (row.task.as_str(), row.run_id.as_str());
+    if row
+        .own_check
+        .as_ref()
+        .is_some_and(|c| c.live_digest.is_empty())
+    {
+        let _ = edit_ledger_row(repo_root, collab_root, task, id, &row.generation, |r| {
+            if r.own_check == row.own_check {
+                r.own_check = None;
+            }
+        });
+    }
+    let said = why.unwrap_or_else(|| {
+        with_run_open(&repo_lock, repo_root, collab_root, task, id, |l, _| {
+            l.mirror(|_| {})?;
+            Ok(tampered_refusal(&l.row, &l.rec, cli))
+        })
+        .map_or_else(|e| e, |refusal| format!("{refusal}\nNothing was applied."))
+    });
+    hold.release();
+    said
 }

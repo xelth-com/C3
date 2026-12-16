@@ -87,6 +87,10 @@ fn busy_reason(row: &TrustedRunRecord) -> Option<String> {
     if let Some(pid) = live_child(row) {
         return Some(format!("its worker, pid {pid}, is still running"));
     }
+    // (`F08-1`, `F09-1` of release-0.2.22) a worker started now would be in the way of its result
+    if let Some(c) = row.own_check.as_ref().filter(|c| c.is_running()) {
+        return Some(c.busy_with());
+    }
     if row.lifecycle != "active" {
         return None;
     }

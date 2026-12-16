@@ -9162,7 +9162,7 @@ fn own_changes_an_unwritable_check_log_loses_nothing() {
 }
 
 /// A run whose check was skipped and then waits for `gate` whenever it runs: the run's id, its code,
-/// the gate and the file that notes every run of the check.
+/// the gate (`<gate>.fail` makes the check fail) and the file that notes every run of the check.
 fn own_changes_waiting_check(e: &IsoEnv, t: &str) -> (String, String, PathBuf, PathBuf) {
     let gate = e.work.join(format!("{t}.gate"));
     let ran = e.work.join(format!("{t}.ran"));
@@ -9171,9 +9171,9 @@ fn own_changes_waiting_check(e: &IsoEnv, t: &str) -> (String, String, PathBuf, P
         &e.work,
         &format!("chk-{t}"),
         &if cfg!(windows) {
-            format!("@echo off\r\necho run>>\"{r}\"\r\n:wait\r\nif exist \"{g}\" exit /b 0\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n")
+            format!("@echo off\r\necho run>>\"{r}\"\r\n:wait\r\nif exist \"{g}.fail\" exit /b 1\r\nif exist \"{g}\" exit /b 0\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n")
         } else {
-            format!("#!/bin/sh\necho run >>\"{r}\"\nwhile [ ! -f \"{g}\" ]; do sleep 0.2; done\nexit 0\n")
+            format!("#!/bin/sh\necho run >>\"{r}\"\nwhile [ ! -f \"{g}\" ]; do if [ -f \"{g}.fail\" ]; then exit 1; fi; sleep 0.2; done\nexit 0\n")
         },
     )
     .to_string_lossy()
@@ -9196,8 +9196,9 @@ fn wait_until(what: &str, f: impl Fn() -> bool) {
     panic!("waited 60 s for {what}");
 }
 
-/// (`F03-3` of release-0.2.22) One confirmation's check at a time: while it runs, a second confirmation
-/// and a discard are refused, and the check is not started again.
+/// (`F03-3`, `F08-1`, `F09-1` of release-0.2.22) One confirmation's check at a time: while it runs, a
+/// second confirmation, a discard and another worker of the task are refused, and the check is not
+/// started again.
 #[test]
 fn own_changes_a_second_confirmation_waits_for_the_check() {
     let e = IsoEnv::new("own_twice");
@@ -9221,8 +9222,27 @@ fn own_changes_a_second_confirmation_waits_for_the_check() {
             ],
             &[],
         );
+        let brief = e.brief.to_string_lossy().to_string();
+        let worker = e.run_c3(
+            &[
+                "work",
+                "--task",
+                t,
+                "--brief",
+                &brief,
+                "--provider",
+                "openai",
+                "--isolate",
+            ],
+            &[],
+        );
         std::fs::write(&gate, "1").unwrap();
-        assert!(second.contains("its check runs already"), "{second}");
+        assert!(second.contains("its check runs for"), "{second}");
+        assert!(
+            !worker.status.success() && stderr_of(&worker).contains("its check runs for"),
+            "{}",
+            stderr_of(&worker)
+        );
         assert!(
             !discard.status.success() && stderr_of(&discard).contains("runs its check"),
             "{}",
@@ -9234,6 +9254,34 @@ fn own_changes_a_second_confirmation_waits_for_the_check() {
     assert_eq!(runs_of_check(&ran), before + 1);
     assert_eq!(live_text(&e, "app.txt"), "worker\n");
     assert!(row_of(&e, t).get("own_check").is_none());
+}
+
+/// (`F08-1`, `F09-1` of release-0.2.22) The result of a confirmation's check reaches the ledger whatever
+/// became of the run's public record meanwhile: a check that failed is not run a second time.
+#[test]
+fn own_changes_a_failed_check_is_kept_without_a_readable_run_json() {
+    let e = IsoEnv::new("own_blind");
+    let t = "town_blind";
+    let (id, code, gate, ran) = own_changes_waiting_check(&e, t);
+    let before = runs_of_check(&ran);
+    let run_json = r10_rec_dir(&e, t).join("run.json");
+    let kept = std::fs::read(&run_json).unwrap();
+    std::thread::scope(|s| {
+        let first = s.spawn(|| own_changes_apply(&e, t, &id, &code));
+        wait_until("the check", || runs_of_check(&ran) > before);
+        std::fs::write(&run_json, "{ broken").unwrap();
+        std::fs::write(format!("{}.fail", gate.display()), "1").unwrap();
+        assert!(!first.join().unwrap().status.success());
+    });
+    let row = row_of(&e, t);
+    assert_eq!(row["outcome"], "check_failed", "{row}");
+    assert_eq!(row["check_passed"], false);
+    assert!(row.get("own_check").is_none());
+    std::fs::write(&run_json, kept).unwrap();
+    let err = stderr_of(&own_changes_apply(&e, t, &id, &code));
+    assert!(err.contains("its --check failed"), "{err}");
+    assert_eq!(runs_of_check(&ran), before + 1);
+    assert_eq!(live_text(&e, "app.txt"), "one\n");
 }
 
 /// (`F03-2` of release-0.2.22) C3 is killed while a confirmation's check runs: nobody compared the
@@ -9264,8 +9312,18 @@ fn own_changes_an_interrupted_check_is_taken_up_only_over_an_unchanged_checkout(
             assert!(killed.status.success(), "{}", stderr_of(&killed));
             assert!(!first.join().unwrap().status.success());
         });
-        assert!(row_of(&e, t).get("own_check").is_some());
+        let digest = row_of(&e, t)["own_check"]["live_digest"].clone();
+        assert_eq!(digest.as_str().unwrap().len(), 64);
         if changed {
+            // an attempt that stops before the check forgets nothing (`F09-2`)
+            let app =
+                PathBuf::from(row_of(&e, t)["worktree_path"].as_str().unwrap()).join("app.txt");
+            let verified = std::fs::read(&app).unwrap();
+            std::fs::write(&app, "other\n").unwrap();
+            let err = stderr_of(&own_changes_apply(&e, t, &id, &code));
+            assert!(err.contains("is not what C3 verified"), "{err}");
+            std::fs::write(&app, verified).unwrap();
+            assert_eq!(row_of(&e, t)["own_check"]["live_digest"], digest);
             std::fs::write(e.repo.join("other.txt"), "later\n").unwrap();
         }
         let out = own_changes_apply(&e, t, &id, &code);

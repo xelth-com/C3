@@ -9,7 +9,6 @@ use super::tests_r10::{Fx, DEAD_PID, DEAD_START, TASK};
 use super::tests_r11::public_record;
 use super::*;
 use crate::work::record::OwnChanges;
-use c3_core::test_hooks::set_thread_hook;
 
 const CLI: &str = "c3 work --task t10";
 
@@ -474,60 +473,43 @@ fn a_run_json_that_never_heard_of_the_end_is_completed_from_the_ledger() {
     assert!(fx.load("03-r").own_changes.is_none());
 }
 
-/// While a confirmation's check runs, the run is not discarded; a reservation whose process is gone
-/// holds nothing back.
+/// While a confirmation's check runs - its lock is held - the run counts as busy: no discard, no second
+/// confirmation, no worker beside it. The pid says nothing (`F05-1`, `F08-2`, `F09-4` of
+/// release-0.2.22): with the lock gone, the reservation holds nothing back, whoever has that pid now.
 #[test]
 fn a_running_check_of_a_confirmation_holds_the_run() {
     let fx = Fx::new("ownheld");
+    let lock = fx.repo.join("../check.lock");
     let mut row = tampered_row(&fx, "01-r", &["notes.txt"]);
-    let (owner_pid, owner_start) = crate::work::record::self_owner();
     row.own_check = Some(OwnCheck {
-        owner_pid,
-        owner_start,
+        lock: lock.to_string_lossy().into_owned(),
+        owner_pid: i64::from(std::process::id()),
         ..Default::default()
     });
     tampered_run(&fx, &row);
+    let reserved = row.own_check.clone().unwrap();
+    let busy = || trusted_busy_runs(&fx.repo, &fx.collab, TASK, None).unwrap();
+    assert!(!reserved.is_running(), "no lock file");
+    assert!(busy().is_empty());
+
+    let holder = std::fs::File::create(&lock).unwrap();
+    holder.try_lock().unwrap();
+    assert!(reserved.is_running());
+    assert!(
+        busy()[0].why.contains("its check runs"),
+        "{busy:?}",
+        busy = busy()
+    );
     let err = discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").unwrap_err();
     assert!(err.contains("runs its check"), "{err}");
-    fx.edit("01-r", |r| {
-        let held = r.own_check.as_mut().unwrap();
-        held.owner_pid = DEAD_PID;
-        held.owner_start = DEAD_START.into();
-    });
-    discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").unwrap();
-}
+    let code = code_for(&row);
+    let err = apply_run(&fx.repo, &fx.collab, TASK, "01-r", Some(&code), CLI).unwrap_err();
+    assert!(err.contains("its check runs"), "{err}");
 
-/// (`F05-1` of release-0.2.22) The pid of a C3 that died belongs to another program now, and its start
-/// time cannot be read: that program does not run the check.
-#[test]
-fn a_reservation_is_not_held_by_another_program_with_its_pid() {
-    let mut other = if cfg!(windows) {
-        std::process::Command::new("ping")
-            .args(["-n", "60", "127.0.0.1"])
-            .stdout(std::process::Stdio::null())
-            .spawn()
-    } else {
-        std::process::Command::new("sleep").arg("60").spawn()
-    }
-    .unwrap();
-    let held = |pid: i64, start: &str| OwnCheck {
-        owner_pid: pid,
-        owner_start: start.into(),
-        ..Default::default()
-    };
-    let (own_pid, own_start) = crate::work::record::self_owner();
-    let _hook = set_thread_hook(
-        "CODEX_CONSULT_TEST_START_UNREADABLE",
-        &format!("{},{own_pid}", other.id()),
-    );
-    let another = held(i64::from(other.id()), DEAD_START).is_running();
-    // a process that may be C3 is taken for the one that reserved it
-    let own = held(own_pid, &own_start).is_running();
-    let _ = other.kill();
-    let _ = other.wait();
-    assert!(!another && own);
-    assert!(!held(DEAD_PID, DEAD_START).is_running());
-    assert!(!held(0, "").is_running() && !held(-1, "").is_running());
+    drop(holder);
+    assert!(!reserved.is_running() && busy().is_empty());
+    discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").unwrap();
+    assert!(!lock.exists());
 }
 
 /// `--status` and the arena read the record alone: an empty or stale confirmation in it is none.

@@ -6516,6 +6516,10 @@ pub fn discard_run(
             "work run {expected_run_id} is not discarded: its coordinator, pid {pid}, {does}; wait for it or stop it first"
         ));
     }
+    // (own-changes) a confirmation's check that was cut off left its lock file; nobody holds it
+    if let Some(c) = trusted.own_check.as_ref().filter(|c| !c.lock.is_empty()) {
+        let _ = std::fs::remove_file(&c.lock);
+    }
     // (`F25-12`) The ledger knows the run, so its record directory is C3's to make again when it is
     // gone: the terminal record is written into it.
     let rec_root = work_root_handle

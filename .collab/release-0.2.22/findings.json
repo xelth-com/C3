@@ -1716,6 +1716,578 @@
 
                                              ],
                          "same_as":  "F05-3"
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  440
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  833
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  86
+                                           }
+                                       ],
+                         "claim":  "own_changes::confirm invokes settle through with_run_locked, which calls ensure_no_conflicting_live_runs_for_mutation before settle runs. Because busy_reason ignores own_check, an overlapping isolated worker can start in the same task while a confirmation check runs outside the locks; with_run_locked then aborts before settle, leaving own_check dangling and discarding ran. After the overlapping run exits, a failed check over an unchanged checkout has a matching live_digest and runs a second time on retry, while a normal confirmable live edit during the check leaves a stale live_digest and permanently locks the run out via \u003cinterrupted-check\u003e.",
+                         "trigger":  "While `c3 work --task \u003ct\u003e --id \u003crun\u003e --apply --own-changes \u003ccode\u003e` is executing its `--check` outside the locks, start another isolated `c3 work --task \u003ct\u003e --isolate` run (default empty scope or scope overlapping verified_files). Let the confirmation check fail (or let a confirmable live file like `other.txt` change during it). After the second run finishes, retry `--apply --own-changes \u003ccode\u003e`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:423-458,833-835",
+                                              "observation":  "with_run_locked unconditionally calls ensure_no_conflicting_live_runs_for_mutation(..., \u0026row.verified_files, \"--apply\")? before invoking its closure f, and confirm uses with_run_locked for settle."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:31-43,86-102",
+                                              "observation":  "busy_reason checks live_child, live_owner (only outcomes running/claiming/launching), and launch_is_uncertain, and does not check row.own_check, so a second isolated run in the same task can start while a confirmation check runs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:95-165",
+                                              "observation":  "ensure_no_conflicting_live_runs_for_mutation rejects whenever another live isolated run in the task has an empty or overlapping scope (scopes_disjoint returns false for empty scopes)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:620-639",
+                                              "observation":  "When own_check stays uncleared after process exit, reserve_check takes it over if held.live_digest == prepared.live_digest (rerunning a failed check) and permanently records \u003cinterrupted-check\u003e if held.live_digest != prepared.live_digest."
+                                          }
+                                      ],
+                         "verification":  "Add an integration test in crates/c3-cli/tests/work_isolate.rs (or unit test with race_point in tests_own.rs) that registers an overlapping live isolated run in the same task during the confirmation check, finishes the check with failure (and in a second subcase with a live edit to other.txt), clears the overlapping run, and retries --apply --own-changes \u003ccode\u003e.",
+                         "remedy":  "Do not call ensure_no_conflicting_live_runs_for_mutation before settle: settle mutates only the ledger row and run.json/check.log (never the live checkout), and apply_run already enforces ensure_no_conflicting_live_runs_for_mutation after confirm returns Ok(()) before touching the live checkout. Optionally also report a live own_check in busy_reason if overlapping runs should wait for it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-agy-acceptance-2-gemini.md",
+                                        "thread":  "424ed938-32cc-414d-9c57-84e50332f704",
+                                        "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                        "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:31:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:40:32+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A run with a running check counts as busy, so no overlapping worker starts; and the result goes into the ledger under the repository lock alone, whatever run.json or another run says",
+                                             "evidence":  "tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16: own_changes_a_second_confirmation_waits_for_the_check, own_changes_a_failed_check_is_kept_without_a_readable_run_json",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "584ef18513993f1cb3617f7d4f86a7a92e1455e1b0ed77926cac5f28a7f20fb3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  52
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  107
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1499
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1571
+                                           }
+                                       ],
+                         "claim":  "F05-1 is only fixed on Windows: OwnCheck::is_running treats PidIdentity::Unknown as running whenever !p.inspected, and on macOS (no /proc) or Linux with hidepid=1/2 (another user\u0027s process) imp::name_and_parent fails to read /proc/\u003cpid\u003e/comm, so process_info returns inspected: false and every live reused PID still holds the reservation, blocking both --apply --own-changes and --discard. OwnCheck::is_running also does not exclude pid == std::process::id(), so a retrying c3 that happens to reuse the dead PID under an unreadable start time blocks itself.",
+                         "trigger":  "Kill C3 during a confirmation check on macOS (or Linux with hidepid=1/2); the PID is reused by an unrelated long-lived process (or by another user\u0027s process under hidepid). Retry `--apply --own-changes \u003ccode\u003e` or `--discard`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:52-63",
+                                              "observation":  "OwnCheck::is_running maps PidIdentity::Unknown to process_info(pid).is_some_and(|p| !p.inspected || p.name.to_ascii_lowercase().starts_with(\"c3\")) and does not exclude std::process::id()."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:107-122,1498-1502,1571-1591",
+                                              "observation":  "On non-Windows, imp::name_and_parent reads /proc/{pid}/comm directly (always None on macOS and for hidden/unreadable other-user processes under Linux hidepid=1/2), causing process_info to return Some(ProcessInfo { inspected: false, .. })."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:49-61",
+                                              "observation":  "reconcile::live_coordinator excludes std::process::id() for quota owners at line 58, but own_check at line 53 delegates straight to c.is_running() without excluding self."
+                                          }
+                                      ],
+                         "verification":  "Extend a_reservation_is_not_held_by_another_program_with_its_pid in crates/c3/src/work/isolate/tests_own.rs to also set CODEX_CONSULT_TEST_INFO_UNREADABLE for other.id() (matching macOS/hidepid where comm is unreadable) and assert OwnCheck::is_running() returns false; also test pid == std::process::id() with empty owner_start.",
+                         "remedy":  "Return false immediately in OwnCheck::is_running when pid == std::process::id(). On non-Windows, implement imp::name_and_parent for hosts without /proc (e.g. `ps -o comm=,ppid= -p \u003cpid\u003e` on macOS), and on Linux with /proc treat an unreadable /proc/\u003cpid\u003e/comm (hidepid other-user process) as not our C3 process (or explicitly document the macOS/hidepid PID-reuse lockout window as a known limitation).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-agy-acceptance-2-gemini.md",
+                                        "thread":  "424ed938-32cc-414d-9c57-84e50332f704",
+                                        "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                        "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:31:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:40:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "No pid is judged any more: the holder keeps a file lock that the system ends with the process, on every system",
+                                             "evidence":  "tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16: a_running_check_of_a_confirmation_holds_the_run",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "584ef18513993f1cb3617f7d4f86a7a92e1455e1b0ed77926cac5f28a7f20fb3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  826
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  608
+                                           }
+                                       ],
+                         "claim":  "own_changes::confirm runs prepare_check (including holds_verified_output) outside the lock before calling reserve_check. If two confirmations race, the second can pass prepare_check before the first check drifts the worktree and clears own_check (leaving same_run_state true), then reserve and run run_check_once on the already-drifted worktree without re-verifying holds_verified_output; similarly, a second caller arriving while the first check temporarily dirties the worktree fails with a misleading worktree-drift error instead of \"its check runs already\".",
+                         "trigger":  "Two confirmations for the same skipped-check run arrive concurrently; the first check writes a file into the worktree and settles with drift, while the second already passed prepare_check before the first wrote that file.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:562-581,608-650,826-831",
+                                              "observation":  "confirm calls prepare_check (which runs holds_verified_output) at line 826 before calling reserve_check at line 827, and reserve_check checks same_run_state and own_check without re-running holds_verified_output."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:584-597,710-737",
+                                              "observation":  "When a check drifts the worktree with no live hits, settle clears own_check and leaves all fields checked by same_run_state unchanged, so a waiting second caller passes reserve_check with its pre-drift Prepared snapshot."
+                                          }
+                                      ],
+                         "verification":  "In a concurrency test using work-own-changes-before-check, let P2 finish prepare_check before P1 runs a drifting check and settles; observe P2 enters run_check_once on the drifted worktree instead of refusing before running the check.",
+                         "remedy":  "Check live own_check in the initial lock (admitted) before prepare_check, and either re-check holds_verified_output after acquiring the reservation (before run_check_once) or verify the worktree after reserve_check succeeds (clearing own_check on pre-check drift before returning Err).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-agy-acceptance-2-gemini.md",
+                                        "thread":  "424ed938-32cc-414d-9c57-84e50332f704",
+                                        "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                        "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:31:14+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:40:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The reservation comes first; only its holder verifies the worktree and reads the checkout",
+                                             "evidence":  "tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16: own_changes_a_second_confirmation_waits_for_the_check; read in confirm()",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "584ef18513993f1cb3617f7d4f86a7a92e1455e1b0ed77926cac5f28a7f20fb3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  440
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  833
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  86
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2310
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  134
+                                           }
+                                       ],
+                         "claim":  "A new overlapping worker can be admitted during a reserved confirmation check and prevent settlement of its completed failure. The stale reservation subsequently permits another execution when the checkout digest remains unchanged.",
+                         "trigger":  "Start a gated confirmation check for a completed tampered run. While it waits, start a long-lived non-isolated worker on the same task that makes no checkout changes. Let the confirmation check fail while that worker remains live. After both coordinators exit, retry confirmation with the same code.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:49-55,86-101",
+                                              "observation":  "live_coordinator considers own_check for discard, but busy_reason omits it. live_owner considers only running, claiming and launching outcomes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2299-2337,3276-3304 and crates/c3/src/work/record.rs:603-612,764-775",
+                                              "observation":  "Worker admission relies on public pending records and trusted_busy_runs. A completed tampered run undergoing confirmation is absent from both sets."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:430-449,620-648,833-835 and crates/c3/src/work/isolate.rs:134-140",
+                                              "observation":  "The post-check lock wrapper refuses a conflicting live worker before calling settle. The reservation remains, and a later dead-owner takeover accepts the original digest."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Confirmation settlement and worker admission interaction",
+                                              "observation":  "The failed check never reaches the ledger. An unchanged checkout allows the same confirmation to execute again and potentially pass."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with an invocation counter and a check that fails on its first confirmation execution. Inspect the ledger before and after the competing worker exits.",
+                         "remedy":  "Count live confirmation reservations in trusted worker admission and ensure settlement can durably record its own completed check and observations even when a newly detected conflict prevents application. Keep the conflict gate for actual application.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-codex-acceptance-2-openai.md",
+                                        "thread":  "01a27e96-a6a7-7243-b7d5-403f39169429",
+                                        "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                        "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:27:45+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:40:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Same as F08-1",
+                                             "evidence":  "tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "584ef18513993f1cb3617f7d4f86a7a92e1455e1b0ed77926cac5f28a7f20fb3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F08-1"
+                     },
+                     {
+                         "id":  "F09-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  584
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  620
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  627
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  815
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  826
+                                           }
+                                       ],
+                         "claim":  "Interrupted-check takeover compares against a snapshot that can predate the previous holder\u0027s death and final checkout changes. This permits another check where the documented rule requires permanent refusal.",
+                         "trigger":  "Confirmation A holds a reservation. Confirmation B completes prepare_check while A is alive and the checkout still matches A\u0027s original digest. Before B reserves, A\u0027s check changes a live file and A dies. B proceeds with its earlier snapshot.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:815-829",
+                                              "observation":  "Initial admission does not reject a live own_check. Preparation captures the checkout outside the locks before reservation examines holder liveness."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:584-597,615-648",
+                                              "observation":  "same_run_state excludes the reservation. reserve_check tests current holder liveness but compares the old reservation digest with prepared.live_digest without obtaining a new snapshot."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:658-683,719-721",
+                                              "observation":  "B can execute despite the interrupted checkout change. Its subsequent snapshot can classify the change as an ordinary confirmable hit instead of the permanent interrupted-check marker."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with a barrier between preparation and reservation. Assert the execution count stays unchanged and the ledger contains the interrupted-check marker.",
+                         "remedy":  "Reject live reservations during initial admission. Bind preparation to the exact reservation observed dead and revalidate that reservation under the lock before takeover. Restart preparation whenever the reservation changes.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-codex-acceptance-2-openai.md",
+                                        "thread":  "01a27e96-a6a7-7243-b7d5-403f39169429",
+                                        "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                        "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:27:45+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:40:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Only the holder of the reservation takes the snapshot, so it is never older than the death of the one before; an attempt that stops early keeps the digest",
+                                             "evidence":  "tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16: own_changes_an_interrupted_check_is_taken_up_only_over_an_unchanged_checkout",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "584ef18513993f1cb3617f7d4f86a7a92e1455e1b0ed77926cac5f28a7f20fb3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-3",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  525
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4225
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4603
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4615
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5353
+                                           }
+                                       ],
+                         "claim":  "The confirmation check can receive a persistent mode change in a tracked file outside the verified manifest because candidate discovery depends on Git status and overlay keys. The resulting check pass can authorize applying worker output without the mode required for that pass.",
+                         "trigger":  "On Linux with core.fileMode=false, start with a clean tracked non-executable helper. The worker changes app.txt so the requested check now requires executing that helper. The check is skipped because the live checkout changed. Make the helper executable only in the retained worktree before confirmation. Git status can omit that mode-only change, and the helper was never an overlay key.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:525-556",
+                                              "observation":  "holds_verified_output compares only the paths and fingerprints returned by compute_isolated_changed against the ledger manifest."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3777-3792,4225-4234,4603-4649",
+                                              "observation":  "Only status entries and initially dirty overlay paths become fingerprint candidates. Clean tracked paths outside that set receive no raw mode comparison."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5351-5376",
+                                              "observation":  "Ordinary apply repeats the same candidate discovery and applies the verified changed set."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Git mode-only changes with core.fileMode=false",
+                                              "observation":  "The helper can remain executable throughout both comparisons while the live helper remains non-executable. This does not require an ignored file or a change reversed during the check."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 using a check that executes the helper only for the worker\u0027s new app.txt content. Compare retained and live helper modes and rerun the check against the applied checkout.",
+                         "remedy":  "Include tracked-file mode drift independently of Git status in the trusted verification baseline and confirmation comparisons, or explicitly refuse confirmation where the required mode coverage cannot be established.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-codex-acceptance-2-openai.md",
+                                        "thread":  "01a27e96-a6a7-7243-b7d5-403f39169429",
+                                        "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                        "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:27:45+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:40:35+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True, but no property of this change: git status decides what belongs to a run for every --check and --apply since 0.2.21 (ignored files, modes under core.fileMode=false), and nothing unseen is ever applied. Named in docs/work-mode.md, recorded as a debt with the idea of a baseline of all modes and flags.",
+                                             "evidence":  "",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "584ef18513993f1cb3617f7d4f86a7a92e1455e1b0ed77926cac5f28a7f20fb3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  60
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  114
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1499
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/tests_own.rs",
+                                               "line":  503
+                                           }
+                                       ],
+                         "claim":  "F05-1 remains possible when both start time and process name are unreadable. A reused PID is then treated as the original holder for as long as that unrelated process lives.",
+                         "trigger":  "A dead confirmation coordinator\u0027s PID is reused by a long-lived process whose start time and process-table identity cannot be inspected.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:52-63",
+                                              "observation":  "Unknown identity counts as running whenever process_info returns inspected=false, regardless of the executable."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:107-121,1498-1502,1571-1590",
+                                              "observation":  "An existing process whose name lookup fails receives inspected=false. The non-Windows name lookup relies on /proc."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_own.rs:503-530",
+                                              "observation":  "The new regression test makes start time unreadable but leaves the unrelated process\u0027s name readable."
+                                          }
+                                      ],
+                         "verification":  "Extend a_reservation_is_not_held_by_another_program_with_its_pid to set both CODEX_CONSULT_TEST_START_UNREADABLE and CODEX_CONSULT_TEST_INFO_UNREADABLE for the unrelated process and observe both confirmation and discard behavior.",
+                         "remedy":  "Use an additional process-bound reservation mechanism that releases on coordinator exit, or explicitly document the residual uninspectable-PID lockout and provide a safe recovery procedure.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-codex-acceptance-2-openai.md",
+                                        "thread":  "01a27e96-a6a7-7243-b7d5-403f39169429",
+                                        "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                        "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:27:45+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "ca916cea130ac3fc27cae8299dc8d099144b5bf588f66fa5ccec0e685abbc70b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:40:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Same as F08-2",
+                                             "evidence":  "tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16",
+                                             "base_commit":  "383b56cee21eb5673570daebb0c62cd8d37d5a38",
+                                             "tree_sha256":  "584ef18513993f1cb3617f7d4f86a7a92e1455e1b0ed77926cac5f28a7f20fb3"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F08-2"
                      }
                  ],
     "ratings":  [
@@ -1810,6 +2382,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797420004
+                    },
+                    {
+                        "n":  5,
+                        "consult_id":  "1dff5fd9-94a7-41e0-9daf-3b5cc2beab2f",
+                        "lineage":  "gemini :: gemini-4-neon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T12:23:26+01:00",
+                        "useful":  "yes",
+                        "note":  "The lost result beside another worker and the unneeded pid question: both real, both in code two other reviewers had accepted",
+                        "when":  "2026-12-16T12:40:36+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797421236
+                    },
+                    {
+                        "n":  6,
+                        "consult_id":  "dbb345f8-843c-4cb6-bf8f-60638bfc2f80",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T12:22:10+01:00",
+                        "useful":  "yes",
+                        "note":  "Found the stale takeover snapshot nobody else saw; one finding is an older limit of every check",
+                        "when":  "2026-12-16T12:40:36+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797421236
                     }
                 ]
 }

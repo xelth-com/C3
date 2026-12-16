@@ -40,9 +40,15 @@ and the run then goes through every other check of `--apply` unchanged.
 
 - The check counts only for the files C3 verified when the worker ended: set, content and mode are compared right before
   and right after it. Otherwise it is not run, or its result is not kept.
-- It is reserved in the ledger before it starts (`own_check`: pid, start time, digest of the live checkout). While that
-  process lives, a second confirmation and `--discard` are refused. A reservation left by a dead process is taken over only
-  when the digest of the checkout is still the same; else `<interrupted-check>` joins the list, never confirmable.
+- It is reserved in the ledger before anything is read for it (`own_check`: lock file, pid for messages, digest of the live
+  checkout). Whoever reserved it holds an exclusive lock on that file until the result is in the ledger; the system ends it
+  with the process, so no pid has to be judged (round 2: F08-2, F09-4). While it is held the run is busy: a second
+  confirmation, `--discard` and an overlapping worker of the task are refused (F08-1, F09-1). Only the holder reads the
+  worktree and the checkout, so nothing it read is older than its reservation (F08-3, F09-2). A reservation nobody holds is
+  taken over only when the digest of the checkout is still the same; else `<interrupted-check>` joins the list, never
+  confirmable.
+- The result goes into the ledger under the repository lock alone: neither another run of the task nor an unreadable
+  `run.json` can keep a failure or a change out of it.
 - What the check did is one ledger write before `check.log` and `run.json`.
 - The code also covers how often changes were seen (`tamper_sightings`): a listed path that changes again kills it.
 - `run.json` may be behind the ledger in everything the end of a run writes, not only in the list. A confirmation that was
