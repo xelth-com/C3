@@ -3968,6 +3968,61 @@ mod acceptor_tests {
         );
     }
 
+    /// (coordinator model) The acceptor draw and the continuation of the task's previous reviewer
+    /// under a Sol coordinator: Astra, the senior family, is a candidate and may go on; another Sol is
+    /// neither, whatever its provider label. Under Astra both of the lab are out.
+    #[test]
+    fn the_acceptor_draw_and_a_continuation_take_only_a_senior_model_of_the_lab() {
+        let entries = || {
+            vec![
+                entry(1, "local", "gpt-6.3-astra", true),
+                entry(2, "ZAI", "gpt-6.2-sol", true),
+                entry(3, "MIMO", "mimo-v2.6-pro", true),
+            ]
+        };
+        let led_by = |model: &str| plan::CoordinatorLab {
+            lab: "openai".into(),
+            model: Some(model.into()),
+        };
+        let candidates = |lab: &plan::CoordinatorLab, purpose: &str| -> Vec<usize> {
+            let gates = providers::WalkGates {
+                skip_preflight: false,
+                context_estimate: 0,
+                purpose,
+                spend_reserve: false,
+                lab,
+            };
+            let ctx = ctx_of(entries(), "");
+            let found = ctx.acceptor_candidates("", "", &gates);
+            found.passed.iter().map(|(e, _)| e.position).collect()
+        };
+        assert_eq!(candidates(&led_by("gpt-6.2-sol"), "acceptance"), vec![1, 3]);
+        assert_eq!(candidates(&led_by("gpt-6.3-astra"), "acceptance"), vec![3]);
+
+        let cwd = std::env::temp_dir();
+        let go_on = |model: &str, previous: i64| {
+            let ctx = ctx_of(entries(), "").with_coordinator_lab(led_by(model));
+            match route_acceptor_default(
+                &ctx,
+                &opts("1"),
+                Utc::now(),
+                &cwd,
+                0,
+                Some(previous),
+                &equal(),
+            ) {
+                AcceptorRoute::Picked {
+                    entry, continued, ..
+                } => (entry.position, continued),
+                _ => panic!("no pick"),
+            }
+        };
+        assert_eq!(go_on("gpt-6.2-sol", 1), (1, true));
+        let (position, continued) = go_on("gpt-6.2-sol", 2);
+        assert!(!continued && position != 2, "#{position}");
+        assert_eq!(go_on("gpt-6.3-astra", 1), (3, false));
+    }
+
     #[test]
     fn resume_keeps_the_threads_reviewer() {
         let ctx = ctx_of(three(), "ZAI");

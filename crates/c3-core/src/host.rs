@@ -1000,15 +1000,21 @@ fn coordinator_origin(c: &Coordinator) -> &'static str {
 /// (coordinator model, B7) Whether two model ids name the same model: Claude ids (an alias or a
 /// `claude-<family>-` id on either side) by [`crate::claude::model_match`] (an alias equals every id
 /// of its family, `[1m]` ignored); other ids case-folded. Both lose a trailing effort word
-/// (`-low|-medium|-high|-xhigh|-max`) first, so `claude-opus-5-5-high` is `claude-opus-5-5` and
-/// `gemini-4-neon-medium` is `gemini-4-neon`; `gpt-6.2-sol` and `gpt-6.3-astra` are two models.
+/// (`-low|-medium|-high|-xhigh`, of a Claude id also `-max`) first, so `claude-opus-5-5-high` is
+/// `claude-opus-5-5` and `gemini-4-neon-medium` is `gemini-4-neon`; `gpt-6.2-sol` and
+/// `gpt-6.3-astra` are two models, and so are `qwen3.8-max` and `qwen3.8`: outside Claude `-max` is
+/// part of a model's name (`F02-3`).
 pub fn same_model(a: &str, b: &str) -> bool {
     fn key(m: &str) -> String {
         let lower = m.trim().to_ascii_lowercase();
         let base = lower.strip_suffix("[1m]").unwrap_or(&lower);
-        ["-low", "-medium", "-high", "-xhigh", "-max"]
+        ["-low", "-medium", "-high", "-xhigh"]
             .iter()
             .find_map(|e| base.strip_suffix(e))
+            .or_else(|| {
+                base.strip_suffix("-max")
+                    .filter(|b| !crate::claude::model_family(b).is_empty())
+            })
             .unwrap_or(base)
             .to_string()
     }
@@ -2810,6 +2816,10 @@ mod tests {
         assert!(same_model("gpt-6.2-sol-xhigh", "gpt-6.2-sol"));
         assert!(!same_model("gpt-6.2-sol", "gpt-6.3-astra"));
         assert!(!same_model("gpt-6.1-sol", "gpt-6.2-sol"));
+        // `-max` is an effort word of a Claude id, elsewhere a part of the name
+        assert!(same_model("claude-opus-5-5-max", "opus"));
+        assert!(!same_model("qwen3.8-max", "qwen3.8"));
+        assert!(same_model("Qwen4-Max", "qwen4-max"));
         assert!(!same_model("", ""));
     }
 

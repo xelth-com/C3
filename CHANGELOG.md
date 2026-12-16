@@ -7,7 +7,7 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
-## [Unreleased]
+## [0.2.22] - 2026-12-16
 
 ### Added
 
@@ -21,8 +21,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - **The coordinator's model under Claude Code.** Without `CODEX_CONSULT_COORDINATOR`, C3 reads the model of the
   latest main-thread turn from Claude Code's session journal (`<config dir>/projects/<folder>/<session id>.jsonl`,
   the last 1 MiB, read-only, only the id is kept) and records `coordinator: {host: claude-code, model: <id>, source:
-  host-model}`, as it does from the Antigravity transcript. `C3_HOST_MODEL=off` turns it off; any failure leaves the
-  host's lab, as before.
+  host-model}`, as it does from the Antigravity transcript. `C3_HOST_MODEL=off` turns it off; any failure, and a
+  journal nobody wrote to for five minutes, leaves the host's lab, as before.
 
 ### Fixed
 

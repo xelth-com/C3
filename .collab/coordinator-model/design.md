@@ -46,7 +46,7 @@ records `coordinator: {host: claude-code, model: null}`, and the coordinator-lab
 7. The own-model warning (`coordinator_reviewer_warning_auth`): a reviewer that runs the coordinator's own model is warned
    about whatever its provider label or engine (a native Claude reviewer in an Antigravity session that runs that Claude
    model; TECH_DEBT, Astra F06-7 of release-0.2.21). Same model: Claude ids by `c3_core::claude::model_match`; other ids
-   case-folded, without a trailing effort word (`-low|-medium|-high|-xhigh|-max`).
+   case-folded, without a trailing effort word (`-low|-medium|-high|-xhigh`; `-max` only of a Claude id: `qwen4-max` is a name).
 
 ## C. Not in this change
 The roster (the operator's file; the coordinator adds the Fable entry after the release), the arena, the budget weights.
