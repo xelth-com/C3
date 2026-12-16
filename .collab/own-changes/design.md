@@ -35,3 +35,17 @@ and the run then goes through every other check of `--apply` unchanged.
    `--own-changes` without `--apply` and `--id` is refused before anything is done.
 7. **Arena:** a confirmed run counts like any other applied run, not as `tampered`.
 8. `--resume`, `--kick` and the quota alarm keep refusing a tampered run, confirmed or not.
+
+## After the acceptance of 0.2.22, round 1 (panel 6412fb46)
+
+- The check counts only for the files C3 verified when the worker ended: set, content and mode are compared right before
+  and right after it. Otherwise it is not run, or its result is not kept.
+- It is reserved in the ledger before it starts (`own_check`: pid, start time, digest of the live checkout). While that
+  process lives, a second confirmation and `--discard` are refused. A reservation left by a dead process is taken over only
+  when the digest of the checkout is still the same; else `<interrupted-check>` joins the list, never confirmable.
+- What the check did is one ledger write before `check.log` and `run.json`.
+- The code also covers how often changes were seen (`tamper_sightings`): a listed path that changes again kills it.
+- `run.json` may be behind the ledger in everything the end of a run writes, not only in the list. A confirmation that was
+  not written down to its end is finished by the same command, which `--apply` prints again.
+- `run.json` can name a change the ledger does not know in one case C3 causes itself: the ledger could not be written when
+  an attempt ended in an artifact error. It stays the only place that says so; nothing is ever permitted on its word.

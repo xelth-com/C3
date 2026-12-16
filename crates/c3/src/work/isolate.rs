@@ -647,6 +647,13 @@ pub struct TrustedRunRecord {
     /// confirmed as the coordinator's own changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tampered_paths: Vec<String>,
+    /// (own-changes) How often changes were put on that list: a confirmation code stands for the
+    /// list and this number, so a listed path that changes again kills it too.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tamper_sightings: u32,
+    /// (own-changes) The check of a confirmation that is running, or that nobody settled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_check: Option<own_changes::OwnCheck>,
     /// (own-changes) The change stopped the run's `--check`, and the check had not failed by then:
     /// `outcome` is `check_failed` without the check having failed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -696,6 +703,10 @@ pub struct TrustedRunRecord {
     /// could not be copied into the run's record: the storage stays until `--reconcile` copied it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub captures_owed: bool,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Whether `r` is the ledger row of exactly this run and generation.
@@ -1611,9 +1622,8 @@ pub fn update_trusted_run_verification(
         row.active_child_pid = None;
         row.active_child_start.clear();
     }
-    row.tampered = row.tampered || tamper.tampered;
     if tamper.tampered {
-        own_changes::merge_paths(&mut row.tampered_paths, tamper.paths);
+        own_changes::note_changes(row, tamper.paths);
     }
     if row.session_id.trim().is_empty() {
         if let Some(sid) = session_id.map(str::trim).filter(|s| !s.is_empty()) {
@@ -5150,8 +5160,12 @@ pub fn apply_run(
         ));
     }
     // (own-changes) The ledger decides: blocked unless the coordinator confirmed the list as it is
-    // now, and then only while run.json shows that same list.
-    if trusted.tampered && (tamper_blocks(&trusted) || !own_changes::mirror_agrees(&trusted, &rec))
+    // now, and then only while run.json names nothing the ledger does not know and the confirmation
+    // was written down to its end.
+    if trusted.tampered
+        && (tamper_blocks(&trusted)
+            || !own_changes::unknown_to_ledger(&trusted, &rec).is_empty()
+            || own_changes::confirmation_unfinished(&trusted, &rec))
     {
         return Err(own_changes::tampered_refusal(&trusted, &rec, cli));
     }

@@ -1,0 +1,1071 @@
+{
+    "task_id":  "release-0.2.22",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  403
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  535
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5339
+                                           }
+                                       ],
+                         "claim":  "own_changes::run_check_once and settle never verify that the retained worktree matches row.verified_files and row.verified_fingerprints before or after running --check, yet settle permanently persists check_passed = Some(true), outcome = \"done\", own_changes, and apply_eligible = true to the trusted ledger before apply_run checks worktree fingerprints; a run can therefore be applied even though --check never passed on the tree that is applied.",
+                         "trigger":  "An isolated run with --check writes failing app.txt (fingerprint F_bad) while the live tree changes (other.txt), skipping --check. Before --apply --own-changes \u003ccode\u003e, app.txt in the temp worktree is modified to F_good (or an extra helper file is added) so --check passes. settle persists check_passed = Some(true) and own_changes; apply_run then refuses on drift. Reverting app.txt back to F_bad (or deleting the helper file) and running plain c3 work --task \u003ct\u003e --id \u003crun\u003e --apply skips --check and applies F_bad.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:403-438",
+                                              "observation":  "run_check_once calls validate_worker_worktree_dir_for_run (identity and HEAD == base_head only), snapshots the live checkout, and executes run_check_cmd without calling compute_isolated_changed or comparing against row.verified_files / row.verified_fingerprints before or after the check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:444-554",
+                                              "observation":  "settle checks only ledger-row field equality against before, then immediately writes outcome = \"done\", check_passed = Some(true), own_changes = Some(...), and promotes apply_eligible = true without inspecting worktree contents."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5105-5115,5339-5439",
+                                              "observation":  "apply_run verifies compute_isolated_changed against trusted.verified_files and trusted.verified_fingerprints only after own_changes::confirm has already committed check_passed = Some(true) and own_changes to the trusted ledger."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test in crates/c3/src/work/isolate/tests_own.rs that mutates the retained worktree to pass --check, runs apply_run(..., Some(\u0026code), ...), restores the worktree to verified_fingerprints, and calls apply_run(..., None, ...); confirm the second call refuses rather than applying unchecked bytes.",
+                         "remedy":  "Verify compute_isolated_changed against row.verified_files and row.verified_fingerprints in run_check_once before running run_check_cmd, and again under the repository lock in settle before persisting check_passed = Some(true), own_changes, or apply_eligible; refuse without mutating the ledger if the retained worktree drifted before or during the check.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-acceptance-gemini.md",
+                                        "thread":  "06a36035-d2c2-4dd6-81f4-1fd6b293fadd",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:05:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The worktree must hold exactly the verified files before and after the check; else it is not run or its result is not kept",
+                                             "evidence":  "work_isolate 66 passed: own_changes_a_check_counts_only_for_the_verified_files, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  388
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  535
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5154
+                                           }
+                                       ],
+                         "claim":  "A crash after l.edit_row writes own_changes (and check_passed = Some(true) in settle) to the trusted ledger, but before l.mirror and l.promote complete, leaves tamper_blocks(\u0026trusted) == false with apply_eligible == false and no own_changes in run.json; plain --apply then skips tampered_refusal (never printing the confirmation code) and refuses to apply, and --status shows no code, stranding the run if the operator does not still hold the pre-crash code.",
+                         "trigger":  "Process crashes after l.edit_row and before l.mirror in record_confirmation or settle; in a new terminal session the operator runs c3 work --task \u003ct\u003e --id \u003crun\u003e --status (shows no code) and c3 work --task \u003ct\u003e --id \u003crun\u003e --apply (fails with check or eligibility error and prints no code).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:388-399,534-554",
+                                              "observation":  "record_confirmation writes row.own_changes to the trusted ledger (line 390), then calls l.mirror (line 397), then l.promote (line 398); settle does the same at lines 535, 546, and 553."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5154-5197",
+                                              "observation":  "apply_run enters tampered_refusal only when tamper_blocks(\u0026trusted) || !mirror_agrees(\u0026trusted, \u0026rec); once row.own_changes matches row.tampered_paths, tamper_blocks is false and mirror_agrees ignores own_changes/check/apply_eligible, so plain --apply falls through to line 5165 (check mismatch) or line 5192 (apply_eligible == false) without printing the code."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_own.rs:344-366",
+                                              "observation":  "The crash test itself observes plain apply_run returning \"did not pass requested\" (no code) and only recovers by passing the code variable already held in memory."
+                                          }
+                                      ],
+                         "verification":  "In crates/c3/src/work/isolate/tests_own.rs, construct a row with valid own_changes, outcome = \"done\", apply_eligible = false and a run.json with own_changes = None, then call apply_run(..., None, ...) and assert it either completes the mirror/promote and proceeds past eligibility or prints the working --own-changes command.",
+                         "remedy":  "In apply_run, when trusted.tampered \u0026\u0026 !tamper_blocks(\u0026trusted) and mirror_agrees(\u0026trusted, \u0026rec) yet run.json is behind (missing own_changes or passed check) or !trusted.apply_eligible while eligible(\u0026trusted) is true, either automatically complete the mirror and promote apply_eligible from the already-confirmed trusted ledger or return tampered_refusal with the confirmation command so the operator can recover without having saved the pre-crash code.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-acceptance-gemini.md",
+                                        "thread":  "06a36035-d2c2-4dd6-81f4-1fd6b293fadd",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:05:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The plain --apply recognises a confirmation that was not written down to its end and prints the command that finishes it",
+                                             "evidence":  "tests_own 12 passed: a_crash_between_ledger_and_run_json_is_made_good_by_the_next_confirmation, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  113
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  264
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2038
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  336
+                                           }
+                                       ],
+                         "claim":  "own_changes::mirror_agrees requires rec.tampered == row.tampered instead of allowing run.json to be behind the trusted ledger, and Locked::mirror only updates rec.status = \"done\" when check_cmd is non-empty; a crash between update_trusted_run_verification and write_record_in on first tamper detection permanently blocks --own-changes confirmation, contradicting the invariant that run.json may be behind the ledger and docs/work-mode.md:336.",
+                         "trigger":  "An isolated run whose live checkout changed crashes after update_trusted_run_verification writes row.tampered = true and row.tampered_paths to the ledger, before write_record_in updates run.json (which still has tampered = false, status = \"running\"). Subsequent --apply refuses confirmation with \"its run.json and the coordinator\u0027s ledger do not agree that the live checkout changed\".",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:113-115,157-175,372-377",
+                                              "observation":  "mirror_agrees returns rec.tampered == row.tampered \u0026\u0026 unknown_to_ledger(row, rec).is_empty(), so rec.tampered == false with row.tampered == true returns false and causes both tampered_refusal and refuse_unless_confirmable to refuse with no code."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:264-295",
+                                              "observation":  "Locked::mirror sets rec.status = \"done\" only inside if row.outcome == \"done\" \u0026\u0026 row.check_passed == Some(true) \u0026\u0026 !row.check_cmd.trim().is_empty() \u0026\u0026 !check_known, leaving rec.status stale (e.g. \"running\" or \"quota\") for runs without --check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2038-2100,4312-4375",
+                                              "observation":  "Both run_prepared and resume_once write tampered = true and tampered_paths to the trusted ledger before writing final run.json under lock."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/work-mode.md:336",
+                                              "observation":  "docs/work-mode.md states that a run.json behind the ledger after C3 ended between the two writes is written anew from the ledger by the next confirmation."
+                                          }
+                                      ],
+                         "verification":  "In crates/c3/src/work/isolate/tests_own.rs, register a tampered_row with outcome = \"done\" and write run.json with tampered = false, tampered_paths = [], status = \"running\"; run apply_run(..., None, ...) and confirm it prints the ledger paths and a working --own-changes code.",
+                         "remedy":  "Change mirror_agrees to (!rec.tampered || row.tampered) \u0026\u0026 unknown_to_ledger(row, rec).is_empty() so run.json may lag behind the ledger on tampered as well as tampered_paths, and in Locked::mirror sync rec.status = \"done\" whenever row.outcome == \"done\" (or, if pre-finalization crashes are intentionally unrecoverable, narrow the claim in docs/work-mode.md:336 to crashes during confirmation).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-acceptance-gemini.md",
+                                        "thread":  "06a36035-d2c2-4dd6-81f4-1fd6b293fadd",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:05:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "run.json may be behind the ledger in everything the end of a run writes; the confirmation completes it",
+                                             "evidence":  "tests_own: a_run_json_that_never_heard_of_the_end_is_completed_from_the_ledger, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  268
+                                           }
+                                       ],
+                         "claim":  "ladder_rung does not strip a trailing [1m] suffix, so valid Claude alias ids with [1m] (opus[1m], sonnet[1m], haiku[1m], fable[1m]) match no rung on the Anthropic ladder and fail closed.",
+                         "trigger":  "A roster entry with model \"fable[1m]\" under an Opus coordinator, or CODEX_CONSULT_COORDINATOR=\"anthropic :: opus[1m]\" with a Fable reviewer, on --purpose acceptance: ladder_rung returns None and Fable is kept out.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:268-297",
+                                              "observation":  "ladder_rung splits lowercased model on [\u0027-\u0027, \u0027.\u0027, \u0027_\u0027, \u0027/\u0027] without stripping [1m]; for \"opus[1m]\" or \"fable[1m]\" the sole token is \"opus[1m]\" / \"fable[1m]\" and returns None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/claude.rs:25-30,163-170",
+                                              "observation":  "c3_core::claude::model_problem explicitly allows CLAUDE_MODELS aliases with a trailing [1m] suffix (e.g. fable[1m], opus[1m]), and plan::model_lab and host::same_model strip [1m] before matching."
+                                          }
+                                      ],
+                         "verification":  "Add a unit test in crates/c3/src/panel/plan.rs checking CoordinatorLab { lab: \"anthropic\", model: Some(\"opus[1m]\") }.keeps_out(\"anthropic\", \"fable[1m]\", \"acceptance\") == false and .keeps_out(\"anthropic\", \"opus[1m]\", \"acceptance\") == true.",
+                         "remedy":  "Strip a trailing [1m] suffix from lower before splitting in ladder_rung, matching model_lab and same_model.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-agy-acceptance-gemini.md",
+                                        "thread":  "06a36035-d2c2-4dd6-81f4-1fd6b293fadd",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:05:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "[1m] is stripped before the family is looked up",
+                                             "evidence":  "c3 panel tests: a_long_context_suffix_changes_no_rung, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  410
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  452
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  535
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5339
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5422
+                                           }
+                                       ],
+                         "claim":  "A passing confirmation check is persisted without establishing that it ran on the trusted worker output. A later apply can reuse that pass for different contents.",
+                         "trigger":  "A skipped-check run has verified contents A. The retained worktree temporarily contains B, which passes the check while A would fail. Confirmation records success and ordinary apply refuses the drift. Restore A and retry ordinary apply.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:403-417,452-461,534-553",
+                                              "observation":  "The check validates the worktree directory and snapshots the live checkout. Settlement compares two ledger records and persists check_passed=true, confirmation and eligibility without recomputing the checked worktree manifest."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:3967-4018,5165-5176,5337-5357,5422-5438",
+                                              "observation":  "Directory validation establishes worktree identity. Ordinary apply subsequently compares current files and fingerprints against the original trusted manifest and accepts the persisted check result."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Confirmation followed by ordinary apply retry",
+                                              "observation":  "Restoring A satisfies the original fingerprint comparison while retaining the pass earned by B."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with a check whose result depends on the retained file contents and inspect both ledger eligibility and the retry result.",
+                         "remedy":  "Validate the retained file set and fingerprints against the trusted manifest before and after the check, bind the passing result to that manifest, and refuse to persist eligibility when either comparison fails.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-codex-acceptance-openai.md",
+                                        "thread":  "01a27cc6-ba59-78b2-9659-27445ba729c3",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:01:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Same as F02-1",
+                                             "evidence":  "work_isolate 66 passed: own_changes_a_check_counts_only_for_the_verified_files, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F02-1"
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  468
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  494
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  523
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2382
+                                           }
+                                       ],
+                         "claim":  "An error writing check.log discards a completed check\u0027s detected live changes and failure result before either reaches the trusted ledger.",
+                         "trigger":  "The confirmation check changes a previously unlisted live path or fails, and check.log cannot be written. Logging is repaired and the original confirmation is retried with a clean check.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:467-468,494-505,522-525",
+                                              "observation":  "The fallible check.log write returns early before the path union or failed-check state is persisted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2382-2400",
+                                              "observation":  "The log writer explicitly returns errors for non-regular destinations and inspection failures."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:412-424,568-584",
+                                              "observation":  "The next attempt takes a new baseline including the previous live change, so the old ledger list and code can remain sufficient."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 and inspect the trusted row immediately after the log error and again after retry.",
+                         "remedy":  "Persist detected paths and failed-check state in the trusted ledger before fallible public artifact writes. Record an unresolved check attempt durably so interruption before settlement cannot silently restore eligibility.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-codex-acceptance-openai.md",
+                                        "thread":  "01a27cc6-ba59-78b2-9659-27445ba729c3",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:01:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "One ledger write right after the check, before check.log and run.json; an interrupted check stays visible as a reservation",
+                                             "evidence":  "work_isolate 66 passed: own_changes_an_unwritable_check_log_loses_nothing, own_changes_an_interrupted_check_is_taken_up_only_over_an_unchanged_checkout, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  568
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  580
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  462
+                                           }
+                                       ],
+                         "claim":  "Two concurrent confirmations can execute the same skipped or stopped check twice, and the losing settlement can discard its own observations.",
+                         "trigger":  "Two CLI processes submit the same valid confirmation while the first check is still running.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:568-584",
+                                              "observation":  "Admission returns a cloned row without recording an in-progress check or acquiring a per-run lock held through execution. Both callers can therefore reach run_check_once."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:452-466",
+                                              "observation":  "A changed ledger causes settlement to return before handling the second check\u0027s results or live hits."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 and inspect the invocation counter plus both settlement results.",
+                         "remedy":  "Reserve the confirmation check per run and generation before releasing the repository lock. Serialize duplicate submissions and define recovery for an interrupted reservation while retaining the unlocked check execution.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-codex-acceptance-openai.md",
+                                        "thread":  "01a27cc6-ba59-78b2-9659-27445ba729c3",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:01:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The check is reserved in the ledger (pid, start time); a second confirmation and a discard are refused while it runs",
+                                             "evidence":  "work_isolate 66 passed: own_changes_a_second_confirmation_waits_for_the_check, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2038
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2098
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4312
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  4377
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  113
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  372
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/tests_own.rs",
+                                               "line":  326
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  336
+                                           }
+                                       ],
+                         "claim":  "A crash after initial trusted completion and before the first public tamper mark can permanently prevent confirmation of otherwise eligible work.",
+                         "trigger":  "A worker finishes done with a live change. The process terminates after update_trusted_run_verification writes tampered=true but before the final run.json write. The public record still has tampered=false and its preceding status.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:1582-1603,2037-2059,2095-2099,4312-4334,4377",
+                                              "observation":  "The initial public record precedes execution. The final ledger update and public record write are separate operations on both completion paths."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:113-114,264-294,372-377",
+                                              "observation":  "mirror_agrees requires identical tampered booleans. A lagging false value prevents admission before mirror repair. The mirror also restores done status only in its passed-check repair branch."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:474-477",
+                                              "observation":  "Reconciliation rejects a trusted done outcome."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_own.rs:326-346",
+                                              "observation":  "The existing crash fixture starts with a tampered public record and shortens its path list. It does not cover the initial false-to-true transition."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 and verify the refusal offers a code and the recovered public record has the trusted status, file metadata and complete path list.",
+                         "remedy":  "Recognize a provably lagging initial mirror using the authenticated run identity and finalized trusted state. Reconstruct the necessary completion fields before confirmation, while continuing to refuse public changes absent from the ledger.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-codex-acceptance-openai.md",
+                                        "thread":  "01a27cc6-ba59-78b2-9659-27445ba729c3",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:01:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Same as F02-3",
+                                             "evidence":  "tests_own: a_run_json_that_never_heard_of_the_end_is_completed_from_the_ledger, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F02-3"
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  30
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  38
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  500
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  517
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  336
+                                           }
+                                       ],
+                         "claim":  "A new live change confined to an already listed path does not invalidate the confirmation code, contrary to the check-time invariant and refusal message.",
+                         "trigger":  "The trusted list contains notes.txt. During confirmation the check changes notes.txt again and passes. A subsequent attempt leaves the checkout unchanged.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:24-51,494-519",
+                                              "observation":  "merge_paths deduplicates the union. code_for hashes only run ID, generation and normalized paths. The refusal nevertheless says the previous code no longer works."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Same-path confirmation retry",
+                                              "observation":  "The path set, generation and run ID remain identical, so the next attempt accepts the previous code."
+                                          }
+                                      ],
+                         "verification":  "Run RC5 and compare the old code, replacement code and retry outcome.",
+                         "remedy":  "Include a trusted confirmation revision or equivalent change identity in the code and advance it for every nonempty confirmation-check hit set. Update the documented code inputs accordingly.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-codex-acceptance-openai.md",
+                                        "thread":  "01a27cc6-ba59-78b2-9659-27445ba729c3",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:01:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The code covers how often changes were seen",
+                                             "evidence":  "work_isolate 66 passed: own_changes_a_skipped_check_runs_once_and_must_pass; the_code_stands_for_one_state_of_one_run, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-6",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2797
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2818
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2826
+                                           }
+                                       ],
+                         "claim":  "The artifact-error path can write newly observed tamper information into run.json after the corresponding trusted ledger update failed, violating the mirror ordering invariant.",
+                         "trigger":  "Attempt finalization observes a live change and the private ledger write fails while the public record directory remains writable.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2772-2782,2797-2828",
+                                              "observation":  "The error branch appends the ledger failure to rec.error and continues to write the record containing the locally collected tampered flag and paths."
+                                          }
+                                      ],
+                         "verification":  "Inject a trusted-ledger write failure during artifact-error finalization and compare the public tamper fields with the last successfully persisted trusted row.",
+                         "remedy":  "Do not publish uncommitted tamper fields after a ledger failure. Preserve the last trusted mirror and report the persistence error separately, or recover the trusted write before updating the mirror.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-codex-acceptance-openai.md",
+                                        "thread":  "01a27cc6-ba59-78b2-9659-27445ba729c3",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:01:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:54+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True, and kept on purpose: when the ledger cannot be written, run.json is the only place left that says the checkout changed. Nothing is ever permitted on its word: --apply and --own-changes refuse such a run. The invariant is now worded that way in the design.",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-7",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  519
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  528
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  552
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  2594
+                                           },
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  187
+                                           }
+                                       ],
+                         "claim":  "A fresh journal with an unreadable latest main-thread assistant model can supply an older valid coordinator identity, allowing a reviewer that is not senior to the actual coordinator.",
+                         "trigger":  "A valid Haiku turn precedes a main-thread Opus turn whose model field is missing or fails the host-ID syntax check. A Sonnet reviewer and an independent reviewer are available for acceptance.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:496-505,519-531,552-559",
+                                              "observation":  "The reverse scan continues past invalid or absent model fields until it finds an earlier valid model."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:2590-2610",
+                                              "observation":  "The test intentionally expects an older valid model despite later assistant records with missing models and malformed lines."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/panel/plan.rs:255-263,307-323",
+                                              "observation":  "Sonnet ranks above the recorded Haiku identity and below the actual Opus identity. This is separate from the accepted MCP session and sub-agent limitations."
+                                          }
+                                      ],
+                         "verification":  "Use a synthetic journal containing a valid Haiku turn followed by a main-thread assistant record without a model and inspect the acceptance dry-run coordinator and seats.",
+                         "remedy":  "Distinguish explicitly ignorable synthetic and sidechain turns from an unidentifiable main-thread turn. Fail closed on the latter, or document the last-valid-turn behavior as an accepted limitation.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-codex-acceptance-openai.md",
+                                        "thread":  "01a27cc6-ba59-78b2-9659-27445ba729c3",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:01:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:55+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A latest main-thread turn without a readable model makes the model unknown; 19,538 real turns all name one",
+                                             "evidence":  "c3-core host tests 35 passed: claude_journal_tail_takes_the_last_main_thread_assistant_turn, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-8",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  37
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  461
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  491
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  2435
+                                           }
+                                       ],
+                         "claim":  "The changelog\u0027s unconditional statement that Opus can never be judged by Opus conflicts with the intentionally retained automatic fallback.",
+                         "trigger":  "Opus coordinates acceptance and the only runnable reviewer is Opus.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:479-493,2435-2448",
+                                              "observation":  "The no-alternative branch leaves the reviewer runnable. Its test explicitly expects Opus to be seated under Opus."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:34-39 and README.md:459-463",
+                                              "observation":  "README names the fallback. The changelog makes an unconditional exclusion claim."
+                                          }
+                                      ],
+                         "verification":  "Run the existing require_and_the_fallback_stand_under_the_senior_rule unit test and compare its expected fallback message with the changelog.",
+                         "remedy":  "Qualify the changelog\u0027s exclusion statement with the existing no-alternative fallback and explicit-selection exceptions.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-codex-acceptance-openai.md",
+                                        "thread":  "01a27cc6-ba59-78b2-9659-27445ba729c3",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:01:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:55+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The changelog names the fallback and the explicit choice",
+                                             "evidence":  "read against README and plan.rs, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-9",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/hosts.md",
+                                               "line":  187
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  447
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  2672
+                                           }
+                                       ],
+                         "claim":  "The host documentation says a nonabsolute CLAUDE_CONFIG_DIR falls back to the home directory, but the implementation returns unknown.",
+                         "trigger":  "CLAUDE_CONFIG_DIR is nonempty and relative, and a matching fresh journal exists under the default home directory.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:429-447,476-481",
+                                              "observation":  "A nonempty override is selected first and rejected when it is relative. Home lookup occurs only for an unset or blank override."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:2672-2678",
+                                              "observation":  "The test explicitly states that a relative configuration directory does not trigger a home lookup."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/hosts.md:187",
+                                              "observation":  "The documented rule says the config directory is the override when set and absolute, else ~/.claude."
+                                          }
+                                      ],
+                         "verification":  "Run the existing claude_code_journal_path_needs_a_clean_id_an_absolute_dir_and_one_file test and compare the relative-directory case with the documentation.",
+                         "remedy":  "Document that a relative override disables journal resolution and that only a missing or blank override falls back to the home directory.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-codex-acceptance-openai.md",
+                                        "thread":  "01a27cc6-ba59-78b2-9659-27445ba729c3",
+                                        "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                        "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T04:01:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "babea76e194d267c84b61595bad5510a72f24433a050b992aae05b964d46b7e2"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T11:44:56+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "docs/hosts.md says that a relative directory is not followed",
+                                             "evidence":  "read against absolute_dir_or_home and its test, Windows, 2026-12-16",
+                                             "base_commit":  "cb6a2d0b1bb1a0f18780ea8e95701f1fd64446b9",
+                                             "tree_sha256":  "bdc33c028d3f137dde3dcb9d088fa27d959b2cb04b75e65be31c3822c1d5c951"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "1b3f5a6f-3169-4fd1-a1ec-9061b64078a4",
+                        "lineage":  "gemini :: gemini-4-neon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T03:56:57+01:00",
+                        "useful":  "yes",
+                        "note":  "All four findings true; two blockers, one of them (a stranded confirmation) seen by nobody else",
+                        "when":  "2026-12-16T11:45:08+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797417908
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "115441b3-fa27-4ac3-8a7e-60e9722ce100",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T03:55:26+01:00",
+                        "useful":  "yes",
+                        "note":  "Nine findings, none refuted; the widest list: lost observations on a log error, double check, sightings, journal, two untrue texts",
+                        "when":  "2026-12-16T11:45:08+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797417908
+                    }
+                ]
+}

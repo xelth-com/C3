@@ -9008,9 +9008,22 @@ fn own_changes_a_skipped_check_runs_once_and_must_pass() {
         "{}",
         stderr_of(&dead)
     );
+    // the path that is listed now changes once more: that kills the new code too (`F03-5` of 0.2.22)
+    let out = own_changes_apply(&e, t, &id, &new_code);
+    let err = stderr_of(&out);
+    assert!(err.contains("changed while the check ran"), "{err}");
+    assert_eq!(own_changes_status(&e, t)["tampered_paths"], listed);
+    let third_code = own_changes_code(&err).unwrap_or_default();
+    assert_ne!(third_code, new_code);
     std::fs::remove_file(&touch).unwrap();
     let before = runs_of_check(&ran);
-    let ok = own_changes_apply(&e, t, &id, &new_code);
+    let dead = own_changes_apply(&e, t, &id, &new_code);
+    assert!(
+        stderr_of(&dead).contains("is not the code"),
+        "{}",
+        stderr_of(&dead)
+    );
+    let ok = own_changes_apply(&e, t, &id, &third_code);
     assert!(ok.status.success(), "{}", stderr_of(&ok));
     assert_eq!(runs_of_check(&ran), before + 1);
     assert_eq!(live_text(&e, "app.txt"), "worker\n");
@@ -9018,6 +9031,265 @@ fn own_changes_a_skipped_check_runs_once_and_must_pass() {
     assert_eq!(r["apply_state"], "applied");
     assert_eq!(r["status"], "done");
     assert_eq!(r["check"]["passed"], true, "{r}");
+}
+
+/// (`F02-1`, `F03-1` of release-0.2.22) The check of a confirmation counts only for the files C3
+/// verified when the worker ended. With others in the worktree it is not run; when they changed while it
+/// ran, its pass is not kept - so putting the verified files back never lets an unchecked run through.
+#[test]
+fn own_changes_a_check_counts_only_for_the_verified_files() {
+    let e = IsoEnv::new("own_drift");
+    let armed = e.work.join("drift.armed");
+    let ran = e.work.join("drift.ran");
+    let (a, r) = (armed.display(), ran.display());
+    let check = write_codex_script(
+        &e.work,
+        "chk-drift",
+        &if cfg!(windows) {
+            format!("@echo off\r\necho run>>\"{r}\"\r\nif exist \"{a}\" echo made>made.txt\r\nexit /b 0\r\n")
+        } else {
+            format!("#!/bin/sh\necho run >>\"{r}\"\nif [ -f \"{a}\" ]; then echo made >made.txt; fi\nexit 0\n")
+        },
+    )
+    .to_string_lossy()
+    .into_owned();
+    let t = "town_drift";
+    own_changes_run(&e, t, "edit", &["--check", &check]);
+    let id = own_changes_status(&e, t)["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let wt = PathBuf::from(row_of(&e, t)["worktree_path"].as_str().unwrap());
+    let verified = std::fs::read(wt.join("app.txt")).unwrap();
+    let (_, code) = own_changes_refusal(&e, t);
+    let before = runs_of_check(&ran);
+    let nothing_kept = || {
+        let row = row_of(&e, t);
+        assert_ne!(row["check_passed"], true, "{row}");
+        assert!(row.get("own_changes").is_none() && row.get("own_check").is_none());
+        assert_eq!(row["apply_eligible"], false);
+        let (_, again) = own_changes_refusal(&e, t);
+        assert_eq!(again, code, "the run still waits for its confirmation");
+        assert_eq!(live_text(&e, "app.txt"), "one\n");
+    };
+
+    // other content, then a file more: the check does not run
+    std::fs::write(wt.join("app.txt"), "other\n").unwrap();
+    let err = stderr_of(&own_changes_apply(&e, t, &id, &code));
+    assert!(
+        err.contains("`app.txt`") && err.contains("is not what C3 verified"),
+        "{err}"
+    );
+    std::fs::write(wt.join("app.txt"), &verified).unwrap();
+    std::fs::write(wt.join("helper.txt"), "x\n").unwrap();
+    let err = stderr_of(&own_changes_apply(&e, t, &id, &code));
+    assert!(err.contains("`helper.txt`"), "{err}");
+    std::fs::remove_file(wt.join("helper.txt")).unwrap();
+    assert_eq!(runs_of_check(&ran), before);
+    nothing_kept();
+
+    // the check itself writes into the worktree and passes: not kept
+    std::fs::write(&armed, "1").unwrap();
+    let err = stderr_of(&own_changes_apply(&e, t, &id, &code));
+    assert!(
+        err.contains("`made.txt`") && err.contains("not kept"),
+        "{err}"
+    );
+    assert_eq!(runs_of_check(&ran), before + 1);
+    std::fs::remove_file(wt.join("made.txt")).unwrap();
+    nothing_kept();
+
+    std::fs::remove_file(&armed).unwrap();
+    let ok = own_changes_apply(&e, t, &id, &code);
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert_eq!(live_text(&e, "app.txt"), "worker\n");
+}
+
+/// (`F03-2` of release-0.2.22) What a confirmation's check did is in the ledger before anything else is
+/// written: a `check.log` that cannot be written loses neither a change of the checkout nor a failure.
+#[test]
+fn own_changes_an_unwritable_check_log_loses_nothing() {
+    let e = IsoEnv::new("own_log");
+    let (check, fail, touch, _) = own_changes_check(&e, "chk-log");
+    let start = |t: &str| {
+        own_changes_run(&e, t, "edit", &["--check", &check]);
+        let dir = r10_rec_dir(&e, t);
+        let _ = std::fs::remove_file(dir.join("check.log"));
+        std::fs::create_dir(dir.join("check.log")).unwrap();
+        let id = own_changes_status(&e, t)["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        (id, own_changes_refusal(&e, t).1)
+    };
+
+    let t = "town_log_touch";
+    let (id, code) = start(t);
+    std::fs::write(&touch, "1").unwrap();
+    let err = stderr_of(&own_changes_apply(&e, t, &id, &code));
+    assert!(
+        err.contains("could not be kept") && err.contains("changed while the check ran"),
+        "{err}"
+    );
+    std::fs::remove_file(&touch).unwrap();
+    assert_eq!(
+        row_of(&e, t)["tampered_paths"],
+        serde_json::json!(["other.txt", "third.txt"])
+    );
+    let dead = stderr_of(&own_changes_apply(&e, t, &id, &code));
+    assert!(dead.contains("is not the code"), "{dead}");
+    let ok = own_changes_apply(&e, t, &id, &own_changes_code(&err).unwrap());
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert_eq!(live_text(&e, "app.txt"), "worker\n");
+
+    let t = "town_log_fail";
+    std::fs::write(e.repo.join("app.txt"), "one\n").unwrap();
+    std::fs::write(e.repo.join("other.txt"), "two\n").unwrap();
+    let (id, code) = start(t);
+    std::fs::write(&fail, "1").unwrap();
+    let err = stderr_of(&own_changes_apply(&e, t, &id, &code));
+    assert!(err.contains("the run is check_failed"), "{err}");
+    let row = row_of(&e, t);
+    assert_eq!(
+        (&row["outcome"], &row["check_passed"]),
+        (
+            &serde_json::json!("check_failed"),
+            &serde_json::json!(false)
+        )
+    );
+    assert_eq!(own_changes_status(&e, t)["status"], "check_failed");
+    assert_eq!(live_text(&e, "app.txt"), "one\n");
+}
+
+/// A run whose check was skipped and then waits for `gate` whenever it runs: the run's id, its code,
+/// the gate and the file that notes every run of the check.
+fn own_changes_waiting_check(e: &IsoEnv, t: &str) -> (String, String, PathBuf, PathBuf) {
+    let gate = e.work.join(format!("{t}.gate"));
+    let ran = e.work.join(format!("{t}.ran"));
+    let (g, r) = (gate.display(), ran.display());
+    let check = write_codex_script(
+        &e.work,
+        &format!("chk-{t}"),
+        &if cfg!(windows) {
+            format!("@echo off\r\necho run>>\"{r}\"\r\n:wait\r\nif exist \"{g}\" exit /b 0\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n")
+        } else {
+            format!("#!/bin/sh\necho run >>\"{r}\"\nwhile [ ! -f \"{g}\" ]; do sleep 0.2; done\nexit 0\n")
+        },
+    )
+    .to_string_lossy()
+    .into_owned();
+    std::fs::write(&gate, "1").unwrap();
+    own_changes_run(e, t, "edit", &["--check", &check]);
+    std::fs::remove_file(&gate).unwrap();
+    let id = own_changes_status(e, t)["id"].as_str().unwrap().to_string();
+    let (_, code) = own_changes_refusal(e, t);
+    (id, code, gate, ran)
+}
+
+fn wait_until(what: &str, f: impl Fn() -> bool) {
+    for _ in 0..600 {
+        if f() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("waited 60 s for {what}");
+}
+
+/// (`F03-3` of release-0.2.22) One confirmation's check at a time: while it runs, a second confirmation
+/// and a discard are refused, and the check is not started again.
+#[test]
+fn own_changes_a_second_confirmation_waits_for_the_check() {
+    let e = IsoEnv::new("own_twice");
+    let t = "town_twice";
+    let (id, code, gate, ran) = own_changes_waiting_check(&e, t);
+    let before = runs_of_check(&ran);
+    std::thread::scope(|s| {
+        let first = s.spawn(|| own_changes_apply(&e, t, &id, &code));
+        wait_until("the check", || runs_of_check(&ran) > before);
+        let second = stderr_of(&own_changes_apply(&e, t, &id, &code));
+        let discard = e.run_c3(
+            &[
+                "work",
+                "--task",
+                t,
+                "--id",
+                &id,
+                "--discard",
+                "--discard-reason",
+                "operator",
+            ],
+            &[],
+        );
+        std::fs::write(&gate, "1").unwrap();
+        assert!(second.contains("its check runs already"), "{second}");
+        assert!(
+            !discard.status.success() && stderr_of(&discard).contains("runs its check"),
+            "{}",
+            stderr_of(&discard)
+        );
+        let first = first.join().unwrap();
+        assert!(first.status.success(), "{}", stderr_of(&first));
+    });
+    assert_eq!(runs_of_check(&ran), before + 1);
+    assert_eq!(live_text(&e, "app.txt"), "worker\n");
+    assert!(row_of(&e, t).get("own_check").is_none());
+}
+
+/// (`F03-2` of release-0.2.22) C3 is killed while a confirmation's check runs: nobody compared the
+/// checkout after it. While the checkout is as it was before that check, the confirmation is simply
+/// given again; once it is not, what the check changed is unknown, and only the way by hand is left.
+#[test]
+fn own_changes_an_interrupted_check_is_taken_up_only_over_an_unchanged_checkout() {
+    for changed in [false, true] {
+        let e = IsoEnv::new(if changed { "own_cut_b" } else { "own_cut_a" });
+        let t = "town_cut";
+        let (id, code, gate, ran) = own_changes_waiting_check(&e, t);
+        let before = runs_of_check(&ran);
+        std::thread::scope(|s| {
+            let first = s.spawn(|| own_changes_apply(&e, t, &id, &code));
+            wait_until("the check", || runs_of_check(&ran) > before);
+            let pid = row_of(&e, t)["own_check"]["owner_pid"]
+                .as_i64()
+                .unwrap()
+                .to_string();
+            let killed = if cfg!(windows) {
+                Command::new("taskkill").args(["/F", "/PID", &pid]).output()
+            } else {
+                Command::new("kill").args(["-9", &pid]).output()
+            }
+            .unwrap();
+            // the check outlives C3 and may hold its output open: let it end
+            std::fs::write(&gate, "1").unwrap();
+            assert!(killed.status.success(), "{}", stderr_of(&killed));
+            assert!(!first.join().unwrap().status.success());
+        });
+        assert!(row_of(&e, t).get("own_check").is_some());
+        if changed {
+            std::fs::write(e.repo.join("other.txt"), "later\n").unwrap();
+        }
+        let out = own_changes_apply(&e, t, &id, &code);
+        let err = stderr_of(&out);
+        let row = row_of(&e, t);
+        assert!(row.get("own_check").is_none(), "{row}");
+        if changed {
+            assert!(
+                !out.status.success() && err.contains("was interrupted"),
+                "{err}"
+            );
+            assert_eq!(own_changes_refusal(&e, t).1, "", "no code any more");
+            assert_eq!(
+                row["tampered_paths"],
+                serde_json::json!(["<interrupted-check>", "other.txt"])
+            );
+            assert_eq!(runs_of_check(&ran), before + 1);
+            assert_eq!(live_text(&e, "app.txt"), "one\n");
+        } else {
+            assert!(out.status.success(), "{err}");
+            assert_eq!(runs_of_check(&ran), before + 2);
+            assert_eq!(live_text(&e, "app.txt"), "worker\n");
+        }
+    }
 }
 
 /// (`F06-2`) A check that RAN and was stopped: the checkout changed during it, and it had passed. The

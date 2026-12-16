@@ -15,7 +15,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   yourself.** An edit, a commit or a branch change of yours while an isolated worker runs marks the run `tampered`, and
   `--apply` refused it; the only way was to take the work over by hand. Now the refusal lists the paths, marks those the
   worker changed too, and prints a command with a code that fits this list only. With it the run goes through every
-  other check of `--apply`; a skipped or stopped `--check` runs once first. It does not cover `.git/hooks`, snapshot
+  other check of `--apply`; a skipped or stopped `--check` runs once first, on exactly the files C3 verified when the
+  worker ended. It does not cover `.git/hooks`, snapshot
   errors, changes C3 could not attribute or a failed check, it is not offered through MCP or to a C3 child, and
   `--resume` and `--kick` still refuse the run. The arena counts a confirmed run as applied, not as tampered.
 - **The coordinator's model under Claude Code.** Without `CODEX_CONSULT_COORDINATOR`, C3 reads the model of the
@@ -34,7 +35,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   acceptance and stuck, a reviewer of the coordinator's lab may sit when its family stands above the coordinator's
   model on the lab's ladder (anthropic haiku < sonnet < opus < fable; google flash-lite < flash < hydrogen < carbon <
   neon; openai luna < terra < sol < astra; meta glimmer < ember < spark < wonder): an Opus coordinator can be judged
-  by Fable, never by Opus. Every other purpose, an unknown model or family and a lab without a ladder keep the whole
+  by Fable, while another Opus stays out unless you name it or nobody else is available (then it is seated, and the
+  run says so). Every other purpose, an unknown model or family and a lab without a ladder keep the whole
   lab out, as before; `on_request`, a reserve hold and the other gates still apply. The panel draw, the bare
   default, the acceptor draw, `c3 providers` and `c3 router explain` share one decision.
 - **The own-model warning ignores the provider label and the engine.** A reviewer that runs the coordinator's own

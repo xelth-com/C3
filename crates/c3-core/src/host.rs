@@ -504,7 +504,9 @@ fn valid_host_model_id(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
 }
 
-/// The latest valid model id `pick` finds in a session file's tail, the last line first. When
+/// The model of the latest turn in a session file's tail, the last line first. `pick` says `None` for
+/// a line that is no turn of the model asked about, else the id the turn names; an id that is not
+/// valid ends the search without a model - an earlier turn may have run another one. When
 /// `starts_mid_line` is true (after seeking past the start of the file), the first line is
 /// discarded; a line that is no JSON object is skipped.
 fn last_model_in_tail(
@@ -525,8 +527,8 @@ fn last_model_in_tail(
         else {
             continue;
         };
-        if let Some(model) = pick(&obj).filter(|m| valid_host_model_id(m)) {
-            return Some(model.to_string());
+        if let Some(model) = pick(&obj) {
+            return valid_host_model_id(model).then(|| model.to_string());
         }
     }
     None
@@ -540,14 +542,17 @@ pub fn last_model_in_transcript_tail(text: &str, starts_mid_line: bool) -> Optio
         if obj.get("source").and_then(|s| s.as_str()) != Some("MODEL") {
             return None;
         }
-        obj.get("model").and_then(|m| m.as_str())
+        obj.get("model")
+            .and_then(|m| m.as_str())
+            .filter(|m| valid_host_model_id(m))
     })
 }
 
 /// (coordinator model) Return the model of the latest main-thread assistant turn in a tail of
 /// Claude Code's session journal: a line counts when its `type` is `assistant`, its `isSidechain`
-/// is not `true` (a sub-agent's turn) and its `message.model` is a valid model id (Claude Code's
-/// `<synthetic>` is not). When `starts_mid_line` is true, the first line is discarded.
+/// is not `true` (a sub-agent's turn) and its `message.model` is not Claude Code's own
+/// `<synthetic>`. When that latest turn names no valid model id, the model is not known: an earlier
+/// turn's is not taken for it. When `starts_mid_line` is true, the first line is discarded.
 pub fn last_model_in_claude_journal_tail(text: &str, starts_mid_line: bool) -> Option<String> {
     last_model_in_tail(text, starts_mid_line, |obj| {
         if obj.get("type").and_then(|t| t.as_str()) != Some("assistant")
@@ -555,7 +560,12 @@ pub fn last_model_in_claude_journal_tail(text: &str, starts_mid_line: bool) -> O
         {
             return None;
         }
-        obj.get("message")?.get("model")?.as_str()
+        let model = obj
+            .get("message")
+            .and_then(|m| m.get("model"))
+            .and_then(|m| m.as_str())
+            .unwrap_or_default();
+        (model != "<synthetic>").then_some(model)
     })
 }
 
@@ -2588,8 +2598,9 @@ mod tests {
     }
 
     /// (coordinator model) The journal's tail: the last main-thread assistant turn wins; a
-    /// sub-agent's (sidechain) turn, Claude Code's `<synthetic>` model, another line type, a turn
-    /// without a model and a broken line are skipped; a cut first line is dropped.
+    /// sub-agent's (sidechain) turn, Claude Code's `<synthetic>` model, another line type and a
+    /// broken line are skipped; a cut first line is dropped. A last turn whose model cannot be read
+    /// makes the model unknown: an earlier one may have been another (`F03-7` of release-0.2.22).
     #[test]
     fn claude_journal_tail_takes_the_last_main_thread_assistant_turn() {
         let text = concat!(
@@ -2598,8 +2609,6 @@ mod tests {
             "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"model\":\"claude-sonnet-5-5\"}}\n",
             "{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{\"model\":\"claude-haiku-5-5\"}}\n",
             "{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"model\":\"<synthetic>\"}}\n",
-            "{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{}}\n",
-            "{\"type\":\"assistant\",\"isSidechain\":false,\"model\":\"claude-haiku-5-5\"}\n",
             "not json at all\n",
             "{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"model\":\"claude-son",
         );
@@ -2614,6 +2623,20 @@ mod tests {
             last_model_in_claude_journal_tail(two, false).as_deref(),
             Some("claude-opus-5-5")
         );
+        // the last turn names no model, or no valid one: not known, whatever came before
+        for last in [
+            "{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{}}",
+            "{\"type\":\"assistant\",\"model\":\"claude-haiku-5-5\"}",
+            "{\"type\":\"assistant\",\"message\":{\"model\":7}}",
+            "{\"type\":\"assistant\",\"message\":{\"model\":\"a model; with words\"}}",
+        ] {
+            let text = format!("{two}{last}\n");
+            assert_eq!(
+                last_model_in_claude_journal_tail(&text, false),
+                None,
+                "{last}"
+            );
+        }
         // a cut first line (the tail starts mid-file) is dropped even when it parses
         let cut = "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-opus-5-5\"}}\n{\"type\":\"user\"}\n";
         assert_eq!(last_model_in_claude_journal_tail(cut, true), None);

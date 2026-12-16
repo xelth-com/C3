@@ -263,11 +263,15 @@ const LAB_LADDERS: &[(&str, &[&str])] = &[
 ];
 
 /// (coordinator model) The rung of `model` on `ladder`: the family that is a whole word of the id
-/// (between `-`, `.`, `_`, `/` or the ends; any case; a longer family such as `flash-lite` before
-/// the shorter `flash` it contains). `None` when no family, or two different ones, are found.
+/// (between `-`, `.`, `_`, `/` or the ends; any case and a trailing `[1m]` ignored; a longer family
+/// such as `flash-lite` before the shorter `flash` it contains). `None` when no family, or two different ones, are found.
 fn ladder_rung(ladder: &[&str], model: &str) -> Option<usize> {
     let lower = model.trim().to_lowercase();
-    let words: Vec<&str> = lower.split(['-', '.', '_', '/']).collect();
+    let words: Vec<&str> = lower
+        .strip_suffix("[1m]")
+        .unwrap_or(&lower)
+        .split(['-', '.', '_', '/'])
+        .collect();
     let mut found: Option<usize> = None;
     let mut i = 0;
     while i < words.len() {
@@ -2229,6 +2233,27 @@ mod tests {
         for own in ["opus", "claude-opus-5-5-high", "CLAUDE-OPUS-5-5[1m]"] {
             let (run, _) = seated_after_rule(ms(), &led_by("anthropic", own), "acceptance", &[]);
             assert_eq!(run, vec![1, 5, 6], "{own}");
+        }
+    }
+
+    /// (`F02-4` of release-0.2.22) `[1m]` after a bare alias hides no family.
+    #[test]
+    fn a_long_context_suffix_changes_no_rung() {
+        for own in ["opus[1m]", "claude-opus-5-5[1m]", "opus"] {
+            let opus = led_by("anthropic", own);
+            for senior in ["fable", "fable[1m]", "claude-fable-5-2[1m]"] {
+                assert!(
+                    !opus.keeps_out("anthropic", senior, "acceptance"),
+                    "{own} {senior}"
+                );
+                assert!(opus.keeps_out("anthropic", senior, "diff-review"));
+            }
+            for same in ["opus[1m]", "Sonnet[1M]", "haiku"] {
+                assert!(
+                    opus.keeps_out("anthropic", same, "acceptance"),
+                    "{own} {same}"
+                );
+            }
         }
     }
 

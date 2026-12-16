@@ -43,11 +43,15 @@ pub(crate) fn live_owner(row: &TrustedRunRecord) -> Option<i64> {
 }
 
 /// The coordinator that still answers for the run, when it is alive, and what it does: it is in a
-/// turn ([`live_owner`]), or it sleeps until the usage limit of a parked run resets. Read from the
+/// turn ([`live_owner`]), it runs the check of a confirmation in the run's worktree (own-changes), or
+/// it sleeps until the usage limit of a parked run resets. Read from the
 /// ledger alone (`F27-3`): what the public `run.json` says about a pid, anybody may have written.
 pub(crate) fn live_coordinator(row: &TrustedRunRecord) -> Option<(i64, &'static str)> {
     if let Some(pid) = live_owner(row) {
         return Some((pid, "is at work on it"));
+    }
+    if let Some(c) = row.own_check.as_ref().filter(|c| c.is_running()) {
+        return Some((c.owner_pid, "runs its check for --own-changes"));
     }
     row.owner_pid
         .filter(|_| matches!(row.outcome.as_str(), "quota" | "waiting_quota"))
