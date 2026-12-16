@@ -197,6 +197,17 @@ reviewer calling a finding "fixed" is evidence to cite, not a status change — 
 and `--stats` only read; `--id`/`--status`/`--rate` hold the task lock and are refused while a
 consultation runs.
 
+Then, for the arena (`c3 arena`): when two reviewers name the same problem, link the later one
+with `--same-as <canonical id>`; then judge the severity of the canonical finding by a check:
+
+```
+c3 findings --task <task> --id F04-1 --severity blocker|major|minor|note --evidence "<what you ran>"
+```
+
+Alone or together with `--status`. Only a judged blocker or major is a proven problem; settle it
+lower when the check says so. A rejected blocker/major claim counts with `--evidence` on the
+rejection. `--severity none --note "<why>"` takes a judgment back.
+
 ## 4. Rate the consultation
 
 ```

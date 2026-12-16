@@ -163,6 +163,10 @@ pub struct Finding {
     /// Optional Orthogonal Defect Classification tag (`--odc`, one of [`ODC_TAGS`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub odc: Option<String>,
+    /// The severity the judge confirmed by a check (`--severity`, the latest one); absent until
+    /// then. The arena counts a problem only through it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judged: Option<Judged>,
     /// Unknown members, preserved in place on rewrite.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -197,11 +201,143 @@ impl Finding {
             evidence: evidence.to_string(),
             base_commit: String::new(),
             tree_sha256: String::new(),
+            by_model: None,
             extra: Map::new(),
         });
         self.status = to;
         Ok(())
     }
+
+    /// Record the judged severity: `judged` takes `j` (replacing an earlier one) and one
+    /// [`HistoryEvent`] with the unchanged status and the note `severity judged: <severity>` is
+    /// appended (`note`, when given, follows it). The event carries the judgment's evidence, time,
+    /// revision and `by_model`.
+    pub fn judge_severity(&mut self, j: Judged, note: &str, by: &str) {
+        let mut text = format!("{SEVERITY_NOTE_PREFIX} {}", j.severity);
+        if !note.trim().is_empty() {
+            text = format!("{text} - {}", note.trim());
+        }
+        self.history.push(HistoryEvent {
+            when: j.when.clone(),
+            status: self.status.clone(),
+            by: by.to_string(),
+            note: text,
+            evidence: j.evidence.clone(),
+            base_commit: j.base_commit.clone(),
+            tree_sha256: j.tree_sha256.clone(),
+            by_model: Some(j.by_model.clone()),
+            extra: Map::new(),
+        });
+        self.judged = Some(j);
+    }
+
+    /// Take the judged severity back (`--severity none --note`): `judged` is removed and one
+    /// [`HistoryEvent`] with the unchanged status and the note `severity judged: none - <why>` is
+    /// appended. `event` gives the time, evidence, revision and `by_model` of that event.
+    pub fn take_back_judged(&mut self, why: &str, by: &str, event: Judged) {
+        self.history.push(HistoryEvent {
+            when: event.when,
+            status: self.status.clone(),
+            by: by.to_string(),
+            note: format!("{SEVERITY_NOTE_PREFIX} none - {}", why.trim()),
+            evidence: event.evidence,
+            base_commit: event.base_commit,
+            tree_sha256: event.tree_sha256,
+            by_model: Some(event.by_model),
+            extra: Map::new(),
+        });
+        self.judged = None;
+    }
+
+    /// Whether the reviewer claimed a blocker or a major problem (its own `severity`).
+    pub fn claims_major(&self) -> bool {
+        is_major(&self.severity)
+    }
+
+    /// The judged severity, when it is `blocker` or `major`.
+    pub fn judged_major(&self) -> bool {
+        self.judged.as_ref().is_some_and(|j| is_major(&j.severity))
+    }
+
+    /// Whether a consultation that writes `by_model` created this finding: its creation event (the
+    /// first of `history[]`, written by `codex-consult`) has the key, empty or not. The arena's
+    /// clean sheet: a case counts only with such a finding.
+    pub fn created_with_by_model(&self) -> bool {
+        self.history
+            .first()
+            .is_some_and(|e| e.by == "codex-consult" && e.by_model.is_some())
+    }
+
+    /// The event that rejected this finding: the latest `rejected` event that is not a severity
+    /// judgment (those keep the status they found). `None` when the finding is not rejected.
+    pub fn rejection(&self) -> Option<&HistoryEvent> {
+        if self.status != FindingStatus::Rejected {
+            return None;
+        }
+        self.history
+            .iter()
+            .rev()
+            .find(|e| e.status == FindingStatus::Rejected && !e.is_severity_judgment())
+    }
+}
+
+/// The note that starts every severity judgment event (`severity judged: major`).
+pub const SEVERITY_NOTE_PREFIX: &str = "severity judged:";
+
+/// The severities a judge may confirm (`--severity`; `none` takes a judgment back).
+pub const JUDGED_SEVERITIES: &[&str] = &["blocker", "major", "minor", "note"];
+
+/// `blocker` or `major` (any case).
+pub fn is_major(severity: &str) -> bool {
+    let s = severity.trim();
+    s.eq_ignore_ascii_case("blocker") || s.eq_ignore_ascii_case("major")
+}
+
+/// The finding `id` names (exact, else any case) followed along `same_as` to the end of the chain:
+/// the canonical finding. A link to a finding that does not exist, or a cycle, ends the walk at the
+/// last finding found. `None` when `id` itself is not there.
+pub fn canonical_of<'a>(findings: &'a [Finding], id: &str) -> Option<&'a Finding> {
+    let find = |id: &str| {
+        let id = id.trim();
+        findings
+            .iter()
+            .find(|f| f.id == id)
+            .or_else(|| findings.iter().find(|f| f.id.eq_ignore_ascii_case(id)))
+    };
+    let mut cur = find(id)?;
+    let mut seen = vec![cur.id.to_ascii_lowercase()];
+    while let Some(next) = cur.same_as.as_deref().filter(|s| !s.trim().is_empty()) {
+        let Some(f) = find(next) else { break };
+        let key = f.id.to_ascii_lowercase();
+        if seen.contains(&key) {
+            break;
+        }
+        seen.push(key);
+        cur = f;
+    }
+    Some(cur)
+}
+
+/// The judge's confirmed severity of a finding (`judged`), with the check that settled it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Judged {
+    /// `blocker | major | minor | note`.
+    #[serde(default)]
+    pub severity: String,
+    /// What was run to confirm it.
+    #[serde(default)]
+    pub evidence: String,
+    #[serde(default)]
+    pub when: String,
+    /// The coordinator's model as C3 resolved it; empty when unknown.
+    #[serde(default)]
+    pub by_model: String,
+    #[serde(default)]
+    pub base_commit: String,
+    #[serde(default)]
+    pub tree_sha256: String,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 /// A code location; `line` is `null` when unknown.
@@ -263,8 +399,20 @@ pub struct HistoryEvent {
     pub base_commit: String,
     #[serde(default)]
     pub tree_sha256: String,
+    /// The coordinator's model as C3 resolved it (empty when unknown). Every event C3 writes
+    /// carries it; an event written before it existed has none (the arena's clean sheet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_model: Option<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl HistoryEvent {
+    /// Whether this event records a severity judgment (its note starts with
+    /// [`SEVERITY_NOTE_PREFIX`]); such an event keeps the status it found.
+    pub fn is_severity_judgment(&self) -> bool {
+        self.note.starts_with(SEVERITY_NOTE_PREFIX)
+    }
 }
 
 /// One later reply's report on a finding (the reviewer's own `fixed`/`still-open`/
@@ -587,6 +735,48 @@ mod tests {
         assert!(f.extra.contains_key("future_field"));
         let v: Value = serde_json::from_slice(&f.to_bytes().unwrap()).unwrap();
         assert_eq!(v["future_field"]["a"], serde_json::json!(1));
+    }
+
+    #[test]
+    fn old_and_judged_records_round_trip() {
+        // an old record: no `judged`, no `by_model` - rewritten unchanged
+        let old = r#"{"task_id":"x","findings":[{"id":"F02-1","status":"verified","severity":"major","history":[{"when":"t","status":"verified","by":"coordinator","note":"","evidence":"ran it","base_commit":"","tree_sha256":""}]}]}"#;
+        let f = FindingsFile::read(old.as_bytes()).unwrap();
+        assert!(f.findings[0].judged.is_none());
+        assert!(f.findings[0].history[0].by_model.is_none());
+        let back: Value = serde_json::from_slice(&f.to_bytes().unwrap()).unwrap();
+        assert!(back["findings"][0].get("judged").is_none());
+        assert!(back["findings"][0]["history"][0].get("by_model").is_none());
+        // a judged record keeps its members, unknown ones inside them too
+        let new = r#"{"task_id":"x","findings":[{"id":"F02-1","status":"verified","severity":"major","history":[{"when":"t","status":"verified","by":"coordinator","note":"severity judged: major","evidence":"ran it","base_commit":"","tree_sha256":"","by_model":"m"}],"judged":{"severity":"major","evidence":"ran it","when":"t","by_model":"m","base_commit":"","tree_sha256":"","later":1}}]}"#;
+        let f = FindingsFile::read(new.as_bytes()).unwrap();
+        assert_eq!(f.findings[0].judged.as_ref().unwrap().severity, "major");
+        assert!(f.findings[0].judged_major());
+        assert!(f.findings[0].history[0].is_severity_judgment());
+        let back: Value = serde_json::from_slice(&f.to_bytes().unwrap()).unwrap();
+        assert_eq!(back["findings"][0]["judged"]["later"], serde_json::json!(1));
+        assert_eq!(back["findings"][0]["history"][0]["by_model"], "m");
+    }
+
+    #[test]
+    fn canonical_follows_same_as_to_the_end() {
+        let mk = |id: &str, same: Option<&str>| Finding {
+            id: id.into(),
+            same_as: same.map(str::to_string),
+            ..Default::default()
+        };
+        let list = vec![
+            mk("F02-1", None),
+            mk("F03-1", Some("F02-1")),
+            mk("F04-1", Some("f03-1")),
+            mk("F05-1", Some("F09-9")),
+            mk("F06-1", Some("F06-2")),
+            mk("F06-2", Some("F06-1")),
+        ];
+        assert_eq!(canonical_of(&list, "F04-1").unwrap().id, "F02-1");
+        assert_eq!(canonical_of(&list, "F05-1").unwrap().id, "F05-1");
+        assert_eq!(canonical_of(&list, "F06-1").unwrap().id, "F06-2");
+        assert!(canonical_of(&list, "F07-1").is_none());
     }
 
     #[test]

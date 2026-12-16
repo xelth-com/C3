@@ -673,8 +673,23 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
             v.push(req_str(args, "task")?);
             v.push("--id".into());
             v.push(req_str(args, "id")?);
-            v.push("--status".into());
-            v.push(req_str(args, "status")?);
+            // (arena) a judged severity may go alone; without one the status is required
+            let severity = opt_str(args, "severity").map(|s| s.to_ascii_lowercase());
+            match (opt_str(args, "status"), &severity) {
+                (Some(st), _) => {
+                    v.push("--status".into());
+                    v.push(st);
+                }
+                (None, Some(_)) => {}
+                (None, None) => return Err("missing required string argument 'status'".into()),
+            }
+            if let Some(sev) = severity {
+                if sev != "none" {
+                    validate_enum(&sev, c3_core::findings::JUDGED_SEVERITIES, "severity")?;
+                }
+                v.push("--severity".into());
+                v.push(sev);
+            }
             if let Some(n) = opt_str(args, "note") {
                 v.push("--note".into());
                 v.push(n);
@@ -1532,20 +1547,21 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_findings_status",
-            "description": "Move one tracked finding to a new status and record it in `findings.json`. Status is one of proposed | implemented | verified | rejected | wontfix | superseded. A `note` is required for `rejected` and for reopening to `proposed`; `evidence` (what was run / where the proof is) is required for `verified`. This records the state change only — it never commits code.",
+            "description": "Move one tracked finding to a new status and record it in `findings.json`. Status is one of proposed | implemented | verified | rejected | wontfix | superseded. A `note` is required for `rejected` and for reopening to `proposed`; `evidence` (what was run / where the proof is) is required for `verified`. `severity` records the severity you confirmed by a check (blocker | major | minor | note, with `evidence`; none with a `note` takes it back), alone or with a status; the arena (`c3 arena`) counts only judged problems. This records the state change only — it never commits code.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "task": { "type": "string", "description": "The task slug." },
                     "id": { "type": "string", "description": "Finding id (`F<NN>-<k>`)." },
-                    "status": { "type": "string", "description": "proposed | implemented | verified | rejected | wontfix | superseded." },
-                    "note": { "type": "string", "description": "Why (required for rejected and for a reopen to proposed)." },
-                    "evidence": { "type": "string", "description": "What was run / where the proof is (required for verified)." },
+                    "status": { "type": "string", "description": "proposed | implemented | verified | rejected | wontfix | superseded (required unless severity is given)." },
+                    "severity": { "type": "string", "description": "The severity confirmed by a check: blocker | major | minor | note (needs evidence), or none to take it back (needs note). Judge a duplicate at its canonical finding." },
+                    "note": { "type": "string", "description": "Why (required for rejected, for a reopen to proposed and for severity none)." },
+                    "evidence": { "type": "string", "description": "What was run / where the proof is (required for verified and for a severity)." },
                     "same_as": { "type": "string", "description": "Optional canonical finding id this finding duplicates (--same-as)." },
                     "odc": { "type": "string", "description": "Optional ODC defect tag: checking | interface | algorithm | assignment | timing | build | docs | security | performance | none (clears)." },
                     "collab_dir": { "type": "string", "description": "Where consultations are stored; inside the working directory." }
                 },
-                "required": ["task", "id", "status"]
+                "required": ["task", "id"]
             }
         },
         {
@@ -2598,6 +2614,31 @@ mod tests {
         .unwrap();
         assert!(f_argv.windows(2).any(|w| w == ["--odc", "none"]));
         assert!(f_argv.windows(2).any(|w| w == ["--same-as", "none"]));
+        // (arena) a judged severity alone, or with a status; a bad one or neither is refused
+        let (s_argv, _) = build_argv(
+            "c3_findings_status",
+            &json!({ "task": "w1", "id": "F01-1", "severity": "Major", "evidence": "ran it" }),
+        )
+        .unwrap();
+        assert!(s_argv.windows(2).any(|w| w == ["--severity", "major"]));
+        assert!(!s_argv.contains(&"--status".to_string()));
+        let (s_argv, _) = build_argv(
+            "c3_findings_status",
+            &json!({ "task": "w1", "id": "F01-1", "status": "verified", "severity": "blocker", "evidence": "ran it" }),
+        )
+        .unwrap();
+        assert!(s_argv.windows(2).any(|w| w == ["--status", "verified"]));
+        assert!(s_argv.windows(2).any(|w| w == ["--severity", "blocker"]));
+        assert!(build_argv(
+            "c3_findings_status",
+            &json!({ "task": "w1", "id": "F01-1", "severity": "huge", "evidence": "x" })
+        )
+        .is_err());
+        assert!(build_argv(
+            "c3_findings_status",
+            &json!({ "task": "w1", "id": "F01-1" })
+        )
+        .is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

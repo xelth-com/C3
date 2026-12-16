@@ -281,6 +281,7 @@ const READING_FORMS: &[&[&str]] = &[
     &["maintain"],
     &["budget", "show"],
     &["branches"],
+    &["arena"],
     &["doctor"],
 ];
 

@@ -131,6 +131,7 @@ pub struct WorkArgs {
     #[arg(long, default_value = "")]
     pub task_kind: String,
     /// Aggregate passive worker Arena statistics from existing `run.json` records (no LLM calls).
+    /// The reviewers' arena is `c3 arena`.
     #[arg(long)]
     pub arena: bool,
     /// Recommend the cheapest healthy worker tier using passive Arena metrics & health state.

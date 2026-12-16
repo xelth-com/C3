@@ -222,6 +222,12 @@ fn format_finding_line(f: &Value, orphan: bool) -> String {
     if !same_as.is_empty() {
         line += &format!("  (same_as={same_as})");
     }
+    let judged = pv(f, "judged")
+        .map(|j| pv_str(j, "severity"))
+        .unwrap_or_default();
+    if !judged.is_empty() {
+        line += &format!("  [judged={judged}]");
+    }
     line
 }
 
@@ -458,6 +464,8 @@ struct Validated {
     rating: bool,
     /// (R24) the rating's `-Telemetry on|off` (`None` = `CODEX_CONSULT_TELEMETRY`).
     telemetry: Option<bool>,
+    /// (arena) `--severity`, lower-cased: a judged severity, `none`, or empty.
+    severity: String,
 }
 
 /// The plugin's argument validation (`codex-findings.ps1` lines 100-136), returning the
@@ -544,16 +552,41 @@ fn validate(args: &FindingsArgs) -> Result<Validated, String> {
             ));
         }
     }
-    if (!args.same_as.trim().is_empty() || !args.odc.trim().is_empty()) && args.id.trim().is_empty()
+    // (arena) the judged severity: one of the judged severities with the evidence of the check,
+    // or none with a note
+    let severity = args.severity.trim().to_ascii_lowercase();
+    if !severity.is_empty() {
+        let judged = c3_core::findings::JUDGED_SEVERITIES;
+        if severity != "none" && !judged.contains(&severity.as_str()) {
+            return Err(format!(
+                "--severity must be one of: {}, none (got '{}').",
+                judged.join(", "),
+                args.severity.trim()
+            ));
+        }
+        if severity != "none" && args.evidence.trim().is_empty() {
+            return Err(
+                "--severity needs --evidence (the check that confirmed it: what was run)."
+                    .to_string(),
+            );
+        }
+        if severity == "none" && args.note.trim().is_empty() {
+            return Err(
+                "--severity none needs --note (why the judged severity is taken back).".to_string(),
+            );
+        }
+    }
+    if (!args.same_as.trim().is_empty() || !args.odc.trim().is_empty() || !severity.is_empty())
+        && args.id.trim().is_empty()
     {
-        return Err("--same-as/--odc require -Id <finding id>.".to_string());
+        return Err("--same-as/--odc/--severity require -Id <finding id>.".to_string());
     }
     if !args.id.is_empty() || !args.status.is_empty() {
         if args.id.is_empty() {
             return Err("-Status needs -Id <finding id>.".to_string());
         }
         if args.status.is_empty() {
-            if args.same_as.trim().is_empty() && args.odc.trim().is_empty() {
+            if args.same_as.trim().is_empty() && args.odc.trim().is_empty() && severity.is_empty() {
                 return Err(format!(
                     "-Id needs -Status <{}>.",
                     FINDING_STATUSES.join("|")
@@ -585,6 +618,7 @@ fn validate(args: &FindingsArgs) -> Result<Validated, String> {
         useful,
         rating,
         telemetry,
+        severity,
     })
 }
 
@@ -594,6 +628,7 @@ fn run_inner(mut args: FindingsArgs) -> Result<i32, String> {
         useful,
         rating,
         telemetry,
+        severity,
     } = validate(&args)?;
 
     // ------------------------------------------------------------------- paths
@@ -606,6 +641,7 @@ fn run_inner(mut args: FindingsArgs) -> Result<i32, String> {
     let sessions_path = task_dir.join("sessions.json");
 
     args.status = status.clone();
+    args.severity = severity;
     let store = FilesStore::new(collab_root.clone());
     let ctx = Ctx {
         args,
@@ -1407,6 +1443,56 @@ fn resolve_same_as_no_cycle(
     Ok(target_same)
 }
 
+/// (arena) The coordinator's model as C3 resolves it for a consultation record
+/// (`coordinator.model`, the same resolver), empty when unknown; every history event this tool
+/// writes carries it. `None` in the plugin-compat run, which writes the plugin's events.
+fn judge_model() -> Option<String> {
+    if c3_core::spelling::plugin() {
+        return None;
+    }
+    let roster = crate::providers::read_reviewer_roster().ok();
+    let entries = roster.as_ref().filter(|r| r.exists).map(|r| &r.entries[..]);
+    Some(
+        crate::consult::orchestrate::resolve_coordinator(entries)
+            .ok()
+            .and_then(|c| c.model)
+            .map(|m| m.trim().to_string())
+            .unwrap_or_default(),
+    )
+}
+
+/// (arena) The one hint line after `verified`, `rejected` or `wontfix` on a claimed blocker/major:
+/// what the arena still misses and the command. `verified`/`wontfix`: the canonical finding has no
+/// judged severity. `rejected`: the rejection has no evidence (a judged severity is not needed).
+/// Nothing for a finding created before C3 wrote `by_model`: its case never counts.
+fn arena_hint(task: &str, findings: &[Finding], idx: usize, status: &str) -> Option<String> {
+    if c3_core::spelling::plugin() {
+        return None;
+    }
+    let f = &findings[idx];
+    if !f.claims_major() || !f.created_with_by_model() {
+        return None;
+    }
+    let canon = c3_core::findings::canonical_of(findings, &f.id)?;
+    match status {
+        "verified" | "wontfix" if canon.judged.is_none() => Some(format!(
+            "arena: {} has no judged severity yet; record it: c3 findings --task {task} --id {} --severity blocker|major|minor|note --evidence \"<what was run>\"",
+            canon.id, canon.id
+        )),
+        "rejected"
+            if canon.id == f.id
+                && f.rejection()
+                    .is_some_and(|e| e.evidence.trim().is_empty()) =>
+        {
+            Some(format!(
+                "arena: the rejection of {} has no evidence; record it: c3 findings --task {task} --id {} --status rejected --note \"<why>\" --evidence \"<what was run>\"",
+                f.id, f.id
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     if !ctx.findings_path.exists() {
         return Err(format!(
@@ -1415,6 +1501,8 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
             ctx.findings_path.display()
         ));
     }
+    // (arena) resolved before any lock, as a rating's actor is
+    let by_model = judge_model();
     let _guard = TaskLockGuard::acquire(ctx)?;
 
     let pending = pending::read_task_pending_records(&ctx.task_dir);
@@ -1481,8 +1569,31 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
             findings.findings[idx].id
         ));
     }
+    // (arena) a duplicate is judged at its canonical finding; there is nothing to take back from a
+    // finding without a judged severity
+    let severity = ctx.args.severity.as_str();
+    if !severity.is_empty() {
+        let f = &findings.findings[idx];
+        let linked = match &canon_same_as {
+            Some(sa) => sa.clone(),
+            None => f.same_as.clone(),
+        }
+        .filter(|s| !s.trim().is_empty());
+        if let Some(target) = linked {
+            let canon = c3_core::findings::canonical_of(&findings.findings, &target)
+                .map_or(target.clone(), |c| c.id.clone());
+            return Err(format!(
+                "{} is the same problem as {canon}: judge the severity there (c3 findings --task {} --id {canon} --severity ...).",
+                f.id, ctx.args.task
+            ));
+        }
+        if severity == "none" && f.judged.is_none() {
+            return Err(format!("{} has no judged severity to take back.", f.id));
+        }
+    }
 
     let rev = revision::revision_info(&ctx.repo_root, &ctx.collab_root);
+    let when = iso_timestamp();
     let target: &mut Finding = &mut findings.findings[idx];
     if !ctx.status.is_empty() {
         let to = FindingStatus::from_token(&ctx.status);
@@ -1491,13 +1602,14 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
                 to,
                 ctx.args.note.trim(),
                 ctx.args.evidence.trim(),
-                &iso_timestamp(),
+                &when,
                 "coordinator",
             )
             .map_err(|e| format!("{} {e}", target.id))?;
         if let Some(last) = target.history.last_mut() {
             last.base_commit = rev.base_commit.clone();
             last.tree_sha256 = rev.tree_sha256.clone();
+            last.by_model = by_model.clone();
         }
     }
     if let Some(sa_opt) = canon_same_as {
@@ -1505,6 +1617,28 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     }
     if let Some(odc_opt) = canon_odc {
         target.odc = odc_opt;
+    }
+    if !severity.is_empty() {
+        let judged = c3_core::findings::Judged {
+            severity: severity.to_string(),
+            evidence: ctx.args.evidence.trim().to_string(),
+            when: when.clone(),
+            by_model: by_model.clone().unwrap_or_default(),
+            base_commit: rev.base_commit.clone(),
+            tree_sha256: rev.tree_sha256.clone(),
+            extra: Default::default(),
+        };
+        if severity == "none" {
+            target.take_back_judged(ctx.args.note.trim(), "coordinator", judged);
+        } else {
+            // the note of a status change belongs to its own event
+            let note = if ctx.status.is_empty() {
+                ctx.args.note.trim()
+            } else {
+                ""
+            };
+            target.judge_severity(judged, note, "coordinator");
+        }
     }
     let history_len = target.history.len();
     let id_display = target.id.clone();
@@ -1529,9 +1663,17 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     println!(
         "{TOOL}: {id_display} {current} -> {next_status} (history: {history_len} records; tree sha256 {sha}).",
     );
+    match severity {
+        "" => {}
+        "none" => println!("{TOOL}: {id_display} judged severity taken back."),
+        s => println!("{TOOL}: {id_display} severity judged: {s}."),
+    }
     // The line for the changed finding, as a Value (orphan not computed for a status change).
     let value = serde_json::to_value(&findings.findings[idx]).unwrap_or(Value::Null);
     println!("{}", format_finding_line(&value, false));
+    if let Some(hint) = arena_hint(&ctx.args.task, &findings.findings, idx, &ctx.status) {
+        println!("{hint}");
+    }
     Ok(0)
 }
 
@@ -1788,6 +1930,122 @@ mod tests {
         assert!(resolve_same_as_no_cycle(&list, "F01-1", "F01-3", p).is_err());
         let ok = resolve_same_as_no_cycle(&list, "F01-3", "f01-1", p).unwrap();
         assert_eq!(ok, "F01-1");
+    }
+
+    #[test]
+    fn validate_severity_rules() {
+        let with = |f: &dyn Fn(&mut FindingsArgs)| {
+            let mut a = base_args();
+            a.id = "F01-1".into();
+            f(&mut a);
+            validate(&a)
+        };
+        // a judged severity needs the evidence of the check
+        assert_eq!(
+            with(&|a| a.severity = "major".into()).unwrap_err(),
+            "--severity needs --evidence (the check that confirmed it: what was run)."
+        );
+        // none takes it back and needs a note
+        assert_eq!(
+            with(&|a| a.severity = "none".into()).unwrap_err(),
+            "--severity none needs --note (why the judged severity is taken back)."
+        );
+        assert!(with(&|a| a.severity = "huge".into())
+            .unwrap_err()
+            .starts_with("--severity must be one of: blocker, major, minor, note, none"));
+        // alone (no --status) and lower-cased
+        let v = with(&|a| {
+            a.severity = "Blocker".into();
+            a.evidence = "ran the test".into();
+        })
+        .unwrap();
+        assert_eq!((v.severity.as_str(), v.status.as_str()), ("blocker", ""));
+        // together with a status
+        let v = with(&|a| {
+            a.severity = "minor".into();
+            a.status = "verified".into();
+            a.evidence = "ran it".into();
+        })
+        .unwrap();
+        assert_eq!(
+            (v.severity.as_str(), v.status.as_str()),
+            ("minor", "verified")
+        );
+        assert!(with(&|a| {
+            a.severity = "none".into();
+            a.note = "misread".into();
+        })
+        .is_ok());
+        // only with --id
+        let mut a = base_args();
+        a.list = true;
+        a.severity = "note".into();
+        assert!(validate(&a).is_err());
+        let mut a = base_args();
+        a.severity = "major".into();
+        a.evidence = "x".into();
+        assert!(validate(&a).is_err());
+    }
+
+    #[test]
+    fn arena_hint_names_what_is_missing() {
+        let mk = |id: &str, severity: &str, same_as: Option<&str>| -> Finding {
+            serde_json::from_value(json!({
+                "id": id, "status": "proposed", "severity": severity, "same_as": same_as,
+                "history": [{"when": "t", "status": "proposed", "by": "codex-consult", "by_model": ""}]
+            }))
+            .unwrap()
+        };
+        let mut list = vec![
+            mk("F02-1", "major", None),
+            mk("F03-1", "blocker", Some("F02-1")),
+            mk("F03-2", "note", None),
+        ];
+        list[0]
+            .set_status(FindingStatus::Verified, "", "ran it", "t", "c")
+            .unwrap();
+        let hint = arena_hint("t", &list, 0, "verified").unwrap();
+        assert_eq!(
+            hint,
+            "arena: F02-1 has no judged severity yet; record it: c3 findings --task t --id F02-1 --severity blocker|major|minor|note --evidence \"<what was run>\""
+        );
+        // a duplicate names its canonical finding
+        assert!(arena_hint("t", &list, 1, "wontfix")
+            .unwrap()
+            .contains("--id F02-1 --severity"));
+        // a claimed note: nothing to say
+        assert!(arena_hint("t", &list, 2, "verified").is_none());
+        // judged: nothing missing
+        list[0].judge_severity(
+            c3_core::findings::Judged {
+                severity: "major".into(),
+                evidence: "ran it".into(),
+                ..Default::default()
+            },
+            "",
+            "c",
+        );
+        assert!(arena_hint("t", &list, 0, "verified").is_none());
+        // rejected needs only evidence
+        let mut r = vec![mk("F04-1", "blocker", None)];
+        r[0].set_status(FindingStatus::Rejected, "no", "", "t", "c")
+            .unwrap();
+        assert!(arena_hint("t", &r, 0, "rejected")
+            .unwrap()
+            .starts_with("arena: the rejection of F04-1 has no evidence"));
+        let mut r = vec![mk("F04-1", "blocker", None)];
+        r[0].set_status(FindingStatus::Rejected, "no", "ran it", "t", "c")
+            .unwrap();
+        assert!(arena_hint("t", &r, 0, "rejected").is_none());
+        // a finding created before C3 wrote by_model: its case never counts, nothing to say
+        let mut old: Finding = serde_json::from_value(json!({
+            "id": "F05-1", "status": "proposed", "severity": "major",
+            "history": [{"when": "t", "status": "proposed", "by": "codex-consult"}]
+        }))
+        .unwrap();
+        old.set_status(FindingStatus::Verified, "", "ran it", "t", "c")
+            .unwrap();
+        assert!(arena_hint("t", &[old], 0, "verified").is_none());
     }
 
     #[test]

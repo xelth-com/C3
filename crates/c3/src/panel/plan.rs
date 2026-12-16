@@ -308,6 +308,13 @@ fn ladder_rung(ladder: &[&str], model: &str) -> Option<usize> {
     found
 }
 
+/// (arena) Whether two models of `lab` are of one family on that lab's ladder ([`ladder_rung`]):
+/// `None` when the lab has no ladder or either family is not known.
+pub fn same_family(lab: &str, a: &str, b: &str) -> Option<bool> {
+    let (_, ladder) = LAB_LADDERS.iter().find(|(l, _)| *l == lab)?;
+    Some(ladder_rung(ladder, a)? == ladder_rung(ladder, b)?)
+}
+
 impl CoordinatorLab {
     /// (coordinator model) The one decision of the coordinator-lab rule: whether a reviewer of
     /// `member_lab` running `member_model` is kept out of a seat on `purpose`. Not of the

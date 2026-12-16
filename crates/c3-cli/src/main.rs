@@ -46,6 +46,8 @@ enum Commands {
     Findings(c3::cli::findings::FindingsArgs),
     /// Per-reviewer usefulness scoreboard.
     Scoreboard(c3::cli::scoreboard::ScoreboardArgs),
+    /// The reviewers' arena: a rating by the problems the judge proved (workers: `c3 work --arena`).
+    Arena(c3::cli::arena::ArenaArgs),
     /// The one-line SessionStart availability summary.
     Hook(c3::cli::hook::HookArgs),
     /// File a complaint to the maintainer's intake, with a public reference.
@@ -130,6 +132,7 @@ fn child_gate(command: &Commands) -> ChildGate {
         Commands::Panel => ChildGate::Refused("c3 panel"),
         Commands::Findings(a) => a.child_gate(),
         Commands::Scoreboard(_) => ChildGate::Mcp("c3_scoreboard"),
+        Commands::Arena(_) => ChildGate::LocalRead,
         Commands::Hook(_) => ChildGate::SelfHandled,
         Commands::Complain(_) => ChildGate::Refused("c3 complain"),
         Commands::ForgetMe(_) => ChildGate::Refused("c3 forget-me"),
@@ -185,6 +188,7 @@ fn main() {
         }
         Some(Commands::Findings(a)) => c3::cli::findings::run(a),
         Some(Commands::Scoreboard(a)) => c3::cli::scoreboard::run(a),
+        Some(Commands::Arena(a)) => c3::cli::arena::run(a),
         Some(Commands::Hook(a)) => c3::cli::hook::run(a),
         Some(Commands::Complain(a)) => c3::cli::telemetry::run_complain(a),
         Some(Commands::ForgetMe(a)) => c3::cli::telemetry::run_forget_me(a),
@@ -265,6 +269,8 @@ mod child_gate_tests {
         (&["maintain"], LocalRead),
         (&["budget", "show"], LocalRead),
         (&["branches"], LocalRead),
+        (&["arena"], LocalRead),
+        (&["arena", "--task", "t", "--json", "--cases"], LocalRead),
         // the commands that keep their own hands off
         (&["hook"], SelfHandled),
         (&["hook", "--host", "codex"], SelfHandled),
@@ -523,6 +529,8 @@ mod child_gate_tests {
                 "maintain",
                 "budget show",
                 "branches",
+                "arena",
+                "arena --task t --json --cases",
             ]
         );
         let self_handled: Vec<&str> = FORMS

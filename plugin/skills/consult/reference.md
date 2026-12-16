@@ -73,6 +73,26 @@ stream), appends findings to `findings.json` (structured mode, when there is at 
 and one `sessions.json` ledger entry (the commit point). A failed run is still recorded as an
 entry; a refusal exits non-zero with a `c3: <message>` line and writes nothing.
 
+## Findings and the arena
+
+`c3 findings --task <t> --id <F..> --severity blocker|major|minor|note --evidence "<what was run>"`
+records the severity the coordinator confirmed by a check (`judged` on the finding, one history
+event with the status unchanged); alone or with `--status`. `--severity none --note "<why>"` takes
+it back. A finding linked with `--same-as` is judged at its canonical finding (refused here).
+Every history event C3 writes carries `by_model`, the coordinator's model (empty when unknown).
+
+`c3 arena [--task <t>] [--json] [--cases]` rates the reviewers over this repository's `.collab/`:
+a case is the structured replies of one task on the same purpose, brief, tree, base commit and
+diff; who named a proven (judged blocker/major, not rejected) problem beats the players who did
+not, a shared one is a draw at a quarter of the weight, a refuted blocker/major claim (rejected
+with evidence) loses to the players who did not name it at all (who named it minor or note takes
+no part in it). The coordinator's and the judge's model (by family) are not players. The table
+shows rating, range (90 % of 200 seeded resamples of the cases), cases, found alone, missed,
+shared, refuted and `provisional` (under 10 cases or a range over 200). `--cases` adds one line
+per case. A case counts only when one of its findings was created with `by_model` in its first
+history event; older cases are left out (one line, `cases_older` in `--json`), their claims never
+wait for the judge. Workers have their own statistics: `c3 work --arena`.
+
 ## Engines (`--engine`)
 
 The per-engine contracts (`codex`, `agy`, `muse`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `http`) are in

@@ -1,0 +1,1125 @@
+//! The arena, stage 1: which consultations make a case, the duels of a case and the rating.
+//!
+//! Pure functions over plain structs (the hub reads the same cases later). Reading the files and
+//! the identity of a model (which player a model is, whose family the coordinator's is) stay in the
+//! `c3` crate; it answers through [`Identity`].
+//!
+//! The rules (`.collab/arena/design.md`):
+//! - the unit is one proven blocker or major problem in one case (same prompt, same tree);
+//! - who named it beats everyone in the case who did not; named by both, a draw at a quarter of the
+//!   weight; a refuted blocker/major claim loses to everyone who did not name it at all (who named
+//!   it as minor or note takes no part in that unit);
+//! - only an entry of the findings list counts as named, whatever severity its author gave it;
+//! - a severity counts only once the judge confirmed it (`judged`);
+//! - one case is at most one duel per pair of models, split by share;
+//! - a model is not scored in the runs it judges or coordinates; everyone starts equal;
+//! - records made before this version never count: a case counts only when one of its findings
+//!   was created by a consultation that writes `by_model`; a rejection counts only with `by_model`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Serialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::findings::{canonical_of, Finding, FindingStatus};
+use crate::ledger::Coordinator;
+
+/// The rating everyone starts at, and the fixed player each one draws once against.
+pub const START: f64 = 1500.0;
+/// Resamples of the cases for the range.
+pub const RESAMPLES: usize = 200;
+/// The seed of the resampling: the same records give the same numbers.
+pub const SEED: &str = "c3-arena-1";
+/// A model stays provisional below this many cases.
+pub const MIN_CASES: usize = 10;
+/// A model stays provisional while its range is wider than this.
+pub const MAX_RANGE: i64 = 200;
+
+/// One consultation as the arena reads it from the ledger (`sessions.json` -> `codex.consults[]`).
+#[derive(Debug, Clone, Default)]
+pub struct ReplyRecord {
+    pub n: i64,
+    pub purpose: String,
+    pub provider: String,
+    pub model: String,
+    pub brief_sha256: String,
+    pub tree_sha256: String,
+    pub base_commit: String,
+    pub diff_sha256: String,
+    pub structured: bool,
+    pub verdict: String,
+    pub brief_changed: bool,
+    pub tree_changed: bool,
+    pub finding_ids: Vec<String>,
+    pub coordinator: Option<Coordinator>,
+}
+
+impl ReplyRecord {
+    /// Read one ledger entry. A member that is missing or of another type reads as empty.
+    pub fn from_value(v: &Value) -> ReplyRecord {
+        let s = |v: Option<&Value>| match v {
+            Some(Value::String(s)) => s.trim().to_string(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        let b = |v: Option<&Value>| v.and_then(Value::as_bool).unwrap_or(false);
+        let reviewer = v.get("reviewer");
+        let mut model = s(reviewer.and_then(|r| r.get("model")));
+        if model.is_empty() {
+            model = s(v.get("model"));
+        }
+        ReplyRecord {
+            n: v.get("n").and_then(Value::as_i64).unwrap_or(0),
+            purpose: s(v.get("purpose")),
+            provider: s(reviewer.and_then(|r| r.get("provider"))),
+            model,
+            brief_sha256: s(v.get("brief_sha256")),
+            tree_sha256: s(v.get("tree_sha256")),
+            base_commit: s(v.get("base_commit")),
+            diff_sha256: s(v.get("diff").and_then(|d| d.get("sha256"))),
+            structured: b(v.get("structured")),
+            verdict: s(v.get("verdict")),
+            brief_changed: b(v.get("brief_changed_during_review")),
+            tree_changed: b(v.get("tree_changed_during_review")),
+            finding_ids: match v.get("finding_ids") {
+                Some(Value::Array(a)) => a
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+                _ => Vec::new(),
+            },
+            coordinator: v
+                .get("coordinator")
+                .filter(|c| c.is_object())
+                .and_then(|c| serde_json::from_value(c.clone()).ok()),
+        }
+    }
+
+    /// Whether this reply can take part in a case: a structured reply (a findings list, empty or
+    /// not, and a verdict) of a known brief and tree, neither changed during the review, of a
+    /// known model.
+    pub fn eligible(&self) -> bool {
+        self.structured
+            && !self.verdict.is_empty()
+            && !self.brief_changed
+            && !self.tree_changed
+            && !self.brief_sha256.is_empty()
+            && !self.tree_sha256.is_empty()
+            && !self.model.is_empty()
+    }
+
+    /// The case this reply belongs to within its task: purpose, brief, tree, base commit, diff.
+    fn case_key(&self) -> (String, String, String, String, String) {
+        (
+            self.purpose.clone(),
+            self.brief_sha256.clone(),
+            self.tree_sha256.clone(),
+            self.base_commit.clone(),
+            self.diff_sha256.clone(),
+        )
+    }
+}
+
+/// The identity of models, answered by the caller (the `c3` crate knows the labs and families).
+pub trait Identity {
+    /// The player a model is: `(key, name)`. One key per model whatever plan or engine carried it;
+    /// `name` is how it is shown. An empty key: not a player.
+    fn player(&self, provider: &str, model: &str) -> (String, String);
+    /// Whether a reply's model is left out of a case: it is the model (by family) of one of the
+    /// case's `coordinators` or of one of its `judges` (`by_model`), or, where a coordinator's model
+    /// is unknown, of that coordinator's lab.
+    fn left_out(
+        &self,
+        provider: &str,
+        model: &str,
+        coordinators: &[Coordinator],
+        judges: &[String],
+    ) -> bool;
+}
+
+/// One player of a case and what it named there (canonical finding ids).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct CasePlayer {
+    /// How the player is shown (one name per player across cases: [`unify_names`]).
+    pub model: String,
+    /// The player's identity ([`Identity::player`]); empty: `model` is the identity.
+    #[serde(skip)]
+    pub key: String,
+    /// The reply number that counts for it.
+    pub n: i64,
+    /// Proven problems it named.
+    pub proven: BTreeSet<String>,
+    /// Refuted blocker/major claims it made.
+    pub refuted: BTreeSet<String>,
+    /// Refuted findings it named only as minor or note: it takes no part in those units.
+    pub named_lower: BTreeSet<String>,
+}
+
+/// One case: the consultations of one task on the same prompt and tree.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Case {
+    pub task: String,
+    pub purpose: String,
+    /// The reply numbers of the case's consultations.
+    pub replies: Vec<i64>,
+    /// The players, sorted by name.
+    pub players: Vec<CasePlayer>,
+    /// The models left out (the coordinator's or the judge's), sorted.
+    pub left_out: Vec<String>,
+}
+
+impl Case {
+    /// The sort key of a case: task, then its first reply.
+    fn order(&self) -> (String, i64) {
+        (
+            self.task.clone(),
+            self.replies.first().copied().unwrap_or(0),
+        )
+    }
+}
+
+/// What the cases of one task say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskCases {
+    /// Every case with two players or more (counted or not).
+    pub cases: Vec<Case>,
+    /// Canonical finding ids a player claimed blocker or major whose severity nobody judged yet
+    /// (and that are not rejected), sorted. Older cases add none.
+    pub waiting: Vec<String>,
+    /// Groups of two players or more left out as older cases: they have findings, but none was
+    /// created by a consultation that writes `by_model`.
+    pub older: usize,
+}
+
+/// The finding `id` names: exact, else any case.
+fn find<'a>(findings: &'a [Finding], id: &str) -> Option<&'a Finding> {
+    findings
+        .iter()
+        .find(|f| f.id == id)
+        .or_else(|| findings.iter().find(|f| f.id.eq_ignore_ascii_case(id)))
+}
+
+/// A proven problem: the canonical finding is judged blocker or major and not rejected
+/// (`wontfix` and `superseded` may still be proven: the problem was real).
+fn proven(c: &Finding) -> bool {
+    c.judged_major() && *c.status() != FindingStatus::Rejected
+}
+
+/// A rejected finding whose rejection carries evidence and was written by this version
+/// (`by_model` present: the clean sheet).
+fn refuted(c: &Finding) -> bool {
+    c.rejection()
+        .is_some_and(|e| !e.evidence.trim().is_empty() && e.by_model.is_some())
+}
+
+/// The cases of one task: replies grouped by purpose, brief, tree, base commit and diff; players
+/// are distinct models (the first reply of a model counts), the coordinator's and the judge's
+/// models left out; fewer than two players make no case.
+pub fn task_cases(
+    task: &str,
+    replies: &[ReplyRecord],
+    findings: &[Finding],
+    id: &dyn Identity,
+) -> TaskCases {
+    let mut groups: BTreeMap<_, Vec<&ReplyRecord>> = BTreeMap::new();
+    for r in replies.iter().filter(|r| r.eligible()) {
+        groups.entry(r.case_key()).or_default().push(r);
+    }
+    let mut out = TaskCases::default();
+    let mut waiting: BTreeSet<String> = BTreeSet::new();
+    for (key, mut group) in groups {
+        group.sort_by_key(|r| r.n);
+        // the coordinators of the case and the judges of every finding used in it
+        let mut coordinators: Vec<Coordinator> = Vec::new();
+        let mut judges: BTreeSet<String> = BTreeSet::new();
+        for r in &group {
+            if let Some(c) = &r.coordinator {
+                let seen = coordinators.iter().any(|k| {
+                    k.provider == c.provider
+                        && k.model == c.model
+                        && k.host == c.host
+                        && k.source == c.source
+                });
+                if !seen {
+                    coordinators.push(c.clone());
+                }
+            }
+            for fid in &r.finding_ids {
+                if let Some(c) = canonical_of(findings, fid) {
+                    if let Some(j) = &c.judged {
+                        judges.insert(j.by_model.trim().to_string());
+                    }
+                    if let Some(e) = c.rejection() {
+                        judges.insert(e.by_model.clone().unwrap_or_default().trim().to_string());
+                    }
+                }
+            }
+        }
+        judges.remove("");
+        let judges: Vec<String> = judges.into_iter().collect();
+
+        let mut seen_keys: BTreeSet<String> = BTreeSet::new();
+        let mut players: Vec<CasePlayer> = Vec::new();
+        let mut left_out: BTreeSet<String> = BTreeSet::new();
+        let mut used: Vec<&ReplyRecord> = Vec::new();
+        for r in &group {
+            let (pkey, name) = id.player(&r.provider, &r.model);
+            if pkey.is_empty() || !seen_keys.insert(pkey.clone()) {
+                continue;
+            }
+            if id.left_out(&r.provider, &r.model, &coordinators, &judges) {
+                left_out.insert(name);
+                continue;
+            }
+            let mut p = CasePlayer {
+                model: name,
+                key: pkey,
+                n: r.n,
+                ..Default::default()
+            };
+            for own in r.finding_ids.iter().filter_map(|fid| find(findings, fid)) {
+                let Some(c) = canonical_of(findings, &own.id) else {
+                    continue;
+                };
+                if proven(c) {
+                    p.proven.insert(c.id.clone());
+                } else if refuted(c) {
+                    if own.claims_major() {
+                        p.refuted.insert(c.id.clone());
+                    } else {
+                        p.named_lower.insert(c.id.clone());
+                    }
+                }
+            }
+            // named both as a claim and lower: it made the claim
+            p.named_lower = p.named_lower.difference(&p.refuted).cloned().collect();
+            players.push(p);
+            used.push(r);
+        }
+        if players.len() < 2 {
+            continue;
+        }
+        // the clean sheet: one finding of the case created by a consultation that writes
+        // `by_model`; a group without findings is no case, one with only older findings is an
+        // older case
+        let mut own_findings = group
+            .iter()
+            .flat_map(|r| r.finding_ids.iter())
+            .filter_map(|fid| find(findings, fid))
+            .peekable();
+        if own_findings.peek().is_none() {
+            continue;
+        }
+        if !own_findings.any(Finding::created_with_by_model) {
+            out.older += 1;
+            continue;
+        }
+        // a claimed blocker/major whose canonical finding nobody judged (nor rejected) waits
+        for own in used
+            .iter()
+            .flat_map(|r| r.finding_ids.iter())
+            .filter_map(|fid| find(findings, fid))
+            .filter(|f| f.claims_major())
+        {
+            if let Some(c) = canonical_of(findings, &own.id) {
+                if c.judged.is_none() && *c.status() != FindingStatus::Rejected {
+                    waiting.insert(c.id.clone());
+                }
+            }
+        }
+        players.sort_by(|a, b| a.model.cmp(&b.model).then(a.n.cmp(&b.n)));
+        out.cases.push(Case {
+            task: task.to_string(),
+            purpose: key.0.clone(),
+            replies: group.iter().map(|r| r.n).collect(),
+            players,
+            left_out: left_out.into_iter().collect(),
+        });
+    }
+    out.cases.sort_by_key(Case::order);
+    out.waiting = waiting.into_iter().collect();
+    out
+}
+
+/// The counts behind one duel: `a` units of the first player, `b` of the second, `shared`
+/// proven problems both named.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct DuelCounts {
+    pub a: usize,
+    pub b: usize,
+    pub shared: usize,
+}
+
+/// One duel of a case: `score_a` is the first player's share, `weight` 1 (a decided duel) or 1/4
+/// (a draw of shared problems only).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Duel {
+    pub a: String,
+    pub b: String,
+    pub weight: f64,
+    pub score_a: f64,
+    pub counts: DuelCounts,
+}
+
+/// The counts of a pair: `A` = proven problems only `a` named + refuted claims `b` made that `a`
+/// did not name at all; `B` the mirror; `S` = proven problems both named. A refuted claim both
+/// made counts for nobody; one named as minor or note by the other counts for nobody either.
+pub fn duel_counts(a: &CasePlayer, b: &CasePlayer) -> DuelCounts {
+    let only = |x: &BTreeSet<String>, y: &BTreeSet<String>| x.difference(y).count();
+    let refuted_against = |claimant: &CasePlayer, other: &CasePlayer| {
+        claimant
+            .refuted
+            .iter()
+            .filter(|id| !other.refuted.contains(*id) && !other.named_lower.contains(*id))
+            .count()
+    };
+    DuelCounts {
+        a: only(&a.proven, &b.proven) + refuted_against(b, a),
+        b: only(&b.proven, &a.proven) + refuted_against(a, b),
+        shared: a.proven.intersection(&b.proven).count(),
+    }
+}
+
+/// The duel of a pair, if any: `A + B > 0` one duel of weight 1, score of `a` =
+/// `(A + S/8) / (A + B + S/4)`; `A + B = 0` and `S > 0` a draw of weight 1/4; else none.
+pub fn duel(a: &CasePlayer, b: &CasePlayer) -> Option<Duel> {
+    let c = duel_counts(a, b);
+    let (aa, bb, s) = (c.a as f64, c.b as f64, c.shared as f64);
+    let (weight, score_a) = if c.a + c.b > 0 {
+        (1.0, (aa + s / 8.0) / (aa + bb + s / 4.0))
+    } else if c.shared > 0 {
+        (0.25, 0.5)
+    } else {
+        return None;
+    };
+    Some(Duel {
+        a: a.model.clone(),
+        b: b.model.clone(),
+        weight,
+        score_a,
+        counts: c,
+    })
+}
+
+/// Every duel of a case, one per pair of players (players taken in name order).
+pub fn case_duels(case: &Case) -> Vec<Duel> {
+    let mut players: Vec<&CasePlayer> = case.players.iter().collect();
+    players.sort_by(|a, b| a.model.cmp(&b.model));
+    let mut out = Vec::new();
+    for i in 0..players.len() {
+        for j in i + 1..players.len() {
+            if let Some(d) = duel(players[i], players[j]) {
+                out.push(d);
+            }
+        }
+    }
+    out
+}
+
+/// Bradley-Terry with fractional results, fitted by the MM iteration, plus one virtual draw of
+/// weight 1 per player against a fixed player at [`START`]. Returns each player's rating on the
+/// Elo scale (400 points = 10:1), in the order of `players`.
+pub fn fit(players: &[String], duels: &[Duel]) -> Vec<f64> {
+    let n = players.len();
+    let index: BTreeMap<&str, usize> = players
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.as_str(), i))
+        .collect();
+    // the virtual draw: half a win against the fixed player
+    let mut wins = vec![0.5f64; n];
+    let mut pairs: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+    for d in duels {
+        let (Some(&i), Some(&j)) = (index.get(d.a.as_str()), index.get(d.b.as_str())) else {
+            continue;
+        };
+        if i == j {
+            continue;
+        }
+        wins[i] += d.weight * d.score_a;
+        wins[j] += d.weight * (1.0 - d.score_a);
+        *pairs.entry((i.min(j), i.max(j))).or_insert(0.0) += d.weight;
+    }
+    let mut p = vec![1.0f64; n];
+    for _ in 0..100_000 {
+        // the fixed player has strength 1 and meets everyone once
+        let mut denom: Vec<f64> = p.iter().map(|pi| 1.0 / (pi + 1.0)).collect();
+        for (&(i, j), &w) in &pairs {
+            let t = w / (p[i] + p[j]);
+            denom[i] += t;
+            denom[j] += t;
+        }
+        let next: Vec<f64> = (0..n).map(|i| wins[i] / denom[i]).collect();
+        let change = (0..n)
+            .map(|i| (next[i].ln() - p[i].ln()).abs())
+            .fold(0.0f64, f64::max);
+        p = next;
+        if change < 1e-12 {
+            break;
+        }
+    }
+    p.iter().map(|pi| START + 400.0 * pi.log10()).collect()
+}
+
+/// One model's line of the table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Standing {
+    pub model: String,
+    pub rating: i64,
+    /// The range: 90 % of the resamples of the cases.
+    pub low: i64,
+    pub high: i64,
+    /// Cases in which it had a duel.
+    pub cases: usize,
+    /// Proven problems it alone named in a case.
+    pub found_alone: usize,
+    /// Proven problems others named in a case and it did not.
+    pub missed: usize,
+    /// Proven problems it named together with another player.
+    pub shared: usize,
+    /// Refuted blocker/major claims it made.
+    pub refuted: usize,
+    pub provisional: bool,
+}
+
+/// One name per player across cases: a player takes the smallest name its identity has in any
+/// case (one model spelled two ways on two plans is one row of the table). The players of each
+/// case stay sorted by name.
+pub fn unify_names(cases: &mut [Case]) {
+    fn key(p: &CasePlayer) -> &str {
+        if p.key.is_empty() {
+            &p.model
+        } else {
+            &p.key
+        }
+    }
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    for p in cases.iter().flat_map(|c| c.players.iter()) {
+        let n = names
+            .entry(key(p).to_string())
+            .or_insert_with(|| p.model.clone());
+        if p.model < *n {
+            *n = p.model.clone();
+        }
+    }
+    for c in cases.iter_mut() {
+        for p in &mut c.players {
+            if let Some(n) = names.get(key(p)) {
+                p.model = n.clone();
+            }
+        }
+        c.players
+            .sort_by(|a, b| a.model.cmp(&b.model).then(a.n.cmp(&b.n)));
+    }
+}
+
+/// The `k`-th resampled case index of resample `r` (of `m` cases): SHA-256 of the seed and the two
+/// counters, its first 8 bytes taken modulo `m`.
+fn draw(seed: &str, r: usize, k: usize, m: usize) -> usize {
+    let h = Sha256::digest(format!("{seed}:{r}:{k}").as_bytes());
+    let mut b = [0u8; 8];
+    b.copy_from_slice(&h[..8]);
+    (u64::from_be_bytes(b) % m as u64) as usize
+}
+
+/// The table: every model with a duel, its rating, range and counts, sorted by rating (rounded),
+/// then by name. The cases are put in task and reply order first and the players by name, so
+/// the same records give the same numbers whatever order they come in.
+pub fn standings(cases: &[Case], seed: &str) -> Vec<Standing> {
+    let mut cases: Vec<Case> = cases.to_vec();
+    unify_names(&mut cases);
+    cases.sort_by_key(|c| c.order());
+    let per_case: Vec<Vec<Duel>> = cases.iter().map(case_duels).collect();
+
+    let mut stats: BTreeMap<String, Standing> = BTreeMap::new();
+    for (case, duels) in cases.iter().zip(&per_case) {
+        if duels.is_empty() {
+            continue;
+        }
+        for p in &case.players {
+            if !duels.iter().any(|d| d.a == p.model || d.b == p.model) {
+                continue;
+            }
+            let others: BTreeSet<&String> = case
+                .players
+                .iter()
+                .filter(|o| o.model != p.model)
+                .flat_map(|o| o.proven.iter())
+                .collect();
+            let s = stats.entry(p.model.clone()).or_insert_with(|| Standing {
+                model: p.model.clone(),
+                rating: 0,
+                low: 0,
+                high: 0,
+                cases: 0,
+                found_alone: 0,
+                missed: 0,
+                shared: 0,
+                refuted: 0,
+                provisional: true,
+            });
+            s.cases += 1;
+            s.found_alone += p.proven.iter().filter(|x| !others.contains(x)).count();
+            s.shared += p.proven.iter().filter(|x| others.contains(x)).count();
+            s.missed += others.iter().filter(|x| !p.proven.contains(**x)).count();
+            s.refuted += p.refuted.len();
+        }
+    }
+    let players: Vec<String> = stats.keys().cloned().collect();
+    if players.is_empty() {
+        return Vec::new();
+    }
+    let all: Vec<Duel> = per_case.iter().flatten().cloned().collect();
+    let ratings = fit(&players, &all);
+
+    // the range: the cases resampled with replacement
+    let m = per_case.len();
+    let mut samples: Vec<Vec<f64>> = vec![Vec::with_capacity(RESAMPLES); players.len()];
+    for r in 0..RESAMPLES {
+        let mut duels: Vec<Duel> = Vec::new();
+        for k in 0..m {
+            duels.extend(per_case[draw(seed, r, k, m)].iter().cloned());
+        }
+        for (i, x) in fit(&players, &duels).into_iter().enumerate() {
+            samples[i].push(x);
+        }
+    }
+    let lo_at = (RESAMPLES * 5).div_ceil(100) - 1;
+    let hi_at = (RESAMPLES * 95).div_ceil(100) - 1;
+    let mut out: Vec<Standing> = players
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let mut s = stats.remove(name).expect("a player of the table");
+            let mut xs = samples[i].clone();
+            xs.sort_by(f64::total_cmp);
+            s.rating = ratings[i].round() as i64;
+            s.low = xs[lo_at].round() as i64;
+            s.high = xs[hi_at].round() as i64;
+            s.provisional = s.cases < MIN_CASES || s.high - s.low > MAX_RANGE;
+            s
+        })
+        .collect();
+    out.sort_by(|a, b| b.rating.cmp(&a.rating).then(a.model.cmp(&b.model)));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::findings::Judged;
+    use serde_json::json;
+
+    /// Models are players by their lowercased id; the coordinator's model (exactly) is left out,
+    /// and with no model known, every model that starts with the coordinator's provider.
+    struct Plain;
+    impl Identity for Plain {
+        fn player(&self, _provider: &str, model: &str) -> (String, String) {
+            let k = model.trim().to_lowercase();
+            (k.clone(), k)
+        }
+        fn left_out(&self, _p: &str, model: &str, cs: &[Coordinator], judges: &[String]) -> bool {
+            let m = model.to_lowercase();
+            cs.iter().any(|c| match &c.model {
+                Some(own) => own.to_lowercase() == m,
+                None => c
+                    .provider
+                    .as_deref()
+                    .is_some_and(|p| m.starts_with(&p.to_lowercase())),
+            }) || judges.iter().any(|j| j.to_lowercase() == m)
+        }
+    }
+
+    /// A finding created by a consultation that writes `by_model` (empty: coordinator unknown).
+    fn finding(id: &str, severity: &str) -> Finding {
+        serde_json::from_value(json!({
+            "id": id, "status": "proposed", "severity": severity,
+            "history": [{"when": "t", "status": "proposed", "by": "codex-consult", "by_model": ""}]
+        }))
+        .unwrap()
+    }
+
+    /// A finding created before the arena: its creation event has no `by_model`.
+    fn old_finding(id: &str, severity: &str) -> Finding {
+        serde_json::from_value(json!({
+            "id": id, "status": "proposed", "severity": severity,
+            "history": [{"when": "t", "status": "proposed", "by": "codex-consult"}]
+        }))
+        .unwrap()
+    }
+
+    fn judge(f: &mut Finding, severity: &str) {
+        f.judge_severity(
+            Judged {
+                severity: severity.into(),
+                evidence: "ran the test".into(),
+                when: "t".into(),
+                by_model: "claude-fable-5-2".into(),
+                ..Default::default()
+            },
+            "",
+            "coordinator",
+        );
+    }
+
+    fn reject(f: &mut Finding, evidence: &str, by_model: Option<&str>) {
+        f.set_status(FindingStatus::Rejected, "not real", evidence, "t", "me")
+            .unwrap();
+        f.history.last_mut().unwrap().by_model = by_model.map(str::to_string);
+    }
+
+    fn reply(n: i64, model: &str, ids: &[&str], verdict: &str) -> ReplyRecord {
+        ReplyRecord {
+            n,
+            purpose: "acceptance".into(),
+            provider: "p".into(),
+            model: model.into(),
+            brief_sha256: "b".into(),
+            tree_sha256: "t".into(),
+            base_commit: "c".into(),
+            diff_sha256: String::new(),
+            structured: true,
+            verdict: verdict.into(),
+            finding_ids: ids.iter().map(|s| s.to_string()).collect(),
+            coordinator: Some(Coordinator {
+                provider: Some("anthropic".into()),
+                model: Some("claude-fable-5-2".into()),
+                host: "claude-code".into(),
+                source: "explicit".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn player(model: &str, proven: &[&str], refuted: &[&str]) -> CasePlayer {
+        CasePlayer {
+            model: model.into(),
+            key: String::new(),
+            n: 1,
+            proven: proven.iter().map(|s| s.to_string()).collect(),
+            refuted: refuted.iter().map(|s| s.to_string()).collect(),
+            named_lower: BTreeSet::new(),
+        }
+    }
+
+    // The model case: Neon ACCEPT with two notes, Astra HOLD with one blocker and two majors,
+    // judged blocker, major, major, nothing linked: Astra wins one duel 100:0.
+    #[test]
+    fn the_model_case() {
+        let mut fs = vec![
+            finding("F02-1", "note"),
+            finding("F02-2", "note"),
+            finding("F03-1", "blocker"),
+            finding("F03-2", "major"),
+            finding("F03-3", "major"),
+        ];
+        judge(&mut fs[2], "blocker");
+        judge(&mut fs[3], "major");
+        judge(&mut fs[4], "major");
+        let replies = [
+            reply(1, "gemini-4-neon", &["F02-1", "F02-2"], "ACCEPT"),
+            reply(2, "gpt-6.3-astra", &["F03-1", "F03-2", "F03-3"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(t.cases.len(), 1);
+        let duels = case_duels(&t.cases[0]);
+        assert_eq!(duels.len(), 1);
+        let d = &duels[0];
+        assert_eq!(
+            (d.a.as_str(), d.b.as_str()),
+            ("gemini-4-neon", "gpt-6.3-astra")
+        );
+        assert_eq!(d.weight, 1.0);
+        assert_eq!(d.score_a, 0.0);
+        assert_eq!(
+            d.counts,
+            DuelCounts {
+                a: 0,
+                b: 3,
+                shared: 0
+            }
+        );
+        assert!(t.waiting.is_empty());
+        let table = standings(&t.cases, SEED);
+        assert_eq!(table[0].model, "gpt-6.3-astra");
+        assert!(table[0].rating > START as i64 && table[1].rating < START as i64);
+        assert_eq!(table[0].found_alone, 3);
+        assert_eq!(table[1].missed, 3);
+        assert!(table[0].provisional);
+    }
+
+    // Both HOLD, one finding against three, the one shared: A = 2, B = 0, S = 1.
+    #[test]
+    fn one_against_three_with_one_shared() {
+        let mut fs = vec![
+            finding("F02-1", "major"),
+            finding("F02-2", "major"),
+            finding("F02-3", "blocker"),
+            finding("F03-1", "minor"),
+        ];
+        for f in fs.iter_mut().take(3) {
+            judge(f, "major");
+        }
+        fs[3].same_as = Some("F02-2".into());
+        let replies = [
+            reply(1, "a-model", &["F02-1", "F02-2", "F02-3"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        let d = &case_duels(&t.cases[0])[0];
+        assert_eq!(
+            d.counts,
+            DuelCounts {
+                a: 2,
+                b: 0,
+                shared: 1
+            }
+        );
+        assert_eq!(d.score_a, (2.0 + 1.0 / 8.0) / (2.0 + 0.25));
+        // 3 against 1 is 75:25
+        let d = duel(
+            &player("x", &["1", "2", "3"], &[]),
+            &player("y", &["4"], &[]),
+        )
+        .unwrap();
+        assert_eq!(d.score_a, 0.75);
+        // shared only: a draw at a quarter of the weight
+        let d = duel(&player("x", &["1"], &[]), &player("y", &["1"], &[])).unwrap();
+        assert_eq!((d.weight, d.score_a), (0.25, 0.5));
+        assert!(duel(&player("x", &[], &[]), &player("y", &[], &[])).is_none());
+    }
+
+    // A major settled as minor: no unit. An unjudged blocker: waits, no unit.
+    #[test]
+    fn a_minor_settlement_and_an_unjudged_blocker_are_no_unit() {
+        let mut fs = vec![finding("F02-1", "major"), finding("F03-1", "blocker")];
+        judge(&mut fs[0], "minor");
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(t.cases.len(), 1);
+        assert!(case_duels(&t.cases[0]).is_empty(), "the case says nothing");
+        assert_eq!(t.waiting, vec!["F03-1".to_string()]);
+        assert!(standings(&t.cases, SEED).is_empty());
+    }
+
+    // A refuted blocker: lost to the other player. A refuted claim both made: nothing.
+    #[test]
+    fn refuted_claims() {
+        let mut fs = vec![
+            finding("F02-1", "blocker"),
+            finding("F03-1", "note"),
+            finding("F03-2", "major"),
+        ];
+        reject(&mut fs[0], "ran it: no crash", Some(""));
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "ACCEPT"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        let d = &case_duels(&t.cases[0])[0];
+        assert_eq!(
+            d.counts,
+            DuelCounts {
+                a: 0,
+                b: 1,
+                shared: 0
+            }
+        );
+        assert_eq!(d.score_a, 0.0);
+
+        // both claimed it major, it was refuted: nothing
+        fs[2].same_as = Some("F02-1".into());
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-2"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert!(case_duels(&t.cases[0]).is_empty());
+
+        // a rejection without evidence, or one written before this version, refutes nothing
+        let mut fs = vec![finding("F02-1", "blocker"), finding("F03-1", "note")];
+        reject(&mut fs[0], "", Some("m"));
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "ACCEPT"),
+        ];
+        assert!(case_duels(&task_cases("t", &replies, &fs, &Plain).cases[0]).is_empty());
+        let mut fs = vec![finding("F02-1", "blocker"), finding("F03-1", "note")];
+        reject(&mut fs[0], "ran it", None);
+        assert!(case_duels(&task_cases("t", &replies, &fs, &Plain).cases[0]).is_empty());
+    }
+
+    // A severity judgment on a rejected finding is not its rejection.
+    #[test]
+    fn the_rejection_is_not_a_later_judgment() {
+        let mut f = finding("F02-1", "blocker");
+        reject(&mut f, "", Some("m"));
+        judge(&mut f, "minor");
+        assert_eq!(f.history.len(), 3);
+        assert_eq!(f.history[2].status, FindingStatus::Rejected);
+        assert_eq!(f.history[2].note, "severity judged: minor");
+        assert!(f.rejection().unwrap().evidence.is_empty());
+    }
+
+    // The coordinator's own model in the panel: not a player. Coordinator unknown: its lab out.
+    #[test]
+    fn the_coordinators_model_is_left_out() {
+        let fs = vec![finding("F02-1", "major")];
+        let replies = [
+            reply(1, "claude-fable-5-2", &[], "ACCEPT"),
+            reply(2, "a-model", &["F02-1"], "HOLD"),
+            reply(3, "b-model", &[], "ACCEPT"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        let names: Vec<&str> = t.cases[0]
+            .players
+            .iter()
+            .map(|p| p.model.as_str())
+            .collect();
+        assert_eq!(names, ["a-model", "b-model"]);
+        assert_eq!(t.cases[0].left_out, ["claude-fable-5-2"]);
+
+        // only the coordinator's lab is known: every model of it goes
+        let mut replies = replies.to_vec();
+        replies.push(reply(4, "claude-opus-5-5", &[], "ACCEPT"));
+        for r in &mut replies {
+            r.coordinator = Some(Coordinator {
+                provider: Some("claude".into()),
+                model: None,
+                host: "claude-code".into(),
+                source: "inferred".into(),
+                ..Default::default()
+            });
+        }
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(t.cases[0].left_out, ["claude-fable-5-2", "claude-opus-5-5"]);
+        assert_eq!(t.cases[0].players.len(), 2);
+        // one player left: no case
+        replies.retain(|r| r.model != "b-model");
+        assert!(task_cases("t", &replies, &fs, &Plain).cases.is_empty());
+    }
+
+    // Old records (no judged, no by_model): zero cases that count.
+    #[test]
+    fn old_records_count_nothing() {
+        let mut fs = vec![finding("F02-1", "blocker"), finding("F03-1", "major")];
+        fs[0]
+            .set_status(FindingStatus::Verified, "", "ran it", "t", "coordinator")
+            .unwrap();
+        reject(&mut fs[1], "ran it", None);
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert!(t.cases.iter().all(|c| case_duels(c).is_empty()));
+        assert!(standings(&t.cases, SEED).is_empty());
+    }
+
+    // Clean sheet: a case counts only with a finding created by a consultation that writes
+    // `by_model`. An older case is no case: not counted, not silent, its claims do not wait; a
+    // judgment recorded today does not bring it back.
+    #[test]
+    fn an_older_case_is_no_case() {
+        let mut fs = vec![
+            old_finding("F02-1", "blocker"),
+            old_finding("F03-1", "major"),
+        ];
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert!(t.cases.is_empty());
+        assert!(t.waiting.is_empty());
+        assert_eq!(t.older, 1);
+        judge(&mut fs[0], "blocker");
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert!(t.cases.is_empty());
+        assert_eq!(t.older, 1);
+
+        // one finding of the case created with the key (empty: coordinator unknown) is enough
+        fs[1] = finding("F03-1", "major");
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!((t.cases.len(), t.older), (1, 0));
+        assert_eq!(t.waiting, ["F03-1"]);
+        assert_eq!(case_duels(&t.cases[0])[0].counts.a, 1);
+
+        // a group without any finding is no case and no older case either
+        let replies = [
+            reply(1, "a-model", &[], "ACCEPT"),
+            reply(2, "b-model", &[], "ACCEPT"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!((t.cases.len(), t.older), (0, 0));
+    }
+
+    // A refuted claim: who did not name it at all wins against the claimant; who named it as
+    // minor or note takes no part in that unit (no win, no loss against anyone there).
+    #[test]
+    fn who_named_a_refuted_claim_lower_takes_no_part() {
+        let mut fs = vec![
+            finding("F02-1", "blocker"),
+            finding("F03-1", "minor"),
+            finding("F04-1", "note"),
+        ];
+        reject(&mut fs[0], "ran it: no crash", Some("m"));
+        fs[1].same_as = Some("F02-1".into());
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "ACCEPT"),
+            reply(3, "c-model", &["F04-1"], "ACCEPT"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        let c = &t.cases[0];
+        assert_eq!(c.players[0].refuted.len(), 1);
+        assert_eq!(c.players[1].named_lower.len(), 1);
+        let duels = case_duels(c);
+        // a-b: nothing; a-c: c wins; b-c: nothing
+        assert_eq!(duels.len(), 1);
+        let d = &duels[0];
+        assert_eq!((d.a.as_str(), d.b.as_str()), ("a-model", "c-model"));
+        assert_eq!(
+            d.counts,
+            DuelCounts {
+                a: 0,
+                b: 1,
+                shared: 0
+            }
+        );
+    }
+
+    // Replies that changed, or carry no structured reply, make no case; one model counts once.
+    #[test]
+    fn eligibility_and_the_first_reply() {
+        let fs = vec![finding("F02-1", "major")];
+        let mut changed = reply(2, "b-model", &[], "ACCEPT");
+        changed.tree_changed = true;
+        let mut prose = reply(3, "c-model", &[], "");
+        prose.structured = false;
+        let replies = [reply(1, "a-model", &["F02-1"], "HOLD"), changed, prose];
+        assert!(task_cases("t", &replies, &fs, &Plain).cases.is_empty());
+
+        let replies = [
+            reply(1, "a-model", &[], "ACCEPT"),
+            reply(2, "a-model", &["F02-1"], "HOLD"),
+            reply(3, "b-model", &[], "ACCEPT"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        let a = &t.cases[0].players[0];
+        assert_eq!((a.model.as_str(), a.n), ("a-model", 1));
+    }
+
+    // The same input twice gives the same numbers; player order does not matter.
+    #[test]
+    fn the_same_records_give_the_same_numbers() {
+        let cases: Vec<Case> = (0..12)
+            .map(|i| Case {
+                task: format!("t{i:02}"),
+                purpose: "acceptance".into(),
+                replies: vec![1, 2, 3],
+                players: vec![
+                    player("x", &["1", "2"], &[]),
+                    player("y", if i % 3 == 0 { &["1"] } else { &[] }, &[]),
+                    player("z", &["2"], if i % 4 == 0 { &["9"] } else { &[] }),
+                ],
+                left_out: vec![],
+            })
+            .collect();
+        let one = standings(&cases, SEED);
+        assert_eq!(one, standings(&cases, SEED));
+        let mut shuffled = cases.clone();
+        shuffled.reverse();
+        for c in &mut shuffled {
+            c.players.reverse();
+        }
+        assert_eq!(one, standings(&shuffled, SEED));
+        assert_eq!(one[0].model, "x");
+        assert_eq!(one[0].cases, 12);
+        assert!(one.iter().all(|s| s.low <= s.rating && s.rating <= s.high));
+        assert!(!one[0].provisional || one[0].high - one[0].low > MAX_RANGE);
+    }
+
+    // One model spelled two ways in two cases is one row of the table, under one name.
+    #[test]
+    fn one_player_one_name_across_cases() {
+        let mk = |task: &str, spelled: &str| Case {
+            task: task.into(),
+            purpose: "acceptance".into(),
+            replies: vec![1, 2],
+            players: vec![
+                CasePlayer {
+                    key: "deepseek-v4-1".into(),
+                    ..player(spelled, &["1"], &[])
+                },
+                player("other", &[], &[]),
+            ],
+            left_out: vec![],
+        };
+        let cases = vec![mk("a", "deepseek-v4.1"), mk("b", "deepseek-v4-1")];
+        let table = standings(&cases, SEED);
+        assert_eq!(table.len(), 2);
+        assert_eq!(table[0].model, "deepseek-v4-1");
+        assert_eq!(table[0].cases, 2);
+        let mut unified = cases.clone();
+        unify_names(&mut unified);
+        assert!(unified
+            .iter()
+            .all(|c| c.players[0].model == "deepseek-v4-1"));
+    }
+
+    // Everyone starts equal: a model that never lost stays finite; a lone draw keeps 1500.
+    #[test]
+    fn the_fit_is_anchored() {
+        let players = vec!["a".to_string(), "b".to_string()];
+        let win = Duel {
+            a: "a".into(),
+            b: "b".into(),
+            weight: 1.0,
+            score_a: 1.0,
+            counts: DuelCounts::default(),
+        };
+        let r = fit(&players, &[win.clone(), win.clone(), win]);
+        assert!(r[0].is_finite() && r[0] > START && r[1] < START);
+        assert!(((r[0] - START) + (r[1] - START)).abs() < 1e-6, "{r:?}");
+        let draw = Duel {
+            a: "a".into(),
+            b: "b".into(),
+            weight: 0.25,
+            score_a: 0.5,
+            counts: DuelCounts::default(),
+        };
+        let r = fit(&players, &[draw]);
+        assert!((r[0] - START).abs() < 1e-6 && (r[1] - START).abs() < 1e-6);
+    }
+
+    // A ledger entry reads into a reply record.
+    #[test]
+    fn a_ledger_entry_reads() {
+        let v = json!({
+            "n": 4, "purpose": "diff-review",
+            "reviewer": {"provider": "grok", "model": "grok-4.7", "engine": "grok"},
+            "coordinator": {"provider": "anthropic", "model": "claude-fable-5-2", "host": "claude-code", "source": "host-model"},
+            "brief_sha256": "b", "brief_changed_during_review": false,
+            "tree_sha256": "t", "tree_changed_during_review": false,
+            "base_commit": "c", "diff": {"sha256": "d"}, "structured": true, "verdict": "HOLD",
+            "finding_ids": ["F05-1", "F05-2"]
+        });
+        let r = ReplyRecord::from_value(&v);
+        assert!(r.eligible());
+        assert_eq!(r.model, "grok-4.7");
+        assert_eq!(r.diff_sha256, "d");
+        assert_eq!(r.finding_ids, ["F05-1", "F05-2"]);
+        assert_eq!(
+            r.coordinator.unwrap().model.as_deref(),
+            Some("claude-fable-5-2")
+        );
+    }
+}

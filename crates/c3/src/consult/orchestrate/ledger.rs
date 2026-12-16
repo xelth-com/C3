@@ -59,6 +59,8 @@ pub(super) fn build_finding(
         );
     }
     // The finding is created `proposed` with one initial history event, as the plugin does.
+    // (arena) The event names the coordinator's model as the ledger entry records it (empty when
+    // unknown); the plugin-compat run writes the plugin's event without it.
     f.history.push(HistoryEvent {
         when: iso_now(),
         status: FindingStatus::Proposed,
@@ -67,6 +69,8 @@ pub(super) fn build_finding(
         evidence: String::new(),
         base_commit: reviewed.base_commit.clone(),
         tree_sha256: reviewed.tree_sha256.clone(),
+        by_model: (!c3_core::spelling::plugin())
+            .then(|| ctx.coordinator.model.clone().unwrap_or_default()),
         extra: Default::default(),
     });
     f

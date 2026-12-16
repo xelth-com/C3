@@ -43,9 +43,15 @@ pub struct FindingsArgs {
     #[arg(long, default_value = "")]
     pub note: String,
 
-    /// What was run / where the proof is (required for `verified`).
+    /// What was run / where the proof is (required for `verified` and `--severity`).
     #[arg(long, default_value = "")]
     pub evidence: String,
+
+    /// The severity the judge confirmed by a check: blocker | major | minor | note (with
+    /// `--evidence`), or none to take it back (with `--note`). With `--id`, alone or with
+    /// `--status`. The arena counts only judged problems (`c3 arena`).
+    #[arg(long, default_value = "")]
+    pub severity: String,
 
     /// Canonical finding id this finding duplicates (with `--id`).
     #[arg(long, default_value = "")]

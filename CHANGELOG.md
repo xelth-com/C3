@@ -9,6 +9,26 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Added
+
+- **The arena, stage 1: a local rating of the reviewers by the problems the judge proved.** `c3 findings --id F..
+  --severity blocker|major|minor|note --evidence "<what was run>"` records the severity the coordinator confirmed by
+  a check (alone or with `--status`; `--severity none --note` takes it back; a finding linked with `--same-as` is
+  judged at its canonical one). It is kept on the finding as `judged` with one history event, and every history event
+  C3 writes now carries `by_model`, the coordinator's model as a consultation record resolves it. After `verified`,
+  `rejected` or `wontfix` on a claimed blocker or major one line says what the arena still misses. `c3 arena
+  [--task T] [--json] [--cases]` reads this repository's `.collab/`: a case is the structured replies of one task on
+  the same purpose, brief, tree, base commit and diff; who named a proven problem (judged blocker or major, not
+  rejected) beats every player who did not, a shared one is a draw at a quarter of the weight, a refuted blocker or
+  major claim (rejected with evidence) loses to every player who did not name it at all (who named it as minor or
+  note takes no part in it); one duel per pair and case, split by share. The coordinator's and the judge's model (by
+  family) are not players; one model on two plans is one player. The rating is Bradley-Terry with one virtual draw
+  per player at 1500, on the Elo scale, with a range from 200 seeded resamples of the cases; `provisional` under 10
+  cases or a range over 200. A clean sheet: a case counts only when one of its findings was created by a consultation
+  of this version (its creation event has `by_model`); older cases are left out entirely (one line and
+  `cases_older` in `--json` count them). Nothing is sent.
+  The MCP tool `c3_findings_status` takes `severity`. `c3 work --arena` (workers) is unchanged.
+
 ### Changed
 
 - **The entry that sits for a lab in a one-seat-per-lab panel is drawn, not always the best.** Until now, once a lab
