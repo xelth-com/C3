@@ -47,7 +47,7 @@ fn on_running_fires_with_child_pid_and_timeout_kills() {
 
     let seen_pid = Arc::new(AtomicU32::new(0));
     let cb_pid = Arc::clone(&seen_pid);
-    let cb = move |pid: u32, _start: String| {
+    let cb = move |pid: u32, _start: String, _| {
         cb_pid.store(pid, Ordering::SeqCst);
     };
 

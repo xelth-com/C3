@@ -1680,7 +1680,7 @@ pub fn run_prepared(o: &Options, rec_dir: &Path, id: &str, _seq: i64, detached: 
     let wt_root = worktree.map(|w| w.root);
     // (`F25-9`) A child the ledger could not be told about is an error of the attempt, not a detail.
     let child_unrecorded: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    let init_on_running = |child_pid: u32, child_start: String| {
+    let init_on_running = |child_pid: u32, child_start: String, _| {
         if let Err(e) = isolate::set_trusted_initial_active_child(
             &pre.repo_root,
             &pre.collab_root,
@@ -3993,7 +3993,7 @@ fn resume_once(
     };
     let committed = std::sync::atomic::AtomicBool::new(false);
     let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    let on_running_cb = |child_pid: u32, child_start: String| {
+    let on_running_cb = |child_pid: u32, child_start: String, _| {
         let res = (|| -> Result<(), String> {
             let repo_lock = isolate::repo_mutation_lock(&renv.repo_root)?;
             isolate::commit_trusted_resume_claim_locked(
@@ -5789,7 +5789,7 @@ fn run_check_and_self_fix(
                 };
                 let committed = std::sync::atomic::AtomicBool::new(false);
                 let commit_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-                let on_running_cb = |child_pid: u32, child_start: String| {
+                let on_running_cb = |child_pid: u32, child_start: String, _| {
                     let res = (|| -> Result<(), String> {
                         let repo_lock = isolate::repo_mutation_lock(ctx.repo_root)?;
                         isolate::commit_trusted_resume_claim_locked(

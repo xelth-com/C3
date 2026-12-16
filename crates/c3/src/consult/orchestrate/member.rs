@@ -388,11 +388,11 @@ pub(super) fn continuation_on_running(
     store: &FilesStore,
     pending: &PendingRef,
     base: &PendingRecord,
-) -> std::sync::Arc<dyn Fn(u32, String) + Send + Sync> {
+) -> std::sync::Arc<crate::engines::subprocess::OnRunning> {
     let cb_store = store.clone();
     let cb_pending = pending.clone();
     let cb_base = base.clone();
-    std::sync::Arc::new(move |child_pid: u32, child_start: String| {
+    std::sync::Arc::new(move |child_pid: u32, child_start: String, _| {
         let mut r = cb_base.clone();
         r.state = PendingState::Running;
         r.child_pid = Some(child_pid);
@@ -484,7 +484,7 @@ mod continuation_kick_tests {
         let cb = continuation_on_running(&store, &pending, &base);
         let me = std::process::id();
         let start = crate::liveness::proc::process_start_iso(me).unwrap_or_default();
-        cb(me, start.clone());
+        cb(me, start.clone(), chrono::Utc::now());
 
         let rd = crate::liveness::pending::read_pending_file(
             &store.task_dir(&task).join(".consult.pending.json"),

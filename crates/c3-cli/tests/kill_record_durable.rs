@@ -662,9 +662,7 @@ impl Reapers {
 impl Drop for Reapers {
     fn drop(&mut self) {
         for &(pid, started) in &self.0 {
-            if c3::liveness::proc::process_started(pid) == Some(started) {
-                c3::engines::subprocess::kill_tree_by_pid(pid, started);
-            }
+            c3::engines::subprocess::kill_tree_of(pid, started);
         }
     }
 }

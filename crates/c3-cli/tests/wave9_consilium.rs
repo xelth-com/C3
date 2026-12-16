@@ -418,7 +418,7 @@ fn a_detached_run_whose_background_is_killed_gets_a_death_record_from_the_next_s
     };
     // kill the background's whole tree (the launcher dies and cannot write `done`)
     let started = c3::liveness::proc::process_started(pid).expect("it runs");
-    c3::engines::subprocess::kill_tree_by_pid(pid, started);
+    c3::engines::subprocess::kill_tree_of(pid, started);
     let deadline = Instant::now() + Duration::from_secs(30);
     while alive(pid) {
         assert!(Instant::now() < deadline, "pid {pid} outlived its kill");

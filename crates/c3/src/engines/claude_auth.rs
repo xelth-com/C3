@@ -221,11 +221,14 @@ pub fn probe(launcher: &str, args: &[&str], timeout_sec: u64, env: &ChildEnv) ->
                 if start.elapsed() >= Duration::from_secs(timeout_sec) {
                     // (0.2.6) who was still there, before the kill: the next hang names itself
                     let tree = hung_tree(child.id());
-                    super::subprocess::kill_tree_by_pid(child.id(), spawned_at);
+                    let left = super::subprocess::kill_tree_by_pid(child.id(), spawned_at);
                     let _ = child.kill();
                     let _ = child.wait();
                     p.timed_out = true;
                     p.hung = hung_note(&tree, &printed_so_far(readers));
+                    if let Some(why) = left {
+                        p.hung += &format!("; not everything may be stopped: {why}");
+                    }
                     return p;
                 }
                 std::thread::sleep(Duration::from_millis(50));

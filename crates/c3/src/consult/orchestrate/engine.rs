@@ -326,7 +326,7 @@ pub(super) fn claude_engine(
     secondary: TurnFiles,
     stall_sec: i64,
     kick_path: Option<PathBuf>,
-    on_running: Option<std::sync::Arc<dyn Fn(u32, String) + Send + Sync>>,
+    on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
     on_kill: Option<crate::engines::subprocess::KillHook>,
 ) -> crate::engines::claude::ClaudeEngine {
     crate::engines::claude::ClaudeEngine {
