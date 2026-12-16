@@ -3241,6 +3241,205 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F17-1",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  794
+                                           }
+                                       ],
+                         "claim":  "settle() now retries forever while keeping the exclusive check lock, so a persistently unwritable ledger or a perpetually busy repo/admission lock hangs the confirming C3 forever and keeps the run busy for discard and other workers.",
+                         "trigger":  "Run a confirmation whose check ends while the repo lock stays held, the admission lock stays busy, or the ledger stays unwritable beyond any bound.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:794-828",
+                                              "observation":  "Loop has no counter or timeout; every iteration sleeps 1s and only Written returns with hold.release(); NotNow loops. Progress line only every 60s."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:842-876",
+                                              "observation":  "settle_once maps repo-lock failure, ledger write failure, and ADMISSION_BUSY all to Settled::NotNow, which is the loop-again branch."
+                                          }
+                                      ],
+                         "verification":  "Hold the repo or admission lock (or make the ledger unwritable) for much longer than the old 10-minute bound and observe whether the confirming C3 ever exits.",
+                         "remedy":  "Bound the wait or make persistent NotNow fail closed: e.g. restore a timeout with explicit result-preservation, or convert a long-busy ledger into a cut-off reservation instead of holding the lock forever.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/17-muse-delta-review-3-meta.md",
+                                        "thread":  "01a27edb-69e1-7cc2-a1d8-296558e9bc51",
+                                        "base_commit":  "e9a61a57aa85afa29663a7d82759bc669b3975f4",
+                                        "tree_sha256":  "947bd725a25f17621004a9ac11ddf4e50ee0a9e8a5869b1e508b16ee016d4510"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:42:52+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9a61a57aa85afa29663a7d82759bc669b3975f4",
+                                             "tree_sha256":  "947bd725a25f17621004a9ac11ddf4e50ee0a9e8a5869b1e508b16ee016d4510"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:46:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Meant so: a limit would lose the result again (F15-2). Nothing hangs in silence: a line every minute says what it waits for, and stopping C3 is the known case of a cut-off check. Documented now",
+                                             "evidence":  "",
+                                             "base_commit":  "e9a61a57aa85afa29663a7d82759bc669b3975f4",
+                                             "tree_sha256":  "06d8c743f834b128b7765203b6f2518f222cfd05d4fdf74cb90efee2348a15d4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F18-1",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  800
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  813
+                                           }
+                                       ],
+                         "claim":  "settle now waits for the repository lock and the ledger without any upper bound (the old wait_for_repo_lock gave up after 60 tries, about 10 minutes), so a C3 whose ledger can never be written (read-only ledger file, full disk) or whose repo mutation lock is held forever by a live-but-stuck process waits for good, printing one line per minute; the old code exited with an error and lost the result.",
+                         "trigger":  "A confirmation check finishes (pass or fail) while the trusted ledger write fails permanently, or another process holds `\u003ckey\u003e.lock` in the ledger directory forever; the settling C3 never exits on its own.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:800-840 (settle loop)",
+                                              "observation":  "The loop retries repo_mutation_lock and Settled::NotNow forever; only Written and NotOurs return; the minute line says \u0027when this C3 is stopped, the result is lost\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:791-820 (repo_mutation_lock)",
+                                              "observation":  "Each call waits 10 s then returns Err \u0027repository mutation lock stayed busy for 10s\u0027, which settle treats as retryable, so the total wait is unbounded."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/own-changes/design.md (last section)",
+                                              "observation":  "Design states the unlimited retry is intended: \u0027tries again, without a limit and with a line every minute; stopping it is the case of a cut-off check\u0027."
+                                          }
+                                      ],
+                         "verification":  "RC1: hold the repo mutation lock forever (or chmod the ledger read-only) during settlement and observe the C3 never exits without being stopped; then confirm the reservation is taken over by the next confirmation.",
+                         "remedy":  "Keep the unlimited retry (it is the fix for F15-2/F15-3) but either bound it very high (e.g. hours) with a final error, or make the wait interruptible with a clear \u0027stop now\u0027 affordance; document that an unbounded wait is possible when the ledger cannot be written.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/18-vibe-delta-review-3-mistral.md",
+                                        "thread":  "5a4ac655-f308-10ec-cd7f-cce8edbc314a",
+                                        "base_commit":  "e9a61a57aa85afa29663a7d82759bc669b3975f4",
+                                        "tree_sha256":  "947bd725a25f17621004a9ac11ddf4e50ee0a9e8a5869b1e508b16ee016d4510"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:46:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9a61a57aa85afa29663a7d82759bc669b3975f4",
+                                             "tree_sha256":  "947bd725a25f17621004a9ac11ddf4e50ee0a9e8a5869b1e508b16ee016d4510"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:46:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Same as F17-1; documented now",
+                                             "evidence":  "",
+                                             "base_commit":  "e9a61a57aa85afa29663a7d82759bc669b3975f4",
+                                             "tree_sha256":  "06d8c743f834b128b7765203b6f2518f222cfd05d4fdf74cb90efee2348a15d4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F17-1"
+                     },
+                     {
+                         "id":  "F18-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  65
+                                           }
+                                       ],
+                         "claim":  "check_runs counts a lock file that exists but cannot be opened (e.g. stripped read permissions on a leftover) as held, so the run counts as busy and --discard refuses until the file is repaired or removed; this is pre-existing fail-closed semantics, and the delta only improved the message to name the lock path (F14-2).",
+                         "trigger":  "Kill a C3 during its check, remove read permission from `\u003ckey\u003e.\u003cgeneration\u003e.check.lock` in the ledger directory, then run --discard or a second confirmation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:63-66",
+                                              "observation":  "Err(e) =\u003e e.kind() != NotFound — any open error other than NotFound counts as held."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:49-63 and isolate.rs:6514-6521",
+                                              "observation":  "live_coordinator refuses --discard with the check_runs text, which since the delta names the lock file path."
+                                          }
+                                      ],
+                         "verification":  "Reproduce F14-2\u0027s trigger on HEAD and confirm the refusal names the lock file, then chmod the file readable and confirm discard proceeds and removes it.",
+                         "remedy":  "None required for the delta; optionally treat a lock file that cannot be opened as a diagnosable state with a dedicated message (\u0027leftover lock unreadable; repair or remove \u003cpath\u003e\u0027).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/18-vibe-delta-review-3-mistral.md",
+                                        "thread":  "5a4ac655-f308-10ec-cd7f-cce8edbc314a",
+                                        "base_commit":  "e9a61a57aa85afa29663a7d82759bc669b3975f4",
+                                        "tree_sha256":  "947bd725a25f17621004a9ac11ddf4e50ee0a9e8a5869b1e508b16ee016d4510"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:46:23+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e9a61a57aa85afa29663a7d82759bc669b3975f4",
+                                             "tree_sha256":  "947bd725a25f17621004a9ac11ddf4e50ee0a9e8a5869b1e508b16ee016d4510"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:46:49+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "What cannot be told counts as held; the refusal names the file. The finder asks for nothing in this delta",
+                                             "evidence":  "",
+                                             "base_commit":  "e9a61a57aa85afa29663a7d82759bc669b3975f4",
+                                             "tree_sha256":  "06d8c743f834b128b7765203b6f2518f222cfd05d4fdf74cb90efee2348a15d4"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -3473,6 +3672,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797424529
+                    },
+                    {
+                        "n":  11,
+                        "consult_id":  "2fdc0662-2e2b-475c-858d-a864515d27a7",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T13:37:16+01:00",
+                        "useful":  "partly",
+                        "note":  "The unlimited wait is real and was not documented, but it is the wanted fix of F15-2, said in the brief; no major",
+                        "when":  "2026-12-16T13:46:49+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797425209
+                    },
+                    {
+                        "n":  12,
+                        "consult_id":  "c2182b85-163d-4fc9-8a06-697522e121a5",
+                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-large-4",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T13:37:59+01:00",
+                        "useful":  "yes",
+                        "note":  "Checked every finding of round 3 by place and test, weighed the same wait rightly as a note; needed one format repair",
+                        "when":  "2026-12-16T13:46:50+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797425210
                     }
                 ]
 }
