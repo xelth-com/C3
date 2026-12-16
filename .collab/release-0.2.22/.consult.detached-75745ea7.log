@@ -1,0 +1,118 @@
+codex-consult: detached run 75745ea7 (detach id 75745ea7-a3ff-4d11-b1f9-d97f0ebd953f) - pid 17604 on LAPTOP-9SGIHQ03, started 2026-12-16T14:27:22+01:00; status file C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\.consult.detached-75745ea7.status.json
+Panel fdfbddb1: 1 of 33 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id fdfbddb1-58a7-4455-94f6-74ea7b1c2bd0)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - skipped: weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  #2 openai :: gpt-6.3-astra - member, n=17, handoff 26, required, acceptor
+  #3 openai :: gpt-6.2-sol - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #4 zai :: GLM-5.4 [zcode] - not picked: panel size 1
+  #5 zai :: GLM-5.3-Flash [zcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  #7 gemini :: gemini-4-hydrogen-high [agy] - skipped: weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - not picked: panel size 1
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 1
+  #13 mistral :: mistral-large-4 [vibe] - not picked: panel size 1
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #15 minimax :: MiniMax-M4 [mcode] - not picked: panel size 1
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - not picked: panel size 1
+  #18 alibaba-claude :: qwen4-max [claude] - not picked: panel size 1
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 1
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: coordinator's lab (anthropic) - name it with --require
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 1
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: stand-in for #4; it runs when #4 is out (name it to run it now)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+  #36 minimax-claude :: DeepSeek-Flash [claude] - not picked: panel size 1
+Routing: routed by the ratings - size 1 (-PanelSize); seed 2de496f5a88f (nonce 2026-12-16 from date); exploration 0.2 per slot
+  eligible: #2 openai :: gpt-6.3-astra (lab openai by vendor; score 1.927 purpose of 22; required), #4 zai :: GLM-5.4 [zcode] (lab zhipu by vendor; score 1.65 all-purpose of 3), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.764 all-purpose of 24), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.125 purpose of 4), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.5 all-purpose of 5), #15 minimax :: MiniMax-M4 [mcode] (lab minimax by vendor; score 1.708 all-purpose of 4), #17 mimo-claude :: mimo-v2.6-pro [claude] (lab xiaomi by vendor; score 1.65 all-purpose of 3), #18 alibaba-claude :: qwen4-max [claude] (lab alibaba by vendor; score 1.781 all-purpose of 10), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral), #36 minimax-claude :: DeepSeek-Flash [claude] (lab minimax by vendor; score 1.125 neutral)
+  picked  : 1. #2 openai :: gpt-6.3-astra (required)
+  required: openai :: gpt-6.3-astra
+1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require
+Concurrency: at once - endpoint groups: openai x1; -PanelConcurrency 0 (no cap)
+Timeout: 3600 s per member (the default of purpose acceptance); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 1 finished: openai :: gpt-6.3-astra - usable reply (123 s)
+
+=== panel fdfbddb1 member 1 of 1: openai :: gpt-6.3-astra (roster #2) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - openai :: gpt-6.3-astra, mode new, thread 01a27f09-b622-7112-8ae6-5302b23ff6f9 (source: events), wall 116.4 s
+quota      : 5h 28% until 17:22; wk 59% until Dec 19; this run 346668 input tokens (312525 cached) in 16 calls, max 34098 per call of 258400; sub-agents 0
+verdict    : ACCEPT - The delta closes F23-1 by retrying settlement whenever the reserved generation is missing, and I found no new release blocker.
+findings   : none
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\26-codex-acceptance-6-openai.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\26-codex-acceptance-6-openai.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\26-codex-acceptance-6-openai.events.jsonl
+
+1. **F23-1 is fixed.** `write_result` now returns an error when the matching row is absent (`own_changes.rs:974–980`). Both branches of `settle_once` translate that error into `NotNow`. `settle` retains the reservation and completed result while retrying. An existing row with a different or cleared reservation still produces `NotOurs`. The new regression test covers disappearance, restoration, recording the failure and rejecting a duplicate write.
+
+2. **No regression found.** A confirmation requires an active isolated run. Normal eviction excludes that state, and discard checks the held reservation before proceeding. The new retry therefore fits the documented unlimited wait. The successful-write and reservation-mismatch behavior remains unchanged.
+
+3. **No additional release blocker found in this delta.** The supplied patch hash matches, both source diffs match the patch, and `git diff --check` passed for both paths.
+
+**ACCEPT.** No blockers. This was a read-only review. I did not rerun tests, inspect CI, read the complete earlier findings archive or review unrelated release code. The regression test exercises `write_result` directly, so the complete missing-ledger retry sequence remains unverified at process level.
+
+### Findings
+
+_(none)_
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+The delta closes F23-1 by retrying settlement whenever the reserved generation is missing, and I found no new release blocker.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- The complete process-level sequence in which the ledger disappears between the successful initial lookup and the settlement reread, then returns unchanged.
+- Linux and Windows CI results for commit 49d440f were not independently inspected.
+- The reported Windows formatting, Clippy and test results were not independently reproduced.
+
+### First-run checklist (observable)
+
+- [ ] Observe the new a_ledger_that_is_away_is_no_proof_of_another_reservation test passing and both own-changes test suites completing without failures on the release commit.
+- [ ] During a controlled missing-ledger settlement, observe the run ID, completed check outcome and waiting diagnostic. The confirming process must remain alive and the check invocation count must stay at one.
+- [ ] After restoring the unchanged ledger for a failed check, observe check_failed, check_passed=false, no own_check reservation, a nonzero confirmation exit and an unchanged live checkout.
+- [ ] Retry the same confirmation and observe the refusal stating that its --check failed, with no second check invocation.
+- [ ] On a separate passing run, verify that exit 0 accompanies check_passed=true, a cleared reservation, the expected confirmation and the intended applied files.
+
+Panel fdfbddb1: 1 of 33 entries ran (asked 1, started 1, usable 1; wall clock 123.4 s; at once)
+  gemini :: gemini-4-neon-high [agy]             skipped  weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  openai :: gpt-6.3-astra                        ACCEPT   0 blocker, 0 major, 0 minor  prior: none  116.4 s  handoffs/26-codex-acceptance-6-openai.md
+  openai :: gpt-6.2-sol                          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  zai :: GLM-5.3-Flash [zcode]                   skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  gemini :: gemini-4-carbon-high [agy]           skipped  weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  gemini :: gemini-4-hydrogen-high [agy]         skipped  weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  mistral :: deepseek-v4-1-flash-1017 [vibe]     skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  minimax :: MiniMax-M3.1-Flash [mcode]          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  coordinator's lab (anthropic) - name it with --require
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-claude :: qwen3.8-flash [claude]       skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  stand-in for #4; it runs when #4 is out (name it to run it now)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 1): zai :: GLM-5.4 [zcode], meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok], mistral :: mistral-large-4 [vibe], minimax :: MiniMax-M4 [mcode], mimo-claude :: mimo-v2.6-pro [claude], alibaba-claude :: qwen4-max [claude], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], mimo :: mimo-v2.6-pro [mimo], minimax-claude :: DeepSeek-Flash [claude]

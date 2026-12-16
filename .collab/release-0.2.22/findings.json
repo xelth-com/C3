@@ -4127,6 +4127,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797427605
+                    },
+                    {
+                        "n":  17,
+                        "consult_id":  "4cdd95bb-99b4-4b0e-ac58-fbaba366f0d5",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T14:27:51+01:00",
+                        "useful":  "yes",
+                        "note":  "Read the delta and its callers, ACCEPT with the limits of its reading named",
+                        "when":  "2026-12-16T14:30:19+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797427819
                     }
                 ]
 }
