@@ -1,0 +1,329 @@
+{
+  "schema_version": "1",
+  "verdict": "ADVISE",
+  "verdict_reason": "Launch with clearly labeled community comparisons, bounded anonymous influence, and explicit rules for privacy, revisions, and the evidence needed to publish a rank.",
+  "reply_markdown": "The draft combines two products. Community reports cover everyday work. A separately labeled benchmark could use operator-run panels and independent adjudication to support reproducible claims about bug finding. A small blinded audit of community cases is a middle option where participants can share evidence. Choose based on expected GitHub participation, how easily contributors can share evidence, and adjudication budget.\n\n## 1. Forgery\n\nIn All, three keys can publish a model and push it up. Twenty invented wins each give them 2.4 combined weight against 0.5 from three honest keys with one opposing win each. GitHub merges keys per account, but three controlled accounts can repeat the sequence. Even one legitimate account can submit only favorable cases. My one cheap control is to cap **all unconfirmed keys together** at one voter-equivalent per pair. Show unconfirmed-only comparisons as provisional. GitHub confirmation establishes account control. Skip key age. A prepared submitter waits seven days and an honest newcomer incurs the same delay.\n\n## 2. Privacy\n\nKeep the separate ID. The payload omits names, paths, and code, but a rare panel, judge, purpose, and day can identify a known review. Shared IP or receipt timing, if retained, can join it to usefulness marks. GitHub confirmation also associates an account with the key. Drop judge and purpose unless a published analysis needs them, batch independently, minimize intake logs, and describe reports as pseudonymous. If one deletion succeeds and the other times out, retain the credentials needed to retry and show which deletion remains pending.\n\n## 3. Statistics\n\nA per-voter pair cap is reasonable. Specify how it preserves Stage 1 weights. With equal spreading, one shared-only draw gets the same total weight as one decisive case from another voter. Scale the original weights together to cap their sum. Start with head-to-head shares, voter and case counts, and intervals resampling voter identities and whole cases. Count confirmed accounts as clusters. If three voters compare only A–B and three others only C–D, an anchored fit still orders A against C. Add Bradley–Terry within well-connected groups once coverage supports it, with purpose slices where sample sizes permit.\n\n## 4. Author as judge\n\nLabel the results **findings credited by the case judge, usually the code author**. If the author refutes a real flaw, the finder can lose to a reviewer who missed it. If the author leaves it unresolved, the finder gets no credit. Over-confirmation can favor reviewers who raise more claims. The actual direction and size need a blinded comparison against independent judgments.\n\n## 5. First release\n\nShip both switch positions with head-to-head results, support counts, and provisional labels. Defer the global Elo leaderboard and admin influence dashboard. Keep revision and deletion handling. If a judge withdraws the sole counted finding and the client sends only counted cases, the old win stays visible. Send a signed withdrawal that supersedes the last revision.\n\n## 6. Usefulness and panel seats\n\nChoose **(b)** now. Keep attempts, failure breakdown, usable share, minutes, and findings per consultation, ordered by name. Label findings as claims. Usefulness captures coordinator satisfaction. With 86% positive marks and a 0.84 score–volume correlation, the lower bound rewards accumulated favorable marks. GLM-5.3’s 18 misses and one catch illustrate the mismatch in the local sample. Keep the operational facts after the arena launches.\n\nFor **(c)**, derive review outcomes from existing adjudication. Credit a reply for naming a confirmed blocker or major, count refuted serious claims separately, and report adjudication coverage. Leave unresolved or inapplicable reviews unscored. Until comparable arena cases accumulate, seat eligible reviewers by remaining budget with neutral quality weights, required seats, lab diversity, and random exploration. Otherwise favorable marks buy more seats and more opportunities for favorable marks.\n\n## Requested checks\n\n- **RC1** — From the repository root, independently re-adjudicate 20 sampled author-judged findings using existing evidence, with original rulings and model identities masked. Read-only, 90 minutes. Record whether flips systematically transfer credit between finders and reviewers who missed the claim (finding #7).",
+  "findings": [
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 18
+        },
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 26
+        },
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 30
+        }
+      ],
+      "claim": "Fresh unconfirmed keys can satisfy the publication threshold and outweigh honest sparse participation.",
+      "trigger": "Three keys report twenty fabricated wins each for a known model, while three honest keys report one opposing win each.",
+      "evidence": [
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content .collab/arena/design-stage2.md, lines 18–30",
+          "observation": "The draft uses installation-generated keys, recognizes that cases may be fabricated, caps each voter independently, and shows models at three voters."
+        },
+        {
+          "kind": "ran-command",
+          "reference": "In-memory calculation of the draft pair weight",
+          "observation": "Three voters with 20 duels contribute 2.4 combined weight. Three voters with one duel contribute 0.5 combined weight."
+        }
+      ],
+      "verification": "Evaluate the release aggregator on the six-identity fixture and inspect publication eligibility and pair weight.",
+      "remedy": "Cap combined unconfirmed weight per pair at one voter-equivalent and mark comparisons supported exclusively by unconfirmed submissions as provisional.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 21
+        },
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 36
+        }
+      ],
+      "claim": "GitHub confirmation deduplicates keys by account while leaving fabricated outcomes and selective reporting eligible.",
+      "trigger": "One confirmed account reports only favorable cases, or several controlled accounts submit matching fabricated results.",
+      "evidence": [
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content .collab/arena/design-stage2.md, lines 18–22 and 35–38",
+          "observation": "The signature binds a submission to a key, and GitHub binds keys to an account. The proposed flow has no independent observation of the case or the unreported cases."
+        }
+      ],
+      "verification": "Walk the eligibility rules with three confirmed account fixtures containing plausible but invented outcomes and inspect whether those outcomes count.",
+      "remedy": "Label the view as account-confirmed community reports and reserve claims of independently verified performance for an independently run or audited sample.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 10
+        },
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 19
+        },
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 37
+        },
+        {
+          "path": "crates/c3/src/telemetry/event.rs",
+          "line": 226
+        },
+        {
+          "path": "crates/c3/src/telemetry/event.rs",
+          "line": 245
+        }
+      ],
+      "claim": "Separate voter IDs prevent a direct ID join while leaving the arena stream susceptible to correlation with usefulness telemetry or a known review.",
+      "trigger": "An installation sends usefulness marks and a vote for a distinctive panel on the same day. An intake operator can compare shared attributes or retained request metadata. A GitHub confirmation creates an additional account association.",
+      "evidence": [
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content .collab/arena/design-stage2.md, lines 8–20 and 35–38",
+          "observation": "The vote includes model classes, purpose, judge and a stable voter identity. Confirmation stores an account-derived value beside the key."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/telemetry/event.rs:226 and :245",
+          "observation": "Usefulness events contain instance identity, model, purpose, judge and a client timestamp."
+        }
+      ],
+      "verification": "Compare two synthetic streams with a rare shared panel and inspect which event and ingress fields retained by the planned deployment permit the join.",
+      "remedy": "Keep separate identities, minimize overlapping fields and request metadata, batch arena submissions separately, and disclose residual linkability.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 23
+        },
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 46
+        },
+        {
+          "path": "README.md",
+          "line": 600
+        }
+      ],
+      "claim": "Dual deletion needs a recoverable partial-success state because arena votes and usefulness telemetry have separate identities and deletion credentials.",
+      "trigger": "An honest user requests deletion. One intake operation succeeds, the other times out, and exact retry credentials are lost or the command reports completion.",
+      "evidence": [
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content .collab/arena/design-stage2.md, lines 18–23 and 45–47",
+          "observation": "The draft adds a signed deletion and acknowledges two deletions without specifying partial success."
+        },
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content README.md, lines 600–609",
+          "observation": "The existing deletion flow uses a separate public reference and persists pending work after an unconfirmed delete."
+        }
+      ],
+      "verification": "Inject a timeout into either deletion after the other succeeds and verify that a retry finishes the pending deletion before reporting completion.",
+      "remedy": "Persist independent deletion status and credentials until each intake acknowledges deletion, and block pending data from being uploaded again.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 27
+        },
+        {
+          "path": "crates/c3-core/src/arena.rs",
+          "line": 388
+        }
+      ],
+      "claim": "The pair weighting rule leaves open whether Stage 1's quarter-weight shared-only draw retains its lower weight.",
+      "trigger": "Two voters each report one case on the same pair. One case is decisive and the other is a shared-only draw. Equal spreading gives each voter the same total weight.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/src/arena.rs:388–395",
+          "observation": "A decisive duel has weight 1 and a shared-only draw has weight 0.25."
+        },
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content .collab/arena/design-stage2.md, lines 26–29",
+          "observation": "The draft defines total weight using the number of duels and leaves the interaction with raw duel weights unspecified."
+        }
+      ],
+      "verification": "Compare the weighted inputs for one decisive case and one shared-only draw, reported by separate voters for the same pair.",
+      "remedy": "Specify a common scaling factor for each voter's raw duel weights on a pair, such as dividing each raw weight by the greater of one and their sum.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 29
+        },
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 30
+        },
+        {
+          "path": "crates/c3-core/src/arena.rs",
+          "line": 422
+        }
+      ],
+      "claim": "A pooled leaderboard can order models from disconnected comparison groups even when each model has three voter identities.",
+      "trigger": "Three voters compare only A with B and three others compare only C with D. The fixed anchor yields a single numerical order despite no observed path between groups.",
+      "evidence": [
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/src/arena.rs:422–464",
+          "observation": "The reusable fit adds a fixed virtual opponent and starts each model with half a virtual win."
+        },
+        {
+          "kind": "ran-command",
+          "reference": "In-memory reproduction of the anchored iteration on disjoint A–B and C–D comparisons",
+          "observation": "With three voters per pair, 20 duels per voter, and winner shares of 1.0 and 0.75, the fit produced A 1688 and C 1576 despite no connecting comparison."
+        }
+      ],
+      "verification": "Feed disconnected and single-bridge fixtures to the proposed renderer and check whether it presents cross-group rank as supported.",
+      "remedy": "Publish direct pair shares and support first. If a fit is added, expose connectivity, gate cross-group comparisons, and resample complete case blocks within voter identities.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/handoffs/07-claude-framing-votes.md",
+          "line": 23
+        },
+        {
+          "path": ".collab/arena/design.md",
+          "line": 66
+        },
+        {
+          "path": ".collab/arena/design.md",
+          "line": 74
+        },
+        {
+          "path": "crates/c3-core/src/arena.rs",
+          "line": 208
+        }
+      ],
+      "claim": "Author judgments can reverse or suppress credit for reviewers who find flaws in the author's own code.",
+      "trigger": "One reviewer alone identifies a real major flaw. The author refutes it with recorded evidence or leaves it unresolved. The reviewer loses the unit to a silent peer in the first case and gets no credit in the second.",
+      "evidence": [
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content .collab/arena/handoffs/07-claude-framing-votes.md, lines 23–24",
+          "observation": "The brief says the judge usually wrote the code under review."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3-core/src/arena.rs:206–220 and :370–395",
+          "observation": "Recorded adjudication determines proof and refutation, which feed opposite sides of the duel."
+        }
+      ],
+      "verification": "Blindly re-adjudicate sampled author-judged findings and compare which reviewers receive credit under each ruling.",
+      "remedy": "Disclose the judge's usual role and use an independent blinded sample to estimate how much the adjudication changes results.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 8
+        },
+        {
+          "path": ".collab/arena/design-stage2.md",
+          "line": 26
+        },
+        {
+          "path": ".collab/arena/design.md",
+          "line": 25
+        },
+        {
+          "path": ".collab/arena/design.md",
+          "line": 71
+        }
+      ],
+      "claim": "The transmission protocol leaves the last published outcome stale when a previously counted case loses all its scoring units.",
+      "trigger": "A user uploads a one-finding win and later withdraws that judgment. The case now has no duel, so a sender that emits only counted cases sends nothing and the old revision still contributes.",
+      "evidence": [
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content .collab/arena/design-stage2.md, lines 7–15 and 25–26",
+          "observation": "The draft specifies retransmission when more is settled and retention of the latest revision. It leaves withdrawal of a previously counted case unspecified."
+        },
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content .collab/arena/design.md, lines 23–34 and 64–72",
+          "observation": "Stage 1 supports taking back a judgment and excludes cases with no decided scoring units from the rating."
+        }
+      ],
+      "verification": "Upload a counted fixture, retract its only judgment, and replay the old revision after the withdrawal to check that its weight stays zero.",
+      "remedy": "Define signed, higher-revision withdrawals and retain the revision watermark so an old payload cannot restore the duel.",
+      "supersedes": []
+    },
+    {
+      "severity": "major",
+      "locations": [
+        {
+          "path": ".collab/arena/handoffs/07-claude-framing-votes.md",
+          "line": 26
+        },
+        {
+          "path": "plugin/skills/consult/SKILL.md",
+          "line": 219
+        },
+        {
+          "path": "crates/c3/src/panel/routing.rs",
+          "line": 373
+        },
+        {
+          "path": "crates/c3/src/panel/plan.rs",
+          "line": 1192
+        }
+      ],
+      "claim": "Subjective usefulness marks can reward reassuring reviews in public and reinforce their representation in locally routed panels.",
+      "trigger": "A frequently seated reviewer repeatedly gets favorable marks for plausible replies that miss real defects. Its public lower bound can improve as marks accumulate and its local mark history can increase its odds of being seated again.",
+      "evidence": [
+        {
+          "kind": "ran-command",
+          "reference": "Get-Content .collab/arena/handoffs/07-claude-framing-votes.md, lines 26–33",
+          "observation": "The brief supplies the public scoring method, 86% useful marks, a 0.84 rank correlation with volume, and GLM-5.3's local miss and catch counts."
+        },
+        {
+          "kind": "read-code",
+          "reference": "crates/c3/src/panel/routing.rs:341–375 and crates/c3/src/panel/plan.rs:1184–1194",
+          "observation": "The local router derives a score from usefulness marks and multiplies that score by the plan's budget multiplier. The public lower-bound formula and local routing formula are distinct."
+        }
+      ],
+      "verification": "Replay local seat selection with the same eligible roster, budgets and seeds using the current mark-derived score and neutral quality, then compare how seat frequencies track audited findings.",
+      "remedy": "Remove the public usefulness score and rank, retain factual aggregates, and use neutral quality weights with budget and exploration until adjudicated performance is sufficiently supported.",
+      "supersedes": []
+    }
+  ],
+  "prior_findings": [],
+  "unproven": [
+    "Stage 2 is a draft, so production intake validation, logging, deletion and GitHub key grouping were unavailable for inspection.",
+    "The expected confirmed-voter coverage, effort required to obtain additional GitHub accounts, and stability under correlated submissions are unknown.",
+    "The prevalence and direction of author-judge bias and its variation by purpose need independent adjudication.",
+    "The brief supplied the public usefulness snapshot and local GLM-5.3 outcomes. I did not independently reproduce those measurements."
+  ],
+  "first_run_checklist": []
+}
