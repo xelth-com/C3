@@ -2204,6 +2204,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797442474
+                    },
+                    {
+                        "n":  7,
+                        "consult_id":  "44f3724f-941a-4ffe-a3e9-dcb588f5b269",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T18:35:01+01:00",
+                        "useful":  "yes",
+                        "note":  "re-read every closed finding against the code",
+                        "when":  "2026-12-16T18:38:21+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797442701
                     }
                 ]
 }
