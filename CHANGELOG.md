@@ -7,6 +7,28 @@ PowerShell plugin [`claude-codex-consult`](https://github.com/xelth-com/claude-c
 tag `v0.6.1`; the finding ids (Fnn-k, En, Dn) are those of the parity task's reviews and of the
 plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
+## [Unreleased]
+
+### Changed
+
+- **The entry that sits for a lab in a one-seat-per-lab panel is drawn, not always the best.** Until now, once a lab
+  was picked, its seat went to its best-weighted entry for good: a model that led early kept the seat and the
+  lab's other models never earned a record. The labs are drawn as before (a lab weighs what its best entry weighs);
+  then the entry that sits for the lab is drawn among the lab's eligible entries, with a chance that grows with the
+  cube of the weight (`w^3` over the sum) and is never below 5 % before the chances are normalised. The upper-tier
+  seat is drawn among the lab's tier entries by the tier weights, the reserve by the entries' own weights; the draw
+  is seeded, one per panel seed, lab and pool, so a panel replays. Roster order, `--require`d entries,
+  `--panel-all` and the bare default are unchanged. `c3 router explain` marks every entry of such a lab with the
+  chances (`lab google: its seat is drawn among #1 76 %, #6 24 %`). New records carry `ext.c3.seating.lab_model:
+  "draw"`; a record without it replays under the old rule.
+
+### Fixed
+
+- **A foreign model on a vendor's plan belongs to its maker.** An endpoint entry on the `claude` engine took its
+  host's lab whatever its model was, so DeepSeek Flash on the MiniMax plan counted as MiniMax's and could have taken
+  MiniMax's seat. A model id that names another maker decides now; a `claude` name on such an endpoint is still the
+  host's own model.
+
 ## [0.2.22] - 2026-12-16
 
 ### Added

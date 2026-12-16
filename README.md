@@ -467,10 +467,11 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   moonshot, `mimo` xiaomi, `minimax` minimax, `gemini` google, `muse`/`meta-llama`/`llama` meta,
   `grok` xai, `gpt`/`o<n>` openai, `claude-` anthropic (the aliases `opus`/`sonnet`/`haiku`/`fable`
   only as the whole id), `dola`/`seed` bytedance; a claude endpoint entry without a `lab` takes its
-  host's), never the provider label: `kimi` and `kimi-claude` are one lab when their models, hosts
-  or declared labs say Moonshot, Qwen and DeepSeek behind `alibaba-claude` are two. Each lab
-  is represented by its best-weighted eligible entry (the first in roster order without ratings)
-  and the draw runs among labs; a sibling shows `not picked: lab zhipu already seated by #3`, and a
+  host's unless its model id names another maker: DeepSeek on MiniMax's plan is deepseek), never the provider label: `kimi` and `kimi-claude` are one lab when their models, hosts
+  or declared labs say Moonshot, Qwen and DeepSeek behind `alibaba-claude` are two. The labs
+  are drawn by weight (a lab weighs what its best entry weighs); then the entry that sits for a lab is
+  drawn among its eligible entries, with a chance that grows with the cube of the weight and is never
+  below about 5 % (roster order: the first one); a sibling shows `not picked: lab zhipu already seated by #3`, and a
   size above the lab count is cut to one seat per lab with a warning. Every `--require`d entry is
   seated (two of one lab with a warning), `--panel-all` seats every eligible entry (one warning
   names the shared labs), and the bare default's single routed pick is unchanged. On a weighty

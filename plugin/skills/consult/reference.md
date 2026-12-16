@@ -89,9 +89,10 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
   the entry's `"lab"` or its model id's prefix (`glm` and `zai-<id>` zhipu, `qwen` alibaba, `deepseek`, `kimi`/`k3`
   moonshot, `mimo` xiaomi, `gemini` google, `muse` meta, `mistral`/`devstral` mistral, `grok` xai,
   `gpt`/`o<n>` openai, `claude` anthropic, `dola`/`seed` bytedance), NOT the provider label: `kimi` and `kimi-claude`
-  are one lab, Qwen and DeepSeek behind `alibaba-claude` are two. Each lab is represented by its
-  best-weighted eligible entry (the first in roster order without ratings), then the draw runs
-  among labs. A sibling shows `not picked: lab zhipu already seated by #3`; a size above the lab
+  are one lab, Qwen and DeepSeek behind `alibaba-claude` are two. The labs are drawn
+  by weight (a lab weighs what its best entry weighs); then the entry that sits for a lab is drawn
+  among its eligible entries, with a chance that grows with the cube of the weight and is never below
+  about 5 % (roster order: the first one). A sibling shows `not picked: lab zhipu already seated by #3`; a size above the lab
   count is cut to one seat per lab with a warning. Every `--require`d entry is seated (two of one
   lab with a warning); `--panel-all` seats every eligible entry and warns once; the bare default's
   single pick is unchanged. `c3 router explain` marks an entry its lab's pick keeps out.

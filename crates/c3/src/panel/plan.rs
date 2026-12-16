@@ -178,14 +178,22 @@ pub fn entry_lab(declared_lab: &str, model: &str, lineage: &str) -> (String, Lab
 
 /// The lab of a roster entry as the panel seats it: (0.6.0, wave 29b, E5) a claude endpoint entry
 /// without a declared `lab` takes the lab of its base URL's host first, else [`entry_lab`] on the
-/// resolved `model` / `lineage`.
+/// resolved `model` / `lineage`. (0.2.23) A model id that names another maker wins over the host: a
+/// plan may serve a foreign model (`DeepSeek-Flash` on MiniMax's endpoint is DeepSeek's). Only a
+/// `claude` id does not: such an endpoint maps Claude's names to its own model.
 pub fn member_lab(entry: &RosterEntry, model: &str, lineage: &str) -> (String, LabSource) {
     let host_lab = match (&entry.endpoint, entry.lab.trim().is_empty()) {
         (Some(ep), true) if entry.auth == "endpoint" => c3_core::claude::lab_of_host(&ep.host_name),
         _ => "",
     };
     if !host_lab.is_empty() {
-        (host_lab.to_string(), LabSource::Vendor)
+        let named = model_lab(model);
+        let lab = if named.is_empty() || named == "anthropic" {
+            host_lab.to_string()
+        } else {
+            named
+        };
+        (lab, LabSource::Vendor)
     } else {
         entry_lab(&entry.lab, model, lineage)
     }
@@ -1329,10 +1337,15 @@ pub fn select_panel_routing_with(
                 neutral,
                 ROUTING_EXPLORE,
                 &upper,
+                routing::LabModel::Draw,
             );
-            for s in
-                routing::invoke_lab_draw_reserve(&cands, &d.seats, &seed_bytes, ROUTING_EXPLORE)
-            {
+            for s in routing::invoke_lab_draw_reserve(
+                &cands,
+                &d.seats,
+                &seed_bytes,
+                ROUTING_EXPLORE,
+                routing::LabModel::Draw,
+            ) {
                 reserve_positions.push(s.position);
             }
             kept_out = d.lab_seated;
@@ -1544,6 +1557,12 @@ pub fn select_panel_routing_with(
     if lab_rule && (labs_shared || tier_seated || acceptor_tier) {
         let v = ext.get_or_insert_with(|| serde_json::json!({ "c3": {} }));
         v["c3"]["seating"] = serde_json::json!({ "labs": "one-per-lab", "tier": tier });
+        // (0.2.23) a routed record was drawn with the entry of a lab drawn among its entries
+        // (`lab_model: "draw"`); one without the key was drawn with the lab's best entry and
+        // replays under that rule. Roster order takes the first entry, so it has no key.
+        if mode == "routed" {
+            v["c3"]["seating"]["lab_model"] = serde_json::json!("draw");
+        }
         // (0.2.19) the acceptor tier: its kind and its draw weights, so `c3 router replay` draws the
         // same seats (every seat the acceptors fill, by these weights, no exploration)
         if acceptor_tier {
@@ -1762,30 +1781,61 @@ pub fn lab_seat_marks(ctx: &RouterContext, input: &PanelRoutingInput) -> SeatMar
         weights: &p.tier_weights,
         explore: p.acceptor_tier.then_some(0.0),
     };
-    let stands =
-        routing::lab_stands_tiered(&p.cands, p.k.max(0) as usize, &upper, p.mode != "routed");
+    let stands = routing::lab_stands_tiered(
+        &p.cands,
+        p.k.max(0) as usize,
+        &upper,
+        p.mode != "routed",
+        routing::LabModel::Draw,
+    );
+    // (0.2.23) "#1 76 %, #6 24 %": the chances of a drawn seat, whole percents
+    let chances = |list: &[(i64, f64)]| -> String {
+        list.iter()
+            .map(|(p, c)| format!("#{p} {} %", (c * 100.0).round() as i64))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     for c in p.cands.iter().filter(|c| !c.pinned) {
         let Some(st) = stands.iter().find(|s| s.lab == c.lab) else {
             continue;
         };
         let lab = &st.lab;
         let me = c.position;
+        // the old wording where the lab's seat has one candidate, the drawn lists where it has several
+        let multi_tier = st.tier_draw.len() > 1;
+        let multi_open = st.open_draw.len() > 1;
         let text = if let Some(&pin) = st.pins.first() {
             Some(format!(
                 "lab {lab}: #{pin} takes its seat (required) - one seat per lab"
             ))
         } else {
             match (st.tier, st.open) {
+                (Some(_), _) if st.tier_certain && multi_tier => {
+                    let list = chances(&st.tier_draw);
+                    Some(if st.tier_draw.iter().any(|(p, _)| *p == me) {
+                        format!("lab {lab}: its seat (upper tier) is drawn among {list}")
+                    } else {
+                        format!("lab {lab}: its seat goes to the upper tier ({list}) - one seat per lab")
+                    })
+                }
                 (Some(t), _) if st.tier_certain => (t != me).then(|| {
                     format!("lab {lab}: #{t} takes its seat (upper tier) - one seat per lab")
                 }),
-                (Some(t), Some(r)) if t != r => Some(if me == r {
-                    format!("lab {lab}: #{t} takes its seat instead when the upper-tier draw falls to lab {lab}")
-                } else if me == t {
-                    format!("lab {lab}: #{r} takes its seat unless the upper-tier draw falls to lab {lab} (then #{me})")
-                } else {
-                    format!("lab {lab}: #{r} takes its seat, #{t} when the upper-tier draw falls to lab {lab} - one seat per lab")
-                }),
+                (Some(t), Some(_)) if multi_open => {
+                    let own = format!("its seat is drawn among {}", chances(&st.open_draw));
+                    let upper = if multi_tier {
+                        format!("it is drawn among {}", chances(&st.tier_draw))
+                    } else {
+                        format!("#{t} takes it")
+                    };
+                    Some(format!(
+                        "lab {lab}: {own}; when the upper-tier draw falls to lab {lab}, {upper}"
+                    ))
+                }
+                (_, Some(_)) if multi_open => Some(format!(
+                    "lab {lab}: its seat is drawn among {}",
+                    chances(&st.open_draw)
+                )),
                 (_, Some(r)) => {
                     (r != me).then(|| format!("lab {lab}: #{r} takes its seat - one seat per lab"))
                 }
@@ -3111,6 +3161,7 @@ mod tests {
         assert_eq!(ext["c3"]["seating"]["labs"], "one-per-lab");
         // routed (with ratings), over many seeds: never two zhipu seats
         let ratings = ratings_on("ZAI-claude", "glm-5.3-flash", "claude", "framing");
+        let mut flash_seats = [0usize; 2];
         for n in 1..=200 {
             let nonce = n.to_string();
             let mut inp = input(&members, 3, "purpose", "framing", &nonce, &[]);
@@ -3123,9 +3174,16 @@ mod tests {
                 1,
                 "nonce {n}: {labs:?}"
             );
-            // the better-rated flash is zhipu's pick
-            assert!(res.picked.iter().any(|p| p.position == 2), "nonce {n}");
+            // (0.2.23) the lab's seat is drawn between the two entries, the better-rated flash
+            // more often
+            for p in [1, 2] {
+                flash_seats[p - 1] += res.picked.iter().filter(|x| x.position == p as i64).count();
+            }
         }
+        assert!(
+            flash_seats[0] > 0 && flash_seats[1] > flash_seats[0],
+            "{flash_seats:?}"
+        );
     }
 
     // Qwen and DeepSeek behind ONE label are two labs: both seatable.
@@ -3568,6 +3626,15 @@ mod tests {
             member_lab(&ep, "MiniMax-M2", "minimax-claude :: MiniMax-M2").0,
             lab("", "minimax-m2")
         );
+        // (0.2.23) a foreign model on that plan is its maker's; a Claude name there is the host's own
+        assert_eq!(
+            member_lab(&ep, "DeepSeek-Flash", "minimax-claude :: DeepSeek-Flash").0,
+            "deepseek"
+        );
+        assert_eq!(
+            member_lab(&ep, "claude-opus-5-5", "minimax-claude :: claude-opus-5-5").0,
+            "minimax"
+        );
     }
 
     // (0.2.5 D3) A token names a lab by its vendor prefix (at a boundary) or by being a lab of the
@@ -3815,28 +3882,193 @@ mod tests {
         let mut inp = input(&members, 3, "purpose", "framing", "", &[]);
         inp.ratings = &ratings;
         let marks = lab_seat_marks(&RouterContext::default(), &inp).marks;
-        assert_eq!(
-            mark(&marks, 1).as_deref(),
-            Some(
-                "lab zhipu: #2 takes its seat instead when the upper-tier draw falls to lab zhipu"
-            )
-        );
-        assert_eq!(
-            mark(&marks, 2).as_deref(),
-            Some("lab zhipu: #1 takes its seat unless the upper-tier draw falls to lab zhipu (then #2)")
-        );
-        assert_eq!(
-            mark(&marks, 4).as_deref(),
-            Some("lab zhipu: #1 takes its seat, #2 when the upper-tier draw falls to lab zhipu - one seat per lab")
-        );
-        // and the panel seats zhipu only through #1 or #2
+        // (0.2.23) every zhipu entry carries the same mark: the drawn list of the lab's ordinary
+        // seat, and the single tier entry that takes it when the upper-tier draw falls to the lab
+        let want = "lab zhipu: its seat is drawn among #1 61 %, #2 19 %, #4 19 %; when the upper-tier draw falls to lab zhipu, #2 takes it";
+        for p in [1, 2, 4] {
+            assert_eq!(mark(&marks, p).as_deref(), Some(want), "#{p}");
+        }
+        assert_eq!(mark(&marks, 3), None);
+        // and the panel never seats two zhipu entries
         for n in 1..=60 {
             let nonce = n.to_string();
             let mut inp = input(&members, 3, "purpose", "framing", &nonce, &[]);
             inp.ratings = &ratings;
             let res = select_panel_routing(&inp);
-            assert!(!res.picked.iter().any(|p| p.position == 4), "nonce {n}");
+            let zhipu = res
+                .picked
+                .iter()
+                .filter(|p| [1, 2, 4].contains(&p.position))
+                .count();
+            assert_eq!(zhipu, 1, "nonce {n}");
         }
+    }
+
+    // (0.2.23) Where a lab has several open entries the routed seat is drawn among them, and
+    // `explain` says so on EVERY entry of the lab, the best one included, with the chances.
+    #[test]
+    fn explain_marks_name_the_drawn_entries_of_a_lab() {
+        // no upper tier: two equally rated zhipu entries share the lab's seat
+        let members = vec![
+            member(1, "ZAI", "glm-5.3", "run"),
+            member(2, "ZAI", "glm-5.3-flash", "run"),
+            member(3, "mimo", "mimo-v2.6-pro", "run"),
+        ];
+        let mut ratings = ratings_for("ZAI", "glm-5.3", "diff-review");
+        ratings.extend(ratings_for("ZAI", "glm-5.3-flash", "diff-review"));
+        let mut inp = input(&members, 2, "purpose", "diff-review", "", &[]);
+        inp.ratings = &ratings;
+        let marks = lab_seat_marks(&RouterContext::default(), &inp);
+        assert_eq!(marks.mode, "routed");
+        for p in [1, 2] {
+            assert_eq!(
+                mark(&marks.marks, p).as_deref(),
+                Some("lab zhipu: its seat is drawn among #1 50 %, #2 50 %"),
+                "#{p}"
+            );
+        }
+        assert_eq!(mark(&marks.marks, 3), None);
+
+        // an upper-tier seat certain to go to one lab, with two tier entries in it: the tier seat
+        // is drawn between them; the lab's other entry says the seat goes to the upper tier
+        let members = vec![
+            member(1, "ZAI", "glm-5.3-flash", "run"),
+            weighty(member(2, "ZAI", "glm-5.3", "run")),
+            weighty(member(3, "ZAI", "glm-5.2", "run")),
+            member(4, "mimo", "mimo-v2.6-pro", "run"),
+        ];
+        let mut ratings = ratings_for("ZAI", "glm-5.3", "framing");
+        ratings.extend(ratings_for("ZAI", "glm-5.2", "framing"));
+        let mut inp = input(&members, 3, "purpose", "framing", "", &[]);
+        inp.ratings = &ratings;
+        let marks = lab_seat_marks(&RouterContext::default(), &inp).marks;
+        for p in [2, 3] {
+            assert_eq!(
+                mark(&marks, p).as_deref(),
+                Some("lab zhipu: its seat (upper tier) is drawn among #2 50 %, #3 50 %"),
+                "#{p}"
+            );
+        }
+        assert_eq!(
+            mark(&marks, 1).as_deref(),
+            Some(
+                "lab zhipu: its seat goes to the upper tier (#2 50 %, #3 50 %) - one seat per lab"
+            )
+        );
+        // the panel agrees: one of the two tier entries sits, each in some panels, never #1
+        let mut sat = [0usize; 2];
+        for n in 1..=80 {
+            let nonce = n.to_string();
+            let mut inp = input(&members, 3, "purpose", "framing", &nonce, &[]);
+            inp.ratings = &ratings;
+            let res = select_panel_routing(&inp);
+            let ps: Vec<i64> = res.picked.iter().map(|p| p.position).collect();
+            assert!(!ps.contains(&1), "nonce {n}: {ps:?}");
+            assert_eq!(
+                ps.iter().filter(|p| **p == 2 || **p == 3).count(),
+                1,
+                "nonce {n}: {ps:?}"
+            );
+            sat[ps.contains(&3) as usize] += 1;
+        }
+        assert!(sat[0] > 10 && sat[1] > 10, "{sat:?}");
+
+        // roster order takes the first entry: the wording is the old one
+        let mut inp = input(&members, 3, "purpose", "framing", "", &[]);
+        inp.order = "roster";
+        let marks = lab_seat_marks(&RouterContext::default(), &inp).marks;
+        assert_eq!(
+            mark(&marks, 1).as_deref(),
+            Some("lab zhipu: #2 takes its seat (upper tier) - one seat per lab")
+        );
+        assert_eq!(
+            mark(&marks, 3).as_deref(),
+            Some("lab zhipu: #2 takes its seat (upper tier) - one seat per lab")
+        );
+        assert_eq!(mark(&marks, 2), None);
+        // a pin holds its lab's seat, drawn or not
+        let mut inp = input(&members, 3, "purpose", "framing", "", &[1]);
+        inp.ratings = &ratings;
+        let marks = lab_seat_marks(&RouterContext::default(), &inp).marks;
+        for p in [2, 3] {
+            assert_eq!(
+                mark(&marks, p).as_deref(),
+                Some("lab zhipu: #1 takes its seat (required) - one seat per lab"),
+                "#{p}"
+            );
+        }
+    }
+
+    // (0.2.23) A new routed record says `lab_model: "draw"` and replays identically; a record
+    // without the key was seated by the lab's best entry and replays under that rule; a seat
+    // changed in a record is found either way.
+    #[test]
+    fn a_record_without_lab_model_replays_under_the_old_rule() {
+        let members = vec![
+            member(1, "ZAI", "glm-5.3", "run"),
+            member(2, "ZAI", "glm-5.3-flash", "run"),
+            member(3, "mimo", "mimo-v2.6-pro", "run"),
+        ];
+        // #2 is rated better: it is the lab's best entry, #1 the one the draw sometimes seats
+        let ratings = ratings_for("ZAI", "glm-5.3-flash", "framing");
+        let replay = |v: &serde_json::Value| {
+            let rec: c3_core::ledger::PanelRouting = serde_json::from_value(v.clone()).unwrap();
+            crate::router::replay::replay_record(&rec)
+        };
+        let set_zhipu_seat = |v: &mut serde_json::Value, position: i64| {
+            for row in v["picked"].as_array_mut().unwrap() {
+                if [1, 2].contains(&row["position"].as_i64().unwrap()) {
+                    row["position"] = serde_json::json!(position);
+                }
+            }
+        };
+        let (mut drew_weaker, mut drew_best) = (0, 0);
+        for n in 1..=60 {
+            let nonce = n.to_string();
+            let mut inp = input(&members, 2, "purpose", "framing", &nonce, &[]);
+            inp.ratings = &ratings;
+            let res = select_panel_routing(&inp);
+            let v = crate::panel::run::routing_value(&res.routing);
+            assert_eq!(v["ext"]["c3"]["seating"]["lab_model"], "draw", "nonce {n}");
+            assert_eq!(replay(&v), None, "nonce {n}");
+            let seated = res
+                .picked
+                .iter()
+                .find(|p| [1, 2].contains(&p.position))
+                .unwrap()
+                .position;
+            let mut old = v.clone();
+            old["ext"]["c3"]["seating"]
+                .as_object_mut()
+                .unwrap()
+                .remove("lab_model");
+            if seated == 1 {
+                drew_weaker += 1;
+                // the old rule would have seated the best entry: this record no longer replays...
+                assert!(replay(&old).is_some(), "nonce {n}");
+                // ...and a new record whose seat was changed to the best entry is found
+                let mut moved = v.clone();
+                set_zhipu_seat(&mut moved, 2);
+                assert!(replay(&moved).is_some(), "nonce {n}");
+                // an old record of that panel (the best entry, no key) replays as it was
+                set_zhipu_seat(&mut old, 2);
+            } else {
+                drew_best += 1;
+                assert_eq!(replay(&old), None, "nonce {n}");
+            }
+            assert_eq!(replay(&old), None, "nonce {n}");
+        }
+        assert!(
+            drew_weaker > 0 && drew_best > drew_weaker,
+            "{drew_weaker} {drew_best}"
+        );
+        // roster order takes the first entry and carries no key
+        let mut inp = input(&members, 2, "purpose", "framing", "n", &[]);
+        inp.order = "roster";
+        let res = select_panel_routing(&inp);
+        let v = crate::panel::run::routing_value(&res.routing);
+        assert!(v["ext"]["c3"]["seating"].get("lab_model").is_none());
+        assert_eq!(replay(&v), None);
     }
 
     // (R4, F16-6) A routed record keeps its scores and multipliers rounded for display and carries

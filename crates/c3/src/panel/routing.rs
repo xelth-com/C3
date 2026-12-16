@@ -662,6 +662,97 @@ pub struct LabDraw {
     pub lab_seated: Vec<(i64, i64)>,
 }
 
+/// (0.2.23) Who sits for a lab once the lab holds a seat in a one-seat-per-lab draw: [`LabModel::Best`]
+/// the lab's best-weighted candidate (the rule up to 0.2.22 - old records replay under it), or
+/// [`LabModel::Draw`] one candidate drawn among the lab's eligible ones by [`lab_chances`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LabModel {
+    Best,
+    Draw,
+}
+
+/// The least chance an eligible entry of a lab keeps in [`lab_chances`] before the chances are
+/// normalised - an entry with a poor record is still drawn now and then, so it can earn a better one.
+pub const LAB_MODEL_FLOOR: f64 = 0.05;
+
+/// (0.2.23) The chance of each entry of ONE lab to sit for the lab, from the weights (same order):
+/// a share growing with the cube of the weight (`w^3 / sum(w^3)`), raised to at least
+/// [`LAB_MODEL_FLOOR`], then normalised to a sum of 1. When no weight is above 0 and finite the
+/// chances are equal; one entry has 1.0. Used by the draw and by `c3 router explain`.
+pub fn lab_chances(weights: &[f64]) -> Vec<f64> {
+    let n = weights.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let cubes: Vec<f64> = weights
+        .iter()
+        .map(|&w| {
+            if w.is_finite() && w > 0.0 {
+                w * w * w
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let total: f64 = cubes.iter().sum();
+    if !(total.is_finite() && total > 0.0) {
+        return vec![1.0 / n as f64; n];
+    }
+    let floored: Vec<f64> = cubes
+        .iter()
+        .map(|c| (c / total).max(LAB_MODEL_FLOOR))
+        .collect();
+    let sum: f64 = floored.iter().sum();
+    floored.iter().map(|c| c / sum).collect()
+}
+
+/// The candidates of `lab` among `pool` (indices into `cands`, candidate order) with their chances
+/// ([`lab_chances`] over their weights).
+fn lab_chance_list(cands: &[Candidate], pool: &[usize], lab: &str) -> Vec<(usize, f64)> {
+    let of_lab: Vec<usize> = pool
+        .iter()
+        .copied()
+        .filter(|&i| cands[i].lab == lab)
+        .collect();
+    let weights: Vec<f64> = of_lab.iter().map(|&i| cands[i].weight).collect();
+    of_lab.into_iter().zip(lab_chances(&weights)).collect()
+}
+
+/// (0.2.23) The entry that sits for `lab` among its candidates in `pool` (indices into `cands`): one
+/// seeded draw by [`lab_chances`], `uniform53(SHA-256(seed || "lab-model" || tag || 0x00 || lab), 0)` -
+/// the same uniform for the same seed, tag (`tier` | `open`) and lab, whatever the slot. `fallback`
+/// when the lab has no candidate in the pool.
+fn lab_member(
+    cands: &[Candidate],
+    pool: &[usize],
+    lab: &str,
+    seed: &[u8],
+    tag: &[u8],
+    fallback: usize,
+) -> usize {
+    let list = lab_chance_list(cands, pool, lab);
+    match list.len() {
+        0 => return fallback,
+        1 => return list[0].0,
+        _ => {}
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(seed);
+    hasher.update(b"lab-model");
+    hasher.update(tag);
+    hasher.update([0u8]);
+    hasher.update(lab.as_bytes());
+    let target = uniform53(&hasher.finalize(), 0);
+    let mut acc = 0.0;
+    for &(i, chance) in &list {
+        acc += chance;
+        if target < acc {
+            return i;
+        }
+    }
+    list[list.len() - 1].0
+}
+
 /// The best candidate of each lab among `pool` (indices into `cands`): the highest weight, the
 /// first in candidate order on a tie. Returned in candidate order.
 fn best_per_lab(cands: &[Candidate], pool: &[usize]) -> Vec<usize> {
@@ -870,14 +961,26 @@ pub struct LabStand {
     /// The lab's pinned (required) positions: they hold its seat, whatever else it offers.
     pub pins: Vec<i64>,
     /// The position that takes the upper-tier seat for this lab, when the seat is owed, there is
-    /// room for it beside the pins, and the lab holds no pin.
+    /// room for it beside the pins, and the lab holds no pin. With [`LabModel::Draw`] in a routed
+    /// draw it is the lab's best tier candidate - the one the lab is weighed by; the entry that
+    /// really sits is drawn among [`LabStand::tier_draw`].
     pub tier: Option<i64>,
     /// Whether the upper-tier seat is certain to go to this lab (roster order picks one lab; a
     /// routed draw whose upper-tier pool holds this lab alone); else the routed draw decides.
     pub tier_certain: bool,
     /// The position that represents the lab otherwise: the best-weighted candidate (the first in
     /// candidate order on a tie) in a routed draw, the first in candidate order in roster order.
+    /// With [`LabModel::Draw`] in a routed draw the entry that really sits is drawn among
+    /// [`LabStand::open_draw`].
     pub open: Option<i64>,
+    /// (0.2.23) [`LabModel::Draw`], routed order, a tier seat for this lab: the lab's upper-tier
+    /// candidates with the chance of each to take that seat ([`lab_chances`] over the tier weights),
+    /// candidate order. Empty otherwise.
+    pub tier_draw: Vec<(i64, f64)>,
+    /// (0.2.23) [`LabModel::Draw`], routed order, no pin in the lab: the lab's open candidates with
+    /// the chance of each to take the lab's ordinary seat ([`lab_chances`] over their own weights),
+    /// candidate order. Empty otherwise.
+    pub open_draw: Vec<(i64, f64)>,
 }
 
 /// Every lab of `candidates` (first-appearance order) and who holds its seat ([`LabStand`]), for a
@@ -889,16 +992,24 @@ pub fn lab_stands(
     tier: &[i64],
     roster_order: bool,
 ) -> Vec<LabStand> {
-    lab_stands_tiered(candidates, k, &UpperTier::weighty(tier), roster_order)
+    lab_stands_tiered(
+        candidates,
+        k,
+        &UpperTier::weighty(tier),
+        roster_order,
+        LabModel::Draw,
+    )
 }
 
 /// (0.2.19) [`lab_stands`] for any [`UpperTier`]: with the acceptor tier, a lab's best acceptor holds
-/// its seat for certain when the tier's labs fit in the seats the pins leave.
+/// its seat for certain when the tier's labs fit in the seats the pins leave. `model` is how the
+/// entry that sits for a lab is chosen ([`LabModel`]; roster order always takes the first).
 pub fn lab_stands_tiered(
     candidates: &[Candidate],
     k: usize,
     upper: &UpperTier,
     roster_order: bool,
+    model: LabModel,
 ) -> Vec<LabStand> {
     let tier = upper.positions;
     let pins = pinned_seats(candidates);
@@ -931,6 +1042,8 @@ pub fn lab_stands_tiered(
     } else {
         best_per_lab(candidates, &open)
     };
+    let drawn = model == LabModel::Draw && !roster_order;
+    let tier_open = open_pool(candidates, &pins, tier, true);
     let mut stands: Vec<LabStand> = Vec::new();
     for c in candidates {
         if stands.iter().any(|s| s.lab == c.lab) {
@@ -947,12 +1060,30 @@ pub fn lab_stands_tiered(
             .map(|o| o.position)
             .collect();
         let tier_pick = of_lab(&tier_picks);
+        let listed = |pool: &[usize], cands: &[Candidate]| -> Vec<(i64, f64)> {
+            lab_chance_list(cands, pool, &c.lab)
+                .into_iter()
+                .map(|(i, chance)| (cands[i].position, chance))
+                .collect()
+        };
+        let tier_draw = if drawn && tier_pick.is_some() {
+            listed(&tier_open, &weighted)
+        } else {
+            Vec::new()
+        };
+        let open_draw = if drawn && lab_pins.is_empty() {
+            listed(&open, candidates)
+        } else {
+            Vec::new()
+        };
         stands.push(LabStand {
             lab: c.lab.clone(),
             tier_certain: tier_pick.is_some() && (roster_order || tier_picks.len() <= room),
             tier: tier_pick,
             open: of_lab(&reps),
             pins: lab_pins,
+            tier_draw,
+            open_draw,
         });
     }
     stands
@@ -965,7 +1096,8 @@ pub fn lab_stands_tiered(
 /// `tier-draw` / `tier-explore`); then each lab not yet seated is represented by its best-weighted
 /// candidate (the first in candidate order on a tie) and the draw of [`invoke_panel_draw`] - the
 /// lab reserve over the representatives weighing `>= neutral`, then the rank draw - runs over the
-/// representatives only. A candidate whose lab holds a seat never takes another one; the draw stops
+/// representatives only (a lab weighs what its best candidate weighs; the entry that then sits for
+/// a picked lab is drawn among the lab's candidates, [`LabModel::Draw`]). A candidate whose lab holds a seat never takes another one; the draw stops
 /// when every lab is seated, so it may return fewer than `k` seats. Over candidates of distinct labs
 /// with no upper-tier seat it seats exactly as [`invoke_panel_draw`].
 pub fn invoke_lab_draw(
@@ -983,13 +1115,20 @@ pub fn invoke_lab_draw(
         neutral,
         explore,
         &UpperTier::weighty(tier),
+        LabModel::Draw,
     )
 }
 
 /// (0.2.19) [`invoke_lab_draw`] for any [`UpperTier`]: after the pins, the tier takes up to its
 /// `seats` (each drawn among the best tier candidate of every lab no seat holds, by the tier's
 /// weights and exploration; rule `tier-draw` / `tier-explore`) before the ordinary draw fills what is
-/// left. With [`UpperTier::weighty`] it is [`invoke_lab_draw`] exactly.
+/// left. With [`UpperTier::weighty`] and [`LabModel::Draw`] it is [`invoke_lab_draw`] exactly.
+///
+/// (0.2.23) The labs are drawn as before (a lab weighs what its best candidate weighs); with
+/// [`LabModel::Draw`] the entry that takes a picked lab's seat is then drawn among that lab's
+/// candidates in the same pool - the tier candidates by the tier weights for a tier seat, the open
+/// candidates by their own weights otherwise ([`lab_chances`], [`lab_member`]). [`LabModel::Best`]
+/// seats the lab's best candidate, as records up to 0.2.22 were drawn.
 pub fn invoke_lab_draw_tiered(
     candidates: &[Candidate],
     k: usize,
@@ -997,6 +1136,7 @@ pub fn invoke_lab_draw_tiered(
     neutral: f64,
     explore: f64,
     upper: &UpperTier,
+    model: LabModel,
 ) -> LabDraw {
     let tier = upper.positions;
     let mut seats = pinned_seats(candidates);
@@ -1011,6 +1151,17 @@ pub fn invoke_lab_draw_tiered(
             }
             let slot = seats.len() as i32 + 1;
             let (w, explored) = pick_slot(&weighted, &pool, seed, slot, tier_explore);
+            let w = match model {
+                LabModel::Best => w,
+                LabModel::Draw => lab_member(
+                    &weighted,
+                    &open_pool(&weighted, &seats, tier, true),
+                    &weighted[w].lab,
+                    seed,
+                    b"tier",
+                    w,
+                ),
+            };
             seats.push(Seat {
                 slot,
                 position: candidates[w].position,
@@ -1024,7 +1175,8 @@ pub fn invoke_lab_draw_tiered(
             taken += 1;
         }
     }
-    let mut left = best_per_lab(candidates, &open_pool(candidates, &seats, tier, false));
+    let open = open_pool(candidates, &seats, tier, false);
+    let mut left = best_per_lab(candidates, &open);
     let reserve = std::cmp::min(
         k.saturating_sub(seats.len()),
         left.iter()
@@ -1054,7 +1206,13 @@ pub fn invoke_lab_draw_tiered(
         if kind == "lab" {
             reserve_taken += 1;
         }
-        left.retain(|&i| i != w);
+        // `left` holds one entry per lab: the lab is out once it holds its seat
+        let lab = candidates[w].lab.as_str();
+        left.retain(|&i| candidates[i].lab != lab);
+        let w = match model {
+            LabModel::Best => w,
+            LabModel::Draw => lab_member(candidates, &open, lab, seed, b"open", w),
+        };
         seats.push(Seat {
             slot,
             position: candidates[w].position,
@@ -1068,12 +1226,15 @@ pub fn invoke_lab_draw_tiered(
 /// (0.2.5, wave C1) The reserve of a one-seat-per-lab panel: the SAME seeded draw continued past
 /// `seats` (slots from `seats.len() + 1`, a plain rank draw with the exploration rule, as
 /// [`invoke_panel_draw_reserve`]) over the best candidate of each lab that holds no seat - so a
-/// promoted reserve never sits beside a member of its own lab.
+/// promoted reserve never sits beside a member of its own lab. (0.2.23) With [`LabModel::Draw`] the
+/// entry that stands for a lab is drawn among the lab's candidates (tag `open`, the draw of
+/// [`invoke_lab_draw_tiered`]'s ordinary seats), not its best.
 pub fn invoke_lab_draw_reserve(
     candidates: &[Candidate],
     seats: &[Seat],
     seed: &[u8],
     explore: f64,
+    model: LabModel,
 ) -> Vec<Seat> {
     let labs = seated_labs(candidates, seats);
     let open: Vec<usize> = (0..candidates.len())
@@ -1087,7 +1248,12 @@ pub fn invoke_lab_draw_reserve(
     while !left.is_empty() {
         let slot = (seats.len() + reserve.len()) as i32 + 1;
         let (w, explored) = pick_slot(candidates, &left, seed, slot, explore);
-        left.retain(|&i| i != w);
+        let lab = candidates[w].lab.as_str();
+        left.retain(|&i| candidates[i].lab != lab);
+        let w = match model {
+            LabModel::Best => w,
+            LabModel::Draw => lab_member(candidates, &open, lab, seed, b"open", w),
+        };
         reserve.push(Seat {
             slot,
             position: candidates[w].position,
@@ -1461,6 +1627,8 @@ mod tests {
 
     // (0.2.5, wave C1) Over candidates of distinct labs - and over the golden four, whose second
     // zhipu entry weighs below neutral - the one-per-lab draw seats exactly as the plugin's draw.
+    // (0.2.23) Pinned to the old rule (`LabModel::Best`): under the draw the weaker zhipu entry may
+    // sit for its lab; over distinct labs both rules are the plugin's draw.
     #[test]
     fn lab_draw_equals_the_plugin_draw_over_distinct_labs() {
         let four = [
@@ -1480,7 +1648,7 @@ mod tests {
             let (sb, _, _) = panel_seed("t", "framing", "", &["x".into()], &n.to_string());
             for (set, k) in [(&four[..], 3usize), (&five[..], 3), (&five[..], 5)] {
                 let old = invoke_panel_draw(set, k, &sb, ROUTING_NEUTRAL, ROUTING_EXPLORE);
-                let new = invoke_lab_draw(set, k, &sb, ROUTING_NEUTRAL, ROUTING_EXPLORE, &[]);
+                let new = best_draw(set, k, &sb, &[]);
                 let o: Vec<(i64, String)> =
                     old.iter().map(|s| (s.position, s.rule.clone())).collect();
                 let w: Vec<(i64, String)> = new
@@ -1493,9 +1661,23 @@ mod tests {
         }
     }
 
+    /// The old rule (up to 0.2.22): the seat of a lab goes to its best entry.
+    fn best_draw(cands: &[Candidate], k: usize, seed: &[u8], tier: &[i64]) -> LabDraw {
+        invoke_lab_draw_tiered(
+            cands,
+            k,
+            seed,
+            ROUTING_NEUTRAL,
+            ROUTING_EXPLORE,
+            &UpperTier::weighty(tier),
+            LabModel::Best,
+        )
+    }
+
     // (0.2.5, wave C1) The 2026-11-20 panel: glm-5.3 and glm-5.3-flash are one lab - never both
-    // seated, whatever the seed; the lab's seat goes to its best-weighted entry; the panel stops at
-    // one seat per lab.
+    // seated, whatever the seed; the panel stops at one seat per lab. Under the old rule
+    // (`LabModel::Best`, 0.2.23) the lab's seat goes to its best-weighted entry; under the draw it
+    // goes to either of the two.
     #[test]
     fn two_glm_entries_are_never_both_seated() {
         let cands = [
@@ -1504,9 +1686,10 @@ mod tests {
             cand(3, "xiaomi", 1.0),
             cand(4, "google", 1.2),
         ];
+        let mut zhipu_seat = [0usize; 2];
         for n in 1..=500 {
             let (sb, _, _) = panel_seed("t", "framing", "", &["x".into()], &n.to_string());
-            let d = invoke_lab_draw(&cands, 3, &sb, ROUTING_NEUTRAL, ROUTING_EXPLORE, &[]);
+            let d = best_draw(&cands, 3, &sb, &[]);
             let pos: Vec<i64> = d.seats.iter().map(|s| s.position).collect();
             assert_eq!(pos.len(), 3, "nonce {n}");
             assert!(
@@ -1515,6 +1698,14 @@ mod tests {
             );
             assert!(pos.contains(&2), "nonce {n}: zhipu's pick seated: {pos:?}");
             assert_eq!(d.lab_seated, vec![(1, 2)], "nonce {n}");
+            let d = invoke_lab_draw(&cands, 3, &sb, ROUTING_NEUTRAL, ROUTING_EXPLORE, &[]);
+            let pos: Vec<i64> = d.seats.iter().map(|s| s.position).collect();
+            assert_eq!(pos.len(), 3, "nonce {n}");
+            let zhipu: Vec<i64> = pos.iter().copied().filter(|p| *p == 1 || *p == 2).collect();
+            assert_eq!(zhipu.len(), 1, "nonce {n}: one zhipu seat: {pos:?}");
+            zhipu_seat[(zhipu[0] - 1) as usize] += 1;
+            let other = 3 - zhipu[0];
+            assert_eq!(d.lab_seated, vec![(other, zhipu[0])], "nonce {n}");
             // k above the lab count: one seat per lab, no more
             let d = invoke_lab_draw(&cands, 4, &sb, ROUTING_NEUTRAL, ROUTING_EXPLORE, &[]);
             let mut labs: Vec<String> =
@@ -1523,7 +1714,13 @@ mod tests {
             labs.dedup();
             assert_eq!((d.seats.len(), labs.len()), (3, 3), "nonce {n}");
             // the reserve never brings a seated lab back
-            let reserve = invoke_lab_draw_reserve(&cands, &d.seats[..2], &sb, ROUTING_EXPLORE);
+            let reserve = invoke_lab_draw_reserve(
+                &cands,
+                &d.seats[..2],
+                &sb,
+                ROUTING_EXPLORE,
+                LabModel::Draw,
+            );
             let seated: Vec<String> = d.seats[..2]
                 .iter()
                 .map(|s| lab_of(&cands, s.position))
@@ -1535,7 +1732,152 @@ mod tests {
                 "nonce {n}"
             );
         }
+        // 1.7^3 : 1.5^3 = 4.913 : 3.375 - both entries take the seat, the better one more often
+        assert!(
+            zhipu_seat[0] > 100 && zhipu_seat[1] > zhipu_seat[0],
+            "{zhipu_seat:?}"
+        );
         assert_eq!(lab_seat_cap(&cands), 3);
+    }
+
+    #[test]
+    fn lab_chances_grow_with_the_cube_of_the_weight_and_keep_a_floor() {
+        let c = lab_chances(&[1.663, 1.125]);
+        assert!(
+            (c[0] - 0.76).abs() < 0.01 && (c[1] - 0.24).abs() < 0.01,
+            "{c:?}"
+        );
+        assert!((c.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        // 2.0 vs 0.25: the weak entry's share (0.2 %) is lifted to the floor, then normalised
+        let c = lab_chances(&[2.0, 0.25]);
+        let share0 = 8.0 / (8.0 + 0.25 * 0.25 * 0.25);
+        assert!(
+            (c[1] - LAB_MODEL_FLOOR / (share0 + LAB_MODEL_FLOOR)).abs() < 1e-12,
+            "{c:?}"
+        );
+        assert!((c[1] - 0.05).abs() < 0.005);
+        assert!((c.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        // no weight above zero (or none finite): equal chances
+        assert_eq!(lab_chances(&[0.0, 0.0, 0.0]), vec![1.0 / 3.0; 3]);
+        assert_eq!(lab_chances(&[f64::NAN, f64::INFINITY]), vec![0.5, 0.5]);
+        // one entry: certain; none: nothing
+        assert_eq!(lab_chances(&[0.4]), vec![1.0]);
+        assert!(lab_chances(&[]).is_empty());
+    }
+
+    // (0.2.23) Over many seeds two entries of one lab sit in proportion to `lab_chances`, never
+    // both; the labs seated are the labs the old rule seats; the same seed gives the same seats; the
+    // reserve never holds a seated lab.
+    #[test]
+    fn the_entry_that_sits_for_a_lab_is_drawn_by_its_chances() {
+        let cands = [
+            cand(1, "google", 1.663),
+            cand(2, "xiaomi", 1.3),
+            cand(3, "zhipu", 0.9),
+            cand(4, "xiaomi", 1.0),
+            cand(5, "google", 1.125),
+            cand(6, "meta", 1.1),
+        ];
+        let want = lab_chances(&[1.663, 1.125]);
+        let (mut g1, mut x1, mut xs, mut gs) = (0usize, 0usize, 0usize, 0usize);
+        let runs = 4000usize;
+        for n in 0..runs {
+            let (sb, _, _) = panel_seed("t", "framing", "", &["x".into()], &n.to_string());
+            let d = invoke_lab_draw(&cands, 3, &sb, ROUTING_NEUTRAL, ROUTING_EXPLORE, &[]);
+            let old = best_draw(&cands, 3, &sb, &[]);
+            let labs = |d: &LabDraw| -> Vec<String> {
+                let mut l: Vec<String> =
+                    d.seats.iter().map(|s| lab_of(&cands, s.position)).collect();
+                l.sort();
+                l
+            };
+            assert_eq!(labs(&d), labs(&old), "seed {n}: the same labs sit");
+            // the slots and rules are the old rule's, only the entry of a lab differs
+            let slots = |d: &LabDraw| -> Vec<(i32, String)> {
+                d.seats.iter().map(|s| (s.slot, s.rule.clone())).collect()
+            };
+            assert_eq!(slots(&d), slots(&old), "seed {n}");
+            let pos: Vec<i64> = d.seats.iter().map(|s| s.position).collect();
+            assert!(!(pos.contains(&1) && pos.contains(&5)), "seed {n}: {pos:?}");
+            assert!(!(pos.contains(&2) && pos.contains(&4)), "seed {n}: {pos:?}");
+            if pos.contains(&1) {
+                g1 += 1;
+            }
+            if pos.contains(&5) {
+                gs += 1;
+            }
+            if pos.contains(&2) {
+                x1 += 1;
+            }
+            if pos.contains(&4) {
+                xs += 1;
+            }
+            // same seed, same seats
+            let again = invoke_lab_draw(&cands, 3, &sb, ROUTING_NEUTRAL, ROUTING_EXPLORE, &[]);
+            assert_eq!(
+                pos,
+                again.seats.iter().map(|s| s.position).collect::<Vec<_>>()
+            );
+            // the reserve holds no seated lab, and one entry per lab
+            let reserve =
+                invoke_lab_draw_reserve(&cands, &d.seats, &sb, ROUTING_EXPLORE, LabModel::Draw);
+            let seated = labs(&d);
+            let mut rl: Vec<String> = reserve.iter().map(|s| lab_of(&cands, s.position)).collect();
+            assert!(rl.iter().all(|l| !seated.contains(l)), "seed {n}");
+            let before = rl.len();
+            rl.sort();
+            rl.dedup();
+            assert_eq!(rl.len(), before, "seed {n}");
+        }
+        // each lab sits in a seat when it is drawn; among those seeds the split follows the chances
+        let g = (g1 + gs) as f64;
+        let x = (x1 + xs) as f64;
+        assert!(g > 1000.0 && x > 1000.0, "{g} {x}");
+        assert!((g1 as f64 / g - want[0]).abs() < 0.03, "google {g1}/{g}");
+        let wx = lab_chances(&[1.3, 1.0]);
+        assert!((x1 as f64 / x - wx[0]).abs() < 0.03, "xiaomi {x1}/{x}");
+    }
+
+    // (0.2.23) The entry of a lab is one draw per seed, lab and pool: the reserve names the entry
+    // the ordinary seat would have had, and the acceptor tier seats BOTH acceptors of one lab with
+    // equal tier weights over many seeds.
+    #[test]
+    fn the_acceptor_tier_draws_among_the_acceptors_of_a_lab() {
+        let cands = [
+            cand(1, "google", 1.0),
+            cand(2, "google", 1.0),
+            cand(3, "zhipu", 1.0),
+        ];
+        let tier = [1i64, 2];
+        let weights = [(1i64, 1.0), (2i64, 1.0)];
+        let upper = UpperTier {
+            positions: &tier,
+            seats: usize::MAX,
+            weights: &weights,
+            explore: Some(0.0),
+        };
+        let mut seated = [0usize; 2];
+        for n in 0..400 {
+            let (sb, _, _) = panel_seed("t", "acceptance", "", &["x".into()], &n.to_string());
+            let d = invoke_lab_draw_tiered(
+                &cands,
+                2,
+                &sb,
+                ROUTING_NEUTRAL,
+                ROUTING_EXPLORE,
+                &upper,
+                LabModel::Draw,
+            );
+            assert_eq!(d.seats[0].rule, "tier-draw", "seed {n}");
+            let first = d.seats[0].position;
+            assert!(first == 1 || first == 2, "seed {n}");
+            seated[(first - 1) as usize] += 1;
+            assert_eq!(d.seats[1].position, 3, "seed {n}");
+        }
+        assert!(
+            seated[0] > 140 && seated[1] > 140,
+            "both acceptors sit: {seated:?}"
+        );
     }
 
     // (0.2.5, wave C1) Two pins of one lab are both seated (an explicit ask); an unpinned entry of
