@@ -1818,6 +1818,1759 @@
                                                     "bytes":  250525,
                                                     "redactions":  0
                                                 }
+                                   },
+                                   {
+                                       "n":  3,
+                                       "when":  "2026-12-16T11:48:15+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "e78504e2-0726-466d-bd37-e2db78e4b63f",
+                                       "consult_ref":  "1b95f15b-d72a-40c8-8e26-814c7f565822",
+                                       "reviewer":  {
+                                                        "provider":  "zai",
+                                                        "provider_source":  "roster",
+                                                        "model":  "GLM-5.4",
+                                                        "model_source":  "roster",
+                                                        "engine":  "zcode",
+                                                        "harness":  "zcode 0.18.4",
+                                                        "provider_fingerprint":  "2f5210acc5f3747092b11098513548c5ff20c34bb7ad20940da8a82136c10a7b",
+                                                        "provider_config":  {
+                                                                                "engine":  "zcode",
+                                                                                "launcher":  "C:\\Program Files\\ZCode\\resources\\glm\\zcode.cjs",
+                                                                                "credential_mechanism":  "apikey"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "zai :: GLM-5.4",
+                                       "coordinator":  {
+                                                           "provider":  "anthropic",
+                                                           "model":  "claude-fable-5-2",
+                                                           "engine":  "claude",
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "host-model",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (env ZAI_API_KEY set)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  4,
+                                                      "skipped":  [
+                                                                      {
+                                                                          "provider":  "gemini",
+                                                                          "model":  "gemini-4-neon-high",
+                                                                          "engine":  "agy",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "openai",
+                                                                          "model":  "gpt-6.3-astra",
+                                                                          "engine":  "codex",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "gemini",
+                                                                          "model":  "gemini-4-carbon-high",
+                                                                          "engine":  "agy",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "kimi",
+                                                                          "model":  "kimi-code/k3.1-pro",
+                                                                          "engine":  "kimi",
+                                                                          "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "kimi",
+                                                                          "model":  "kimi-code/kimi-for-coding",
+                                                                          "engine":  "kimi",
+                                                                          "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "meta",
+                                                                          "model":  "muse-wonder-1.0",
+                                                                          "engine":  "muse",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "minimax",
+                                                                          "model":  "MiniMax-M4",
+                                                                          "engine":  "mcode",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "mimo-claude",
+                                                                          "model":  "mimo-v2.6-pro",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "alibaba-claude",
+                                                                          "model":  "qwen4-max",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "ZAI-claude",
+                                                                          "model":  "glm-5.4",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "ZAI-claude",
+                                                                          "model":  "glm-5.3-flash",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "kimi-claude",
+                                                                          "model":  "k3.1-pro",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "minimax-claude",
+                                                                          "model":  "MiniMax-M4",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "minimax-claude",
+                                                                          "model":  "MiniMax-M3.1-Flash",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "anthropic",
+                                                                          "model":  "opus",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "anthropic-agy",
+                                                                          "model":  "claude-opus-5-5-high",
+                                                                          "engine":  "agy",
+                                                                          "reason":  "weekly window 100 % used, resets 2026-12-21T00:33:49+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "anthropic-agy",
+                                                                          "model":  "claude-sonnet-5-5-high",
+                                                                          "engine":  "agy",
+                                                                          "reason":  "weekly window 100 % used, resets 2026-12-21T00:33:49+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "alibaba-glm-claude",
+                                                                          "model":  "glm-5.4",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "mistral",
+                                                                          "model":  "zai-glm-5-3",
+                                                                          "engine":  "vibe",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "mistral",
+                                                                          "model":  "zai-glm-5-3-flash",
+                                                                          "engine":  "vibe",
+                                                                          "reason":  "stand-in for #5; it runs when #5 is out (name it to run it now)"
+                                                                      }
+                                                                  ],
+                                                      "applied":  [
+                                                                      "model"
+                                                                  ]
+                                                  },
+                                       "panel":  {
+                                                     "id":  "3e6f8446-9e8b-4d27-87fb-9d4340ddfabd",
+                                                     "position":  1,
+                                                     "of":  2,
+                                                     "members":  [
+                                                                     {
+                                                                         "provider":  "gemini",
+                                                                         "model":  "gemini-4-neon-high",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "openai",
+                                                                         "model":  "gpt-6.3-astra",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "openai",
+                                                                         "model":  "gpt-6.2-sol",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "zai",
+                                                                         "model":  "GLM-5.4",
+                                                                         "state":  "run",
+                                                                         "reason":  ""
+                                                                     },
+                                                                     {
+                                                                         "provider":  "zai",
+                                                                         "model":  "GLM-5.3-Flash",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "lab zhipu already seated by #4"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "gemini",
+                                                                         "model":  "gemini-4-carbon-high",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "gemini",
+                                                                         "model":  "gemini-4-hydrogen-high",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "kimi",
+                                                                         "model":  "kimi-code/k3.1-pro",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "kimi",
+                                                                         "model":  "kimi-code/kimi-for-coding",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "meta",
+                                                                         "model":  "muse-spark-1.3-contributor",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "meta",
+                                                                         "model":  "muse-wonder-1.0",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "grok",
+                                                                         "model":  "grok-4.7",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mistral",
+                                                                         "model":  "mistral-large-4",
+                                                                         "state":  "run",
+                                                                         "reason":  ""
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mistral",
+                                                                         "model":  "deepseek-v4-1-flash-1017",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax",
+                                                                         "model":  "MiniMax-M4",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax",
+                                                                         "model":  "MiniMax-M3.1-Flash",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mimo-claude",
+                                                                         "model":  "mimo-v2.6-pro",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "alibaba-claude",
+                                                                         "model":  "qwen4-max",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "alibaba-claude",
+                                                                         "model":  "deepseek-v4.1-flash-1017",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "ZAI-claude",
+                                                                         "model":  "glm-5.4",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "ZAI-claude",
+                                                                         "model":  "glm-5.3-flash",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "kimi-claude",
+                                                                         "model":  "k3.1-pro",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax-claude",
+                                                                         "model":  "MiniMax-M4",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax-claude",
+                                                                         "model":  "MiniMax-M3.1-Flash",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "anthropic",
+                                                                         "model":  "opus",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "anthropic-agy",
+                                                                         "model":  "claude-opus-5-5-high",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weekly window 100 % used, resets 2026-12-21T00:33:49+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "anthropic-agy",
+                                                                         "model":  "claude-sonnet-5-5-high",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weekly window 100 % used, resets 2026-12-21T00:33:49+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "alibaba-claude",
+                                                                         "model":  "qwen3.8-flash",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "alibaba-glm-claude",
+                                                                         "model":  "glm-5.4",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mimo",
+                                                                         "model":  "mimo-v2.6-pro",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mistral",
+                                                                         "model":  "zai-glm-5-3",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mistral",
+                                                                         "model":  "zai-glm-5-3-flash",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "stand-in for #5; it runs when #5 is out (name it to run it now)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax-claude",
+                                                                         "model":  "DeepSeek-Flash",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     }
+                                                                 ],
+                                                     "concurrency":  2,
+                                                     "limits":  {
+                                                                    "zai":  1,
+                                                                    "mistral":  1
+                                                                },
+                                                     "asked":  2,
+                                                     "started":  2,
+                                                     "usable":  2,
+                                                     "routing":  {
+                                                                     "mode":  "routed",
+                                                                     "order":  "routed",
+                                                                     "fallback":  "",
+                                                                     "seed":  "81eab077375618dc045af47319a580438657b603a3fd29d4612b2e370b41bd6c",
+                                                                     "nonce":  "2026-12-16",
+                                                                     "nonce_source":  "date",
+                                                                     "size":  2,
+                                                                     "size_asked":  2,
+                                                                     "size_source":  "-PanelSize",
+                                                                     "reserve":  0,
+                                                                     "eligible":  [
+                                                                                      {
+                                                                                          "position":  3,
+                                                                                          "lineage":  "openai :: gpt-6.2-sol",
+                                                                                          "lab":  "openai",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.65,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  3,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  4,
+                                                                                          "lineage":  "zai :: GLM-5.4 [zcode]",
+                                                                                          "lab":  "zhipu",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  true
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  5,
+                                                                                          "lineage":  "zai :: GLM-5.3-Flash [zcode]",
+                                                                                          "lab":  "zhipu",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  7,
+                                                                                          "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                                                                                          "lab":  "google",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.8409,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  9,
+                                                                                          "required":  false,
+                                                                                          "budget_mult":  0.25
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  10,
+                                                                                          "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                                                                                          "lab":  "meta",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.9028,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  16,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  12,
+                                                                                          "lineage":  "grok :: grok-4.7 [grok]",
+                                                                                          "lab":  "xai",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.918,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  30,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  13,
+                                                                                          "lineage":  "mistral :: mistral-large-4 [vibe]",
+                                                                                          "lab":  "mistral",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.475,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  3,
+                                                                                          "required":  true
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  14,
+                                                                                          "lineage":  "mistral :: deepseek-v4-1-flash-1017 [vibe]",
+                                                                                          "lab":  "deepseek",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  16,
+                                                                                          "lineage":  "minimax :: MiniMax-M3.1-Flash [mcode]",
+                                                                                          "lab":  "minimax",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false,
+                                                                                          "budget_mult":  1.0007
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  19,
+                                                                                          "lineage":  "alibaba-claude :: deepseek-v4.1-flash-1017 [claude]",
+                                                                                          "lab":  "deepseek",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  31,
+                                                                                          "lineage":  "alibaba-claude :: qwen3.8-flash [claude]",
+                                                                                          "lab":  "alibaba",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  33,
+                                                                                          "lineage":  "mimo :: mimo-v2.6-pro [mimo]",
+                                                                                          "lab":  "xiaomi",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  36,
+                                                                                          "lineage":  "minimax-claude :: DeepSeek-Flash [claude]",
+                                                                                          "lab":  "minimax",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false,
+                                                                                          "budget_mult":  1.0007
+                                                                                      }
+                                                                                  ],
+                                                                     "picked":  [
+                                                                                    {
+                                                                                        "slot":  1,
+                                                                                        "position":  4,
+                                                                                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                                                                                        "lab":  "zhipu",
+                                                                                        "rule":  "required"
+                                                                                    },
+                                                                                    {
+                                                                                        "slot":  2,
+                                                                                        "position":  13,
+                                                                                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                                                                                        "lab":  "mistral",
+                                                                                        "rule":  "required"
+                                                                                    }
+                                                                                ],
+                                                                     "explored":  [
+
+                                                                                  ],
+                                                                     "required":  [
+                                                                                      "zai :: GLM-5.4 [zcode]",
+                                                                                      "mistral :: mistral-large-4 [vibe]"
+                                                                                  ],
+                                                                     "ext":  {
+                                                                                 "c3":  {
+                                                                                            "router":  {
+                                                                                                           "router":  "v1",
+                                                                                                           "params":  {
+                                                                                                                          "m_min":  2,
+                                                                                                                          "kappa":  0.1,
+                                                                                                                          "m_max":  8,
+                                                                                                                          "half_life_days":  0,
+                                                                                                                          "outcome_weight":  0,
+                                                                                                                          "explore":  0.2
+                                                                                                                      },
+                                                                                                           "prior_use":  [
+                                                                                                                             {
+                                                                                                                                 "position":  3,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  4,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  5,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  7,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  10,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  12,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  13,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  14,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  16,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  19,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  31,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  33,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  36,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             }
+                                                                                                                         ],
+                                                                                                           "priors":  {
+                                                                                                                          "version":  1,
+                                                                                                                          "generated":  "2026-12-09T19:41:18Z",
+                                                                                                                          "sha256":  "d3b889b41c6a8ba7a979f1049e509610955aeee66d666dd99f87aa2ad322f561",
+                                                                                                                          "source":  "hub",
+                                                                                                                          "key_id":  "xelth-2026-1"
+                                                                                                                      }
+                                                                                                       },
+                                                                                            "seating":  {
+                                                                                                            "labs":  "one-per-lab",
+                                                                                                            "tier":  [
+
+                                                                                                                     ]
+                                                                                                        },
+                                                                                            "draw":  [
+                                                                                                         {
+                                                                                                             "position":  3,
+                                                                                                             "score":  1.65,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  4,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  5,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  7,
+                                                                                                             "score":  1.8409090909090908,
+                                                                                                             "mult":  0.25
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  10,
+                                                                                                             "score":  1.9027777777777777,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  12,
+                                                                                                             "score":  1.91796875,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  13,
+                                                                                                             "score":  1.475,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  14,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  16,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1.0006671114076051
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  19,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  31,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  33,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  36,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1.0006671114076051
+                                                                                                         }
+                                                                                                     ]
+                                                                                        }
+                                                                             }
+                                                                 },
+                                                     "roles_note":  ""
+                                                 },
+                                       "parent_thread":  "",
+                                       "thread":  "sess_77c4adb2-1d02-4505-9b6d-7b80a26edfad",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --no-color --no-browser --output-format stream-json -p Your brief is the file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-f715472726424bf198dccf5f0a4660e8.txt. Read it completely first, then follow it; answer in the format it requires.",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.2.22/handoffs/04-claude-delta-1.md",
+                                       "range":  null,
+                                       "prompt_chars":  7898,
+                                       "reply":  "handoffs/05-zcode-delta-review-zai.md",
+                                       "reply_json":  "handoffs/05-zcode-delta-review-zai.reply.json",
+                                       "events":  "handoffs/05-zcode-delta-review-zai.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "GLM-5.4",
+                                       "effort":  "high",
+                                       "effort_requested":  "high",
+                                       "effort_sent":  "high",
+                                       "effort_mapping":  "zcode-v1",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-16T11:46:59+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                       "reviewed_revision":  "fe803b7",
+                                       "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77",
+                                       "tree_sha256_after":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "26ba25211fc8700291cb58671cc91408cc30aa02929a4ccd776478f60d620b17",
+                                       "brief_sha256_after":  "26ba25211fc8700291cb58671cc91408cc30aa02929a4ccd776478f60d620b17",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (11 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "ACCEPT",
+                                       "verdict_reason":  "All 12 fixed findings hold in the code as far as reading shows; what remains are two low-probability ways the new reservation outlives its holder and four notes, none of which lets an unearned pass or apply through.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  2,
+                                                        "note":  4
+                                                    },
+                                       "finding_ids":  [
+                                                           "F05-1",
+                                                           "F05-2",
+                                                           "F05-3",
+                                                           "F05-4",
+                                                           "F05-5",
+                                                           "F05-6"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  5195791,
+                                                     "cached_input_tokens":  4708288,
+                                                     "output_tokens":  79669,
+                                                     "reasoning_output_tokens":  0,
+                                                     "total_tokens":  5275460
+                                                 },
+                                       "compactions":  "unknown",
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  1589.2,
+                                       "finished_at":  "2026-12-16T12:15:39+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-5a0667f4ebeb46baafe3e75487086b9f"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "cb6a2d0...HEAD",
+                                                    "patch":  ".collab/release-0.2.22/handoffs/04-claude-delta-1.cfc7e73203d5abaa0839dd73251fb64bf08fc8b0ee0ba849ab5738862b7e78d5.patch",
+                                                    "sha256":  "cfc7e73203d5abaa0839dd73251fb64bf08fc8b0ee0ba849ab5738862b7e78d5",
+                                                    "files":  10,
+                                                    "bytes":  86027,
+                                                    "redactions":  0
+                                                }
+                                   },
+                                   {
+                                       "n":  4,
+                                       "when":  "2026-12-16T11:48:15+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "0f28f106-710c-451b-b292-37a2c11a2333",
+                                       "consult_ref":  "d14df343-08d2-4df8-91b2-b19ae0cd9cae",
+                                       "reviewer":  {
+                                                        "provider":  "mistral",
+                                                        "provider_source":  "roster",
+                                                        "model":  "mistral-large-4",
+                                                        "model_source":  "roster",
+                                                        "engine":  "vibe",
+                                                        "harness":  "vibe 3.2.3",
+                                                        "provider_fingerprint":  "db3eb348e7b464986b57c1ce9d4f13edc380c1ceb69c5ed50f03b7accfbaf669",
+                                                        "provider_config":  {
+                                                                                "engine":  "vibe",
+                                                                                "launcher":  "C:\\users\\dmytro\\.local\\bin\\vibe.exe",
+                                                                                "credential_mechanism":  "apikey"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "mistral :: mistral-large-4",
+                                       "coordinator":  {
+                                                           "provider":  "anthropic",
+                                                           "model":  "claude-fable-5-2",
+                                                           "engine":  "claude",
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "host-model",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (~/.vibe/auth_mechanism.json) - Mistral Vibe plan",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  13,
+                                                      "skipped":  [
+                                                                      {
+                                                                          "provider":  "gemini",
+                                                                          "model":  "gemini-4-neon-high",
+                                                                          "engine":  "agy",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "openai",
+                                                                          "model":  "gpt-6.3-astra",
+                                                                          "engine":  "codex",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "gemini",
+                                                                          "model":  "gemini-4-carbon-high",
+                                                                          "engine":  "agy",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "kimi",
+                                                                          "model":  "kimi-code/k3.1-pro",
+                                                                          "engine":  "kimi",
+                                                                          "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "kimi",
+                                                                          "model":  "kimi-code/kimi-for-coding",
+                                                                          "engine":  "kimi",
+                                                                          "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "meta",
+                                                                          "model":  "muse-wonder-1.0",
+                                                                          "engine":  "muse",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "minimax",
+                                                                          "model":  "MiniMax-M4",
+                                                                          "engine":  "mcode",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "mimo-claude",
+                                                                          "model":  "mimo-v2.6-pro",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "alibaba-claude",
+                                                                          "model":  "qwen4-max",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "ZAI-claude",
+                                                                          "model":  "glm-5.4",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "ZAI-claude",
+                                                                          "model":  "glm-5.3-flash",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "kimi-claude",
+                                                                          "model":  "k3.1-pro",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "minimax-claude",
+                                                                          "model":  "MiniMax-M4",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "minimax-claude",
+                                                                          "model":  "MiniMax-M3.1-Flash",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "anthropic",
+                                                                          "model":  "opus",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "anthropic-agy",
+                                                                          "model":  "claude-opus-5-5-high",
+                                                                          "engine":  "agy",
+                                                                          "reason":  "weekly window 100 % used, resets 2026-12-21T00:33:49+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "anthropic-agy",
+                                                                          "model":  "claude-sonnet-5-5-high",
+                                                                          "engine":  "agy",
+                                                                          "reason":  "weekly window 100 % used, resets 2026-12-21T00:33:49+01:00"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "alibaba-glm-claude",
+                                                                          "model":  "glm-5.4",
+                                                                          "engine":  "claude",
+                                                                          "reason":  "on request only"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "mistral",
+                                                                          "model":  "zai-glm-5-3",
+                                                                          "engine":  "vibe",
+                                                                          "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                      },
+                                                                      {
+                                                                          "provider":  "mistral",
+                                                                          "model":  "zai-glm-5-3-flash",
+                                                                          "engine":  "vibe",
+                                                                          "reason":  "stand-in for #5; it runs when #5 is out (name it to run it now)"
+                                                                      }
+                                                                  ],
+                                                      "applied":  [
+                                                                      "model"
+                                                                  ]
+                                                  },
+                                       "panel":  {
+                                                     "id":  "3e6f8446-9e8b-4d27-87fb-9d4340ddfabd",
+                                                     "position":  2,
+                                                     "of":  2,
+                                                     "members":  [
+                                                                     {
+                                                                         "provider":  "gemini",
+                                                                         "model":  "gemini-4-neon-high",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "openai",
+                                                                         "model":  "gpt-6.3-astra",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "openai",
+                                                                         "model":  "gpt-6.2-sol",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "zai",
+                                                                         "model":  "GLM-5.4",
+                                                                         "state":  "run",
+                                                                         "reason":  ""
+                                                                     },
+                                                                     {
+                                                                         "provider":  "zai",
+                                                                         "model":  "GLM-5.3-Flash",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "lab zhipu already seated by #4"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "gemini",
+                                                                         "model":  "gemini-4-carbon-high",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "gemini",
+                                                                         "model":  "gemini-4-hydrogen-high",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "kimi",
+                                                                         "model":  "kimi-code/k3.1-pro",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "kimi",
+                                                                         "model":  "kimi-code/kimi-for-coding",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "meta",
+                                                                         "model":  "muse-spark-1.3-contributor",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "meta",
+                                                                         "model":  "muse-wonder-1.0",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "grok",
+                                                                         "model":  "grok-4.7",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mistral",
+                                                                         "model":  "mistral-large-4",
+                                                                         "state":  "run",
+                                                                         "reason":  ""
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mistral",
+                                                                         "model":  "deepseek-v4-1-flash-1017",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax",
+                                                                         "model":  "MiniMax-M4",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax",
+                                                                         "model":  "MiniMax-M3.1-Flash",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mimo-claude",
+                                                                         "model":  "mimo-v2.6-pro",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "alibaba-claude",
+                                                                         "model":  "qwen4-max",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "alibaba-claude",
+                                                                         "model":  "deepseek-v4.1-flash-1017",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "ZAI-claude",
+                                                                         "model":  "glm-5.4",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "ZAI-claude",
+                                                                         "model":  "glm-5.3-flash",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "kimi-claude",
+                                                                         "model":  "k3.1-pro",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "monthly window 100 % used, resets 2026-12-26T01:00:00+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax-claude",
+                                                                         "model":  "MiniMax-M4",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax-claude",
+                                                                         "model":  "MiniMax-M3.1-Flash",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "anthropic",
+                                                                         "model":  "opus",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "anthropic-agy",
+                                                                         "model":  "claude-opus-5-5-high",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weekly window 100 % used, resets 2026-12-21T00:33:49+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "anthropic-agy",
+                                                                         "model":  "claude-sonnet-5-5-high",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weekly window 100 % used, resets 2026-12-21T00:33:49+01:00"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "alibaba-claude",
+                                                                         "model":  "qwen3.8-flash",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "alibaba-glm-claude",
+                                                                         "model":  "glm-5.4",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "on request only"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mimo",
+                                                                         "model":  "mimo-v2.6-pro",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mistral",
+                                                                         "model":  "zai-glm-5-3",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "weighty reviewer; purpose diff-review is light (use -PanelAll)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "mistral",
+                                                                         "model":  "zai-glm-5-3-flash",
+                                                                         "state":  "skipped",
+                                                                         "reason":  "stand-in for #5; it runs when #5 is out (name it to run it now)"
+                                                                     },
+                                                                     {
+                                                                         "provider":  "minimax-claude",
+                                                                         "model":  "DeepSeek-Flash",
+                                                                         "state":  "not-picked",
+                                                                         "reason":  "panel size 2"
+                                                                     }
+                                                                 ],
+                                                     "concurrency":  2,
+                                                     "limits":  {
+                                                                    "zai":  1,
+                                                                    "mistral":  1
+                                                                },
+                                                     "asked":  2,
+                                                     "started":  2,
+                                                     "usable":  2,
+                                                     "routing":  {
+                                                                     "mode":  "routed",
+                                                                     "order":  "routed",
+                                                                     "fallback":  "",
+                                                                     "seed":  "81eab077375618dc045af47319a580438657b603a3fd29d4612b2e370b41bd6c",
+                                                                     "nonce":  "2026-12-16",
+                                                                     "nonce_source":  "date",
+                                                                     "size":  2,
+                                                                     "size_asked":  2,
+                                                                     "size_source":  "-PanelSize",
+                                                                     "reserve":  0,
+                                                                     "eligible":  [
+                                                                                      {
+                                                                                          "position":  3,
+                                                                                          "lineage":  "openai :: gpt-6.2-sol",
+                                                                                          "lab":  "openai",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.65,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  3,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  4,
+                                                                                          "lineage":  "zai :: GLM-5.4 [zcode]",
+                                                                                          "lab":  "zhipu",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  true
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  5,
+                                                                                          "lineage":  "zai :: GLM-5.3-Flash [zcode]",
+                                                                                          "lab":  "zhipu",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  7,
+                                                                                          "lineage":  "gemini :: gemini-4-hydrogen-high [agy]",
+                                                                                          "lab":  "google",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.8409,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  9,
+                                                                                          "required":  false,
+                                                                                          "budget_mult":  0.25
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  10,
+                                                                                          "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                                                                                          "lab":  "meta",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.9028,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  16,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  12,
+                                                                                          "lineage":  "grok :: grok-4.7 [grok]",
+                                                                                          "lab":  "xai",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.918,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  30,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  13,
+                                                                                          "lineage":  "mistral :: mistral-large-4 [vibe]",
+                                                                                          "lab":  "mistral",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.475,
+                                                                                          "basis":  "purpose",
+                                                                                          "ratings":  3,
+                                                                                          "required":  true
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  14,
+                                                                                          "lineage":  "mistral :: deepseek-v4-1-flash-1017 [vibe]",
+                                                                                          "lab":  "deepseek",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  16,
+                                                                                          "lineage":  "minimax :: MiniMax-M3.1-Flash [mcode]",
+                                                                                          "lab":  "minimax",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false,
+                                                                                          "budget_mult":  1.0007
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  19,
+                                                                                          "lineage":  "alibaba-claude :: deepseek-v4.1-flash-1017 [claude]",
+                                                                                          "lab":  "deepseek",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  31,
+                                                                                          "lineage":  "alibaba-claude :: qwen3.8-flash [claude]",
+                                                                                          "lab":  "alibaba",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  33,
+                                                                                          "lineage":  "mimo :: mimo-v2.6-pro [mimo]",
+                                                                                          "lab":  "xiaomi",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false
+                                                                                      },
+                                                                                      {
+                                                                                          "position":  36,
+                                                                                          "lineage":  "minimax-claude :: DeepSeek-Flash [claude]",
+                                                                                          "lab":  "minimax",
+                                                                                          "lab_source":  "vendor",
+                                                                                          "score":  1.125,
+                                                                                          "basis":  "neutral",
+                                                                                          "ratings":  0,
+                                                                                          "required":  false,
+                                                                                          "budget_mult":  1.0007
+                                                                                      }
+                                                                                  ],
+                                                                     "picked":  [
+                                                                                    {
+                                                                                        "slot":  1,
+                                                                                        "position":  4,
+                                                                                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                                                                                        "lab":  "zhipu",
+                                                                                        "rule":  "required"
+                                                                                    },
+                                                                                    {
+                                                                                        "slot":  2,
+                                                                                        "position":  13,
+                                                                                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                                                                                        "lab":  "mistral",
+                                                                                        "rule":  "required"
+                                                                                    }
+                                                                                ],
+                                                                     "explored":  [
+
+                                                                                  ],
+                                                                     "required":  [
+                                                                                      "zai :: GLM-5.4 [zcode]",
+                                                                                      "mistral :: mistral-large-4 [vibe]"
+                                                                                  ],
+                                                                     "ext":  {
+                                                                                 "c3":  {
+                                                                                            "router":  {
+                                                                                                           "router":  "v1",
+                                                                                                           "params":  {
+                                                                                                                          "m_min":  2,
+                                                                                                                          "kappa":  0.1,
+                                                                                                                          "m_max":  8,
+                                                                                                                          "half_life_days":  0,
+                                                                                                                          "outcome_weight":  0,
+                                                                                                                          "explore":  0.2
+                                                                                                                      },
+                                                                                                           "prior_use":  [
+                                                                                                                             {
+                                                                                                                                 "position":  3,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  4,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  5,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  7,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  10,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  12,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  13,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  14,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  16,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  19,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  31,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  33,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             },
+                                                                                                                             {
+                                                                                                                                 "position":  36,
+                                                                                                                                 "prior_basis":  "none",
+                                                                                                                                 "mean":  0.5,
+                                                                                                                                 "support":  0,
+                                                                                                                                 "m":  2
+                                                                                                                             }
+                                                                                                                         ],
+                                                                                                           "priors":  {
+                                                                                                                          "version":  1,
+                                                                                                                          "generated":  "2026-12-09T19:41:18Z",
+                                                                                                                          "sha256":  "d3b889b41c6a8ba7a979f1049e509610955aeee66d666dd99f87aa2ad322f561",
+                                                                                                                          "source":  "hub",
+                                                                                                                          "key_id":  "xelth-2026-1"
+                                                                                                                      }
+                                                                                                       },
+                                                                                            "seating":  {
+                                                                                                            "labs":  "one-per-lab",
+                                                                                                            "tier":  [
+
+                                                                                                                     ]
+                                                                                                        },
+                                                                                            "draw":  [
+                                                                                                         {
+                                                                                                             "position":  3,
+                                                                                                             "score":  1.65,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  4,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  5,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  7,
+                                                                                                             "score":  1.8409090909090908,
+                                                                                                             "mult":  0.25
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  10,
+                                                                                                             "score":  1.9027777777777777,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  12,
+                                                                                                             "score":  1.91796875,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  13,
+                                                                                                             "score":  1.475,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  14,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  16,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1.0006671114076051
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  19,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  31,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  33,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "position":  36,
+                                                                                                             "score":  1.125,
+                                                                                                             "mult":  1.0006671114076051
+                                                                                                         }
+                                                                                                     ]
+                                                                                        }
+                                                                             }
+                                                                 },
+                                                     "roles_note":  ""
+                                                 },
+                                       "parent_thread":  "",
+                                       "thread":  "d959cfc7-9953-fdf1-c5c3-f36eedfb48d0",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "vibe --prompt-file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-d11e77c7fa8449b7b06ac904097b474b.txt --output streaming --approval-policy ask --enabled-tools read_file --model mistral-large-4 --thinking high",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.2.22/handoffs/04-claude-delta-1.md",
+                                       "range":  null,
+                                       "prompt_chars":  7966,
+                                       "reply":  "handoffs/06-vibe-delta-review-mistral.md",
+                                       "reply_json":  "handoffs/06-vibe-delta-review-mistral.reply.json",
+                                       "events":  "handoffs/06-vibe-delta-review-mistral.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "mistral-large-4",
+                                       "effort":  "high",
+                                       "effort_requested":  "high",
+                                       "effort_sent":  "high",
+                                       "effort_mapping":  "vibe-v1",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-16T11:46:57+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                       "reviewed_revision":  "fe803b7",
+                                       "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77",
+                                       "tree_sha256_after":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "26ba25211fc8700291cb58671cc91408cc30aa02929a4ccd776478f60d620b17",
+                                       "brief_sha256_after":  "26ba25211fc8700291cb58671cc91408cc30aa02929a4ccd776478f60d620b17",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (10 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "ACCEPT",
+                                       "verdict_reason":  "All twelve fixed findings check out in the code except a minor F03-7 residual on the Antigravity transcript path; no new lock-out, double-check, or unearned-pass path beyond the brief\u0027s known list was found, so the delta is accepted with two minor findings and one note.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  2,
+                                                        "note":  1
+                                                    },
+                                       "finding_ids":  [
+                                                           "F06-1",
+                                                           "F06-2",
+                                                           "F06-3"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  3118373,
+                                                     "cached_input_tokens":  2946048,
+                                                     "output_tokens":  30486,
+                                                     "reasoning_output_tokens":  0,
+                                                     "total_tokens":  3148859
+                                                 },
+                                       "compactions":  "unknown",
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  570.1,
+                                       "finished_at":  "2026-12-16T11:57:59+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-bd312653193841a1b6a4ea7ad07639ab"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "cb6a2d0...HEAD",
+                                                    "patch":  ".collab/release-0.2.22/handoffs/04-claude-delta-1.cfc7e73203d5abaa0839dd73251fb64bf08fc8b0ee0ba849ab5738862b7e78d5.patch",
+                                                    "sha256":  "cfc7e73203d5abaa0839dd73251fb64bf08fc8b0ee0ba849ab5738862b7e78d5",
+                                                    "files":  10,
+                                                    "bytes":  86027,
+                                                    "redactions":  0
+                                                }
                                    }
                                ]
               }

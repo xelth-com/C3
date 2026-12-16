@@ -7,9 +7,9 @@
 //! On Windows the start time is read from the kernel's process creation `FILETIME`
 //! (`OpenProcess` + `GetProcessTimes`), formatted as .NET's round-trip `o` string in UTC —
 //! the same value `Process.StartTime.ToUniversalTime().ToString('o')` produces, so a record
-//! written by the PowerShell bridge and one written by C3 compare equal. Elsewhere liveness
-//! is a best-effort existence check (`/proc` on Linux) and the start time is left blank,
-//! matching the plugin's sub-second tolerance for non-Windows.
+//! written by the PowerShell bridge and one written by C3 compare equal. On Linux it is
+//! computed from `/proc/<pid>/stat` and the boot time. Without `/proc` (macOS) liveness is a
+//! best-effort existence check and the start time is left blank.
 
 /// The process's start time as .NET's `o` string in UTC, `Some("")` when the process exists
 /// but its start time is not available, `None` when there is no such process. Mirrors

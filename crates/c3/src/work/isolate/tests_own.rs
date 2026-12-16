@@ -9,6 +9,7 @@ use super::tests_r10::{Fx, DEAD_PID, DEAD_START, TASK};
 use super::tests_r11::public_record;
 use super::*;
 use crate::work::record::OwnChanges;
+use c3_core::test_hooks::set_thread_hook;
 
 const CLI: &str = "c3 work --task t10";
 
@@ -403,6 +404,12 @@ fn a_crash_between_ledger_and_run_json_is_made_good_by_the_next_confirmation() {
     assert!(plain.contains(&format!("--own-changes {code}")), "{plain}");
     apply_run(&fx.repo, &fx.collab, TASK, "04-r", Some(&code), CLI).unwrap_err();
     assert!(fx.load("04-r").apply_eligible);
+    // it is finished now: a mistyped code does not say otherwise
+    let err = apply_run(&fx.repo, &fx.collab, TASK, "04-r", Some("0"), CLI).unwrap_err();
+    assert!(
+        err.contains("is not the code") && !err.contains("C3 ended before"),
+        "{err}"
+    );
 
     // a check that failed is never made good this way
     let mut row = tampered_row(&fx, "03-r", &["notes.txt"]);
@@ -488,6 +495,39 @@ fn a_running_check_of_a_confirmation_holds_the_run() {
         held.owner_start = DEAD_START.into();
     });
     discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").unwrap();
+}
+
+/// (`F05-1` of release-0.2.22) The pid of a C3 that died belongs to another program now, and its start
+/// time cannot be read: that program does not run the check.
+#[test]
+fn a_reservation_is_not_held_by_another_program_with_its_pid() {
+    let mut other = if cfg!(windows) {
+        std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+    } else {
+        std::process::Command::new("sleep").arg("60").spawn()
+    }
+    .unwrap();
+    let held = |pid: i64, start: &str| OwnCheck {
+        owner_pid: pid,
+        owner_start: start.into(),
+        ..Default::default()
+    };
+    let (own_pid, own_start) = crate::work::record::self_owner();
+    let _hook = set_thread_hook(
+        "CODEX_CONSULT_TEST_START_UNREADABLE",
+        &format!("{},{own_pid}", other.id()),
+    );
+    let another = held(i64::from(other.id()), DEAD_START).is_running();
+    // a process that may be C3 is taken for the one that reserved it
+    let own = held(own_pid, &own_start).is_running();
+    let _ = other.kill();
+    let _ = other.wait();
+    assert!(!another && own);
+    assert!(!held(DEAD_PID, DEAD_START).is_running());
+    assert!(!held(0, "").is_running() && !held(-1, "").is_running());
 }
 
 /// `--status` and the arena read the record alone: an empty or stale confirmation in it is none.

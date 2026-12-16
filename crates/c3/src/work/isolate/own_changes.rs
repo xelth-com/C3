@@ -46,8 +46,20 @@ pub struct OwnCheck {
 }
 
 impl OwnCheck {
+    /// Whether the C3 that reserved the check still runs. A pid whose start time cannot be read now may
+    /// belong to another program by then; only one that can be C3 counts, else a reservation would
+    /// hold the run for as long as that program runs (`F05-1` of release-0.2.22).
     pub(crate) fn is_running(&self) -> bool {
-        is_owner_alive(self.owner_pid, &self.owner_start)
+        use crate::liveness::proc::{pid_identity, process_info, PidIdentity};
+        let Ok(pid) = u32::try_from(self.owner_pid) else {
+            return false;
+        };
+        match pid_identity(pid, &self.owner_start) {
+            PidIdentity::Alive => true,
+            PidIdentity::Gone => false,
+            PidIdentity::Unknown => process_info(pid)
+                .is_some_and(|p| !p.inspected || p.name.to_ascii_lowercase().starts_with("c3")),
+        }
     }
 }
 
@@ -259,7 +271,7 @@ pub(crate) fn tampered_refusal(row: &TrustedRunRecord, rec: &RunRecord, cli: &st
         );
     }
     let code = code_for(row);
-    if !tamper_blocks(row) {
+    if confirmation_unfinished(row, rec) {
         return format!(
             "{head}. You confirmed these changes as your own, but C3 ended before it had written that down everywhere. The same command finishes it and applies the run:\n  {cli} --id {id} --apply --own-changes {code}"
         );
@@ -367,16 +379,14 @@ impl Locked<'_> {
         rec.tampered_paths = row.tampered_paths.clone();
         rec.own_changes = row.own_changes.clone();
         if rec.status != row.outcome {
-            // it still says that the worker runs, or the `died` a reader made of that
-            if crate::work::record::is_pending(&rec.status) || rec.status == "died" {
-                rec.files_changed = row.verified_files.clone();
-                rec.worker_end_fingerprints = row.verified_fingerprints.clone();
-                rec.scope_violations = row.scope_violations.clone();
-                rec.ended.get_or_insert_with(crate::work::iso_now);
-                rec.death = None;
-                rec.error.clear();
-            }
+            // it may still say that the worker runs, or the `died` a reader made of that
             rec.status = row.outcome.clone();
+            rec.files_changed = row.verified_files.clone();
+            rec.worker_end_fingerprints = row.verified_fingerprints.clone();
+            rec.scope_violations = row.scope_violations.clone();
+            rec.ended.get_or_insert_with(crate::work::iso_now);
+            rec.death = None;
+            rec.error.clear();
         }
         f(rec);
         if row.outcome == "done"
@@ -391,7 +401,7 @@ impl Locked<'_> {
                 // the only exit code of a check that passed
                 exit_code: Some(0),
                 self_fix_attempts: rec.check.as_ref().map_or(0, |c| c.self_fix_attempts),
-                log_path: "check.log".to_string(),
+                // (no `log_path`: nobody knows whether check.log was written)
                 ..Default::default()
             });
             if let Some(a) = rec.arena.as_mut() {

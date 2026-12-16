@@ -1018,6 +1018,704 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F05-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  49
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  611
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  53
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  157
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1391
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1576
+                                           }
+                                       ],
+                         "claim":  "A reservation left by a dead holder reads as running for as long as its pid belongs to a process whose start time cannot be read. `--apply --own-changes` refuses with \u0027its check runs already\u0027 and `--discard` refuses with \u0027runs its check for --own-changes\u0027; nothing clears it and no flag overrides it, so the run can neither be confirmed nor discarded through C3 - a lock-out the brief does not list.",
+                         "trigger":  "C3 is killed during a confirmation\u0027s check; before the retry its pid is reused by a process that denies the start-time query (access denied on Windows: a protected or another session\u0027s process), by a process of another user where /proc hides pids (hidepid on Linux), or by any process on a host without /proc, where the start time is always empty.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:49-51",
+                                              "observation":  "OwnCheck::is_running is is_owner_alive(owner_pid, owner_start) and nothing else."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:149-161",
+                                              "observation":  "pid_alive returns false for a differing start time only when both the recorded and the live start time are non-empty; an empty one on either side ends in true."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1387-1391 and 1571-1589",
+                                              "observation":  "Windows: OpenProcess failing with ERROR_ACCESS_DENIED gives Some(empty), by design never \u0027gone\u0027. Linux: a pid /proc cannot show gives Some(empty); without /proc every start time is empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:610-616",
+                                              "observation":  "A holder that reads as running refuses the second confirmation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:49-55 and crates/c3/src/work/isolate.rs:6514-6518",
+                                              "observation":  "discard_run refuses through live_coordinator while own_check reads as running; own_check is written in only two places (reserve_check, settle) and nothing else clears it."
+                                          }
+                                      ],
+                         "verification":  "RC1: a reservation that names a live pid with a start time that is deliberately made unreadable still refuses discard_run.",
+                         "remedy":  "In OwnCheck::is_running use pid_identity: Unknown counts as running only when the image name of the pid is c3\u0027s own executable (process_info gives the name). Or let --discard through a reservation whose identity is Unknown.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-zcode-delta-review-zai.md",
+                                        "thread":  "sess_77c4adb2-1d02-4505-9b6d-7b80a26edfad",
+                                        "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                        "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:19:59+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A pid whose start time cannot be read counts as the holder only when its program can be C3",
+                                             "evidence":  "tests_own 13 passed, work_isolate own_changes 10 passed, Windows, 2026-12-16: a_reservation_is_not_held_by_another_program_with_its_pid",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "a5041fef96fc9ef21ff180a18518301f4818260d2ee08a18ae5dc3088709d9bf"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-2",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  65
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  617
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  440
+                                           }
+                                       ],
+                         "claim":  "The takeover test is stricter than \u0027the checkout is as it was before the check\u0027. In a checkout that is a linked worktree the digest contains wt-admin/index, so a stat-cache refresh of the index ends in \u003cinterrupted-check\u003e; in every checkout a background git fetch does the same through refs and packed-refs. Neither is an edit, and the run can then never be confirmed.",
+                         "trigger":  "The coordinator works in a linked worktree; C3 is killed during the check; an IDE runs git status on a stat-dirty file, or autofetch runs, before the retry. The same change during the worker\u0027s run is only a listed path that can be confirmed.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:436-453",
+                                              "observation":  "When --git-dir differs from the common dir (a linked worktree), fingerprint_git_admin adds wt-admin/HEAD, wt-admin/config and wt-admin/index."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:65-80",
+                                              "observation":  "live_digest hashes base_commit, content_sha256 and every git_admin and live_modes entry."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:617-627",
+                                              "observation":  "A dead holder whose digest differs gets \u003cinterrupted-check\u003e, which never_confirmable refuses for good."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "git behaviour",
+                                              "observation":  "git status rewrites the index\u0027s stat cache when stat information is stale, and git fetch writes under refs and packed-refs; neither was produced here."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "crates/c3-cli/tests/work_isolate.rs, own_changes_an_interrupted_check_is_taken_up_only_over_an_unchanged_checkout",
+                                              "observation":  "The test changes only other.txt between kill and retry; IsoEnv\u0027s repository looks like a plain one, and nothing touches the index."
+                                          }
+                                      ],
+                         "verification":  "RC2: a linked-worktree checkout and an index refresh alone between the kill and the retry.",
+                         "remedy":  "Leave wt-admin/index out of the takeover digest (it carries no content), or name the index refresh and a fetch among the known cases in the brief and docs/work-mode.md.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-zcode-delta-review-zai.md",
+                                        "thread":  "sess_77c4adb2-1d02-4505-9b6d-7b80a26edfad",
+                                        "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                        "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:20:00+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Kept strict: the index can hold content the interrupted check staged, refs can be moved by it. docs/work-mode.md says now that a commit or fetch counts too.",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "a5041fef96fc9ef21ff180a18518301f4818260d2ee08a18ae5dc3088709d9bf"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  375
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  387
+                                           }
+                                       ],
+                         "claim":  "The mirror writes two things the ledger does not hold. `ended`: when run.json never heard of the end, it is set to the time of the confirmation. And the F06-2 record: a passed CheckRecord with exit_code Some(0), duration_ms 0 and log_path check.log, which is now reached also when check.log was never written, so the path names a missing or older log.",
+                         "trigger":  "Ledger final, run.json still running or died, and a confirmation completes it. Or: settle wrote the ledger, check.log could not be written or C3 died before it, and the finishing command takes the F06-2 block.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:369-380",
+                                              "observation":  "When the record is pending or died and differs from the ledger\u0027s outcome, ended is filled with iso_now at the time of the mirror."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:574-705",
+                                              "observation":  "TrustedRunRecord has started and no end time."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:382-399",
+                                              "observation":  "The F06-2 block writes the passed CheckRecord with exit_code Some(0), duration_ms 0 and log_path check.log whenever run.json does not know the passed check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:729-739",
+                                              "observation":  "settle goes on without check.log when it cannot be written; a crash after edit_row leaves it unwritten too."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:5518-5523",
+                                              "observation":  "passed is status.success(), so exit code 0 is implied by the ledger."
+                                          }
+                                      ],
+                         "verification":  "In a_run_json_that_never_heard_of_the_end_is_completed_from_the_ledger, assert rec.ended and compare it with the time of the call.",
+                         "remedy":  "Record the end time in the ledger when the run ends and mirror it; when check.log was not written, write an empty log_path in the F06-2 block too.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-zcode-delta-review-zai.md",
+                                        "thread":  "sess_77c4adb2-1d02-4505-9b6d-7b80a26edfad",
+                                        "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                        "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:20:01+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The rebuilt check record names no check.log; ended is the time of the repair, the ledger has no better one",
+                                             "evidence":  "tests_own 13 passed, work_isolate own_changes 10 passed, Windows, 2026-12-16",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "a5041fef96fc9ef21ff180a18518301f4818260d2ee08a18ae5dc3088709d9bf"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-4",
+                         "status":  "rejected",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  545
+                                           }
+                                       ],
+                         "claim":  "F03-7 is fixed for the Claude journal only. In the Antigravity transcript a latest line with source MODEL and no string model still yields an earlier turn\u0027s id.",
+                         "trigger":  "The last MODEL line of the tail has no model field or a non-string one, after a MODEL line that names another model.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:539-549",
+                                              "observation":  "The transcript closure returns None for a MODEL line whose model is absent or not a string."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:530-533",
+                                              "observation":  "last_model_in_tail goes on to the previous line when pick returns None; only a Some(model) that is invalid ends the search."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "Antigravity transcript format",
+                                              "observation":  "That a MODEL line without a string model occurs was not checked."
+                                          }
+                                      ],
+                         "verification":  "RC3.",
+                         "remedy":  "As the Claude closure does: return Some(model) for every MODEL line with unwrap_or_default, so an empty id ends the search without a model.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-zcode-delta-review-zai.md",
+                                        "thread":  "sess_77c4adb2-1d02-4505-9b6d-7b80a26edfad",
+                                        "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                        "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:20:01+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Measured in the real Antigravity transcripts on this machine: 7,903 of 11,268 MODEL lines name no model. Skipping them is needed; failing closed there would make the model unknown almost always.",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "a5041fef96fc9ef21ff180a18518301f4818260d2ee08a18ae5dc3088709d9bf"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-5",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  484
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  740
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  5165
+                                           }
+                                       ],
+                         "claim":  "After C3 dies between settle\u0027s ledger write and the mirror of a check that FAILED, run.json keeps the earlier state for good (done with the check skipped, or check_failed with stop_reason tampered): every later --own-changes refuses in refuse_unless_confirmable before any mirror, and the plain --apply only returns the refusal. --status and the arena then read a state the ledger does not hold.",
+                         "trigger":  "A confirmation\u0027s check fails, and C3 is killed after edit_row and before the mirror in settle, or run.json cannot be written then.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:700-727",
+                                              "observation":  "failed writes outcome check_failed and check_passed false to the ledger in one edit_row."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:740-760",
+                                              "observation":  "run.json is mirrored only after that write."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:484-489",
+                                              "observation":  "Every later --own-changes refuses on never_confirmable before a mirror."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5165-5171",
+                                              "observation":  "The plain --apply only returns the refusal."
+                                          }
+                                      ],
+                         "verification":  "RC4.",
+                         "remedy":  "When the only reason to refuse is a final ledger outcome that run.json is behind, mirror first and refuse after.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-zcode-delta-review-zai.md",
+                                        "thread":  "sess_77c4adb2-1d02-4505-9b6d-7b80a26edfad",
+                                        "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                        "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:20:01+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True, display only, a window of milliseconds: the ledger says check_failed, --apply refuses with that reason.",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "a5041fef96fc9ef21ff180a18518301f4818260d2ee08a18ae5dc3088709d9bf"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  262
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  490
+                                           }
+                                       ],
+                         "claim":  "tampered_refusal prints \u0027C3 ended before it had written that down everywhere\u0027 whenever !tamper_blocks(row), also when ledger and run.json are complete and only the code given is wrong: refuse_unless_confirmable appends that text to \u0027is not the code\u0027.",
+                         "trigger":  "A confirmed run whose --apply was refused for another reason; the coordinator repeats the command with a mistyped code.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:261-266",
+                                              "observation":  "The text is returned whenever !tamper_blocks(row), without looking at confirmation_unfinished."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:490-495",
+                                              "observation":  "A wrong code appends tampered_refusal to the refusal."
+                                          }
+                                      ],
+                         "verification":  "At the end of the 04-r block of a_crash_between_ledger_and_run_json_is_made_good_by_the_next_confirmation, call apply_run with code 000000000000; the error carries the text for a run that is fully written.",
+                         "remedy":  "Use that text only when confirmation_unfinished(row, rec); otherwise print the ordinary command.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-zcode-delta-review-zai.md",
+                                        "thread":  "sess_77c4adb2-1d02-4505-9b6d-7b80a26edfad",
+                                        "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                        "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:15:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:20:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The text appears only while the confirmation really is unfinished",
+                                             "evidence":  "tests_own 13 passed, work_isolate own_changes 10 passed, Windows, 2026-12-16: end of the 04-r block",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "a5041fef96fc9ef21ff180a18518301f4818260d2ee08a18ae5dc3088709d9bf"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  542
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  552
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/host.rs",
+                                               "line":  532
+                                           }
+                                       ],
+                         "claim":  "F03-7 is fixed only for the Claude journal: `last_model_in_transcript_tail` keeps the validity filter inside `pick` (`.filter(|m| valid_host_model_id(m))`), so a latest `source: \"MODEL\"` line with a missing or invalid model makes `pick` return None and the reverse scan continues to an earlier valid MODEL line. The shared `last_model_in_tail` doc claims an invalid id ends the search, which only the journal pick satisfies. The Antigravity coordinator model can therefore be taken from an older turn, letting a reviewer senior to the wrong (recorded) model be seated on a weighty purpose.",
+                         "trigger":  "An Antigravity transcript tail whose last MODEL line names no valid model id (e.g. `\"model\": 7` or `\"a model; with words\"`), preceded by a MODEL line with a valid older id; `antigravity_agent_model_from` returns the older id.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:519-556",
+                                              "observation":  "last_model_in_tail returns `valid_host_model_id(model).then(...)` only when pick yields Some; the transcript pick filters invalid models to None, so the loop continues past the latest MODEL line, while the journal pick returns Some(raw) and fails closed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/host.rs:592-596",
+                                              "observation":  "antigravity_agent_model_from feeds the transcript through last_model_in_transcript_tail, so the fallback reaches the coordinator model."
+                                          }
+                                      ],
+                         "verification":  "RC2: a unit test with a valid older MODEL line plus a latest MODEL line with an invalid model must assert None; today it returns the older model.",
+                         "remedy":  "Move the validity filter out of the transcript pick (return the raw model string and let `last_model_in_tail` fail closed), exactly as the journal pick now does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-vibe-delta-review-mistral.md",
+                                        "thread":  "d959cfc7-9953-fdf1-c5c3-f36eedfb48d0",
+                                        "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                        "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T11:57:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:20:02+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Same claim as F05-4: 7,903 of 11,268 real MODEL lines name no model, so they have to be skipped",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "a5041fef96fc9ef21ff180a18518301f4818260d2ee08a18ae5dc3088709d9bf"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F05-4"
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  150
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  9
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  55
+                                           }
+                                       ],
+                         "claim":  "On non-Windows the process start time is left blank (proc.rs module doc), so `pid_alive(pid, \"\")` is a bare existence check and `OwnCheck::is_running()` is true for any process holding the pid. A confirming C3 killed during its check whose pid is then reused keeps the reservation \"running\": every further `--own-changes` and `--discard` is refused until the reusing process exits. Not permanent, but a lock-out window not in the brief\u0027s known list.",
+                         "trigger":  "On Linux: c3 is `kill -9`ed while a confirmation\u0027s check runs; the pid is reused by an unrelated long-lived process; the operator retries `--apply --own-changes` and gets \"its check runs already\" although no check runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:150-164",
+                                              "observation":  "pid_alive returns true whenever the pid exists if start_time is empty (`!start_time.is_empty() \u0026\u0026 ...` guard skips the start-time comparison)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:8-10",
+                                              "observation":  "Module doc: off Windows liveness is a best-effort existence check and the start time is left blank."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:53-57",
+                                              "observation":  "OwnCheck::is_running delegates to is_owner_alive(owner_pid, owner_start), i.e. pid_alive; reserve_check refuses a second confirmation while it holds."
+                                          }
+                                      ],
+                         "verification":  "RC3: reproduce the reused-pid refusal on Linux as described; a cheaper unit check is `pid_alive(reused_pid, \"\") == true`.",
+                         "remedy":  "Record the real `/proc` start time on non-Windows (`same_start_time` already parses it) so pid reuse reads Gone, or list the reuse window explicitly as a known limitation in the brief/docs.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-vibe-delta-review-mistral.md",
+                                        "thread":  "d959cfc7-9953-fdf1-c5c3-f36eedfb48d0",
+                                        "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                        "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T11:57:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:20:03+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "The module comment is stale: on Linux the start time is read from /proc/\u003cpid\u003e/stat (imp::process_start_iso), so a reused pid reads as gone. What is left, an unreadable start time, is F05-1 and fixed.",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "a5041fef96fc9ef21ff180a18518301f4818260d2ee08a18ae5dc3088709d9bf"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  369
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  386
+                                           }
+                                       ],
+                         "claim":  "Answer to question 4 is \"no\" for anything that permits work, but `Locked::mirror` writes details the ledger does not store: when completing a lagging run.json it stamps `rec.ended` with the current time, and when the ledger says check passed but run.json lacks the check it fabricates a `CheckRecord` with `exit_code Some(0)`, `duration_ms 0` and `log_path \"check.log\"`. It also overwrites `rec.status` from a stale non-pending status (e.g. `artifact_error`) without backfilling `files_changed`/`error`. All permission-relevant fields (tampered, paths, own_changes, outcome, verified files) are copied from the ledger, and `--apply` re-decides from the ledger and re-verifies the worktree, so no unearned apply results.",
+                         "trigger":  "C3 crashes between the ledger write and the run.json write at the end of a run (status still `running`/`died`/`artifact_error` in run.json, ledger `done` + check passed); the next confirmation\u0027s mirror fills run.json.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:363-410",
+                                              "observation":  "mirror sets rec.ended via `get_or_insert_with(iso_now)` and fabricates the CheckRecord with exit_code Some(0), log_path \"check.log\", duration default; the status backfill of files_changed/error only happens when the stale status is pending or \"died\"."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:5160-5172,5344-5360",
+                                              "observation":  "The apply gate and the worktree set/fingerprint comparison read only the trusted row, so the cosmetic run.json fields grant nothing."
+                                          }
+                                      ],
+                         "verification":  "Craft a row with outcome done + check_passed Some(true) and a run.json still `running` with no check block; run one confirmation and inspect the written run.json\u0027s check block and ended field.",
+                         "remedy":  "Store the end time and check exit data in the ledger row, or mark the reconstructed CheckRecord as reconstructed; extend the backfill condition to any stale status so run.json never shows `done` with leftover error text.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-vibe-delta-review-mistral.md",
+                                        "thread":  "d959cfc7-9953-fdf1-c5c3-f36eedfb48d0",
+                                        "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                        "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T11:57:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "2d2aa6e5c1bbadfc3df62bdc05211092b8f5fb92554695e7c321a8700a3a8f77"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T12:20:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Every stale status is completed now; the rebuilt check record names no log",
+                                             "evidence":  "tests_own 13 passed, work_isolate own_changes 10 passed, Windows, 2026-12-16",
+                                             "base_commit":  "fe803b760877a071ad4547544775f30f3486e9a7",
+                                             "tree_sha256":  "a5041fef96fc9ef21ff180a18518301f4818260d2ee08a18ae5dc3088709d9bf"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F05-3"
                      }
                  ],
     "ratings":  [
@@ -1066,6 +1764,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797417908
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "e78504e2-0726-466d-bd37-e2db78e4b63f",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T11:48:15+01:00",
+                        "useful":  "yes",
+                        "note":  "Read deepest of the cheap ones: a lock-out by a foreign pid and a wrong text were real; two notes true but kept",
+                        "when":  "2026-12-16T12:20:04+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797420004
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "0f28f106-710c-451b-b292-37a2c11a2333",
+                        "lineage":  "mistral :: mistral-large-4 [vibe]",
+                        "provider":  "mistral",
+                        "model":  "mistral-large-4",
+                        "engine":  "vibe",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T11:48:15+01:00",
+                        "useful":  "partly",
+                        "note":  "One note led to a simpler mirror; the other two findings were wrong (stale module comment, unmeasured assumption)",
+                        "when":  "2026-12-16T12:20:04+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797420004
                     }
                 ]
 }
