@@ -205,8 +205,10 @@ c3 findings --task <task> --id F04-1 --severity blocker|major|minor|note --evide
 ```
 
 Alone or together with `--status`. Only a judged blocker or major is a proven problem; settle it
-lower when the check says so. A rejected blocker/major claim counts with `--evidence` on the
-rejection. `--severity none --note "<why>"` takes a judgment back.
+lower when the check says so. One problem has one verdict, at its canonical finding: linking a
+judged finding moves its judgment there. A rejected blocker/major claim counts with `--evidence` on
+the rejection of the canonical finding. A rejection takes the judged severity off; to judge a
+rejected finding, reopen it first. `--severity none --note "<why>"` takes a judgment back.
 
 ## 4. Rate the consultation
 

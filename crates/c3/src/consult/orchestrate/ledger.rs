@@ -71,6 +71,7 @@ pub(super) fn build_finding(
         tree_sha256: reviewed.tree_sha256.clone(),
         by_model: (!c3_core::spelling::plugin())
             .then(|| ctx.coordinator.model.clone().unwrap_or_default()),
+        severity: None,
         extra: Default::default(),
     });
     f

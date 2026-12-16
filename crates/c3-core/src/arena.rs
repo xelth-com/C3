@@ -209,11 +209,10 @@ fn proven(c: &Finding) -> bool {
     c.judged_major() && *c.status() != FindingStatus::Rejected
 }
 
-/// A rejected finding whose rejection carries evidence and was written by this version
-/// (`by_model` present: the clean sheet).
+/// A rejected finding with a rejection, since it last had another status, that carries evidence and was
+/// written by this version (`by_model` present: the clean sheet).
 fn refuted(c: &Finding) -> bool {
-    c.rejection()
-        .is_some_and(|e| !e.evidence.trim().is_empty() && e.by_model.is_some())
+    c.refutation().is_some()
 }
 
 /// The cases of one task: replies grouped by purpose, brief, tree, base commit and diff; players
@@ -253,7 +252,7 @@ pub fn task_cases(
                     if let Some(j) = &c.judged {
                         judges.insert(j.by_model.trim().to_string());
                     }
-                    if let Some(e) = c.rejection() {
+                    for e in c.rejections().filter(|e| !e.evidence.trim().is_empty()) {
                         judges.insert(e.by_model.clone().unwrap_or_default().trim().to_string());
                     }
                 }
@@ -303,10 +302,10 @@ pub fn task_cases(
         if players.len() < 2 {
             continue;
         }
-        // the clean sheet: one finding of the case created by a consultation that writes
-        // `by_model`; a group without findings is no case, one with only older findings is an
+        // the clean sheet: one finding of the players created by a consultation that writes
+        // `by_model`; players without findings make no case, players with only older findings an
         // older case
-        let mut own_findings = group
+        let mut own_findings = used
             .iter()
             .flat_map(|r| r.finding_ids.iter())
             .filter_map(|fid| find(findings, fid))
@@ -898,7 +897,9 @@ mod tests {
         assert!(case_duels(&task_cases("t", &replies, &fs, &Plain).cases[0]).is_empty());
     }
 
-    // A severity judgment on a rejected finding is not its rejection.
+    // A severity judgment on a rejected finding is not its rejection; a second rejection without
+    // evidence does not hide the first one with it (F03-3); a reopened and judged finding is
+    // proven, the old rejection is gone (F03-1).
     #[test]
     fn the_rejection_is_not_a_later_judgment() {
         let mut f = finding("F02-1", "blocker");
@@ -907,7 +908,77 @@ mod tests {
         assert_eq!(f.history.len(), 3);
         assert_eq!(f.history[2].status, FindingStatus::Rejected);
         assert_eq!(f.history[2].note, "severity judged: minor");
-        assert!(f.rejection().unwrap().evidence.is_empty());
+        assert!(!refuted(&f));
+
+        let mut fs = vec![finding("F02-1", "blocker")];
+        reject(&mut fs[0], "ran it: no crash", Some("m"));
+        reject(&mut fs[0], "", Some("m"));
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &[], "ACCEPT"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(case_duels(&t.cases[0])[0].counts.b, 1);
+
+        fs[0]
+            .set_status(FindingStatus::Proposed, "open again", "", "t", "me")
+            .unwrap();
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert!(case_duels(&t.cases[0]).is_empty());
+        assert_eq!(t.waiting, ["F02-1"]);
+        judge(&mut fs[0], "blocker");
+        let t = task_cases("t", &replies, &fs, &Plain);
+        let d = &case_duels(&t.cases[0])[0];
+        assert_eq!((d.counts.a, d.counts.b), (1, 0));
+    }
+
+    // F02-2: the clean-sheet marker counts only on findings of replies that became players: a
+    // later reply of the same model plays no part and cannot open an older case.
+    #[test]
+    fn the_marker_of_a_reply_that_plays_no_part_opens_nothing() {
+        let mut fs = vec![old_finding("F02-1", "blocker"), finding("F04-1", "major")];
+        judge(&mut fs[0], "blocker");
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &[], "ACCEPT"),
+            reply(3, "a-model", &["F04-1"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert!(t.cases.is_empty());
+        assert_eq!(t.older, 1);
+        assert!(t.waiting.is_empty());
+        // only that reply has a finding: no case, not older either
+        let replies = [
+            reply(1, "a-model", &[], "ACCEPT"),
+            reply(2, "b-model", &[], "ACCEPT"),
+            reply(3, "a-model", &["F04-1"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!((t.cases.len(), t.older), (0, 0));
+    }
+
+    // F02-3: two players who named the two ends of a stored cycle named one problem.
+    #[test]
+    fn a_stored_cycle_is_one_problem() {
+        let mut fs = vec![finding("F06-1", "major"), finding("F06-2", "major")];
+        fs[0].same_as = Some("F06-2".into());
+        fs[1].same_as = Some("F06-1".into());
+        judge(&mut fs[0], "major");
+        let replies = [
+            reply(1, "a-model", &["F06-1"], "HOLD"),
+            reply(2, "b-model", &["F06-2"], "HOLD"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        let d = &case_duels(&t.cases[0])[0];
+        assert_eq!(
+            d.counts,
+            DuelCounts {
+                a: 0,
+                b: 0,
+                shared: 1
+            }
+        );
+        assert_eq!(d.weight, 0.25);
     }
 
     // The coordinator's own model in the panel: not a player. Coordinator unknown: its lab out.
@@ -1049,14 +1120,17 @@ mod tests {
         let replies = [reply(1, "a-model", &["F02-1"], "HOLD"), changed, prose];
         assert!(task_cases("t", &replies, &fs, &Plain).cases.is_empty());
 
+        // the case needs a finding of a player (F02-2); a's second reply plays no part
+        let fs = vec![finding("F02-1", "major"), finding("F04-1", "note")];
         let replies = [
             reply(1, "a-model", &[], "ACCEPT"),
             reply(2, "a-model", &["F02-1"], "HOLD"),
-            reply(3, "b-model", &[], "ACCEPT"),
+            reply(3, "b-model", &["F04-1"], "ACCEPT"),
         ];
         let t = task_cases("t", &replies, &fs, &Plain);
         let a = &t.cases[0].players[0];
         assert_eq!((a.model.as_str(), a.n), ("a-model", 1));
+        assert!(t.waiting.is_empty());
     }
 
     // The same input twice gives the same numbers; player order does not matter.

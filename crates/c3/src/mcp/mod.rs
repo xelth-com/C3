@@ -674,7 +674,7 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
             v.push("--id".into());
             v.push(req_str(args, "id")?);
             // (arena) a judged severity may go alone; without one the status is required
-            let severity = opt_str(args, "severity").map(|s| s.to_ascii_lowercase());
+            let severity = findings_severity(args, c3_core::spelling::plugin())?;
             match (opt_str(args, "status"), &severity) {
                 (Some(st), _) => {
                     v.push("--status".into());
@@ -684,9 +684,6 @@ fn build_argv(name: &str, args: &Value) -> Result<(Vec<String>, Duration), Strin
                 (None, None) => return Err("missing required string argument 'status'".into()),
             }
             if let Some(sev) = severity {
-                if sev != "none" {
-                    validate_enum(&sev, c3_core::findings::JUDGED_SEVERITIES, "severity")?;
-                }
                 v.push("--severity".into());
                 v.push(sev);
             }
@@ -1241,6 +1238,21 @@ fn validate_slug(val: &str, field: &str) -> Result<(), String> {
 }
 
 /// Validate `val` against a fixed enumeration.
+/// (arena) The `severity` of `c3_findings_status`, lower-cased and checked; refused in the
+/// plugin-compatible run (`plugin`) with the command's own sentence.
+fn findings_severity(args: &Value, plugin: bool) -> Result<Option<String>, String> {
+    let Some(sev) = opt_str(args, "severity").map(|s| s.to_ascii_lowercase()) else {
+        return Ok(None);
+    };
+    if plugin {
+        return Err(crate::findings_tool::SEVERITY_IN_PLUGIN_MODE.to_string());
+    }
+    if sev != "none" {
+        validate_enum(&sev, c3_core::findings::JUDGED_SEVERITIES, "severity")?;
+    }
+    Ok(Some(sev))
+}
+
 fn validate_enum(val: &str, allowed: &[&str], field: &str) -> Result<(), String> {
     if allowed.contains(&val) {
         Ok(())
@@ -1547,7 +1559,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_findings_status",
-            "description": "Move one tracked finding to a new status and record it in `findings.json`. Status is one of proposed | implemented | verified | rejected | wontfix | superseded. A `note` is required for `rejected` and for reopening to `proposed`; `evidence` (what was run / where the proof is) is required for `verified`. `severity` records the severity you confirmed by a check (blocker | major | minor | note, with `evidence`; none with a `note` takes it back), alone or with a status; the arena (`c3 arena`) counts only judged problems. This records the state change only — it never commits code.",
+            "description": "Move one tracked finding to a new status and record it in `findings.json`. Status is one of proposed | implemented | verified | rejected | wontfix | superseded. A `note` is required for `rejected` and for reopening to `proposed`; `evidence` (what was run / where the proof is) is required for `verified`. `severity` records the severity you confirmed by a check (blocker | major | minor | note, with `evidence`; none with a `note` takes it back), alone or with a status, at the canonical finding and not on a rejected one (a rejection takes it off); the arena (`c3 arena`) counts only judged problems. This records the state change only — it never commits code.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2639,6 +2651,17 @@ mod tests {
             &json!({ "task": "w1", "id": "F01-1" })
         )
         .is_err());
+        // the plugin-compatible run refuses a severity as the command does
+        let sev = json!({ "task": "w1", "id": "F01-1", "severity": "major", "evidence": "x" });
+        assert_eq!(
+            findings_severity(&sev, true).unwrap_err(),
+            crate::findings_tool::SEVERITY_IN_PLUGIN_MODE
+        );
+        assert_eq!(
+            findings_severity(&sev, false).unwrap().as_deref(),
+            Some("major")
+        );
+        assert_eq!(findings_severity(&json!({}), true).unwrap(), None);
         let _ = std::fs::remove_dir_all(&base);
     }
 }

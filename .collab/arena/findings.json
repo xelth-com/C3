@@ -1,0 +1,758 @@
+{
+    "task_id":  "arena",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1483
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1598
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  214
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  299
+                                           }
+                                       ],
+                         "claim":  "Rejecting a finding that is linked with same_as writes the rejection only on that duplicate. The arena refutes a unit only when the canonical finding is rejected with evidence and by_model, so the duplicate\u0027s rejection does not change the duel. --severity on a linked finding is refused before any write and names the canonical id; --status rejected is not, and the rejection hint is suppressed when the canonical id differs.",
+                         "trigger":  "Two findings for one problem, F03-1 same_as F02-1, F02-1 still proposed or judged major, and c3 findings --id F03-1 --status rejected --note why --evidence ran it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1575-1641",
+                                              "observation":  "Severity on a non-empty same_as returns Err before mutation. set_status then runs on the named finding and the file is written once."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1482-1491",
+                                              "observation":  "The rejected hint requires canon.id == f.id, so a duplicate gets no hint."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:284-296",
+                                              "observation":  "Each of the player\u0027s ids is replaced by canonical_of, and refuted reads that canonical finding\u0027s rejection."
+                                          }
+                                      ],
+                         "verification":  "Build two findings, link the second with same_as to the first, reject only the second with evidence and by_model, and assert case_duels is empty while the first finding stays unrejected.",
+                         "remedy":  "On --status rejected of a linked finding, refuse with the canonical id the way --severity does, or apply the rejection to the canonical finding in the same write, and point the hint at that id.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review-grok.md",
+                                        "thread":  "01a27ff8-aab6-7740-a06f-c605eac5196e",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:05:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:27:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the hint names the canonical finding, also when a rejected finding is linked",
+                                             "evidence":  "findings_tool arena_hint tests; cargo test: c3-core 366, c3 lib 1276, c3-cli arena/mcp_integration/help_text; clippy -D warnings",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "d98b3be98c79daf97c5871ddf6eed3977d6b72033ca8842f3732c47b48e39aff"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  271
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  309
+                                           }
+                                       ],
+                         "claim":  "The clean-sheet scan uses every reply in the group, including a later reply of a player key that was already taken. That later reply is not a player and its finding ids are never scored, but a by_model creation event on one of its findings makes the case count, so the first reply\u0027s older findings become units.",
+                         "trigger":  "Same model, two eligible replies, same case key; the first reply\u0027s findings were created without by_model; the second reply\u0027s finding was created with by_model.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:269-320",
+                                              "observation":  "seen_keys skips the later reply before its ids are copied onto the player. own_findings is then built from group, which still contains that reply, and created_with_by_model on any of those findings lets the case through."
+                                          }
+                                      ],
+                         "verification":  "Unit-test the trigger above with the first finding judged blocker and the second created with by_model, and check whether the case counts and which id is in proven.",
+                         "remedy":  "Decide the clean sheet from findings on replies that became players (the used list), so a skipped reply cannot open the case.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review-grok.md",
+                                        "thread":  "01a27ff8-aab6-7740-a06f-c605eac5196e",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:05:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:27:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the marker is looked for only in the players\u0027 findings",
+                                             "evidence":  "arena.rs tests; cargo test: c3-core 366, c3 lib 1276, c3-cli arena/mcp_integration/help_text; clippy -D warnings",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "d98b3be98c79daf97c5871ddf6eed3977d6b72033ca8842f3732c47b48e39aff"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  309
+                                           }
+                                       ],
+                         "claim":  "canonical_of stops a same_as cycle at the last new node, so each end of a two-cycle resolves to the other finding. The two ids remain two units, and a player who named one can be scored as if they had not named the other.",
+                         "trigger":  "F06-1 same_as F06-2 and F06-2 same_as F06-1, each named by a different player, one or both judged blocker or major.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:296-318",
+                                              "observation":  "The walk breaks when the next id is already in seen and returns the current node. The test canonical_follows_same_as_to_the_end expects F06-1 to resolve to F06-2."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1406-1443",
+                                              "observation":  "resolve_same_as_no_cycle refuses a new link that would close a cycle, so this needs a cycle already stored."
+                                          }
+                                      ],
+                         "verification":  "Call canonical_of from each end of a two-cycle and then duel_counts for one player on each id.",
+                         "remedy":  "Resolve every id in a cycle to one canonical, for example the smallest id, so both ends share one unit.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review-grok.md",
+                                        "thread":  "01a27ff8-aab6-7740-a06f-c605eac5196e",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:05:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:27:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "every member of a cycle resolves to its smallest id",
+                                             "evidence":  "findings.rs tests; cargo test: c3-core 366, c3 lib 1276, c3-cli arena/mcp_integration/help_text; clippy -D warnings",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "d98b3be98c79daf97c5871ddf6eed3977d6b72033ca8842f3732c47b48e39aff"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1626
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  228
+                                           }
+                                       ],
+                         "claim":  "In C3_PLUGIN_COMPAT mode a status change omits by_model, but --severity still writes by_model as an empty string. judge_model returns None, unwrap_or_default turns that into \"\", and judge_severity always stores Some of that string.",
+                         "trigger":  "C3_PLUGIN_COMPAT=1 and c3 findings --id F --severity major --evidence ran it on a finding that is not linked.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1449-1452",
+                                              "observation":  "judge_model returns None when spelling::plugin() is set."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1609-1640",
+                                              "observation":  "The status path assigns last.by_model = by_model, which stays None. The severity path sets Judged.by_model from unwrap_or_default."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:220-228",
+                                              "observation":  "The history event is pushed with by_model: Some(j.by_model.clone()), which serializes when it is Some."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "tests/shim/codex-findings.ps1:101-116",
+                                              "observation":  "The PowerShell shim sets C3_PLUGIN_COMPAT and does not forward --severity, so the plugin\u0027s own status path does not hit this."
+                                          }
+                                      ],
+                         "verification":  "With C3_PLUGIN_COMPAT=1, record a severity and confirm the new history event contains \"by_model\":\"\".",
+                         "remedy":  "Pass judge_model()\u0027s Option through and leave HistoryEvent.by_model None in plugin-compat mode, including on judge_severity and take_back_judged.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review-grok.md",
+                                        "thread":  "01a27ff8-aab6-7740-a06f-c605eac5196e",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:05:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  413
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  277
+                                           }
+                                       ],
+                         "claim":  "A history note that starts with \"severity judged:\" is treated as a severity judgment. rejection() skips it, so a real rejection whose note starts with that prefix does not refute the claim.",
+                         "trigger":  "c3 findings --status rejected --note \"severity judged: it is not real\" --evidence ran it on a blocker, with by_model set on the event.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:411-415",
+                                              "observation":  "is_severity_judgment is note.starts_with(SEVERITY_NOTE_PREFIX)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:273-281",
+                                              "observation":  "rejection() keeps the latest rejected event whose note does not start with that prefix, and returns None when every rejected event is classified as a judgment."
+                                          }
+                                      ],
+                         "verification":  "Reject a judged blocker with a note that starts with \"severity judged:\" and by_model set, then assert refuted is false.",
+                         "remedy":  "Mark severity events with a dedicated field, or require the note to be exactly the generated severity note, so a rejection note cannot hide the rejection.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-grok-diff-review-grok.md",
+                                        "thread":  "01a27ff8-aab6-7740-a06f-c605eac5196e",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:05:34+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:27:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the judgment event has a typed member",
+                                             "evidence":  "a_note_with_the_prefix_is_no_judgment; cargo test: c3-core 366, c3 lib 1276, c3-cli arena/mcp_integration/help_text; clippy -D warnings",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "d98b3be98c79daf97c5871ddf6eed3977d6b72033ca8842f3732c47b48e39aff"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  273
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  208
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  214
+                                           }
+                                       ],
+                         "claim":  "A finding that the judge refuted and then reopened becomes a PROVEN problem again, so the finder gets a full win for a problem the judge rejected with evidence, and the players who did not name it lose the free win rule 4 gives them. `judged` is never invalidated by a rejection (`set_status` touches only history and status), `proven()` excludes only the current status `rejected`, and `rejection()` returns None once the status is no longer `rejected`.",
+                         "trigger":  "Judge a claimed blocker/major, then `--status rejected --note ... --evidence ...`, then `--status proposed --note ...` (the transition gate allows any status to follow any other, a reopen needs only a note). The finding then has status=proposed and judged.severity=blocker: `proven()` is true, `refuted()` is false.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:187-209 (set_status: appends the event, sets self.status, never touches self.judged)",
+                                              "observation":  "A status change cannot clear or invalidate the judged severity."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:273-281 (rejection(): `if self.status != FindingStatus::Rejected { return None; }`)",
+                                              "observation":  "After a reopen the rejection event is invisible to the arena."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:208-217 (proven(): `c.judged_major() \u0026\u0026 *c.status() != FindingStatus::Rejected`; refuted(): requires c.rejection())",
+                                              "observation":  "Status=proposed + judged=blocker is a proven problem, so the duel flips from 0:100 to 100:0 with no new evidence."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:615-633 (transition gate: \u0027Any status may follow any other\u0027)",
+                                              "observation":  "Rejected -\u003e proposed is reachable with a note."
+                                          }
+                                      ],
+                         "verification":  "In a scratch repo, judge F01-1 as blocker, reject it with evidence, reopen it to proposed, then run `c3 arena --task t --cases`: the duel against the player who named nothing must show 100:0 instead of 0:100.",
+                         "remedy":  "Clear `judged` (or record a matching \u0027severity judged: none\u0027 event) when a finding is rejected, and make `refuted()` look at the latest rejection event in the history rather than only at the current status.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_c47f6d56c61e412087bd3a96dd46922c",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:00:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:27:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "a rejection takes the judged severity off",
+                                             "evidence":  "findings.rs, arena.rs tests; cargo test: c3-core 366, c3 lib 1276, c3-cli arena/mcp_integration/help_text; clippy -D warnings",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "d98b3be98c79daf97c5871ddf6eed3977d6b72033ca8842f3732c47b48e39aff"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  284
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1536
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1615
+                                           }
+                                       ],
+                         "claim":  "A judgment recorded before the duplicate link is silently lost: the arena only reads the canonical finding\u0027s `judged` and status, but `c3 findings --id F03-1 --same-as F02-1` is accepted on a finding that already carries a judgment, and the tool then refuses any further judgment on F03-1. The unit is neither proven nor refuted, the finder gets no credit and the claim waits for the judge.",
+                         "trigger":  "Judge F03-1 as blocker/major, then link it with `--same-as F02-1` (the plugin\u0027s SKILL.md tells the judge to link duplicates after the replies). `canonical_of(F03-1)` is now F02-1, whose `judged` is None.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:284-291 (for each named finding only `canonical_of(...)` is consulted; proven/refuted are evaluated on the canonical)",
+                                              "observation":  "A judgment on a duplicate is never read by the arena."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1536-1551 and 1615-1617 (canon_same_as is resolved and written; the only refusal is at 1574-1593 and only when `--severity` is passed)",
+                                              "observation":  "Linking a finding that already has `judged` is allowed and nothing warns about it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1582-1589 (a finding that is already linked cannot be judged)",
+                                              "observation":  "After the link the judge cannot repair the duplicate, only the canonical."
+                                          }
+                                      ],
+                         "verification":  "In a scratch repo: judge F03-1 as blocker, link it with `--same-as F02-1`, then `c3 arena --task t --json`: the case must show no proven unit and `waiting` must list F02-1 although the judge already judged the problem.",
+                         "remedy":  "Refuse `--same-as` on a finding that already has a `judged` severity (or move the judgment to the canonical when linking), so a judged finding can never become an invisible duplicate.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_c47f6d56c61e412087bd3a96dd46922c",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:00:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:27:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "linking moves the judgment to the canonical finding",
+                                             "evidence":  "findings_tool apply_change tests; cargo test: c3-core 366, c3 lib 1276, c3-cli arena/mcp_integration/help_text; clippy -D warnings",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "d98b3be98c79daf97c5871ddf6eed3977d6b72033ca8842f3732c47b48e39aff"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  273
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  214
+                                           }
+                                       ],
+                         "claim":  "`rejection()` returns the LAST rejected event whatever its evidence, so a later rejection without evidence erases an earlier refutation that had evidence: the claim then counts for nobody instead of losing to the players who did not name it.",
+                         "trigger":  "Reject a claimed blocker with `--evidence`, then reject the same finding again with a note but without evidence (re-rejecting the same status is allowed). The latest rejected event has empty evidence, so `refuted()` is false.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:273-281 and crates/c3-core/src/arena.rs:214-217",
+                                              "observation":  "`rejection()` picks the latest rejected non-severity event; `refuted()` then requires that one event to carry evidence."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3-core/src/findings.rs:615-633 (transition allows any status to follow any other)",
+                                              "observation":  "Rejected -\u003e Rejected is reachable, so the refutation can be dropped by a second command."
+                                          }
+                                      ],
+                         "verification":  "Reject a finding with evidence, then reject it again without evidence, and check `c3 arena --cases`: the duel that should be a loss for the claimant disappears.",
+                         "remedy":  "Search the history for the latest rejected event that carries evidence (or keep the last refutation with evidence) instead of the latest rejected event.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_c47f6d56c61e412087bd3a96dd46922c",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:00:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:27:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "a later rejection without evidence does not hide the earlier one; another status in between ends both",
+                                             "evidence":  "a_rejection_counts_until_the_finding_is_reopened; cargo test: c3-core 366, c3 lib 1276, c3-cli arena/mcp_integration/help_text; clippy -D warnings",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "d98b3be98c79daf97c5871ddf6eed3977d6b72033ca8842f3732c47b48e39aff"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "superseded",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  285
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  413
+                                           }
+                                       ],
+                         "claim":  "A severity judgment is recognised only by its note prefix (\u0027severity judged:\u0027), so an ordinary status event whose free-text note starts with that prefix is misread as a severity event and is skipped by `rejection()`: a rejection can become invisible to the arena.",
+                         "trigger":  "`c3 findings --id F01-1 --status rejected --note \u0027severity judged: not really\u0027 --evidence ...` writes a status event whose note starts with the marker prefix; `is_severity_judgment()` returns true for it, so `rejection()` skips it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:285 and 410-415 (is_severity_judgment: `self.note.starts_with(SEVERITY_NOTE_PREFIX)`)",
+                                              "observation":  "The marker is free text, not a typed field."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:273-281 (rejection() skips events with that note)",
+                                              "observation":  "A real rejection can be skipped, so the refutation counts for nobody."
+                                          }
+                                      ],
+                         "verification":  "Reject a finding with a note that begins with \u0027severity judged:\u0027 and check that `c3 arena` no longer treats the claim as refuted.",
+                         "remedy":  "Mark the severity event with a typed member (or a prefix that cannot collide, e.g. a dedicated history kind) instead of a note prefix.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_c47f6d56c61e412087bd3a96dd46922c",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:00:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:27:41+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "the same as F02-5",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "d98b3be98c79daf97c5871ddf6eed3977d6b72033ca8842f3732c47b48e39aff"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F02-5"
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "superseded",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1621
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/findings.rs",
+                                               "line":  215
+                                           }
+                                       ],
+                         "claim":  "In C3_PLUGIN_COMPAT mode the tool still writes the `judged` member and a `by_model: \u0027\u0027` key on the severity event, although the design says that in this mode nothing is written; the plugin-compat findings.json is then no longer the plugin\u0027s byte shape.",
+                         "trigger":  "Run the C3 findings tool with C3_PLUGIN_COMPAT=1 and `--severity blocker --evidence ...`: `judge_model()` returns None, so `by_model` becomes the empty string and `judge_severity` writes `Some(\"\")` into the history event, plus the `judged` object on the finding.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1446-1455 (judge_model returns None in plugin mode) and 1621-1632 (judged.by_model = by_model.unwrap_or_default())",
+                                              "observation":  "The empty string is written, not omitted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:215-232 (judge_severity always sets by_model: Some(...))",
+                                              "observation":  "The plugin-compat event gains a key the plugin never writes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/design.md:30-32 (\u0027In C3_PLUGIN_COMPAT mode nothing is written\u0027)",
+                                              "observation":  "The design expects the compat run to write no by_model at all."
+                                          }
+                                      ],
+                         "verification":  "Run the findings tool with C3_PLUGIN_COMPAT=1 and --severity on a scratch task, then diff the findings.json against the plugin\u0027s expected shape: \u0027by_model\u0027 and \u0027judged\u0027 appear.",
+                         "remedy":  "In plugin-compat mode skip the severity write (or omit by_model entirely rather than writing an empty string) so the compat file stays the plugin\u0027s shape.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-mcode-diff-review-minimax.md",
+                                        "thread":  "mvs_c47f6d56c61e412087bd3a96dd46922c",
+                                        "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                        "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:00:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:27:41+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "the same as F02-4",
+                                             "evidence":  "",
+                                             "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
+                                             "tree_sha256":  "d98b3be98c79daf97c5871ddf6eed3977d6b72033ca8842f3732c47b48e39aff"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F02-4"
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "2948c6da-9d16-4d13-ab6f-9a670e925cee",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T18:48:50+01:00",
+                        "useful":  "yes",
+                        "note":  "found the rejection on a duplicate and the note prefix",
+                        "when":  "2026-12-16T19:06:30+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797444390
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "7a7c9006-7129-479f-ad06-3bfdf399bdcd",
+                        "lineage":  "minimax :: MiniMax-M3.1-Flash [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M3.1-Flash",
+                        "engine":  "mcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T18:48:52+01:00",
+                        "useful":  "yes",
+                        "note":  "found the reopened rejection and the judgment lost by linking",
+                        "when":  "2026-12-16T19:06:30+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797444390
+                    }
+                ]
+}

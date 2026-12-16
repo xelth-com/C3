@@ -21,19 +21,32 @@ outcome events), stage 3 (hub and page) and stage 4 (GitHub votes) come later an
    2026-12-16).
 
 ## 1. What the judge records
+One problem has one verdict, kept at its canonical finding (amended 2026-12-16 after the diff review).
 - `c3 findings --task T --id F --severity blocker|major|minor|note --evidence "<what was run>"` (alone or
   together with `--status`). Evidence is required. `--severity none --note "<why>"` takes it back.
 - Stored on the finding as an optional typed member `judged: { severity, evidence, when, by_model,
-  base_commit, tree_sha256 }` (the latest one), and one `history[]` event with the unchanged status and the
-  note `severity judged: major` (append-only, like every other change).
+  base_commit, tree_sha256 }` (the latest one), and one `history[]` event with the unchanged status, the typed
+  member `severity` (`blocker`..`note`, `none` when taken back; absent on every other event) and the note
+  `severity judged: major` for readers (append-only, like every other change). The event is known by its
+  `severity` member, never by its note.
+- A rejection takes the judged severity off (`judged` goes, the history keeps the judgment). A reopened
+  finding waits for the judge again. `--severity` on a finding that is rejected after the command's own
+  `--status` is refused before anything is written: reopen it first.
+- `--severity` is refused in `C3_PLUGIN_COMPAT` mode (the MCP tool too): nothing new is written there.
 - `by_model`: the coordinator's model as C3 resolves it for a consultation record (`coordinator.model`),
   empty when unknown. Every `history[]` event C3 writes from now on carries it (unknown members are already
   preserved by older versions: `HistoryEvent.extra`), the creation event of a finding too: the key's presence
   (empty or not) marks a finding made by this version. In `C3_PLUGIN_COMPAT` mode nothing is written.
 - A finding that is `--same-as` another one is judged there: refuse with the canonical id in the message.
+- `--same-as` on a finding that carries `judged`: when the canonical finding has none and is not rejected,
+  the judgment moves there in the same write (same severity, evidence and `by_model`; the event's note names
+  the duplicate; the duplicate gets a `none` event); when the canonical finding has its own, that one stands
+  and the duplicate's is dropped; when the canonical finding is rejected, the link is refused and nothing is
+  written (settle that first). The output says what happened.
 - After `--status verified`, `rejected` or `wontfix` on a claimed blocker/major whose canonical finding has no
   judged severity, one hint line: what is missing for the arena and the command. `rejected` needs only
-  evidence.
+  evidence. A rejection written on a linked finding, or a rejected finding linked to one that is not
+  refuted, gets the same line naming the canonical finding: a rejection counts only there.
 
 ## 2. Which cases count
 A case: the consultations of one task with the same `purpose`, `brief_sha256`, `tree_sha256`, `base_commit` and
@@ -43,16 +56,17 @@ first reply counts). Left out: the model of `coordinator.model` and of `by_model
 compared by family as the coordinator-lab rule does (`ladder_rung`); when the coordinator's model is unknown,
 every model of the coordinator's lab. Fewer than two players: no case.
 
-Clean sheet: a case counts only when at least one finding of it was created by a consultation that writes
-`by_model` (the first `history[]` event, written by `codex-consult`, has the key). Otherwise it is an older case:
-not counted, not among the cases that say nothing, its claims not in the waiting list; only their number is shown.
-A case without any finding has no marker either way: it is no case and no older case.
+Clean sheet: a case counts only when at least one finding of its players (the replies that became players)
+was created by a consultation that writes `by_model` (the first `history[]` event, written by `codex-consult`,
+has the key). Otherwise it is an older case: not counted, not among the cases that say nothing, its claims not
+in the waiting list; only their number is shown. Players without any finding: no case and no older case.
 
-For each finding of the case take its canonical finding (`same_as` to the end of the chain).
+For each finding of the case take its canonical finding (`same_as` to the end of the chain; every member of a
+stored cycle resolves to the smallest id of the cycle).
 - **Proven problem:** the canonical finding is judged blocker or major, and its status is not `rejected`
   (`wontfix` and `superseded` may still be proven: the problem was real).
-- **Refuted claim:** the canonical finding is `rejected` with evidence, the event that rejected it carries
-  `by_model` (clean sheet), and the player's own finding claimed blocker or major. A player whose own finding
+- **Refuted claim:** the canonical finding is `rejected` now, any `rejected` event since it last had another status
+  has evidence and `by_model` (clean sheet), and the player's own finding claimed blocker or major. A player whose own finding
   of it said minor or note named it lower: it takes no part in that unit.
 - Anything else is open and counts for nobody. A case with nothing proven and nothing refuted says nothing.
 - Only problems somebody named in this very case are looked at.
@@ -97,6 +111,14 @@ CHANGELOG `[Unreleased]`. README and the site stay as they are until stage 3.
 - The coordinator's own model in the panel: not a player. Coordinator unknown: its whole lab out.
 - Old records (no `judged`, no `by_model`): zero cases.
 - A case whose findings were all created without `by_model`: no case, not silent, nothing waits, counted as older
-  (also after a judgment recorded today); one finding created with the key (empty) is enough to count it.
+  (also after a judgment recorded today); one finding created with the key (empty) is enough to count it. A
+  marker on a reply that plays no part (a later reply of a model) opens nothing.
+- Rejected, then reopened: the judged severity is gone, the finding waits; judged again, it is proven. A second
+  rejection without evidence keeps the first one with evidence. A note that starts with `severity judged:` is
+  no judgment.
+- Judged, then linked: the judgment moves to the canonical finding, or gives way to its own; a rejected canonical
+  finding refuses the link. A rejection on a duplicate: the hint names the canonical finding.
+- A stored two-cycle: both ends are one problem.
+- `C3_PLUGIN_COMPAT`: `--severity` refused, the MCP tool too.
 - One model on two plans: one player.
 - The same input twice gives the same numbers; player order does not matter.

@@ -355,6 +355,8 @@ fn a_judged_severity_is_recorded_and_the_arena_rates_it() {
     assert_eq!(h[1]["status"], "verified");
     assert_eq!(h[2]["status"], "verified");
     assert_eq!(h[2]["note"], "severity judged: blocker");
+    assert_eq!(h[2]["severity"], "blocker");
+    assert!(h[1].get("severity").is_none());
     assert!(
         h.iter().all(|e| e["by_model"] == "claude-fable-5-2"),
         "{h:?}"

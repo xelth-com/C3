@@ -77,9 +77,13 @@ entry; a refusal exits non-zero with a `c3: <message>` line and writes nothing.
 
 `c3 findings --task <t> --id <F..> --severity blocker|major|minor|note --evidence "<what was run>"`
 records the severity the coordinator confirmed by a check (`judged` on the finding, one history
-event with the status unchanged); alone or with `--status`. `--severity none --note "<why>"` takes
-it back. A finding linked with `--same-as` is judged at its canonical finding (refused here).
-Every history event C3 writes carries `by_model`, the coordinator's model (empty when unknown).
+event with the status unchanged and `severity`); alone or with `--status`. `--severity none --note
+"<why>"` takes it back. One problem has one verdict, kept at its canonical finding: a finding linked
+with `--same-as` is judged there (refused here); linking a judged finding moves its judgment there,
+or drops it when the canonical finding has its own, and is refused while the canonical finding is
+rejected. A rejection takes the judged severity off; a rejected finding is not judged (reopen it
+first); a rejection counts only at the canonical finding. Refused with `C3_PLUGIN_COMPAT=1`. Every
+history event C3 writes carries `by_model`, the coordinator's model (empty when unknown).
 
 `c3 arena [--task <t>] [--json] [--cases]` rates the reviewers over this repository's `.collab/`:
 a case is the structured replies of one task on the same purpose, brief, tree, base commit and

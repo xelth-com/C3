@@ -183,7 +183,9 @@ impl Finding {
     /// leaves both the status and the history untouched. `note`/`evidence` are the trimmed
     /// argument values; `when`/`by` stamp the history entry. Revision provenance
     /// (`base_commit`/`tree_sha256`) is left empty here and filled by the runtime when it
-    /// has a resolved revision (it is not an input to the pure gate).
+    /// has a resolved revision (it is not an input to the pure gate). (arena) A rejection takes
+    /// the judged severity off (its event stays in the history): a reopened finding waits for the
+    /// judge again.
     pub fn set_status(
         &mut self,
         to: FindingStatus,
@@ -202,16 +204,20 @@ impl Finding {
             base_commit: String::new(),
             tree_sha256: String::new(),
             by_model: None,
+            severity: None,
             extra: Map::new(),
         });
+        if to == FindingStatus::Rejected {
+            self.judged = None;
+        }
         self.status = to;
         Ok(())
     }
 
     /// Record the judged severity: `judged` takes `j` (replacing an earlier one) and one
-    /// [`HistoryEvent`] with the unchanged status and the note `severity judged: <severity>` is
-    /// appended (`note`, when given, follows it). The event carries the judgment's evidence, time,
-    /// revision and `by_model`.
+    /// [`HistoryEvent`] with the unchanged status, `severity` and the note
+    /// `severity judged: <severity>` is appended (`note`, when given, follows it). The event
+    /// carries the judgment's evidence, time, revision and `by_model`.
     pub fn judge_severity(&mut self, j: Judged, note: &str, by: &str) {
         let mut text = format!("{SEVERITY_NOTE_PREFIX} {}", j.severity);
         if !note.trim().is_empty() {
@@ -226,14 +232,16 @@ impl Finding {
             base_commit: j.base_commit.clone(),
             tree_sha256: j.tree_sha256.clone(),
             by_model: Some(j.by_model.clone()),
+            severity: Some(j.severity.clone()),
             extra: Map::new(),
         });
         self.judged = Some(j);
     }
 
     /// Take the judged severity back (`--severity none --note`): `judged` is removed and one
-    /// [`HistoryEvent`] with the unchanged status and the note `severity judged: none - <why>` is
-    /// appended. `event` gives the time, evidence, revision and `by_model` of that event.
+    /// [`HistoryEvent`] with the unchanged status, `severity: none` and the note
+    /// `severity judged: none - <why>` is appended. `event` gives the time, evidence, revision and
+    /// `by_model` of that event.
     pub fn take_back_judged(&mut self, why: &str, by: &str, event: Judged) {
         self.history.push(HistoryEvent {
             when: event.when,
@@ -244,9 +252,62 @@ impl Finding {
             base_commit: event.base_commit,
             tree_sha256: event.tree_sha256,
             by_model: Some(event.by_model),
+            severity: Some("none".to_string()),
             extra: Map::new(),
         });
         self.judged = None;
+    }
+
+    /// (arena) Take over the judged severity of a duplicate linked to this finding: `judged`
+    /// becomes `j` as it was (severity, evidence, `by_model`) and one [`HistoryEvent`] with the
+    /// unchanged status and the note `severity judged: <severity> - moved from <from>` is appended.
+    pub fn take_over_judged(&mut self, j: Judged, from: &str, when: &str, by: &str) {
+        self.history.push(HistoryEvent {
+            when: when.to_string(),
+            status: self.status.clone(),
+            by: by.to_string(),
+            note: format!("{SEVERITY_NOTE_PREFIX} {} - moved from {from}", j.severity),
+            evidence: j.evidence.clone(),
+            base_commit: j.base_commit.clone(),
+            tree_sha256: j.tree_sha256.clone(),
+            by_model: Some(j.by_model.clone()),
+            severity: Some(j.severity.clone()),
+            extra: Map::new(),
+        });
+        self.judged = Some(j);
+    }
+
+    /// (arena) Hand the judged severity over when this finding is linked to `canon`: `judged` is
+    /// removed and one [`HistoryEvent`] with the unchanged status, `severity: none` and the note
+    /// `severity judged: none - moved to <canon>` (or `- <canon> keeps its own`) is appended.
+    /// Returns the judgment it carried.
+    pub fn hand_over_judged(
+        &mut self,
+        canon: &str,
+        moved: bool,
+        when: &str,
+        by: &str,
+        by_model: Option<String>,
+    ) -> Option<Judged> {
+        let j = self.judged.take()?;
+        let why = if moved {
+            format!("moved to {canon}")
+        } else {
+            format!("{canon} keeps its own")
+        };
+        self.history.push(HistoryEvent {
+            when: when.to_string(),
+            status: self.status.clone(),
+            by: by.to_string(),
+            note: format!("{SEVERITY_NOTE_PREFIX} none - {why}"),
+            evidence: String::new(),
+            base_commit: String::new(),
+            tree_sha256: String::new(),
+            by_model,
+            severity: Some("none".to_string()),
+            extra: Map::new(),
+        });
+        Some(j)
     }
 
     /// Whether the reviewer claimed a blocker or a major problem (its own `severity`).
@@ -268,20 +329,31 @@ impl Finding {
             .is_some_and(|e| e.by == "codex-consult" && e.by_model.is_some())
     }
 
-    /// The event that rejected this finding: the latest `rejected` event that is not a severity
-    /// judgment (those keep the status they found). `None` when the finding is not rejected.
-    pub fn rejection(&self) -> Option<&HistoryEvent> {
-        if self.status != FindingStatus::Rejected {
-            return None;
-        }
-        self.history
+    /// The `rejected` events since the finding last had another status (proposed again, or verified:
+    /// either takes the rejection back), latest first, severity judgments left out (they keep the
+    /// status they found). None when the finding is not rejected now.
+    pub fn rejections(&self) -> impl Iterator<Item = &HistoryEvent> {
+        let rejected = self.status == FindingStatus::Rejected;
+        let since = self
+            .history
             .iter()
-            .rev()
-            .find(|e| e.status == FindingStatus::Rejected && !e.is_severity_judgment())
+            .rposition(|e| e.status != FindingStatus::Rejected && !e.is_severity_judgment())
+            .map_or(0, |i| i + 1);
+        self.history[since..].iter().rev().filter(move |e| {
+            rejected && e.status == FindingStatus::Rejected && !e.is_severity_judgment()
+        })
+    }
+
+    /// The rejection the arena counts (a refuted claim): the latest of [`Finding::rejections`]
+    /// with evidence and `by_model`. A later rejection without evidence does not hide it.
+    pub fn refutation(&self) -> Option<&HistoryEvent> {
+        self.rejections()
+            .find(|e| !e.evidence.trim().is_empty() && e.by_model.is_some())
     }
 }
 
-/// The note that starts every severity judgment event (`severity judged: major`).
+/// The note that starts every severity judgment event (`severity judged: major`), for readers;
+/// the event is known by its `severity` member.
 pub const SEVERITY_NOTE_PREFIX: &str = "severity judged:";
 
 /// The severities a judge may confirm (`--severity`; `none` takes a judgment back).
@@ -294,8 +366,9 @@ pub fn is_major(severity: &str) -> bool {
 }
 
 /// The finding `id` names (exact, else any case) followed along `same_as` to the end of the chain:
-/// the canonical finding. A link to a finding that does not exist, or a cycle, ends the walk at the
-/// last finding found. `None` when `id` itself is not there.
+/// the canonical finding. A link to a finding that does not exist ends the walk at the last
+/// finding found; every member of a stored cycle resolves to the smallest id of the cycle. `None`
+/// when `id` itself is not there.
 pub fn canonical_of<'a>(findings: &'a [Finding], id: &str) -> Option<&'a Finding> {
     let find = |id: &str| {
         let id = id.trim();
@@ -305,14 +378,13 @@ pub fn canonical_of<'a>(findings: &'a [Finding], id: &str) -> Option<&'a Finding
             .or_else(|| findings.iter().find(|f| f.id.eq_ignore_ascii_case(id)))
     };
     let mut cur = find(id)?;
-    let mut seen = vec![cur.id.to_ascii_lowercase()];
+    let mut path = vec![cur];
     while let Some(next) = cur.same_as.as_deref().filter(|s| !s.trim().is_empty()) {
         let Some(f) = find(next) else { break };
-        let key = f.id.to_ascii_lowercase();
-        if seen.contains(&key) {
-            break;
+        if let Some(at) = path.iter().position(|p| p.id.eq_ignore_ascii_case(&f.id)) {
+            return path[at..].iter().copied().min_by(|a, b| a.id.cmp(&b.id));
         }
-        seen.push(key);
+        path.push(f);
         cur = f;
     }
     Some(cur)
@@ -403,15 +475,19 @@ pub struct HistoryEvent {
     /// carries it; an event written before it existed has none (the arena's clean sheet).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by_model: Option<String>,
+    /// (arena) The judged severity this event records (`blocker`..`note`, `none` when taken back);
+    /// absent on every other event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
 
 impl HistoryEvent {
-    /// Whether this event records a severity judgment (its note starts with
-    /// [`SEVERITY_NOTE_PREFIX`]); such an event keeps the status it found.
+    /// Whether this event records a severity judgment (it has `severity`); such an event keeps
+    /// the status it found.
     pub fn is_severity_judgment(&self) -> bool {
-        self.note.starts_with(SEVERITY_NOTE_PREFIX)
+        self.severity.is_some()
     }
 }
 
@@ -748,7 +824,7 @@ mod tests {
         assert!(back["findings"][0].get("judged").is_none());
         assert!(back["findings"][0]["history"][0].get("by_model").is_none());
         // a judged record keeps its members, unknown ones inside them too
-        let new = r#"{"task_id":"x","findings":[{"id":"F02-1","status":"verified","severity":"major","history":[{"when":"t","status":"verified","by":"coordinator","note":"severity judged: major","evidence":"ran it","base_commit":"","tree_sha256":"","by_model":"m"}],"judged":{"severity":"major","evidence":"ran it","when":"t","by_model":"m","base_commit":"","tree_sha256":"","later":1}}]}"#;
+        let new = r#"{"task_id":"x","findings":[{"id":"F02-1","status":"verified","severity":"major","history":[{"when":"t","status":"verified","by":"coordinator","note":"severity judged: major","evidence":"ran it","base_commit":"","tree_sha256":"","by_model":"m","severity":"major"}],"judged":{"severity":"major","evidence":"ran it","when":"t","by_model":"m","base_commit":"","tree_sha256":"","later":1}}]}"#;
         let f = FindingsFile::read(new.as_bytes()).unwrap();
         assert_eq!(f.findings[0].judged.as_ref().unwrap().severity, "major");
         assert!(f.findings[0].judged_major());
@@ -756,6 +832,157 @@ mod tests {
         let back: Value = serde_json::from_slice(&f.to_bytes().unwrap()).unwrap();
         assert_eq!(back["findings"][0]["judged"]["later"], serde_json::json!(1));
         assert_eq!(back["findings"][0]["history"][0]["by_model"], "m");
+        assert_eq!(back["findings"][0]["history"][0]["severity"], "major");
+    }
+
+    fn judged(severity: &str) -> Judged {
+        Judged {
+            severity: severity.into(),
+            evidence: "ran the test".into(),
+            when: "t".into(),
+            by_model: "m".into(),
+            ..Default::default()
+        }
+    }
+
+    fn reject(f: &mut Finding, evidence: &str) {
+        f.set_status(FindingStatus::Rejected, "no", evidence, "t", "coordinator")
+            .unwrap();
+        f.history.last_mut().unwrap().by_model = Some("m".into());
+    }
+
+    // F03-1: a rejection takes the judged severity off; the reopened finding has none
+    #[test]
+    fn a_rejection_takes_the_judgment_off() {
+        let mut f = Finding {
+            id: "F02-1".into(),
+            severity: "blocker".into(),
+            ..Default::default()
+        };
+        f.judge_severity(judged("blocker"), "", "coordinator");
+        reject(&mut f, "ran it");
+        assert!(f.judged.is_none());
+        assert_eq!(f.history[0].severity.as_deref(), Some("blocker"));
+        f.set_status(
+            FindingStatus::Proposed,
+            "open again",
+            "",
+            "t",
+            "coordinator",
+        )
+        .unwrap();
+        assert!(f.judged.is_none());
+        assert!(!f.judged_major());
+        assert!(f.refutation().is_none());
+        // another status keeps it
+        let mut g = Finding::default();
+        g.judge_severity(judged("major"), "", "coordinator");
+        g.set_status(FindingStatus::Verified, "", "ran it", "t", "coordinator")
+            .unwrap();
+        assert!(g.judged_major());
+    }
+
+    // F03-3: a later rejection without evidence does not hide an earlier one with evidence; a
+    // reopening ends both
+    #[test]
+    fn a_rejection_counts_until_the_finding_is_reopened() {
+        let mut f = Finding::default();
+        reject(&mut f, "ran it: no crash");
+        reject(&mut f, "");
+        assert_eq!(f.rejections().count(), 2);
+        assert_eq!(f.refutation().unwrap().evidence, "ran it: no crash");
+        f.set_status(
+            FindingStatus::Proposed,
+            "open again",
+            "",
+            "t",
+            "coordinator",
+        )
+        .unwrap();
+        assert!(f.refutation().is_none());
+        reject(&mut f, "");
+        assert_eq!(f.rejections().count(), 1);
+        assert!(f.refutation().is_none());
+        // verified in between takes the first rejection back as well
+        let mut f = Finding::default();
+        reject(&mut f, "ran it: no crash");
+        f.set_status(
+            FindingStatus::Verified,
+            "",
+            "it crashes",
+            "t",
+            "coordinator",
+        )
+        .unwrap();
+        reject(&mut f, "");
+        assert!(f.refutation().is_none());
+        // a rejection without by_model (made before the arena) does not count
+        let mut g = Finding::default();
+        g.set_status(FindingStatus::Rejected, "no", "ran it", "t", "coordinator")
+            .unwrap();
+        assert!(g.refutation().is_none());
+    }
+
+    // F02-5 = F03-4: a judgment is known by its `severity` member, not by the note
+    #[test]
+    fn a_note_with_the_prefix_is_no_judgment() {
+        let mut f = Finding::default();
+        f.set_status(
+            FindingStatus::Rejected,
+            "severity judged: it is not real",
+            "ran it",
+            "t",
+            "coordinator",
+        )
+        .unwrap();
+        f.history[0].by_model = Some("m".into());
+        assert!(!f.history[0].is_severity_judgment());
+        assert!(f.refutation().is_some());
+        // a judgment on a rejected finding is not a rejection
+        f.judge_severity(judged("minor"), "", "coordinator");
+        assert!(f.history[1].is_severity_judgment());
+        assert_eq!(f.rejections().count(), 1);
+    }
+
+    // F03-2: the judgment of a linked duplicate moves to its canonical finding
+    #[test]
+    fn a_judgment_moves_to_the_canonical_finding() {
+        let mut dup = Finding {
+            id: "F03-1".into(),
+            ..Default::default()
+        };
+        let mut canon = Finding {
+            id: "F02-1".into(),
+            ..Default::default()
+        };
+        dup.judge_severity(judged("major"), "", "coordinator");
+        let j = dup
+            .hand_over_judged("F02-1", true, "t2", "coordinator", Some("n".into()))
+            .unwrap();
+        canon.take_over_judged(j, "F03-1", "t2", "coordinator");
+        assert!(dup.judged.is_none());
+        assert_eq!(dup.history[1].severity.as_deref(), Some("none"));
+        assert_eq!(
+            dup.history[1].note,
+            "severity judged: none - moved to F02-1"
+        );
+        let cj = canon.judged.as_ref().unwrap();
+        assert_eq!(
+            (
+                cj.severity.as_str(),
+                cj.evidence.as_str(),
+                cj.by_model.as_str()
+            ),
+            ("major", "ran the test", "m")
+        );
+        assert_eq!(
+            canon.history[0].note,
+            "severity judged: major - moved from F03-1"
+        );
+        assert_eq!(canon.history[0].by_model.as_deref(), Some("m"));
+        assert!(dup
+            .hand_over_judged("F02-1", false, "t", "c", None)
+            .is_none());
     }
 
     #[test]
@@ -770,12 +997,22 @@ mod tests {
             mk("F03-1", Some("F02-1")),
             mk("F04-1", Some("f03-1")),
             mk("F05-1", Some("F09-9")),
-            mk("F06-1", Some("F06-2")),
             mk("F06-2", Some("F06-1")),
+            mk("F06-1", Some("F06-2")),
+            mk("F08-1", Some("F06-2")),
+            mk("F09-3", Some("F09-1")),
+            mk("F09-1", Some("F09-2")),
+            mk("F09-2", Some("F09-3")),
         ];
         assert_eq!(canonical_of(&list, "F04-1").unwrap().id, "F02-1");
         assert_eq!(canonical_of(&list, "F05-1").unwrap().id, "F05-1");
-        assert_eq!(canonical_of(&list, "F06-1").unwrap().id, "F06-2");
+        // F02-3: every member of a stored cycle, and a chain into it, ends at its smallest id
+        for id in ["F06-1", "F06-2", "F08-1"] {
+            assert_eq!(canonical_of(&list, id).unwrap().id, "F06-1", "{id}");
+        }
+        for id in ["F09-1", "F09-2", "F09-3"] {
+            assert_eq!(canonical_of(&list, id).unwrap().id, "F09-1", "{id}");
+        }
         assert!(canonical_of(&list, "F07-1").is_none());
     }
 
