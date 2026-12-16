@@ -58,6 +58,8 @@ fn run_c3(repo: &Path, args: &[&str]) -> (i32, String, String) {
 fn run_c3_env(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String, String) {
     let mut cmd = Command::new(c3_bin());
     cmd.current_dir(repo)
+        // (coordinator model) never the developer's Claude Code session journal
+        .env_remove("CLAUDE_CODE_SESSION_ID")
         .args(args)
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE")
@@ -1057,6 +1059,8 @@ fn a_failed_rename_leaves_eck_whole_and_the_command_works_on_the_legacy_path() {
 fn spawn_c3(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> std::process::Child {
     let mut cmd = Command::new(c3_bin());
     cmd.current_dir(repo)
+        // (coordinator model) never the developer's Claude Code session journal
+        .env_remove("CLAUDE_CODE_SESSION_ID")
         .args(args)
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE")

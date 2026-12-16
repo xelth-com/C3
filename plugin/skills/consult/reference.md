@@ -95,9 +95,12 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
   count is cut to one seat per lab with a warning. Every `--require`d entry is seated (two of one
   lab with a warning); `--panel-all` seats every eligible entry and warns once; the bare default's
   single pick is unchanged. `c3 router explain` marks an entry its lab's pick keeps out.
-- **The coordinator's lab** (`CODEX_CONSULT_COORDINATOR`, else the host) is not seated by itself: the draw
-  (`--panel-all` too), the bare default and the acceptor draw skip it unless `--require`, `--provider` or
-  `--model` names one, and say so in one line; if only that lab is available it is seated anyway, and said.
+- **The coordinator's lab** (`CODEX_CONSULT_COORDINATOR`, else the model of the session's latest turn in
+  Claude Code or Antigravity, else the host) is not seated by itself: the draw (`--panel-all` too), the bare
+  default and the acceptor draw skip it unless `--require`, `--provider` or `--model` names one, and say so in
+  one line; if only that lab is available it is seated anyway, and said. On a weighty purpose a family above
+  the coordinator's model on its lab's ladder may sit (the ladders: the `consult` skill, *The coordinator's
+  lab*); an unknown model or family keeps the whole lab out.
 - **The upper tier on weighty questions.** On framing / decision / core-contract / acceptance /
   stuck, a panel of two or more seats gives one seat to a `"panel": "weighty"` entry when one is
   eligible (available, not held, not on-request) and no required entry already is one (rule

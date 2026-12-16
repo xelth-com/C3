@@ -441,17 +441,26 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   `"on_request": true` keeps an entry out of every automatic seat: it runs only when named exactly.
   A consultation without `--provider` goes to the roster's first available entry only on
   `acceptance` and `core-contract` (that standing partner, like the routed pick, skips reviewers of the
-  coordinator's lab, see the next item); on every other purpose it is one routed pick
+  coordinator's lab as the next item says); on every other purpose it is one routed pick
   (`--panel-seed` reproduces it). `c3 providers` and `c3 router explain` show both states.
 - **The coordinator's own lab is not seated by itself**: the coordinator's lab comes from the model
   in `CODEX_CONSULT_COORDINATOR`, else the provider it names (a bare roster label such as `zai`: the
-  lab of its active roster entries when they agree), else the detected host (Claude Code anthropic,
+  lab of its active roster entries when they agree), else - under Claude Code and Antigravity - the
+  model of the session's latest turn (read from Claude Code's session journal or the Antigravity
+  transcript; `C3_HOST_MODEL=off` turns that off), else the detected host (Claude Code anthropic,
   Antigravity google, Codex CLI openai, and so on). Panel draws (`--panel-all` included), the routed
   bare default and the standing partner skip reviewers of that lab unless `--require`, `--provider`
   or `--model` names one, and say so in one line: `2 reviewer(s) of the coordinator's lab
-  (anthropic) not seated; name one with --require`. When only that lab is available the old choice
+  (anthropic) not seated; name one with --require`. One exception: on a weighty purpose (framing,
+  decision, core-contract, acceptance, stuck), when the coordinator's model is known, a reviewer of
+  a family ABOVE it on its lab's ladder may sit - Opus may be judged by Fable, Fable by no one of its
+  lab. The ladders, low to high: anthropic haiku < sonnet < opus < fable; google flash-lite < flash <
+  hydrogen < carbon < neon; openai luna < terra < sol < astra; meta glimmer < ember < spark < wonder.
+  The same family in another version, effort, provider or engine is not above; a model or family
+  not on the ladder, or a lab without one, keeps the whole lab out; the ladder never lifts
+  `on_request`, a reserve hold or any other gate. When only that lab is available the old choice
   stands and is said (`only reviewers of the coordinator's lab (...) are available; seated anyway`).
-  `c3 router explain` applies the same rule.
+  `c3 router explain` and `c3 providers` apply the same rule.
 - **One seat per lab, and the upper tier on weighty questions**: a panel seats at most ONE roster
   entry per lab - the model's maker, from the entry's `"lab"` (case-folded) or else its model id's
   prefix, matched only at a boundary (`glm` and `zai-<id>` zhipu, `qwen` alibaba, `deepseek` deepseek, `kimi`/`k3`

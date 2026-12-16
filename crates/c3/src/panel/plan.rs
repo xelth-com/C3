@@ -224,27 +224,145 @@ pub fn coordinator_lab(c: &c3_core::ledger::Coordinator) -> String {
 /// nothing known - the lab of the detected host ([`host_lab`]). `""` when none is known (the rule
 /// is then off).
 pub fn coordinator_lab_in(c: &c3_core::ledger::Coordinator, entries: &[RosterEntry]) -> String {
-    if c.named() {
-        if let Some(lab) = c.model.as_deref().map(model_lab).filter(|l| !l.is_empty()) {
-            return lab;
-        }
-        if let Some(p) = c.provider.as_deref() {
-            let lab = lab_named_by(p);
-            if !lab.is_empty() {
-                return lab;
-            }
-            let first = p.split(['-', '_', '.']).next().unwrap_or("");
-            let lab = lab_named_by(first);
-            if !lab.is_empty() {
-                return lab;
-            }
-            let lab = roster_label_lab(p, entries);
-            if !lab.is_empty() {
-                return lab;
-            }
+    coordinator_in(c, entries).lab
+}
+
+/// (coordinator model) The coordinator as the coordinator-lab rule sees it: its lab
+/// ([`coordinator_lab_in`]; `""` = the rule is off) and its own model when the record names one
+/// and the lab came from that named identity (not from the host alone). The one value every place
+/// that applies the rule carries; [`CoordinatorLab::keeps_out`] is the one decision.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CoordinatorLab {
+    pub lab: String,
+    pub model: Option<String>,
+}
+
+impl From<&str> for CoordinatorLab {
+    /// A coordinator of which only the lab is known (the whole lab stays out on every purpose).
+    fn from(lab: &str) -> Self {
+        CoordinatorLab {
+            lab: lab.to_string(),
+            model: None,
         }
     }
-    host_lab(&c.host).to_string()
+}
+
+/// (coordinator model) The ladders of the labs whose families are ranked, low to high: on a
+/// weighty purpose a reviewer of the coordinator's lab may sit only when its family stands above
+/// the coordinator's. A lab without a ladder keeps its whole lab out. The ladder lets a reviewer
+/// past this rule only: `on_request`, a reserve hold and every other gate still keep it out. Arena
+/// ratings are not used for this.
+const LAB_LADDERS: &[(&str, &[&str])] = &[
+    ("anthropic", &["haiku", "sonnet", "opus", "fable"]),
+    (
+        "google",
+        &["flash-lite", "flash", "hydrogen", "carbon", "neon"],
+    ),
+    ("openai", &["luna", "terra", "sol", "astra"]),
+    ("meta", &["glimmer", "ember", "spark", "wonder"]),
+];
+
+/// (coordinator model) The rung of `model` on `ladder`: the family that is a whole word of the id
+/// (between `-`, `.`, `_`, `/` or the ends; any case; a longer family such as `flash-lite` before
+/// the shorter `flash` it contains). `None` when no family, or two different ones, are found.
+fn ladder_rung(ladder: &[&str], model: &str) -> Option<usize> {
+    let lower = model.trim().to_lowercase();
+    let words: Vec<&str> = lower.split(['-', '.', '_', '/']).collect();
+    let mut found: Option<usize> = None;
+    let mut i = 0;
+    while i < words.len() {
+        // the longest family that starts at this word
+        let hit = ladder
+            .iter()
+            .enumerate()
+            .filter_map(|(rung, family)| {
+                let parts: Vec<&str> = family.split('-').collect();
+                words[i..]
+                    .starts_with(&parts)
+                    .then_some((rung, parts.len()))
+            })
+            .max_by_key(|&(_, len)| len);
+        match hit {
+            Some((rung, len)) => {
+                if found.is_some_and(|f| f != rung) {
+                    return None;
+                }
+                found = Some(rung);
+                i += len;
+            }
+            None => i += 1,
+        }
+    }
+    found
+}
+
+impl CoordinatorLab {
+    /// (coordinator model) The one decision of the coordinator-lab rule: whether a reviewer of
+    /// `member_lab` running `member_model` is kept out of a seat on `purpose`. Not of the
+    /// coordinator's lab (or no lab known): never. Of it: on a weighty purpose
+    /// ([`c3_core::purpose::is_weighty`]) only a reviewer whose family stands ABOVE the
+    /// coordinator's on that lab's ladder may sit; the same family (another version, effort,
+    /// provider or engine), a lower one, and anything not known (the coordinator's model, either
+    /// family, a lab without a ladder) stay out. On every other purpose the whole lab stays out.
+    pub fn keeps_out(&self, member_lab: &str, member_model: &str, purpose: &str) -> bool {
+        if self.lab.is_empty() || member_lab != self.lab {
+            return false;
+        }
+        if !c3_core::purpose::is_weighty(purpose) {
+            return true;
+        }
+        let Some(own) = self.model.as_deref() else {
+            return true;
+        };
+        let Some((_, ladder)) = LAB_LADDERS.iter().find(|(lab, _)| *lab == self.lab) else {
+            return true;
+        };
+        match (ladder_rung(ladder, own), ladder_rung(ladder, member_model)) {
+            (Some(coordinator), Some(member)) => member <= coordinator,
+            _ => true,
+        }
+    }
+}
+
+/// (coordinator model) [`CoordinatorLab`] of a coordinator record: [`coordinator_lab_in`]'s lab,
+/// and the record's model when that lab came from its named model or provider.
+pub fn coordinator_in(c: &c3_core::ledger::Coordinator, entries: &[RosterEntry]) -> CoordinatorLab {
+    if c.named() {
+        let lab = named_coordinator_lab(c, entries);
+        if !lab.is_empty() {
+            return CoordinatorLab {
+                lab,
+                model: c
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .map(str::to_string),
+            };
+        }
+    }
+    CoordinatorLab::from(host_lab(&c.host))
+}
+
+/// The lab of a named coordinator: of its model (the prefix table), else of its provider, else of
+/// the roster entries its provider label names; `""` when none is known.
+fn named_coordinator_lab(c: &c3_core::ledger::Coordinator, entries: &[RosterEntry]) -> String {
+    if let Some(lab) = c.model.as_deref().map(model_lab).filter(|l| !l.is_empty()) {
+        return lab;
+    }
+    if let Some(p) = c.provider.as_deref() {
+        let lab = lab_named_by(p);
+        if !lab.is_empty() {
+            return lab;
+        }
+        let first = p.split(['-', '_', '.']).next().unwrap_or("");
+        let lab = lab_named_by(first);
+        if !lab.is_empty() {
+            return lab;
+        }
+        return roster_label_lab(p, entries);
+    }
+    String::new()
 }
 
 /// (0.2.16, F02-2) The lab of the roster entries a provider `label` names (any case), as the panel
@@ -322,29 +440,37 @@ pub fn coordinator_lab_fallback_note(lab: &str) -> String {
 }
 
 /// (0.2.16) The coordinator-lab rule over the members a panel draw (or the routed bare default)
-/// seats from: every `run` member of `lab` that is not `required` becomes `skipped` (kind
-/// [`COORDINATOR_LAB_SKIP`], [`coordinator_lab_reason`]), and the line to print is returned. When
-/// that would leave no candidate (no `run` member, and no required member a soft gate held back),
-/// nothing is changed and the fallback line is returned. `None` when the rule changed nothing (no
-/// lab, no member of it). Pure: the caller decides whether the rule is in force.
+/// seats from on `purpose`: every `run` member the coordinator keeps out
+/// ([`CoordinatorLab::keeps_out`]: its lab, but on a weighty purpose not a senior family of it)
+/// that is not `required` becomes `skipped` (kind [`COORDINATOR_LAB_SKIP`],
+/// [`coordinator_lab_reason`]), and the line to print is returned. When that would leave no
+/// candidate (no `run` member, and no required member a soft gate held back), nothing is changed
+/// and the fallback line is returned. `None` when the rule changed nothing (no lab, no member kept
+/// out). Pure: the caller decides whether the rule is in force.
 pub fn apply_coordinator_lab_rule(
     members: &mut [MemberInput],
-    lab: &str,
+    coordinator: &CoordinatorLab,
+    purpose: &str,
     required: &[i64],
     flag: &str,
 ) -> Option<String> {
+    let lab = coordinator.lab.as_str();
     if lab.is_empty() {
         return None;
     }
     let is_req = |m: &MemberInput| required.contains(&(m.entry.position as i64));
-    let of_lab = |m: &MemberInput| {
+    let kept_out = |m: &MemberInput| {
         let lineage = format_reviewer_lineage(&m.provider, &m.model, &m.engine);
-        member_lab(&m.entry, &m.model, &lineage).0 == lab
+        coordinator.keeps_out(
+            &member_lab(&m.entry, &m.model, &lineage).0,
+            &m.model,
+            purpose,
+        )
     };
     let hit: Vec<usize> = members
         .iter()
         .enumerate()
-        .filter(|(_, m)| m.state == "run" && !is_req(m) && of_lab(m))
+        .filter(|(_, m)| m.state == "run" && !is_req(m) && kept_out(m))
         .map(|(i, _)| i)
         .collect();
     if hit.is_empty() {
@@ -1909,7 +2035,8 @@ mod tests {
             member(1, "zai", "glm-5.3", "run"),
             member(7, "openai", "gpt-6", "run"),
         ];
-        let note = apply_coordinator_lab_rule(&mut ms, &lab("zai"), &[], "--require");
+        let note =
+            apply_coordinator_lab_rule(&mut ms, &lab("zai").as_str().into(), "", &[], "--require");
         assert_eq!(
             note.as_deref(),
             Some("1 reviewer(s) of the coordinator's lab (zhipu) not seated; name one with --require")
@@ -1932,7 +2059,7 @@ mod tests {
             member(3, "anthropic", "claude-sonnet-5", "run"),
             member(4, "gemini", "gemini-3-pro", "skipped"),
         ];
-        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require");
+        let line = apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require");
         assert_eq!(
             line.as_deref(),
             Some("2 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require")
@@ -1954,7 +2081,7 @@ mod tests {
             member(2, "zai", "glm-5.3", "run"),
             member(3, "anthropic", "claude-sonnet-5", "run"),
         ];
-        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[3], "--require");
+        let line = apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[3], "--require");
         assert_eq!(
             line.as_deref(),
             Some("1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require")
@@ -1965,11 +2092,11 @@ mod tests {
         // no lab, or no member of it: nothing changes, nothing is said
         let mut ms = vec![member(1, "zai", "glm-5.3", "run")];
         assert_eq!(
-            apply_coordinator_lab_rule(&mut ms, "", &[], "--require"),
+            apply_coordinator_lab_rule(&mut ms, &"".into(), "", &[], "--require"),
             None
         );
         assert_eq!(
-            apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require"),
+            apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require"),
             None
         );
         assert_eq!(ms[0].state, "run");
@@ -1984,7 +2111,7 @@ mod tests {
             member(1, "anthropic", "opus", "run"),
             member(2, "zai", "glm-5.3", "skipped"),
         ];
-        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require");
+        let line = apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require");
         assert_eq!(
             line.as_deref(),
             Some("only reviewers of the coordinator's lab (anthropic) are available; seated anyway (the coordinator-lab rule fell back)")
@@ -1996,7 +2123,7 @@ mod tests {
             member(2, "zai", "glm-5.3", "skipped"),
         ];
         ms[1].skip_kind = "weighty".into();
-        let line = apply_coordinator_lab_rule(&mut ms, "anthropic", &[2], "--require");
+        let line = apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[2], "--require");
         assert!(line.unwrap().starts_with("1 reviewer(s)"));
         assert_eq!(ms[0].state, "skipped");
     }
@@ -2011,7 +2138,7 @@ mod tests {
                 member(2, "zai", "glm-5.3", "run"),
                 member(3, "gemini", "gemini-3-pro", "run"),
             ];
-            apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require").unwrap();
+            apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require").unwrap();
             let r = select_panel_routing(&PanelRoutingInput {
                 members: &ms,
                 size,
@@ -2035,6 +2162,338 @@ mod tests {
         }
     }
 
+    /// (coordinator model) A coordinator of `lab` running `model`.
+    fn led_by(lab: &str, model: &str) -> CoordinatorLab {
+        CoordinatorLab {
+            lab: lab.into(),
+            model: Some(model.into()),
+        }
+    }
+
+    /// (coordinator model) The members of `ms` the rule leaves in the draw on `purpose`.
+    fn seated_after_rule(
+        mut ms: Vec<MemberInput>,
+        c: &CoordinatorLab,
+        purpose: &str,
+        required: &[i64],
+    ) -> (Vec<usize>, Option<String>) {
+        let line = apply_coordinator_lab_rule(&mut ms, c, purpose, required, "--require");
+        let run = ms
+            .iter()
+            .filter(|m| m.state == "run")
+            .map(|m| m.entry.position)
+            .collect();
+        (run, line)
+    }
+
+    /// (coordinator model, B1-B3) Opus leads: Fable may sit on each weighty purpose, never on
+    /// diff-review or a bare run; Opus and Sonnet stay out on every purpose, through either provider
+    /// (the native claude entry and the Antigravity one, with an effort suffix). The line about the
+    /// others keeps today's text.
+    #[test]
+    fn under_opus_only_fable_of_the_lab_may_take_a_weighty_seat() {
+        let ms = || {
+            vec![
+                member(1, "anthropic", "fable", "run"),
+                member(2, "anthropic", "opus", "run"),
+                member(3, "anthropic-agy", "claude-opus-5-5-high", "run"),
+                member(4, "anthropic", "claude-sonnet-5-5", "run"),
+                member(5, "anthropic-agy", "claude-fable-5-2-max", "run"),
+                member(6, "zai", "glm-5.3", "run"),
+            ]
+        };
+        let opus = led_by("anthropic", "claude-opus-5-5");
+        for purpose in c3_core::purpose::WEIGHTY_PURPOSES {
+            let (run, line) = seated_after_rule(ms(), &opus, purpose, &[]);
+            assert_eq!(run, vec![1, 5, 6], "{purpose}");
+            assert_eq!(
+                line.as_deref(),
+                Some("3 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require"),
+                "{purpose}"
+            );
+        }
+        for purpose in ["diff-review", "checkpoint", "chore", ""] {
+            let (run, line) = seated_after_rule(ms(), &opus, purpose, &[]);
+            assert_eq!(run, vec![6], "{purpose:?}");
+            assert!(line.unwrap().starts_with("5 reviewer(s)"), "{purpose:?}");
+        }
+        // the reason of a kept-out member stays today's text
+        let mut kept = ms();
+        apply_coordinator_lab_rule(&mut kept, &opus, "acceptance", &[], "--require");
+        assert_eq!(kept[1].skip_kind, COORDINATOR_LAB_SKIP);
+        assert_eq!(
+            kept[1].reason,
+            "coordinator's lab (anthropic) - name it with --require"
+        );
+        // an alias as the coordinator's model, and an effort suffix on it, change nothing
+        for own in ["opus", "claude-opus-5-5-high", "CLAUDE-OPUS-5-5[1m]"] {
+            let (run, _) = seated_after_rule(ms(), &led_by("anthropic", own), "acceptance", &[]);
+            assert_eq!(run, vec![1, 5, 6], "{own}");
+        }
+    }
+
+    /// (coordinator model, B1) Fable leads: nothing of the lab stands above it - Opus and every other
+    /// Anthropic reviewer stay out on every purpose.
+    #[test]
+    fn under_fable_the_whole_lab_stays_out() {
+        let fable = led_by("anthropic", "claude-fable-5-2");
+        for purpose in ["acceptance", "stuck", "framing", "diff-review"] {
+            let (run, _) = seated_after_rule(
+                vec![
+                    member(1, "anthropic", "fable", "run"),
+                    member(2, "anthropic", "opus", "run"),
+                    member(3, "anthropic-agy", "claude-opus-5-5-high", "run"),
+                    member(4, "zai", "glm-5.3", "run"),
+                ],
+                &fable,
+                purpose,
+                &[],
+            );
+            assert_eq!(run, vec![4], "{purpose}");
+        }
+    }
+
+    /// (coordinator model, B1-B2) The Google and OpenAI ladders: Hydrogen leads -> Carbon and Neon
+    /// may sit, Flash and Hydrogen not; Neon leads -> nothing; Sol leads -> Astra may sit, another
+    /// Sol version (either way round) and Terra not.
+    #[test]
+    fn the_google_and_openai_ladders_let_only_a_senior_family_sit() {
+        let google = || {
+            vec![
+                member(1, "gemini", "gemini-4-flash-lite", "run"),
+                member(2, "gemini", "gemini-4-flash", "run"),
+                member(3, "gemini", "gemini-4-hydrogen-high", "run"),
+                member(4, "gemini", "gemini-4-carbon", "run"),
+                member(5, "gemini-agy", "gemini-4-neon-medium", "run"),
+                member(6, "zai", "glm-5.3", "run"),
+            ]
+        };
+        let (run, _) = seated_after_rule(
+            google(),
+            &led_by("google", "gemini-4-hydrogen"),
+            "decision",
+            &[],
+        );
+        assert_eq!(run, vec![4, 5, 6]);
+        let (run, _) = seated_after_rule(
+            google(),
+            &led_by("google", "gemini-4-neon-high"),
+            "decision",
+            &[],
+        );
+        assert_eq!(run, vec![6]);
+        // flash-lite is its own rung below flash: under Flash-Lite, Flash may sit
+        let (run, _) = seated_after_rule(
+            google(),
+            &led_by("google", "gemini-4-flash-lite"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![2, 3, 4, 5, 6]);
+
+        let openai = || {
+            vec![
+                member(1, "openai", "gpt-6.3-astra", "run"),
+                member(2, "openai", "gpt-6.1-sol", "run"),
+                member(3, "openai-sol", "gpt-6.2-sol-xhigh", "run"),
+                member(4, "openai", "gpt-6-terra", "run"),
+                member(5, "zai", "glm-5.3", "run"),
+            ]
+        };
+        let (run, _) = seated_after_rule(
+            openai(),
+            &led_by("openai", "gpt-6.2-sol"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![1, 5], "gpt-6.1-sol under gpt-6.2-sol stays out");
+        let (run, _) = seated_after_rule(
+            openai(),
+            &led_by("openai", "gpt-6.1-sol-high"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![1, 5], "gpt-6.2-sol under gpt-6.1-sol stays out");
+        let (run, _) = seated_after_rule(
+            openai(),
+            &led_by("openai", "gpt-6.3-astra"),
+            "core-contract",
+            &[],
+        );
+        assert_eq!(run, vec![5]);
+        let (run, _) = seated_after_rule(
+            openai(),
+            &led_by("openai", "gpt-6.2-sol"),
+            "diff-review",
+            &[],
+        );
+        assert_eq!(run, vec![5]);
+    }
+
+    /// (coordinator model, B3) Not known = kept out: the coordinator's model not known, a family
+    /// that is on no ladder on either side (`gemini-4-argon`), a lab without a ladder (xAI), an
+    /// unknown model - the whole lab stays out on every purpose, as today.
+    #[test]
+    fn anything_not_known_keeps_the_whole_lab_out() {
+        let google = || {
+            vec![
+                member(1, "gemini", "gemini-4-neon", "run"),
+                member(2, "gemini", "gemini-4-argon", "run"),
+                member(3, "zai", "glm-5.3", "run"),
+            ]
+        };
+        for c in [
+            CoordinatorLab::from("google"),
+            led_by("google", "gemini-4-argon"),
+            led_by("google", "mystery-model"),
+        ] {
+            let (run, _) = seated_after_rule(google(), &c, "acceptance", &[]);
+            assert_eq!(run, vec![3], "{c:?}");
+        }
+        // the reviewer's family unknown: Argon stays out under Hydrogen, Neon may sit
+        let (run, _) = seated_after_rule(
+            google(),
+            &led_by("google", "gemini-4-hydrogen"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![1, 3]);
+        // xAI has no ladder
+        let (run, _) = seated_after_rule(
+            vec![
+                member(1, "xai", "grok-5-heavy", "run"),
+                member(2, "xai", "grok-5", "run"),
+                member(3, "zai", "glm-5.3", "run"),
+            ],
+            &led_by("xai", "grok-5"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![3]);
+        // a model of no lab-ladder family in an Anthropic lab: kept out
+        let (run, _) = seated_after_rule(
+            vec![
+                member(1, "anthropic", "fable", "run"),
+                member(2, "zai", "glm-5.3", "run"),
+            ],
+            &led_by("anthropic", "claude-mystery-1"),
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![2]);
+    }
+
+    /// (coordinator model, B2) The Meta ladder: Spark leads -> Wonder may sit on a weighty purpose
+    /// (not on diff-review); Wonder leads -> Spark stays out. The ladder lets a member past this rule
+    /// only: an on-request Wonder (held back by its own gate before the rule) stays out.
+    #[test]
+    fn the_meta_ladder_lets_wonder_sit_under_spark_but_never_past_on_request() {
+        let meta = || {
+            vec![
+                member(1, "muse", "muse-wonder", "run"),
+                member(2, "muse", "muse-spark-1.3", "run"),
+                member(3, "zai", "glm-5.3", "run"),
+            ]
+        };
+        let spark = led_by("meta", "muse-spark");
+        let (run, _) = seated_after_rule(meta(), &spark, "decision", &[]);
+        assert_eq!(run, vec![1, 3]);
+        // the contributor edition is a Spark: Wonder may sit under it, another Spark may not
+        let contributor = led_by("meta", "muse-spark-1.3-contributor");
+        let (run, _) = seated_after_rule(meta(), &contributor, "acceptance", &[]);
+        assert_eq!(run, vec![1, 3]);
+        let (run, _) = seated_after_rule(meta(), &spark, "diff-review", &[]);
+        assert_eq!(run, vec![3]);
+        let (run, _) = seated_after_rule(meta(), &led_by("meta", "muse-wonder"), "stuck", &[]);
+        assert_eq!(run, vec![3]);
+        // an on-request Wonder: the panel's own gate held it back, the rule does not seat it
+        let mut on_request = meta();
+        on_request[0].state = "skipped".into();
+        on_request[0].skip_kind = "request".into();
+        on_request[0].entry.on_request = true;
+        let (run, _) = seated_after_rule(on_request, &spark, "acceptance", &[]);
+        assert_eq!(run, vec![3]);
+    }
+
+    /// (coordinator model, B5) `--require` still seats a kept-out member, and the fallback still
+    /// seats the lab when nothing else is available; a senior member let through is a candidate,
+    /// so the rule applies then.
+    #[test]
+    fn require_and_the_fallback_stand_under_the_senior_rule() {
+        let opus = led_by("anthropic", "claude-opus-5-5");
+        let (run, _) = seated_after_rule(
+            vec![
+                member(1, "anthropic", "opus", "run"),
+                member(2, "anthropic", "sonnet", "run"),
+                member(3, "zai", "glm-5.3", "run"),
+            ],
+            &opus,
+            "acceptance",
+            &[1],
+        );
+        assert_eq!(run, vec![1, 3]);
+        let (run, line) = seated_after_rule(
+            vec![
+                member(1, "anthropic", "opus", "run"),
+                member(2, "zai", "glm-5.3", "skipped"),
+            ],
+            &opus,
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![1]);
+        assert_eq!(
+            line.as_deref(),
+            Some("only reviewers of the coordinator's lab (anthropic) are available; seated anyway (the coordinator-lab rule fell back)")
+        );
+        let (run, line) = seated_after_rule(
+            vec![
+                member(1, "anthropic", "opus", "run"),
+                member(2, "anthropic", "fable", "run"),
+                member(3, "zai", "glm-5.3", "skipped"),
+            ],
+            &opus,
+            "acceptance",
+            &[],
+        );
+        assert_eq!(run, vec![2]);
+        assert!(line.unwrap().starts_with("1 reviewer(s)"));
+    }
+
+    /// (coordinator model) The coordinator's model is carried only when the record names it and
+    /// the lab came from that identity: an inferred record, or a named one whose lab only the host
+    /// gives, carry the lab alone.
+    #[test]
+    fn the_coordinators_model_is_carried_only_with_a_lab_it_names() {
+        assert_eq!(
+            coordinator_in(
+                &coord(
+                    c3_core::host::HOST_MODEL_SOURCE,
+                    Some("anthropic"),
+                    Some("claude-opus-5-5"),
+                    "claude-code"
+                ),
+                &[]
+            ),
+            led_by("anthropic", "claude-opus-5-5")
+        );
+        assert_eq!(
+            coordinator_in(&coord("inferred", None, None, "claude-code"), &[]),
+            CoordinatorLab::from("anthropic")
+        );
+        assert_eq!(
+            coordinator_in(
+                &coord("explicit", Some("byteplus"), Some("mystery-1"), "grok"),
+                &[]
+            ),
+            CoordinatorLab::from("xai")
+        );
+        assert_eq!(
+            coordinator_in(&coord("explicit", Some("anthropic"), None, "codex"), &[]),
+            CoordinatorLab::from("anthropic")
+        );
+    }
+
     /// (0.2.16, RC5) When the coordinator-lab rule leaves a framing or decision panel below two
     /// seats, the panel-floor warning still fires beside the rule's own line.
     #[test]
@@ -2044,7 +2503,8 @@ mod tests {
                 member(1, "anthropic", "opus", "run"),
                 member(2, "zai", "glm-5.3", "run"),
             ];
-            let note = apply_coordinator_lab_rule(&mut ms, "anthropic", &[], "--require");
+            let note =
+                apply_coordinator_lab_rule(&mut ms, &"anthropic".into(), "", &[], "--require");
             assert_eq!(
                 note.as_deref(),
                 Some("1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require")
@@ -2958,7 +3418,14 @@ mod tests {
             acceptor(member(2, "gemini", "gemini-3", "run")),
             member(3, "mimo", "mimo-v2.6-pro", "run"),
         ];
-        assert!(apply_coordinator_lab_rule(&mut members, "anthropic", &[], "--require").is_some());
+        assert!(apply_coordinator_lab_rule(
+            &mut members,
+            &"anthropic".into(),
+            "",
+            &[],
+            "--require"
+        )
+        .is_some());
         let res = select_panel_routing(&input(&members, 2, "-PanelSize", "acceptance", "n", &[]));
         let picked: Vec<(i64, &str)> = res
             .picked

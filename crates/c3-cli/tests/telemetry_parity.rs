@@ -134,6 +134,8 @@ impl Env {
             }
         }
         cmd.current_dir(&self.repo)
+            // (coordinator model) never the developer's Claude Code session journal
+            .env_remove("CLAUDE_CODE_SESSION_ID")
             .env("CODEX_HOME", &self.home)
             .env("HOME", self.work.join("userhome"))
             .env("USERPROFILE", self.work.join("userhome"))

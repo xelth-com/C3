@@ -437,11 +437,13 @@ fn build(o: &Options, r: &Resolved) -> Result<Built, (String, i32)> {
     }
     // (0.2.16) the draw does not seat a reviewer of the coordinator's lab on its own: only one a
     // -Require (or the roster's requirement) names, or every one of them a --model names. -PanelAll
-    // does not lift it. Never in the plugin-compat run.
+    // does not lift it. Never in the plugin-compat run. (coordinator model) On a weighty purpose a
+    // senior family of the lab may sit.
     let coordinator_lab_line = if o.model.is_empty() && plan::coordinator_lab_rule_on() {
         plan::apply_coordinator_lab_rule(
             &mut members,
-            &plan::coordinator_lab_in(&coordinator, &roster.entries),
+            &plan::coordinator_in(&coordinator, &roster.entries),
+            &o.purpose,
             &required.positions,
             "--require",
         )
@@ -2842,8 +2844,13 @@ pub(crate) fn route_single_default(
                 arena_rating: None,
             })
             .collect();
-        let line =
-            plan::apply_coordinator_lab_rule(&mut probe, &ctx.coordinator_lab, &[], "--provider");
+        let line = plan::apply_coordinator_lab_rule(
+            &mut probe,
+            &ctx.coordinator_lab,
+            &o.purpose,
+            &[],
+            "--provider",
+        );
         for (m, p) in selection.members.iter_mut().zip(probe) {
             m.state = p.state;
             m.reason = p.reason;
@@ -3072,10 +3079,11 @@ pub(crate) fn route_acceptor_default(
     if !ctx.roster.active_entries().any(|e| e.acceptor) {
         return AcceptorRoute::NoAcceptors;
     }
+    let off = plan::CoordinatorLab::default();
     let lab = if o.model.is_empty() && plan::coordinator_lab_rule_on() {
-        ctx.coordinator_lab.as_str()
+        &ctx.coordinator_lab
     } else {
-        ""
+        &off
     };
     let gates = providers::WalkGates {
         skip_preflight: o.skip_preflight,
@@ -3132,7 +3140,7 @@ pub(crate) fn route_acceptor_default(
         if held_by_lab > 0 {
             format!(
                 "{}\n{line}",
-                plan::coordinator_lab_note(held_by_lab, lab, "--provider")
+                plan::coordinator_lab_note(held_by_lab, &lab.lab, "--provider")
             )
         } else {
             line
@@ -3948,7 +3956,7 @@ mod acceptor_tests {
             context_estimate: 0,
             purpose: "acceptance",
             spend_reserve: false,
-            lab: "zhipu",
+            lab: &"zhipu".into(),
         };
         let found = ctx.acceptor_candidates("", "", &gates);
         let passed: Vec<usize> = found.passed.iter().map(|(e, _)| e.position).collect();

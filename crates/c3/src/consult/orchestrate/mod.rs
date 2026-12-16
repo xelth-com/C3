@@ -101,7 +101,8 @@ fn refuse(msg: &str) -> i32 {
 /// `CODEX_CONSULT_COORDINATOR`) - `Resolve-CoordinatorIdentity` with the reviewer roster and the
 /// Codex config's defaults (F09-6: the one resolver a rating's actor shares). An unparseable value
 /// refuses (`Err`, exit 1) before anything is planned. `roster` is `None` when there is no
-/// reviewer roster file (for `#<n>`).
+/// reviewer roster file (for `#<n>`). Without a value, under Antigravity or Claude Code (and not
+/// `C3_HOST_MODEL=off`), the host's own session file names the model (`source: host-model`).
 pub(crate) fn resolve_coordinator(
     roster: Option<&[c3_core::roster::RosterEntry]>,
 ) -> Result<c3_core::ledger::Coordinator, (String, i32)> {
@@ -110,14 +111,40 @@ pub(crate) fn resolve_coordinator(
         &providers::get_codex_config_path(),
     ));
     let host = c3_core::host::coordinator_host();
-    if value.trim().is_empty()
-        && host == "antigravity"
+    let read_host_model = value.trim().is_empty()
         && !c3_core::spelling::plugin()
-        && !std::env::var("C3_HOST_MODEL")
-            .unwrap_or_default()
-            .trim()
-            .eq_ignore_ascii_case("off")
-    {
+        && c3_core::host::host_model_reading_on(&|k| std::env::var(k).ok());
+    // (coordinator model) under Claude Code the model of the latest main-thread turn of the
+    // session's own journal: the claude-engine roster entry that is this model (exactly one) gives
+    // the provider label, else `anthropic`; the model stays the id as found
+    if read_host_model && host == "claude-code" {
+        if let Some(found) = c3_core::host::claude_code_session_model() {
+            let entry = roster.and_then(|entries| {
+                let mut hits = entries.iter().filter(|e| {
+                    !e.inactive
+                        && e.engine.eq_ignore_ascii_case("claude")
+                        && c3_core::host::same_model(&e.model, &found)
+                });
+                let first = hits.next()?;
+                hits.next().is_none().then_some(first)
+            });
+            let provider = entry.map_or("anthropic", |e| e.provider.as_str());
+            if let Ok(m) = c3_core::host::resolve_coordinator_match(
+                &format!("{provider} :: {found} [claude]"),
+                roster,
+                &defaults,
+            ) {
+                let mut c = c3_core::host::build_coordinator(host, Some(&m));
+                c.source = c3_core::host::HOST_MODEL_SOURCE.to_string();
+                // the entry is this model, though the roster may spell it as an alias
+                if entry.is_some() {
+                    c.in_roster = Some(true);
+                }
+                return Ok(c);
+            }
+        }
+    }
+    if read_host_model && host == "antigravity" {
         if let Some(transcript_model) = c3_core::host::antigravity_agent_model() {
             let (provider, model) = match roster.and_then(|entries| {
                 let mut hits = entries.iter().filter(|e| {
@@ -1918,7 +1945,7 @@ fn build_context(
                 openai_base_url.clone(),
                 utc_now,
             )
-            .with_coordinator_lab(&crate::panel::plan::coordinator_lab_in(
+            .with_coordinator_lab(crate::panel::plan::coordinator_in(
                 &coordinator,
                 if roster.exists {
                     &roster.entries[..]

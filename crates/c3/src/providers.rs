@@ -126,8 +126,10 @@ pub(crate) struct Ctx {
     plan_cache: RefCell<HashMap<String, PlanQuota>>,
     /// (0.2.16) The coordinator's lab ([`crate::panel::plan::coordinator_lab`]): the roster walk
     /// (the standing partner, `c3 providers`' "would select") does not seat a reviewer of it on its
-    /// own. `""` (the default, and every test context) switches the rule off.
-    pub(crate) coordinator_lab: String,
+    /// own. An empty lab (the default, and every test context) switches the rule off. (coordinator
+    /// model) With the coordinator's model, when known: a senior family of the lab may sit on a
+    /// weighty purpose ([`crate::panel::plan::CoordinatorLab::keeps_out`]).
+    pub(crate) coordinator_lab: crate::panel::plan::CoordinatorLab,
     /// (0.2.16) The live windows (and the last failed read's class) per budget group, read once
     /// per context ([`Ctx::budget_verdict`]).
     budget_cache: RefCell<HashMap<String, (Vec<crate::budget::BudgetWindow>, String)>>,
@@ -368,10 +370,10 @@ fn label_with_notes(label: &str, notes: &str) -> String {
 /// the coordinator record `CODEX_CONSULT_COORDINATOR` and the host give, a bare provider label
 /// looked up in the roster); `""` when the value does not parse (the consult itself refuses it) or
 /// no lab is known.
-fn providers_coordinator_lab(roster: &Roster) -> String {
+fn providers_coordinator_lab(roster: &Roster) -> crate::panel::plan::CoordinatorLab {
     let entries = roster.exists.then_some(roster.entries.as_slice());
     crate::consult::orchestrate::resolve_coordinator(entries)
-        .map(|c| crate::panel::plan::coordinator_lab_in(&c, entries.unwrap_or(&[])))
+        .map(|c| crate::panel::plan::coordinator_in(&c, entries.unwrap_or(&[])))
         .unwrap_or_default()
 }
 
@@ -498,15 +500,18 @@ impl Ctx {
             login_cache: RefCell::new(HashMap::new()),
             engine_launchers: RefCell::new(HashMap::new()),
             plan_cache: RefCell::new(HashMap::new()),
-            coordinator_lab: String::new(),
+            coordinator_lab: Default::default(),
             budget_cache: RefCell::new(HashMap::new()),
         }
     }
 
     /// (0.2.16) Set the coordinator's lab the roster walk keeps from seating on its own
-    /// ([`Ctx::coordinator_lab`]).
-    pub(crate) fn with_coordinator_lab(mut self, lab: &str) -> Ctx {
-        self.coordinator_lab = lab.to_string();
+    /// ([`Ctx::coordinator_lab`]): a bare lab, or the lab with the coordinator's model.
+    pub(crate) fn with_coordinator_lab(
+        mut self,
+        coordinator: impl Into<crate::panel::plan::CoordinatorLab>,
+    ) -> Ctx {
+        self.coordinator_lab = coordinator.into();
         self
     }
 
@@ -525,8 +530,9 @@ impl Ctx {
     ///
     /// (0.2.16) The walk does not seat a reviewer of the coordinator's lab ([`Ctx::coordinator_lab`])
     /// on its own: such an entry is passed over (a skip record, not probed) unless `model` names the
-    /// reviewer. When nothing else is available, the walk is repeated without the rule (the old
-    /// behaviour) and [`RosterWalk::note`] says so.
+    /// reviewer (coordinator model: or it is a senior family of the lab on a weighty `purpose`).
+    /// When nothing else is available, the walk is repeated without the rule (the old behaviour) and
+    /// [`RosterWalk::note`] says so.
     pub(crate) fn walk_full_ctx(
         &self,
         model: &str,
@@ -536,10 +542,11 @@ impl Ctx {
         purpose: &str,
         spend_reserve: bool,
     ) -> RosterWalk {
+        let off = crate::panel::plan::CoordinatorLab::default();
         let lab = if model.is_empty() && crate::panel::plan::coordinator_lab_rule_on() {
-            self.coordinator_lab.as_str()
+            &self.coordinator_lab
         } else {
-            ""
+            &off
         };
         let (mut walk, held) = self.walk_pass(
             model,
@@ -554,7 +561,7 @@ impl Ctx {
             return walk;
         }
         if walk.entry.is_some() {
-            walk.note = crate::panel::plan::coordinator_lab_note(held, lab, "--provider");
+            walk.note = crate::panel::plan::coordinator_lab_note(held, &lab.lab, "--provider");
             return walk;
         }
         // Only reviewers of the coordinator's lab are left: the old walk, said in one line.
@@ -565,16 +572,16 @@ impl Ctx {
             context_estimate,
             purpose,
             spend_reserve,
-            "",
+            &off,
         );
         if old.entry.is_some() {
-            old.note = crate::panel::plan::coordinator_lab_fallback_note(lab);
+            old.note = crate::panel::plan::coordinator_lab_fallback_note(&lab.lab);
         }
         old
     }
 
-    /// One pass of [`Ctx::walk_full_ctx`]; `lab` non-empty passes over the entries of that lab. The
-    /// count is how many it passed over before the walk ended.
+    /// One pass of [`Ctx::walk_full_ctx`]; a `lab` with a lab passes over the entries it keeps out
+    /// on `purpose`. The count is how many it passed over before the walk ended.
     #[allow(clippy::too_many_arguments)]
     fn walk_pass(
         &self,
@@ -584,7 +591,7 @@ impl Ctx {
         context_estimate: i64,
         purpose: &str,
         spend_reserve: bool,
-        lab: &str,
+        lab: &crate::panel::plan::CoordinatorLab,
     ) -> (RosterWalk, usize) {
         let mut held_by_lab = 0usize;
         let mut skipped: Vec<(String, String, String, String)> = Vec::new();
@@ -725,8 +732,8 @@ pub(crate) struct WalkGates<'a> {
     pub context_estimate: i64,
     pub purpose: &'a str,
     pub spend_reserve: bool,
-    /// The coordinator's lab the walk passes over (`""`: the rule is off).
-    pub lab: &'a str,
+    /// The coordinator's lab the walk passes over on `purpose` (an empty lab: the rule is off).
+    pub lab: &'a crate::panel::plan::CoordinatorLab,
 }
 
 /// (0.2.19) The skip reason of a stand-in whose primary is not out (it would run, or a policy - the
@@ -792,11 +799,13 @@ impl Ctx {
             return WalkGate::Skip(format!("refused: {block}"));
         }
         // (0.2.16) a reviewer of the coordinator's lab is not seated by the walk on its own
-        if !g.lab.is_empty() {
+        // (coordinator model: but a senior family of it may sit on a weighty purpose)
+        if !g.lab.lab.is_empty() {
             let lineage = format_reviewer_lineage(&id.provider, &id.model, entry_engine);
-            if crate::panel::plan::member_lab(e, &id.model, &lineage).0 == g.lab {
+            let member = crate::panel::plan::member_lab(e, &id.model, &lineage).0;
+            if g.lab.keeps_out(&member, &id.model, g.purpose) {
                 return WalkGate::Lab(crate::panel::plan::coordinator_lab_reason(
-                    g.lab,
+                    &g.lab.lab,
                     "--provider",
                 ));
             }
@@ -1800,21 +1809,22 @@ impl Ctx {
 
     /// The "would select" walk of `c3 providers`. (0.2.16) It follows the coordinator-lab rule of
     /// the consult walk: a reviewer of the coordinator's lab is passed over, unless nothing else is
-    /// available.
+    /// available. (coordinator model) It is the bare walk, so it has no purpose: the whole lab.
     fn select_roster_reviewer(&self) -> Walk {
+        let off = crate::panel::plan::CoordinatorLab::default();
         let lab = if crate::panel::plan::coordinator_lab_rule_on() {
-            self.coordinator_lab.as_str()
+            &self.coordinator_lab
         } else {
-            ""
+            &off
         };
         let (walk, held) = self.select_pass(lab);
         if walk.entry.is_none() && held > 0 {
-            return self.select_pass("").0;
+            return self.select_pass(&off).0;
         }
         walk
     }
 
-    fn select_pass(&self, lab: &str) -> (Walk, usize) {
+    fn select_pass(&self, lab: &crate::panel::plan::CoordinatorLab) -> (Walk, usize) {
         let mut held = 0usize;
         let mut skipped: Vec<(String, String, String, String)> = Vec::new();
         for e in self.roster.active_entries() {
@@ -1835,15 +1845,16 @@ impl Ctx {
                 ));
                 continue;
             }
-            if !lab.is_empty() {
+            if !lab.lab.is_empty() {
                 let lineage = format_reviewer_lineage(&id.provider, &id.model, entry_engine);
-                if crate::panel::plan::member_lab(e, &id.model, &lineage).0 == lab {
+                let member = crate::panel::plan::member_lab(e, &id.model, &lineage).0;
+                if lab.keeps_out(&member, &id.model, "") {
                     held += 1;
                     skipped.push((
                         e.provider.clone(),
                         id.model.clone(),
                         entry_engine.to_string(),
-                        crate::panel::plan::coordinator_lab_reason(lab, "--provider"),
+                        crate::panel::plan::coordinator_lab_reason(&lab.lab, "--provider"),
                     ));
                     continue;
                 }
@@ -5711,6 +5722,45 @@ wire_api = \"responses\"
         // no lab (every test context, a host without one): the old walk
         let w = mk().walk_full("", "", true);
         assert_eq!(w.entry.as_ref().map(|e| e.position), Some(1));
+    }
+
+    /// (coordinator model) The walk under a Sol coordinator: on a weighty purpose Astra (the senior
+    /// family) is seated and another Sol passed over; on diff-review the whole lab is; an on-request
+    /// Astra stays out whatever the ladder says (the ladder never overrides another gate).
+    #[test]
+    fn the_walk_lets_only_a_senior_family_of_the_lab_sit_on_a_weighty_purpose() {
+        let mk = |astra_on_request: bool| {
+            let mut astra = entry(2, "openai", "gpt-6.3-astra");
+            astra.on_request = astra_on_request;
+            Ctx::for_consult(
+                scan_config_text("", ""),
+                vec![],
+                roster(vec![
+                    entry(1, "openai-sol", "gpt-6.2-sol-high"),
+                    astra,
+                    entry(3, "openai", "glm-5.3"),
+                ]),
+                String::new(),
+                String::new(),
+                Utc::now(),
+            )
+            .with_coordinator_lab(crate::panel::plan::CoordinatorLab {
+                lab: "openai".into(),
+                model: Some("gpt-6.2-sol".into()),
+            })
+        };
+        let w = mk(false).walk_full_ctx("", "", true, 0, "acceptance", false);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(2));
+        assert_eq!(
+            w.note,
+            "1 reviewer(s) of the coordinator's lab (openai) not seated; name one with --provider"
+        );
+        let w = mk(false).walk_full_ctx("", "", true, 0, "diff-review", false);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(3));
+        assert!(w.note.starts_with("2 reviewer(s)"), "{}", w.note);
+        let w = mk(true).walk_full_ctx("", "", true, 0, "acceptance", false);
+        assert_eq!(w.entry.as_ref().map(|e| e.position), Some(3));
+        assert_eq!(w.skipped[1].3, "on request only");
     }
 
     /// (0.2.19) A stand-in (#1, `local`) for a primary (#2, `ZAI`), both anonymous codex routes

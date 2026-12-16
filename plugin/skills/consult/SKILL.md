@@ -108,8 +108,8 @@ set; do not guess your own.
   is available the first available entry stands in and the run says "not an acceptor": its ACCEPT is
   recorded, a release tag waits for an acceptor. A panel on these purposes seats acceptors first, one
   per lab. A roster without the mark behaves as before: the first available entry answers. A reserve
-  is never held back on these purposes. A reviewer of the coordinator's lab is not seated by itself:
-  see the lab rule below.
+  is never held back on these purposes. A reviewer of the coordinator's lab is not seated by itself
+  (a senior model of it may be): see the lab rule below.
 - **every other purpose** (diff-review, checkpoint, framing, decision, stuck, chore, none) - the
   router picks ONE reviewer by the same seeded weighted draw a panel uses, among the entries a panel
   of that purpose would seat (usefulness score x remaining-budget multiplier). So repeated bare
@@ -123,9 +123,16 @@ when the primary is out (refused or unavailable, e.g. out of quota); naming it (
 a stand-in that is also `ext.on_request` runs only when named.
 
 **The coordinator's lab.** The bare default, the acceptor draw and every panel draw (`--panel-all` included)
-skip reviewers of the coordinator's own lab (from `CODEX_CONSULT_COORDINATOR`, else the detected host) unless
-`--require`, `--provider` or `--model` names one; the run says so in one line. When only that lab is available
-the old choice stands and is said.
+skip reviewers of the coordinator's own lab (from `CODEX_CONSULT_COORDINATOR`, else the model of the session's
+latest turn - Claude Code's session journal, the Antigravity transcript; `C3_HOST_MODEL=off` stops that - else
+the detected host) unless `--require`, `--provider` or `--model` names one; the run says so in one line. On a
+weighty purpose (framing, decision, core-contract, acceptance, stuck) a reviewer whose family stands ABOVE the
+coordinator's model on its lab's ladder may sit: Opus leading may seat Fable, Fable leading seats no one of its
+lab. Ladders, low to high: anthropic haiku < sonnet < opus < fable; google flash-lite < flash < hydrogen <
+carbon < neon; openai luna < terra < sol < astra; meta glimmer < ember < spark < wonder. The same family
+(another version, effort, provider or engine) is not above; an unknown model or family, or a lab without a
+ladder, keeps the whole lab out; the ladder never lifts `on_request` or a reserve hold. When only that lab is
+available the old choice stands and is said.
 
 You can still name a reviewer explicitly (`--provider <label>`) whenever you want a particular second
 opinion. The budget weighting aims to **drain every plan's allowance by the end of its window, not

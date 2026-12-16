@@ -132,6 +132,8 @@ fn c3_cmd(work: &Path, env: &[(&str, &str)]) -> Command {
         }
     }
     cmd.current_dir(&repo)
+        // (coordinator model) never the developer's Claude Code session journal
+        .env_remove("CLAUDE_CODE_SESSION_ID")
         .env("CODEX_HOME", &home)
         .env("HOME", work.join("userhome"))
         .env("USERPROFILE", work.join("userhome"))

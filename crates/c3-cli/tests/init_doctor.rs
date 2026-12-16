@@ -59,6 +59,8 @@ fn run_c3_env(repo: &Path, args: &[&str], envs: &[(&str, &str)]) -> (i32, String
     // a test run inside a C3 child (a worker running the suite) must not inherit the mark: the
     // tests that need it set it explicitly
     cmd.current_dir(repo)
+        // (coordinator model) never the developer's Claude Code session journal
+        .env_remove("CLAUDE_CODE_SESSION_ID")
         .args(args)
         .env_remove("C3_CHILD")
         .env_remove("C3_CHILD_ROLE");

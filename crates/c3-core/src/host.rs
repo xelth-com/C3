@@ -417,26 +417,22 @@ pub fn coordinator_host_detection() -> HostDetection {
 /// The `coordinator.source` value when the host's active model was read from its session transcript.
 pub const HOST_MODEL_SOURCE: &str = "host-model";
 
-/// Return the Antigravity conversation transcript path when `ANTIGRAVITY_CONVERSATION_ID` is a
-/// clean `[A-Za-z0-9-]` id (1..=64 bytes, no traversal) and the app data dir resolves to an
-/// absolute directory (`ANTIGRAVITY_APP_DATA_DIR`, else `USERPROFILE`/`HOME` + `.gemini/antigravity`).
-pub fn antigravity_transcript_path(
+/// A host's session id when it is a clean `[A-Za-z0-9-]` id (1..=64 bytes, no traversal).
+fn clean_session_id(raw: &str) -> Option<&str> {
+    let id = raw.trim();
+    (!id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .then_some(id)
+}
+
+/// The directory `var` names when it is set (absolute, else `None`); unset or blank: the user's
+/// home (`USERPROFILE`, else `HOME`, absolute) joined with `rel`.
+fn absolute_dir_or_home(
     get: &dyn Fn(&str) -> Option<String>,
+    var: &str,
+    rel: &[&str],
 ) -> Option<std::path::PathBuf> {
-    let id_raw = get("ANTIGRAVITY_CONVERSATION_ID")?;
-    let id = id_raw.trim();
-    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    {
-        return None;
-    }
-    let app_dir = match get("ANTIGRAVITY_APP_DATA_DIR").map(|s| s.trim().to_string()) {
-        Some(d) if !d.is_empty() => {
-            let p = std::path::PathBuf::from(d);
-            if !p.is_absolute() {
-                return None;
-            }
-            p
-        }
+    let dir = match get(var).map(|s| s.trim().to_string()) {
+        Some(d) if !d.is_empty() => std::path::PathBuf::from(d),
         _ => {
             let home = get("USERPROFILE")
                 .filter(|s| !s.trim().is_empty())
@@ -445,9 +441,22 @@ pub fn antigravity_transcript_path(
             if !p.is_absolute() {
                 return None;
             }
-            p.join(".gemini").join("antigravity")
+            return Some(rel.iter().fold(p, |p, r| p.join(r)));
         }
     };
+    dir.is_absolute().then_some(dir)
+}
+
+/// Return the Antigravity conversation transcript path when `ANTIGRAVITY_CONVERSATION_ID` is a
+/// clean `[A-Za-z0-9-]` id (1..=64 bytes, no traversal) and the app data dir resolves to an
+/// absolute directory (`ANTIGRAVITY_APP_DATA_DIR`, else `USERPROFILE`/`HOME` + `.gemini/antigravity`).
+pub fn antigravity_transcript_path(
+    get: &dyn Fn(&str) -> Option<String>,
+) -> Option<std::path::PathBuf> {
+    let id_raw = get("ANTIGRAVITY_CONVERSATION_ID")?;
+    let id = clean_session_id(&id_raw)?;
+    let app_dir =
+        absolute_dir_or_home(get, "ANTIGRAVITY_APP_DATA_DIR", &[".gemini", "antigravity"])?;
     Some(
         app_dir
             .join("brain")
@@ -456,6 +465,32 @@ pub fn antigravity_transcript_path(
             .join("logs")
             .join("transcript.jsonl"),
     )
+}
+
+/// (coordinator model) Return the path of Claude Code's session journal: the one
+/// `<config dir>/projects/<folder>/<CLAUDE_CODE_SESSION_ID>.jsonl` there is, when the id is a clean
+/// `[A-Za-z0-9-]` id (1..=64 bytes) and the config dir is absolute (`CLAUDE_CONFIG_DIR`, else
+/// `USERPROFILE`/`HOME` + `.claude`). The folder is Claude Code's encoding of the start directory:
+/// it is not rebuilt, `projects/` is listed one level deep. No such file, or more than one (the
+/// same id under two folders), is `None`.
+pub fn claude_code_journal_path(
+    get: &dyn Fn(&str) -> Option<String>,
+) -> Option<std::path::PathBuf> {
+    let id_raw = get("CLAUDE_CODE_SESSION_ID")?;
+    let id = clean_session_id(&id_raw)?;
+    let projects = absolute_dir_or_home(get, "CLAUDE_CONFIG_DIR", &[".claude"])?.join("projects");
+    let name = format!("{id}.jsonl");
+    let mut found = None;
+    for folder in std::fs::read_dir(projects).ok()? {
+        let candidate = folder.ok()?.path().join(&name);
+        if candidate.is_file() {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(candidate);
+        }
+    }
+    found
 }
 
 fn valid_host_model_id(s: &str) -> bool {
@@ -469,9 +504,14 @@ fn valid_host_model_id(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
 }
 
-/// Return the latest valid model id from an Antigravity transcript tail. When `starts_mid_line`
-/// is true (after seeking past the start of the file), the first line is discarded.
-pub fn last_model_in_transcript_tail(text: &str, starts_mid_line: bool) -> Option<String> {
+/// The latest valid model id `pick` finds in a session file's tail, the last line first. When
+/// `starts_mid_line` is true (after seeking past the start of the file), the first line is
+/// discarded; a line that is no JSON object is skipped.
+fn last_model_in_tail(
+    text: &str,
+    starts_mid_line: bool,
+    pick: impl Fn(&serde_json::Map<String, serde_json::Value>) -> Option<&str>,
+) -> Option<String> {
     let mut lines = text.lines();
     if starts_mid_line {
         let _ = lines.next();
@@ -485,25 +525,44 @@ pub fn last_model_in_transcript_tail(text: &str, starts_mid_line: bool) -> Optio
         else {
             continue;
         };
-        // Every line Antigravity writes names its source; one without it is not a model turn.
-        if obj.get("source").and_then(|s| s.as_str()) != Some("MODEL") {
-            continue;
-        }
-        if let Some(serde_json::Value::String(model)) = obj.get("model") {
-            if valid_host_model_id(model) {
-                return Some(model.clone());
-            }
+        if let Some(model) = pick(&obj).filter(|m| valid_host_model_id(m)) {
+            return Some(model.to_string());
         }
     }
     None
 }
 
-/// Read at most the last 1 MiB of the Antigravity transcript (read-only) and return the latest
-/// valid MODEL entry's `model` id. Any I/O or parse failure returns `None`.
-pub fn antigravity_agent_model_from(get: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+/// Return the latest valid model id from an Antigravity transcript tail. When `starts_mid_line`
+/// is true (after seeking past the start of the file), the first line is discarded.
+pub fn last_model_in_transcript_tail(text: &str, starts_mid_line: bool) -> Option<String> {
+    last_model_in_tail(text, starts_mid_line, |obj| {
+        // Every line Antigravity writes names its source; one without it is not a model turn.
+        if obj.get("source").and_then(|s| s.as_str()) != Some("MODEL") {
+            return None;
+        }
+        obj.get("model").and_then(|m| m.as_str())
+    })
+}
+
+/// (coordinator model) Return the model of the latest main-thread assistant turn in a tail of
+/// Claude Code's session journal: a line counts when its `type` is `assistant`, its `isSidechain`
+/// is not `true` (a sub-agent's turn) and its `message.model` is a valid model id (Claude Code's
+/// `<synthetic>` is not). When `starts_mid_line` is true, the first line is discarded.
+pub fn last_model_in_claude_journal_tail(text: &str, starts_mid_line: bool) -> Option<String> {
+    last_model_in_tail(text, starts_mid_line, |obj| {
+        if obj.get("type").and_then(|t| t.as_str()) != Some("assistant")
+            || obj.get("isSidechain") == Some(&serde_json::Value::Bool(true))
+        {
+            return None;
+        }
+        obj.get("message")?.get("model")?.as_str()
+    })
+}
+
+/// Read at most the last 1 MiB of `path` (read-only): the text and whether it starts mid-file.
+fn read_session_tail(path: &std::path::Path) -> Option<(String, bool)> {
     use std::io::{Read, Seek, SeekFrom};
     const MAX_TAIL_BYTES: u64 = 1 << 20;
-    let path = antigravity_transcript_path(get)?;
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let offset = len.saturating_sub(MAX_TAIL_BYTES);
@@ -512,8 +571,50 @@ pub fn antigravity_agent_model_from(get: &dyn Fn(&str) -> Option<String>) -> Opt
     }
     let mut buf = Vec::new();
     file.take(MAX_TAIL_BYTES).read_to_end(&mut buf).ok()?;
-    let text = String::from_utf8_lossy(&buf);
-    last_model_in_transcript_tail(&text, offset > 0)
+    Some((String::from_utf8_lossy(&buf).into_owned(), offset > 0))
+}
+
+/// Read at most the last 1 MiB of the Antigravity transcript (read-only) and return the latest
+/// valid MODEL entry's `model` id. Any I/O or parse failure returns `None`.
+pub fn antigravity_agent_model_from(get: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let (text, mid) = read_session_tail(&antigravity_transcript_path(get)?)?;
+    last_model_in_transcript_tail(&text, mid)
+}
+
+/// (coordinator model) How long ago Claude Code's session journal may have been written to still be
+/// the running session's. Claude Code writes the turn that calls a tool before it starts the tool
+/// (measured: under a second before the command ran), so the journal of the session that called C3
+/// is fresh. An older one belongs to another session: a `c3 mcp` server keeps the session id it was
+/// started with, also after `/clear`.
+const JOURNAL_FRESH: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// (coordinator model) Read at most the last 1 MiB of Claude Code's session journal
+/// ([`claude_code_journal_path`], read-only) and return the model of its latest main-thread
+/// assistant turn ([`last_model_in_claude_journal_tail`]). Nothing but the id is kept. A journal
+/// not written within [`JOURNAL_FRESH`], and any I/O or parse failure, returns `None`.
+pub fn claude_code_session_model_from(get: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let path = claude_code_journal_path(get)?;
+    let written = std::fs::metadata(&path).ok()?.modified().ok()?;
+    // a time in the future (a clock that was set back) is fresh
+    if written.elapsed().is_ok_and(|age| age > JOURNAL_FRESH) {
+        return None;
+    }
+    let (text, mid) = read_session_tail(&path)?;
+    last_model_in_claude_journal_tail(&text, mid)
+}
+
+/// Whether the coordinator's model may be read from the host's session file: not when
+/// `C3_HOST_MODEL` is `off` (any case, blanks around it ignored).
+pub fn host_model_reading_on(get: &dyn Fn(&str) -> Option<String>) -> bool {
+    !get("C3_HOST_MODEL")
+        .unwrap_or_default()
+        .trim()
+        .eq_ignore_ascii_case("off")
+}
+
+/// [`claude_code_session_model_from`] reading THIS process's environment.
+pub fn claude_code_session_model() -> Option<String> {
+    claude_code_session_model_from(&|k| std::env::var(k).ok())
 }
 
 /// [`antigravity_agent_model_from`] reading THIS process's environment.
@@ -870,14 +971,75 @@ pub fn format_coordinator_text(c: &Coordinator) -> String {
         c.source
     );
     if c.source == HOST_MODEL_SOURCE {
-        text.push_str(
-            " (the model of the latest Antigravity turn; CODEX_CONSULT_COORDINATOR overrides)",
-        );
+        text.push_str(&format!(
+            " (the model of the latest {} turn; CODEX_CONSULT_COORDINATOR overrides)",
+            if c.host == "claude-code" {
+                "Claude Code"
+            } else {
+                "Antigravity"
+            }
+        ));
     }
     if c.in_roster == Some(false) && c.unresolved.as_deref().is_none_or(|u| u.is_empty()) {
         text.push_str(" (not in the roster - no reviewer can match it)");
     }
     text
+}
+
+/// Where the coordinator's model came from, as a warning names it: the host's session file for a
+/// `host-model` record (Claude Code's session journal, the Antigravity transcript), else
+/// `CODEX_CONSULT_COORDINATOR`.
+fn coordinator_origin(c: &Coordinator) -> &'static str {
+    match (c.source == HOST_MODEL_SOURCE, c.host.as_str()) {
+        (true, "claude-code") => "Claude Code's session journal",
+        (true, _) => "the Antigravity transcript",
+        _ => "CODEX_CONSULT_COORDINATOR",
+    }
+}
+
+/// (coordinator model, B7) Whether two model ids name the same model: Claude ids (an alias or a
+/// `claude-<family>-` id on either side) by [`crate::claude::model_match`] (an alias equals every id
+/// of its family, `[1m]` ignored); other ids case-folded. Both lose a trailing effort word
+/// (`-low|-medium|-high|-xhigh|-max`) first, so `claude-opus-5-5-high` is `claude-opus-5-5` and
+/// `gemini-4-neon-medium` is `gemini-4-neon`; `gpt-6.2-sol` and `gpt-6.3-astra` are two models.
+pub fn same_model(a: &str, b: &str) -> bool {
+    fn key(m: &str) -> String {
+        let lower = m.trim().to_ascii_lowercase();
+        let base = lower.strip_suffix("[1m]").unwrap_or(&lower);
+        ["-low", "-medium", "-high", "-xhigh", "-max"]
+            .iter()
+            .find_map(|e| base.strip_suffix(e))
+            .unwrap_or(base)
+            .to_string()
+    }
+    let (a, b) = (key(a), key(b));
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    if !crate::claude::model_family(&a).is_empty() || !crate::claude::model_family(&b).is_empty() {
+        return crate::claude::model_match(&a, &b, false);
+    }
+    a == b
+}
+
+/// (coordinator model, B7) The strong warning for a reviewer that runs the coordinator's own named
+/// model ([`same_model`]), whatever its provider label, engine or auth: a native Claude reviewer
+/// in an Antigravity session that runs that Claude model is the coordinator's own model too.
+fn own_model_warning(
+    c: &Coordinator,
+    reviewer_model: &str,
+    reviewer_lineage: &str,
+) -> Option<String> {
+    if !c.named() {
+        return None;
+    }
+    let m = c.model.as_deref()?;
+    same_model(m, reviewer_model).then(|| {
+        format!(
+            "coordinator: {reviewer_lineage} is the coordinator's own model ({}) - a second opinion from the coordinator's own model, not an independent one",
+            coordinator_origin(c)
+        )
+    })
 }
 
 /// [`coordinator_reviewer_warning`] with the reviewer's roster `auth` (0.6.0, wave 29, item 9): a
@@ -886,6 +1048,8 @@ pub fn format_coordinator_text(c: &Coordinator) -> String {
 /// engine may be unnamed / codex or claude, and the models after normalising
 /// ([`crate::claude::model_match`]: `[1m]` stripped, an alias equal to any id of its family).
 /// (wave 29b, E5) An endpoint entry is compared as a codex entry is (its label and its model).
+/// (coordinator model, B7) The own model is said first, whatever the provider label, the engine and
+/// the auth ([`same_model`]); the rules above decide only the weaker provider warning.
 pub fn coordinator_reviewer_warning_auth(
     c: &Coordinator,
     reviewer_provider: &str,
@@ -894,11 +1058,10 @@ pub fn coordinator_reviewer_warning_auth(
     reviewer_lineage: &str,
     auth: &str,
 ) -> Option<String> {
-    let origin = if c.source == HOST_MODEL_SOURCE {
-        "the Antigravity transcript"
-    } else {
-        "CODEX_CONSULT_COORDINATOR"
-    };
+    let origin = coordinator_origin(c);
+    if let Some(w) = own_model_warning(c, reviewer_model, reviewer_lineage) {
+        return Some(w);
+    }
     if reviewer_engine == "claude" && auth != "endpoint" {
         if !c.named() {
             return None;
@@ -916,9 +1079,6 @@ pub fn coordinator_reviewer_warning_auth(
             }
         }
         return match &c.model {
-            Some(m) if crate::claude::model_match(m, reviewer_model, false) => Some(format!(
-                "coordinator: {reviewer_lineage} is the coordinator's own model ({origin}) - a second opinion from the coordinator's own model, not an independent one"
-            )),
             Some(_) => None,
             None => Some(format!(
                 "coordinator: {reviewer_lineage} is a reviewer from the coordinator's own provider (model not named) ({origin}) - CODEX_CONSULT_COORDINATOR named the provider but not the model"
@@ -960,7 +1120,8 @@ pub fn coordinator_match_kind_auth(
 
 /// `Format-CoordinatorWarning`: the "the reviewer is the coordinator's own model" warning body
 /// (without the `coordinator: ` prefix conventions of the caller), or `None` when the coordinator
-/// is not an explicit reviewer identity that matches the reviewer being consulted.
+/// is not an explicit reviewer identity that matches the reviewer being consulted. (coordinator
+/// model, B7) The own model is compared by [`same_model`], whatever the provider and the engine.
 pub fn coordinator_reviewer_warning(
     c: &Coordinator,
     reviewer_provider: &str,
@@ -971,11 +1132,10 @@ pub fn coordinator_reviewer_warning(
     if !c.named() {
         return None;
     }
-    let origin = if c.source == HOST_MODEL_SOURCE {
-        "the Antigravity transcript"
-    } else {
-        "CODEX_CONSULT_COORDINATOR"
-    };
+    let origin = coordinator_origin(c);
+    if let Some(w) = own_model_warning(c, reviewer_model, reviewer_lineage) {
+        return Some(w);
+    }
     let p = c.provider.as_deref()?;
     if p != reviewer_provider {
         return None;
@@ -985,13 +1145,10 @@ pub fn coordinator_reviewer_warning(
             return None;
         }
     }
-    // (wave 27c, D9) "own model" is said only when provider, model AND engine are equal. A bare
-    // provider label without a resolvable model gives the WEAKER warning — the reviewer comes from
-    // the coordinator's own provider, but which model the coordinator ran was not named.
+    // (wave 27c, D9) A bare provider label without a resolvable model gives the WEAKER warning -
+    // the reviewer comes from the coordinator's own provider, but which model the coordinator ran
+    // was not named. (The own model was said above, whatever the label and the engine.)
     match &c.model {
-        Some(m) if m == reviewer_model => Some(format!(
-            "coordinator: {reviewer_lineage} is the coordinator's own model ({origin}) - a second opinion from the coordinator's own model, not an independent one"
-        )),
         Some(_) => None,
         None => Some(format!(
             "coordinator: {reviewer_lineage} is a reviewer from the coordinator's own provider (model not named) ({origin}) - CODEX_CONSULT_COORDINATOR named the provider but not the model"
@@ -2369,5 +2526,370 @@ mod tests {
         )
         .unwrap();
         assert!(wa.contains("(the Antigravity transcript)"), "{wa}");
+    }
+
+    /// A unique scratch folder under the system temp dir (never the real home).
+    fn scratch_dir(tag: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "c3-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    const SESSION: &str = "5d0c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
+
+    /// (coordinator model) A journal nobody wrote for a while is another session's: not known. The
+    /// same file, written again, names the model.
+    #[test]
+    fn a_claude_journal_that_is_not_fresh_names_no_model() {
+        let config = scratch_dir("journal-age");
+        let folder = config.join("projects").join("C--work");
+        std::fs::create_dir_all(&folder).unwrap();
+        let journal = folder.join(format!("{SESSION}.jsonl"));
+        std::fs::write(
+            &journal,
+            "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-opus-5-5\"}}\n",
+        )
+        .unwrap();
+        let get = |k: &str| match k {
+            "CLAUDE_CODE_SESSION_ID" => Some(SESSION.to_string()),
+            "CLAUDE_CONFIG_DIR" => Some(config.to_string_lossy().into_owned()),
+            _ => None,
+        };
+        let age = |by: std::time::Duration| {
+            std::fs::File::options()
+                .write(true)
+                .open(&journal)
+                .unwrap()
+                .set_modified(std::time::SystemTime::now() - by)
+                .unwrap();
+        };
+        let minute = std::time::Duration::from_secs(60);
+        age(JOURNAL_FRESH + minute);
+        assert_eq!(claude_code_session_model_from(&get), None);
+        age(JOURNAL_FRESH - minute);
+        assert_eq!(
+            claude_code_session_model_from(&get).as_deref(),
+            Some("claude-opus-5-5")
+        );
+        let _ = std::fs::remove_dir_all(&config);
+    }
+
+    /// (coordinator model) The journal's tail: the last main-thread assistant turn wins; a
+    /// sub-agent's (sidechain) turn, Claude Code's `<synthetic>` model, another line type, a turn
+    /// without a model and a broken line are skipped; a cut first line is dropped.
+    #[test]
+    fn claude_journal_tail_takes_the_last_main_thread_assistant_turn() {
+        let text = concat!(
+            "{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"model\":\"claude-opus-5-5\"}}\n",
+            "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-fable-5-2\"}}\n",
+            "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"model\":\"claude-sonnet-5-5\"}}\n",
+            "{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{\"model\":\"claude-haiku-5-5\"}}\n",
+            "{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"model\":\"<synthetic>\"}}\n",
+            "{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{}}\n",
+            "{\"type\":\"assistant\",\"isSidechain\":false,\"model\":\"claude-haiku-5-5\"}\n",
+            "not json at all\n",
+            "{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"model\":\"claude-son",
+        );
+        assert_eq!(
+            last_model_in_claude_journal_tail(text, false).as_deref(),
+            Some("claude-fable-5-2"),
+            "a turn without isSidechain counts; the later skipped lines do not"
+        );
+        // the last turn wins over an earlier one
+        let two = "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-fable-5-2\"}}\n{\"type\":\"assistant\",\"message\":{\"model\":\"claude-opus-5-5\"}}\n";
+        assert_eq!(
+            last_model_in_claude_journal_tail(two, false).as_deref(),
+            Some("claude-opus-5-5")
+        );
+        // a cut first line (the tail starts mid-file) is dropped even when it parses
+        let cut = "{\"type\":\"assistant\",\"message\":{\"model\":\"claude-opus-5-5\"}}\n{\"type\":\"user\"}\n";
+        assert_eq!(last_model_in_claude_journal_tail(cut, true), None);
+        assert_eq!(
+            last_model_in_claude_journal_tail(cut, false).as_deref(),
+            Some("claude-opus-5-5")
+        );
+        // only sidechain turns: not known
+        let side = "{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{\"model\":\"claude-opus-5-5\"}}\n";
+        assert_eq!(last_model_in_claude_journal_tail(side, false), None);
+    }
+
+    /// (coordinator model) The journal's path: a clean session id, an absolute config dir
+    /// (`CLAUDE_CONFIG_DIR`, else the home's `.claude`), exactly one `projects/<folder>/<id>.jsonl`.
+    #[test]
+    fn claude_code_journal_path_needs_a_clean_id_an_absolute_dir_and_one_file() {
+        let base = scratch_dir("cc-journal-path");
+        let config = base.join("config");
+        let home = base.join("home");
+        let one = config.join("projects").join("C--work-repo");
+        std::fs::create_dir_all(&one).unwrap();
+        std::fs::create_dir_all(config.join("projects").join("C--elsewhere")).unwrap();
+        std::fs::write(one.join(format!("{SESSION}.jsonl")), "{}\n").unwrap();
+        let config_s = config.to_string_lossy().to_string();
+        let home_s = home.to_string_lossy().to_string();
+        let env = |id: &str, dir: Option<&str>| {
+            let id = id.to_string();
+            let dir = dir.map(|d| d.to_string());
+            let home = home_s.clone();
+            move |k: &str| match k {
+                "CLAUDE_CODE_SESSION_ID" => Some(id.clone()),
+                "CLAUDE_CONFIG_DIR" => dir.clone(),
+                "USERPROFILE" | "HOME" => Some(home.clone()),
+                _ => None,
+            }
+        };
+        assert_eq!(
+            claude_code_journal_path(&env(SESSION, Some(&config_s))),
+            Some(one.join(format!("{SESSION}.jsonl")))
+        );
+        for bad in [
+            "",
+            "..",
+            "../x",
+            "a/b",
+            "a\\b",
+            "has space",
+            &"a".repeat(65),
+        ] {
+            assert_eq!(
+                claude_code_journal_path(&env(bad, Some(&config_s))),
+                None,
+                "{bad:?}"
+            );
+        }
+        // a relative config dir is no dir at all (the home is not tried instead)
+        assert_eq!(
+            claude_code_journal_path(&env(SESSION, Some("relative/claude"))),
+            None
+        );
+        // unset: the home's .claude - nothing there
+        assert_eq!(claude_code_journal_path(&env(SESSION, None)), None);
+        let home_projects = home.join(".claude").join("projects").join("C--x");
+        std::fs::create_dir_all(&home_projects).unwrap();
+        std::fs::write(home_projects.join(format!("{SESSION}.jsonl")), "{}\n").unwrap();
+        assert_eq!(
+            claude_code_journal_path(&env(SESSION, None)),
+            Some(home_projects.join(format!("{SESSION}.jsonl")))
+        );
+        // no file of that id
+        assert_eq!(
+            claude_code_journal_path(&env("0000-1111", Some(&config_s))),
+            None
+        );
+        // no session id at all
+        let no_id = |k: &str| (k == "CLAUDE_CONFIG_DIR").then(|| config_s.clone());
+        assert_eq!(claude_code_journal_path(&no_id), None);
+        // the same id under two folders: not known
+        std::fs::write(
+            config
+                .join("projects")
+                .join("C--elsewhere")
+                .join(format!("{SESSION}.jsonl")),
+            "{}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            claude_code_journal_path(&env(SESSION, Some(&config_s))),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// (coordinator model) End to end from a scratch config dir: the model of the last main-thread
+    /// turn; only the last 1 MiB is read (a turn before it is not known); a missing file is `None`.
+    #[test]
+    fn claude_code_session_model_reads_end_to_end_from_temp_dir() {
+        let base = scratch_dir("cc-journal-read");
+        let folder = base.join("projects").join("C--work-repo");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(format!("{SESSION}.jsonl"));
+        let abs = base.to_string_lossy().to_string();
+        let get = |k: &str| match k {
+            "CLAUDE_CODE_SESSION_ID" => Some(SESSION.to_string()),
+            "CLAUDE_CONFIG_DIR" => Some(abs.clone()),
+            _ => None,
+        };
+        assert_eq!(claude_code_session_model_from(&get), None, "no file yet");
+        std::fs::write(
+            &path,
+            concat!(
+                "{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"model\":\"claude-opus-5-5\"}}\n",
+                "{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{\"model\":\"claude-haiku-5-5\"}}\n",
+                "{\"type\":\"user\",\"isSidechain\":false}\n",
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            claude_code_session_model_from(&get).as_deref(),
+            Some("claude-opus-5-5")
+        );
+        // a turn followed by more than 1 MiB of other lines is out of reach: not known
+        let filler = "{\"type\":\"user\",\"isSidechain\":false}\n".repeat((1 << 20) / 30 + 10);
+        std::fs::write(
+            &path,
+            format!(
+                "{{\"type\":\"assistant\",\"message\":{{\"model\":\"claude-opus-5-5\"}}}}\n{filler}"
+            ),
+        )
+        .unwrap();
+        assert_eq!(claude_code_session_model_from(&get), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// (coordinator model) `C3_HOST_MODEL=off` (any case) switches the host-model reading off.
+    #[test]
+    fn host_model_reading_has_an_off_switch() {
+        for (v, on) in [
+            (None, true),
+            (Some("on"), true),
+            (Some(""), true),
+            (Some("off"), false),
+            (Some(" OFF "), false),
+        ] {
+            let get = |k: &str| v.filter(|_| k == "C3_HOST_MODEL").map(str::to_string);
+            assert_eq!(host_model_reading_on(&get), on, "{v:?}");
+        }
+    }
+
+    /// (coordinator model) A Claude Code host-model record names Claude Code's session journal.
+    #[test]
+    fn a_claude_code_host_model_record_names_the_journal() {
+        let mut c = build_coordinator(
+            "claude-code",
+            Some(&CoordinatorMatch {
+                provider: Some("anthropic".into()),
+                model: Some("claude-opus-5-5".into()),
+                engine: Some("claude".into()),
+                in_roster: Some(true),
+                ..Default::default()
+            }),
+        );
+        c.source = HOST_MODEL_SOURCE.to_string();
+        assert_eq!(
+            format_coordinator_text(&c),
+            "anthropic :: claude-opus-5-5 [claude]; host claude-code (inferred, a hint); source host-model (the model of the latest Claude Code turn; CODEX_CONSULT_COORDINATOR overrides)"
+        );
+        let w = coordinator_reviewer_warning_auth(
+            &c,
+            "anthropic",
+            "opus",
+            "claude",
+            "anthropic :: opus [claude]",
+            "subscription",
+        )
+        .unwrap();
+        assert!(w.contains("(Claude Code's session journal)"), "{w}");
+        assert!(!w.contains("Antigravity"), "{w}");
+        assert!(coordinator_reviewer_warning_auth(
+            &c,
+            "anthropic",
+            "fable",
+            "claude",
+            "anthropic :: fable [claude]",
+            "subscription",
+        )
+        .is_none());
+    }
+
+    /// (coordinator model, B7) The same model: Claude ids by the family rule, other ids
+    /// case-folded; a trailing effort word is no other model.
+    #[test]
+    fn same_model_compares_claude_ids_by_family_and_drops_an_effort_word() {
+        assert!(same_model("claude-opus-5-5", "opus"));
+        assert!(same_model("claude-opus-5-5-high", "claude-opus-5-5"));
+        assert!(same_model("claude-opus-5-5[1m]", "CLAUDE-OPUS-5-5"));
+        assert!(!same_model("claude-opus-5-5", "claude-fable-5-2"));
+        assert!(!same_model("claude-opus-5-5", "claude-opus-4-8"));
+        assert!(same_model("gemini-4-neon-medium", "Gemini-4-Neon"));
+        assert!(same_model("gpt-6.2-sol-xhigh", "gpt-6.2-sol"));
+        assert!(!same_model("gpt-6.2-sol", "gpt-6.3-astra"));
+        assert!(!same_model("gpt-6.1-sol", "gpt-6.2-sol"));
+        assert!(!same_model("", ""));
+    }
+
+    /// (coordinator model, B7) A reviewer that runs the coordinator's own model is warned about
+    /// whatever its provider label or engine: a native Claude reviewer of Opus in an Antigravity
+    /// session that runs Opus (Astra F06-7 of release-0.2.21), and the other way round.
+    #[test]
+    fn the_own_model_warning_ignores_the_label_and_the_engine() {
+        let mut agy = build_coordinator(
+            "antigravity",
+            Some(&CoordinatorMatch {
+                provider: Some("anthropic-agy".into()),
+                model: Some("claude-opus-5-5-high".into()),
+                engine: Some("agy".into()),
+                in_roster: Some(true),
+                ..Default::default()
+            }),
+        );
+        agy.source = HOST_MODEL_SOURCE.to_string();
+        for model in ["opus", "claude-opus-5-5"] {
+            let w = coordinator_reviewer_warning_auth(
+                &agy,
+                "anthropic",
+                model,
+                "claude",
+                "anthropic :: opus [claude]",
+                "subscription",
+            )
+            .unwrap_or_else(|| panic!("{model}: no warning"));
+            assert!(w.contains("is the coordinator's own model"), "{w}");
+            assert_eq!(
+                coordinator_match_kind_auth(&agy, "anthropic", model, "claude", "subscription"),
+                "own"
+            );
+        }
+        assert!(coordinator_reviewer_warning_auth(
+            &agy,
+            "anthropic",
+            "fable",
+            "claude",
+            "anthropic :: fable [claude]",
+            "subscription",
+        )
+        .is_none());
+        // a Claude Code coordinator and an Antigravity reviewer of the same model
+        let mut cc = build_coordinator(
+            "claude-code",
+            Some(&parse("anthropic :: claude-opus-5-5 [claude]", None).unwrap()),
+        );
+        cc.source = HOST_MODEL_SOURCE.to_string();
+        let w = coordinator_reviewer_warning_auth(
+            &cc,
+            "anthropic-agy",
+            "claude-opus-5-5-high",
+            "agy",
+            "anthropic-agy :: claude-opus-5-5-high [agy]",
+            "subscription",
+        )
+        .unwrap();
+        assert!(w.contains("is the coordinator's own model"), "{w}");
+        // another label of the same codex model
+        let full = build_coordinator(
+            "codex",
+            Some(&parse("openai :: gpt-6.2-sol", None).unwrap()),
+        );
+        assert!(coordinator_reviewer_warning(
+            &full,
+            "openai-sol",
+            "gpt-6.2-sol-high",
+            "codex",
+            "openai-sol :: gpt-6.2-sol-high"
+        )
+        .is_some_and(|w| w.contains("is the coordinator's own model")));
+        assert!(coordinator_reviewer_warning(
+            &full,
+            "openai",
+            "gpt-6.3-astra",
+            "codex",
+            "openai :: gpt-6.3-astra"
+        )
+        .is_none());
     }
 }

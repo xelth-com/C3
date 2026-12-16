@@ -98,7 +98,8 @@ done, then write what you queued. (The `http` engine never touches the machine â
   coordinator's own model; a reviewer the bridge seats that IS your model gets a warning (never a
   refusal), an unparseable value is refused. The value also decides your lab: the draws skip reviewers of
   that lab unless `--require`, `--provider` or `--model` names one (unset: in
-  Antigravity the lab of the model its transcript names, else the host's own lab). Keep the operator's value
+  Claude Code and Antigravity the lab of the model the session's journal or transcript names, else the host's
+  own lab; on a weighty purpose a senior family of that lab may sit). Keep the operator's value
   when it is set â€” do not guess your own.
 
 ## The bridge's own background means
