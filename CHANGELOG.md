@@ -20,7 +20,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   is seeded, one per panel seed, lab and pool, so a panel replays. Roster order, `--require`d entries,
   `--panel-all` and the bare default are unchanged. `c3 router explain` marks every entry of such a lab with the
   chances (`lab google: its seat is drawn among #1 76 %, #6 24 %`). New records carry `ext.c3.seating.lab_model:
-  "draw"`; a record without it replays under the old rule.
+  "draw"`; a record without it replays under the old rule. An older C3 does not know the key and reports a
+  difference for a new record whose seat was drawn: replay new records with this version or a later one.
 
 ### Fixed
 

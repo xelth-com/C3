@@ -470,8 +470,8 @@ thread's rollout (`<codex home>/sessions/<yyyy>/<mm>/<dd>/rollout-<ts>-<thread>.
   host's unless its model id names another maker: DeepSeek on MiniMax's plan is deepseek), never the provider label: `kimi` and `kimi-claude` are one lab when their models, hosts
   or declared labs say Moonshot, Qwen and DeepSeek behind `alibaba-claude` are two. The labs
   are drawn by weight (a lab weighs what its best entry weighs); then the entry that sits for a lab is
-  drawn among its eligible entries, with a chance that grows with the cube of the weight and is never
-  below about 5 % (roster order: the first one); a sibling shows `not picked: lab zhipu already seated by #3`, and a
+  drawn among its eligible entries, with a chance that grows with the cube of the weight; the
+  weakest keeps about 5 %, a little less in a lab with many entries (roster order: the first one); a sibling shows `not picked: lab zhipu already seated by #3`, and a
   size above the lab count is cut to one seat per lab with a warning. Every `--require`d entry is
   seated (two of one lab with a warning), `--panel-all` seats every eligible entry (one warning
   names the shared labs), and the bare default's single routed pick is unchanged. On a weighty

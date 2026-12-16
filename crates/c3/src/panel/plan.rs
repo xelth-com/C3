@@ -3362,6 +3362,44 @@ mod tests {
         m
     }
 
+    // (0.2.23) The acceptor seat of a lab with two acceptors is drawn between them, and the record of
+    // such a panel replays to the one that sat.
+    #[test]
+    fn a_drawn_acceptor_seat_replays() {
+        let members = vec![
+            acceptor(member(1, "gemini", "gemini-4-neon-high", "run")),
+            acceptor(member(2, "gemini", "gemini-4-carbon-high", "run")),
+            acceptor(member(3, "mimo", "mimo-v2.6-pro", "run")),
+            member(4, "ZAI", "glm-5.3", "run"),
+        ];
+        let ratings = ratings_for("ZAI", "glm-5.3", "acceptance");
+        let mut sat = [0usize; 2];
+        for n in 1..=100 {
+            let nonce = n.to_string();
+            let mut inp = input(&members, 3, "purpose", "acceptance", &nonce, &[]);
+            inp.ratings = &ratings;
+            let res = select_panel_routing(&inp);
+            let google: Vec<i64> = res
+                .picked
+                .iter()
+                .map(|p| p.position)
+                .filter(|p| *p < 3)
+                .collect();
+            assert_eq!(google.len(), 1, "nonce {n}");
+            sat[google[0] as usize - 1] += 1;
+            let v = crate::panel::run::routing_value(&res.routing);
+            assert_eq!(v["ext"]["c3"]["seating"]["tier_kind"], "acceptor");
+            assert_eq!(v["ext"]["c3"]["seating"]["lab_model"], "draw");
+            let rec: c3_core::ledger::PanelRouting = serde_json::from_value(v).unwrap();
+            assert_eq!(
+                crate::router::replay::replay_record(&rec),
+                None,
+                "nonce {n}"
+            );
+        }
+        assert!(sat[0] > 20 && sat[1] > 20, "{sat:?}");
+    }
+
     // (0.2.19) A standing purpose seats the acceptors first - every seat they can fill after the
     // pins, one per lab - and the ordinary draw fills the rest; the seats say what they are.
     #[test]

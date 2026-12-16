@@ -1,0 +1,206 @@
+codex-consult: detached run acf739b6 (detach id acf739b6-2842-4e19-a4b1-e8c8d9ffc285) - pid 6404 on LAPTOP-9SGIHQ03, started 2026-12-16T15:02:04+01:00; status file C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\lab-draw\.consult.detached-acf739b6.status.json
+Panel 0505fef1: 2 of 33 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id 0505fef1-51e2-4901-aeeb-fa8e588cddf8)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - skipped: weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  #2 openai :: gpt-6.3-astra - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #3 openai :: gpt-6.2-sol - not picked: panel size 2
+  #4 zai :: GLM-5.4 [zcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #5 zai :: GLM-5.3-Flash [zcode] - member, n=2, handoff 03
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  #7 gemini :: gemini-4-hydrogen-high [agy] - skipped: weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - not picked: panel size 2
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 2
+  #13 mistral :: mistral-large-4 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - not picked: panel size 2
+  #15 minimax :: MiniMax-M4 [mcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - member, n=1, handoff 02
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - not picked: panel size 2
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+  #36 minimax-claude :: DeepSeek-Flash [claude] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (the default of purpose diff-review); seed fd4235a39842 (nonce 2026-12-16 from date); exploration 0.2 per slot
+  eligible: #3 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #5 zai :: GLM-5.3-Flash [zcode] (lab zhipu by vendor; score 1.125 neutral), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.862 purpose of 17), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.921 purpose of 31), #14 mistral :: deepseek-v4-1-flash-1017 [vibe] (lab deepseek by vendor; score 1.125 neutral), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #31 alibaba-claude :: qwen3.8-flash [claude] (lab alibaba by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral), #36 minimax-claude :: DeepSeek-Flash [claude] (lab deepseek by vendor; score 1.125 neutral)
+  picked  : 1. #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab-explore), 2. #5 zai :: GLM-5.3-Flash [zcode] (lab-draw)
+Concurrency: at once - endpoint groups: minimax x1, zai x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 2 finished: minimax :: MiniMax-M3.1-Flash [mcode] - usable reply (578 s)
+  panel member 2 of 2 finished: zai :: GLM-5.3-Flash [zcode] - usable reply (913.4 s)
+
+=== panel 0505fef1 member 1 of 2: minimax :: MiniMax-M3.1-Flash [mcode] (roster #16) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - minimax :: MiniMax-M3.1-Flash [mcode], mode new, thread mvs_f71ebbd4287a462092b611e1022661f0 (source: events), wall 492.7 s
+verdict    : ACCEPT - The draw only replaces the entry inside a lab that already holds a seat - the labs, the seat count, the slots, the rules, the record's replay path and the explain marks all stay consistent with the old rule, and I found no input that seats two entries of one lab, an ineligible entry, fewer seats or other labs; only minor wording/coverage gaps remain.
+findings   : 0 blocker, 0 major, 3 minor, 1 note -> F02-1..F02-4 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\lab-draw\handoffs\02-mcode-diff-review-minimax.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\lab-draw\handoffs\02-mcode-diff-review-minimax.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\lab-draw\handoffs\02-mcode-diff-review-minimax.events.jsonl
+
+**1. Can the draw seat two entries of one lab, an ineligible or held entry, fewer seats, or other labs? No.**
+
+`invoke_lab_draw_tiered` (crates/c3/src/panel/routing.rs:1132) still picks the *lab* exactly as before - the tier seat via `pick_slot` over `tier_pool` (one entry per lab), the ordinary seats over `left = best_per_lab(open)` - and only the entry *inside* the lab is replaced by `lab_member` (routing.rs:725). The pools keep the invariants: the tier pool excludes labs that already hold a seat; the ordinary pool `open` is computed *after* the tier loop, so tier-seated labs are out of it; `left` holds one entry per lab and the whole lab is dropped after a pick; the drawn entry comes out of that pool, so it is unpinned, unseated and eligible. Hence one seat per lab, the same number of seats (`lab_seat_cap`/`k` untouched), the same labs, the same slots and rule strings. The reserve (`invoke_lab_draw_reserve`, routing.rs:1232) keeps one entry per lab too. I found no roster/pin/tier/size/seed that breaks this. Caveat, not a defect: the seat keeps the rule `lab-draw` although the drawn entry may weigh below `ROUTING_NEUTRAL` (a lab's eligibility as a "lab" seat is still counted by its best entry).
+
+**2. Can `c3 router replay` now judge a record wrongly? I found none.**
+
+- Old record (seating, no `lab_model`) -> `Best` (replay.rs:347); `Best` reproduces the pre-patch code exactly, because `left` holds one entry per lab, so `retain(|i| i != w)` == `retain(lab != lab)`.
+- New record -> `lab_model: "draw"` is written for every routed record that carries a seating block (plan.rs:1563); the replay rebuilds the same pins, tier list and acceptor weights and the same seed, so `lab_member` picks the same entry.
+- A routed record *without* `ext.c3.seating`: the replay uses `invoke_panel_draw`. That is right - the block is written iff `lab_rule && (labs_shared || tier_seated || acceptor_tier)` (plan.rs:1557) and `labs_shared` is computed over the eligible candidates, so such a record had no two eligible entries of one lab, and for distinct labs the lab draw degenerates to the plain draw (existing test `lab_draw_equals_the_plugin_draw_over_distinct_labs`).
+- Labs colliding only through a pin: the pin is a seat, so the lab leaves `open`; the replay seats the pin and keeps the sibling out, as the panel does.
+- Acceptor tier: the record carries `tier_kind`/`tier_weights`; the replay rebuilds `UpperTier{seats: usize::MAX, weights, explore: Some(0.0)}` - the panel's own tier.
+
+Not proven here (no shell in this consultation): the replay of the repository's recorded panels, and the replay of a *new* acceptor-tier record whose tier seat was drawn among two acceptors of one lab (no test covers that combination).
+
+**3. Can `c3 router explain` disagree with the panel? I could not make them disagree.**
+
+`lab_stands_tiered` (routing.rs:1007) builds the chance lists over the same pools the draw uses - `open_draw` over `open_pool(pins)` with the entries' own weights, `tier_draw` over the tier pool with the tier weights - and the panel's `lab_member` consumes exactly those lists. One wording caveat: the ordinary list also contains the lab's upper-tier candidates (the open pool keeps tier positions), so a tier entry appears in the ordinary list with its *ordinary* weight. The panel may indeed seat it in an ordinary seat, so the number is right, but the sentence reads as if that entry had two chances.
+
+**4. `member_lab`: a sensible endpoint entry whose lab became wrong? I found none.**
+
+For every host `lab_of_host` knows (openai.com/chatgpt.com, z.ai/bigmodel.cn, xiaomimimo.com, kimi.ai/moonshot.ai, api.minimax.io/.cn) the sensible ids still resolve to the host's own lab (`MiniMax-M2`->minimax, `glm-5.3`->zhipu, `kimi-k2`->moonshot, `mimo-v2.6`->xiaomi, `gpt-5.1`->openai), and a `claude` id keeps the host's lab. Residual risk: a *gateway* on one of those hosts serving the host's own model under a foreign-looking id (e.g. `gpt-4o-mini` on api.minimax.io) now leaves the host's lab - it can no longer hold that lab's seat and opens one for the foreign maker; only `claude` ids are exempted.
+
+**Verdict: ACCEPT** (3 minor, 1 note; none blocking).
+
+## Requested checks
+
+- **RC1** `cargo test -p c3 --lib` (repo root; workspace-write for `target/`; ~3 min): the new lab-draw tests, the panel/router tests and the replay tests must all pass.
+- **RC2** `cargo clippy --all-targets -- -D warnings` (repo root; workspace-write; ~5 min): no warning from the new `LabModel`/`lab_chances` code.
+- **RC3** `c3 router replay --collab-dir .collab` (repo root; read-only; ~1 min): every recorded panel must report "no difference" - this is what proves the pre-0.2.23 records still replay under `Best`.
+- **RC4** add/execute a test that builds an acceptor-tier panel with two acceptors of one lab, records it (`lab_model: "draw"`, `tier_kind: "acceptor"`) and asserts `replay_record(&rec) == None` (repo root; workspace-write; ~2 min): closes finding #3.
+- **RC5** a one-line check of the floor arithmetic, e.g. `lab_chances(&[2.0] + [0.1; 19])` printed from a scratch test (repo root; workspace-write; ~1 min): settles finding #1 (the minimum chance is far below the advertised 5 %).
+
+### Findings
+
+- **F02-1** [minor] `crates/c3/src/panel/routing.rs:703`, `README.md:474`, `plugin/skills/consult/reference.md:95` - `lab_chances` applies the 5 % floor to the *share* before normalising, so the final chance of a weak entry of a lab with many entries is far below 5 %; README.md and the plugin reference both advertise the chance as "never below about 5 %", which is then false. Trigger: A lab with many eligible entries, e.g. weights [2.0] + [0.1 x 19]: the 19 weak shares are floored to 0.05, the sum becomes 1.45 and each weak entry ends at about 3.4 %, displayed by `c3 router explain` as "3 %". Evidence: read-code: `floored = cubes.map(|c| (c / total).max(LAB_MODEL_FLOOR))` and then `floored.iter().map(|c| c / sum)` - the floor is on the pre-normalisation share, so the final chance can be below the floor.; read-code: `chances` prints `(c * 100.0).round() as i64` percent, so a 3.4 % chance is shown as "3 %".; read-code: both documents say the chance "is never below about 5 %"; CHANGELOG.md:18 states the accurate version ("never below 5 % before the chances are normalised"). Verify: Add a scratch unit test calling `lab_chances(&[2.0].repeat(1).chain(vec![0.1; 19]).collect::<Vec<_>>())` and print the minimum element; the observation that settles it is a value clearly below 0.05. Remedy: Either apply the floor after normalisation (clamp each chance to >= 0.05 and renormalise, or document the effective floor), or reword README.md:474 and plugin/skills/consult/reference.md:95 to "at least 5 % of the share before normalisation" as CHANGELOG.md:18 already does.
+- **F02-2** [minor] `crates/c3/src/panel/plan.rs:1824`, `crates/c3/src/panel/routing.rs:1039` - `c3 router explain` lists a lab's upper-tier candidates inside the ordinary seat's chance list (the open pool keeps tier positions) and then adds a clause saying the tier draw may give the tier candidate the seat, so the same entry appears to have two chances; the percentages shown for it are its ordinary weight, not its tier weight. Trigger: A lab that has both an upper-tier entry and an open entry on a purpose with an upper tier, where the tier draw is not certain for that lab (more tier labs than tier seats): the mark reads "lab X: its seat is drawn among #1 60 %, #2 40 %; when the upper-tier draw falls to lab X, #2 takes it". Evidence: read-code: `open = open_pool(candidates, &pins, tier, false)` keeps tier positions (only_tier=false), so `open_draw` contains the tier candidate with its ordinary weight.; read-code: the arm `(Some(t), Some(_)) if multi_open` prints the ordinary list and then the tier clause for the same entry.; inferred: the panel indeed may seat a tier candidate in an ordinary seat (the ordinary pool holds tier positions), so the numbers are correct - only the wording is ambiguous. Verify: Run `cargo test -p c3 --lib panel::plan::tests::explain_marks_name_the_drawn_entries_of_a_lab` and read the mark printed for a lab holding both a tier and an open entry; the observation that settles it is the printed sentence naming the tier entry twice. Remedy: In the multi_open arm, mark the tier entries inside the ordinary list (e.g. "#2 (upper tier) 40 %") or say that the upper-tier entry is listed with its ordinary weight, so the reader does not count two chances.
+- **F02-3** [minor] `crates/c3/src/panel/plan.rs:4006`, `crates/c3/src/panel/routing.rs:1841` - No test covers the record/replay of a panel whose *tier* seat was itself drawn among a lab's tier entries: the new replay test uses a panel without an upper tier, and the acceptor-tier test checks only the panel, not the record. Trigger: An acceptor-tier panel with two acceptors of one lab (or a weighty tier whose lab has two tier entries): the record carries `lab_model: "draw"` plus `tier_kind`/`tier_weights`, and `c3 router replay` must reproduce the drawn tier entry; today nothing asserts that. Evidence: read-code: the new test builds members without a `panel: weighty` member and purpose "framing" with size 2, so no upper tier is in force and only the ordinary seat is drawn.; read-code: the acceptor-tier test drives `invoke_lab_draw_tiered` directly and asserts the seats, but never builds a record or calls `replay_record`.; inferred: the replay rebuilds the acceptor tier from the recorded `tier_kind`/`tier_weights` and then runs `invoke_lab_draw_tiered` with `recorded_lab_model` - the path is only exercised by the untested combination. Verify: Write a test that builds such a panel, serialises the record (`crate::panel::run::routing_value`) and asserts `crate::router::replay::replay_record(&rec) == None` over many seeds; the observation that settles it is `None` (no difference) for every seed. Remedy: Add the test: an acceptor tier with two acceptors of one lab, the record written with `lab_model: "draw"`, replayed identically.
+- **F02-4** [note] `crates/c3/src/panel/plan.rs:189`, `crates/c3-core/src/claude.rs:864` - `member_lab` now lets any model id that names a maker override the host's lab for every endpoint on a host `lab_of_host` knows; only a `claude` id is exempted, so an endpoint that is a gateway serving the host's own model under a foreign-looking id leaves the host's lab and can no longer hold that lab's seat. Trigger: An endpoint entry on api.minimax.io whose resolved model id is `gpt-4o-mini` (a gateway serving MiniMax's own model under a foreign name): the lab becomes `openai`, so the entry is no longer MiniMax's and opens the openai lab instead. Evidence: read-code: the host's lab is used only when `model_lab(model)` is empty or `"anthropic"`; every other maker wins.; read-code: `lab_of_host` knows openai.com/chatgpt.com, z.ai/bigmodel.cn, xiaomimimo.com, kimi.ai/moonshot.ai and api.minimax.io/.cn - for all of them the sensible ids (`MiniMax-M2`, `glm-5.3`, `kimi-k2`, `mimo-v2.6`, `gpt-5.1`) still resolve to the host's own lab, so no realistic entry breaks.; inferred: the same `member_lab` decides the coordinator-lab rule in the provider walk, so a re-labelled entry also changes which entries that rule keeps out. Verify: In the `member_lab` unit test of crates/c3/src/panel/plan.rs (the endpoint-lab case near line 3626), add a case for a gateway id such as `gpt-4o-mini` on api.minimax.io and read the resulting lab; the observation that settles it is the lab value (`openai` today). Remedy: Keep the host's lab when the model id's maker is not the plan's own maker but the entry is declared as that plan's model (e.g. honour a declared `lab`, or exempt ids that the host's own catalog lists), and say in the CHANGELOG that a gateway id re-labels the entry.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+The draw only replaces the entry inside a lab that already holds a seat - the labs, the seat count, the slots, the rules, the record's replay path and the explain marks all stay consistent with the old rule, and I found no input that seats two entries of one lab, an ineligible entry, fewer seats or other labs; only minor wording/coverage gaps remain.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- I could not run anything: this consultation has no shell, so `cargo test`, `clippy` and `c3 router replay` were not executed; the claims about the old records replaying identically rest on reading the code, not on the brief's own verification.
+- The replay of the repository's recorded panels (the brief's 'identical' claim) was not re-checked by me; I only proved by reading that `LabModel::Best` reproduces the pre-patch arithmetic.
+- The explain's wording on the path where the upper-tier draw is NOT certain (more tier labs than tier seats) is untested; I derived that it matches the panel by reading the pools, but no test locks it.
+- The reserve's promise that it 'names the entry the ordinary seat would have had' is argued by reading (the reserve's pool and the ordinary pool coincide for unseated labs); no test asserts the equality.
+- Floating-point sensitivity of the replay: `lab_chances` cubes the weights, so a record whose precise weight block is absent (rounded weights) could in principle pick a different entry than the panel; I could not quantify the exposure.
+
+### First-run checklist (observable)
+
+- [ ] On the first real routed panel with two entries of one lab: the record's `ext.c3.seating.lab_model` is `"draw"`, and `c3 router replay` reports no difference.
+- [ ] The panel seats exactly one entry of that lab, and the entry that sits is not always the best-weighted one over many seeds.
+- [ ] `c3 router explain` prints the drawn chances for every entry of the lab and the same list as the panel's own draw uses.
+- [ ] The panel's seat count and the set of labs are unchanged from the pre-patch rule for the same roster, size and seed family.
+- [ ] No old record (one without `lab_model`) is reported as a difference by `c3 router replay`.
+
+=== panel 0505fef1 member 2 of 2: zai :: GLM-5.3-Flash [zcode] (roster #5) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - zai :: GLM-5.3-Flash [zcode], mode new, thread sess_50ea9703-9719-4e00-b3d0-51324f112a92 (source: events), wall 738.5 s
+format repair: succeeded in 81.2 s; drift: 1 note(s)
+  drift: 16 of the 27 prose sentences (>= 60 chars) are not in reply_markdown (first: '\"only if an acceptor seat is left\").", "supersedes": []}, ...')
+verdict    : ACCEPT - The draw changes only which entry of an already-picked lab sits, replay switches correctly on the recorded key and rebuilds labs from the record itself, explain matches the draw in every arm this diff touches, and member_lab's only lab changes are the intended foreign-maker ones.
+findings   : 0 blocker, 0 major, 0 minor, 4 note -> F03-1..F03-4 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\lab-draw\handoffs\03-zcode-diff-review-zai.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\lab-draw\handoffs\03-zcode-diff-review-zai.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\lab-draw\handoffs\03-zcode-diff-review-zai.events.jsonl
+
+## 1. Two of one lab, an ineligible/held entry, fewer seats, other labs?
+No such input found. `lab_member` (routing.rs:725) draws only among ONE lab's entries of the pool it is handed, falling back to the picked representative; every pool excludes pinned entries and labs already seated (`open_pool`, routing.rs:931), the tier loop recomputes `tier_pool` per seat (routing.rs:1148), the open loop removes the picked lab from `left` before the entry swap (routing.rs:1211), and the reserve filters by `seated_labs`. Pools come from `prepare`'s already-eligible `cands`, so no ineligible entry is drawable; kept-out entries are derived from seats, not inputs. Seat count and the set of labs are decided by `pick_slot` over the unchanged representative pools, so they match the old rule (asserted over 4000 seeds in `the_entry_that_sits_for_a_lab_is_drawn_by_its_chances`). One intended behavior change: the open pool has no `neutral` filter, so a sibling below `ROUTING_NEUTRAL` can now take its lab's seat (floor 5 %) where the old rule seated it only when it was the lab's best — matches the stated goal; slots, rules and labs unchanged.
+
+## 2. Any record replay judges wrongly?
+No. Replay rebuilds candidates from the record's own `eligible` rows (`lab: e.lab`, replay.rs:117), so the `member_lab` fix cannot shift replay; only Draw/Best matters. Routed with `ext.c3.seating`: `recorded_lab_model` (replay.rs:347) takes Draw iff `lab_model=="draw"`, else Best — old seating records (no key) replay under the rule they were drawn with. A lab collision that exists only through a pin is inert: pins seat first under both models and labs are read from the record. The acceptor tier replays with the recorded tier weights plus the same key, matching each generation's draw. Routed without `seating` goes to `invoke_panel_draw` — the key is never consulted. The reserve is not replayed at all, so its Draw change cannot cause false diffs. Note (finding #1): an 0.2.22 binary replaying a NEW record ignores `lab_model` and applies Best — a false mismatch for seeds where a sibling sat; upgrade readers before such records circulate.
+
+## 3. Does `router explain` ever disagree with the panel?
+Not through this diff. Marks come from the same `prepare` and `lab_stands_tiered(..., Draw)` the panel uses; `lab_member`'s uniform is fixed per (seed, tag, lab) and its chance list is the same pool the marks list, so percentages agree. The apparent regression is actually covered: the old three-way "unless the upper-tier draw falls…" wording is reachable only when t ≠ r, which implies ≥2 unpinned lab entries, hence `multi_open`, hence the new arm that keeps the qualifier (plan.rs:1824); the flat `(_, Some(r))` arm sees (Some, Some) only when t == r. Two carried-over/cosmetic notes: the acceptor-tier open-seat mark can claim a chance that never exists (finding #2, pre-existing), and whole-percent rounding can list chances summing to 99 (finding #3).
+
+## 4. `member_lab`: any sensible endpoint entry now wrong?
+No. On a claude-endpoint entry (no declared lab, auth=endpoint): an id naming another maker wins (DeepSeek-Flash on MiniMax → deepseek); an unknown id or an anthropic name (`claude-…`, whole-id `opus/sonnet/haiku/fable`) keeps the host's lab; a declared lab still wins first; unknown hosts keep the old `entry_lab` path. Intended side effect: such an entry now merges with a real entry of its maker into one lab, so such a panel can seat one entry fewer than 0.2.22 — the fix working, not a wrong lab. Cosmetic: `LabSource::Vendor` is returned even when the lab came from the model id, not the host.
+
+## Verdict
+ACCEPT — four notes, none a defect introduced by this change.
+
+## Requested checks
+- **RC1**: in the repository root run `cargo fmt --check && cargo clippy -p c3 --all-targets -- -D warnings && cargo test -p c3 panel router` (workspace-write, ~10 min). Green output settles that the author's Windows-only run holds on CI, which has not seen this commit.
+- **RC2**: in the repository root run `cargo run -p c3 -- router replay` (workspace-write, ~1 min). All recorded panels (all pre-0.2.23, no `lab_model` key) must replay identical — exercises the Best fallback against real old records.
+
+### Findings
+
+- **F03-1** [note] `crates/c3/src/router/replay.rs:347`, `crates/c3/src/panel/plan.rs:1563` - Version skew: a 0.2.22 binary replaying a record written by 0.2.23 ignores the new `ext.c3.seating.lab_model` key and draws with the lab's best entry, so any seed where the draw seated a non-best sibling is reported as a seat change (false tamper alarm) until every reader is upgraded. Trigger: 0.2.22 `c3 router replay` over a ledger containing a 0.2.23 routed record whose draw seated a sibling of its lab. Evidence: read-code: Draw is chosen only when the key reads "draw"; the code defaults to Best for anything else — an old binary has no key handling at all and always drew Best.; read-code: The key is written only by the new code (`mode == "routed"`), so it exists only on 0.2.23+ records. Verify: Replay a 0.2.23 record whose draw seated a sibling with a 0.2.22 build (or with the key stripped); replay reports a difference the new build does not. Remedy: Document the ordering (upgrade readers before writers circulate new records) in the release notes; there is no in-band marker an old binary would reject loudly.
+- **F03-2** [note] `crates/c3/src/panel/plan.rs:1835`, `crates/c3/src/panel/routing.rs:1187` - With the acceptor tier in force and more acceptor-labs than seats, a lab that loses the acceptor draw gets no seat at all (the tier loop fills all k seats and the open phase never runs), yet its open-seat mark ("its seat is drawn among …" / "#r takes its seat") claims an open chance. Pre-existing wording shape, carried into the new arms unchanged. Trigger: Routed panel, acceptor tier, acceptor-labs > k − pins, a lab with non-acceptor entries that loses the acceptor draw. Evidence: read-code: The tier loop exits on seats==k or empty pool; the open loop is guarded by `seats.len() < k`, so once the acceptor draw consumes k no open seat exists.; read-code: Arms 3–5 announce an open seat without knowing whether the acceptor draw will consume all seats. Verify: Build such a panel (5 acceptor labs, k=3, one lab also holding a non-acceptor entry), run `c3 router explain` and 200 seeds; the marked open entry never sits. Remedy: When the tier pool's labs exceed the room, qualify or suppress the open-seat marks (e.g. "only if an acceptor seat is left").
+- **F03-3** [note] `crates/c3/src/panel/plan.rs:1792` - Chances are rounded to whole percents independently, so a displayed list can sum to 99 or 101 % — the new test itself expects "61 %, 19 %, 19 %" (99). Trigger: Any multi-entry lab whose chances do not round to a sum of 100. Evidence: read-code: Each chance is rounded separately (`(c * 100.0).round() as i64`) and joined. Verify: Display-only; if exact sums matter, check a few real `c3 router explain` outputs for the sum. Remedy: Largest-remainder rounding if exact sums are wanted; otherwise leave as is.
+- **F03-4** [note] `crates/c3/src/panel/routing.rs:693` - `lab_chances` treats "some cube overflowed to +inf" like "no positive weight": the total becomes inf and ALL entries get equal chances, silently discarding a dominant weight; the doc comment says equal chances happen only "when no weight is above 0 and finite". Trigger: A lab entry with weight > ~5.6e102 (w³ overflows f64) — unreachable for today's score×mult magnitudes. Evidence: read-code: Cubes are mapped (non-finite → 0.0), summed, and `!(total.is_finite() && total > 0.0)` returns equal chances — an inf total from one overflowing cube hits the same branch. Verify: `lab_chances(&[1e200, 1.0])` returns [0.5, 0.5]. Remedy: Drop non-finite cubes before summing, or clamp w before cubing.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+The draw changes only which entry of an already-picked lab sits, replay switches correctly on the recorded key and rebuilds labs from the record itself, explain matches the draw in every arm this diff touches, and member_lab's only lab changes are the intended foreign-maker ones.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- I had no shell in this consultation: the new distribution, replay and marks tests were read, not run; the author reports green on Windows and CI has not run (RC1).
+- Replay against real old ledgers beyond this repository's recorded panels — e.g. acceptor-tier records where a lab holds several acceptors — is unexercised here.
+- Absurd-magnitude weights (w³ overflow) and labs with ~200+ entries (a floored chance displays as 0 %) are unexercised.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel 0505fef1: 2 of 33 entries ran (asked 2, started 2, usable 2; wall clock 913.5 s; at once)
+  gemini :: gemini-4-neon-high [agy]             skipped  weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  openai :: gpt-6.3-astra                        skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  zai :: GLM-5.4 [zcode]                         skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  zai :: GLM-5.3-Flash [zcode]                   ACCEPT   0 blocker, 0 major, 0 minor, 4 note  prior: none  738.5 s  handoffs/03-zcode-diff-review-zai.md
+  gemini :: gemini-4-carbon-high [agy]           skipped  weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  gemini :: gemini-4-hydrogen-high [agy]         skipped  weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  mistral :: mistral-large-4 [vibe]              skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  minimax :: MiniMax-M4 [mcode]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  minimax :: MiniMax-M3.1-Flash [mcode]          ACCEPT   0 blocker, 0 major, 3 minor, 1 note  prior: none  492.7 s  handoffs/02-mcode-diff-review-minimax.md
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): openai :: gpt-6.2-sol, meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok], mistral :: deepseek-v4-1-flash-1017 [vibe], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], alibaba-claude :: qwen3.8-flash [claude], mimo :: mimo-v2.6-pro [mimo], minimax-claude :: DeepSeek-Flash [claude]
