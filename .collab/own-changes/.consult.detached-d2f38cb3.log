@@ -1,0 +1,218 @@
+codex-consult: detached run d2f38cb3 (detach id d2f38cb3-b1be-4a30-afdb-26fb3c337425) - pid 14776 on LAPTOP-9SGIHQ03, started 2026-12-16T00:51:29+01:00; status file C:\Users\Dmytro\C3-hosts\own-changes\.collab\own-changes\.consult.detached-d2f38cb3.status.json
+Panel c9261e13: 2 of 33 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id c9261e13-21ae-4536-8231-67058a6c205a)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #2 openai :: gpt-6.3-astra - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #3 openai :: gpt-6.2-sol - not picked: panel size 2
+  #4 zai :: GLM-5.4 [zcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #5 zai :: GLM-5.3-Flash [zcode] - not picked: panel size 2
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: on request only
+  #7 gemini :: gemini-4-hydrogen-high [agy] - not picked: panel size 2
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - member, n=4, handoff 05, required
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - member, n=5, handoff 06, required
+  #13 mistral :: mistral-large-4 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - not picked: panel size 2
+  #15 minimax :: MiniMax-M4 [mcode] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - not picked: panel size 2
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #18 alibaba-claude :: qwen4-max [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - not picked: panel size 2
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: weighty reviewer; purpose diff-review is light (use -PanelAll)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+  #36 minimax-claude :: DeepSeek-Flash [claude] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed 58cd243abaca (nonce 2026-12-15 from date); exploration 0.2 per slot
+  eligible: #3 openai :: gpt-6.2-sol (lab openai by vendor; score 1.65 purpose of 3), #5 zai :: GLM-5.3-Flash [zcode] (lab zhipu by vendor; score 1.125 neutral), #7 gemini :: gemini-4-hydrogen-high [agy] (lab google by vendor; score 1.841 purpose of 9), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.891 purpose of 14; required), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 1.942 purpose of 28; required), #14 mistral :: deepseek-v4-1-flash-1017 [vibe] (lab deepseek by vendor; score 1.125 neutral), #16 minimax :: MiniMax-M3.1-Flash [mcode] (lab minimax by vendor; score 1.125 neutral), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #31 alibaba-claude :: qwen3.8-flash [claude] (lab alibaba by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral), #36 minimax-claude :: DeepSeek-Flash [claude] (lab minimax by vendor; score 1.125 neutral)
+  picked  : 1. #10 meta :: muse-spark-1.3-contributor [muse] (required), 2. #12 grok :: grok-4.7 [grok] (required)
+  required: meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok]
+Concurrency: at once - endpoint groups: meta x1, grok x1; -PanelConcurrency 0 (no cap)
+Timeout: 2400 s per member (the default of purpose diff-review); continuation after a timeout kill: up to 900 s on the same thread
+codex-consult: recovered reservation n=1, nn=02 (.consult.pending-02.json: state 'reserved' of an interrupted run; reserved: muse was never started; writer pid 18020 gone); numbering continues past it.
+codex-consult: recovered reservation n=2, nn=03 (.consult.pending-03.json: state 'reserved' of an interrupted run; reserved: muse was never started; writer pid 7996 gone); numbering continues past it.
+codex-consult: recovered reservation n=3, nn=04 (.consult.pending-04.json: state 'reserved' of an interrupted run; reserved: grok was never started; writer pid 19216 gone); numbering continues past it.
+  panel member 1 of 2 finished: meta :: muse-spark-1.3-contributor [muse] - usable reply (311 s)
+  panel member 2 of 2 finished: grok :: grok-4.7 [grok] - usable reply (959.2 s)
+
+=== panel c9261e13 member 1 of 2: meta :: muse-spark-1.3-contributor [muse] (roster #10) ===
+codex-consult: usable reply - meta :: muse-spark-1.3-contributor [muse], mode new, thread 01a27c1f-1df2-79a2-ba93-5dbe9076e3dd (source: events), wall 274.3 s
+warning    : muse: warning: rules file at \\?\C:\Users\Dmytro\C3-hosts\own-changes\AGENTS.md exists, but the workspace is untrusted, so it is skipped for this session; restart with --trust-workspace to load project rules
+warning    : muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them
+verdict    : HOLD - Three major availability/correctness gaps (crash-divergence deadlock, confirm-to-apply TOCTOU, marker poisoning) need fixes before acceptance; the core ledger-decides design is otherwise sound.
+findings   : 0 blocker, 3 major, 1 minor, 2 note -> F05-1..F05-6 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\own-changes\.collab\own-changes\handoffs\05-muse-diff-review-meta.md
+reply json : C:\Users\Dmytro\C3-hosts\own-changes\.collab\own-changes\handoffs\05-muse-diff-review-meta.reply.json
+events file: C:\Users\Dmytro\C3-hosts\own-changes\.collab\own-changes\handoffs\05-muse-diff-review-meta.events.jsonl
+
+## Q1 — A way around an invariant
+
+No full bypass of the ledger-decides rule was found: wrong codes change nothing (`own_changes.rs:331-336`), concurrent same-code confirms serialize and the loser is refused by the `changed_meanwhile` guard (`:405-415`), and an edited `run.json` alone is refused (`:325-330`, `isolate.rs:5154`). The real hole is a TOCTOU gap (finding #2): confirm snapshots and checks run without the repository lock (`:505-531`), and apply decides on the stored lists (`isolate.rs:5152-5157`). An edit landing after the after-snapshot, to a file the worker never touched, is invisible to the per-file preflight (`isolate.rs:5390-5421`) and the old code stays valid. Invariant 2/5 break in that window.
+
+## Q2 — Crash in confirm / settle
+
+No-check confirm is retry-safe (idempotent re-record). Check-settle success is retry-safe. But a crash between the ledger write and the `run.json` mirror in the hits branch (`:443-461`) bricks confirmation forever: the ledger list is longer, every retry refuses with “differs,” and nothing re-syncs the mirror (finding #1). Discardability after that divergence is unverified — see RC1.
+
+## Q3 — A failed check ending as done
+
+Not found for genuinely failed checks: `never_confirmable` refuses `check_failed` without the stopped-by-tamper flag (`:92-98`), and the flag requires the last check to have passed (`mod.rs:6080`). Only `done` or stopped-while-passing rows can be flipped to `done` (`:480-490`), which matches the design. Residual risk is the narrow `changed_meanwhile` omission (finding #5).
+
+## Q4 — Does the refusal say exactly what the code confirms
+
+Mostly yes: every path is listed, worker-overlapped files are marked, the full command plus code is printed, and the `.git/config` warning is present (`:156-174`). Two gaps: on a ledger/run.json divergence only the ledger list is shown, never `run.json`’s (finding #4), so “differs” can’t be adjudicated; and the refusal can’t show file contents, so same-path different-content cases rest on the operator re-reading the files.
+
+## Q5 — Test cases that matter and are missing
+
+No test covers: the ledger/run.json crash divergence and its irrecoverability; the mid-confirm TOCTOU edit to a worker-untouched file; a transient snapshot error during confirm’s check permanently poisoning the union (finding #3); the “differs” display gap; concurrent double-confirm with a check (guard behavior); or stale `check_cmd`/`verified_files` mid-check (finding #5). Unit tests pin the code, the union, and the never-confirmable set well; the missing coverage is all in crash and concurrency windows.
+
+## Requested checks
+
+- RC1 (read-only): read `discard_run`’s head in `crates/c3/src/work/isolate.rs` and state whether discard requires `mirror_agrees`; settles whether finding #1’s run is at least discardable. Budget: 15 min.
+- RC2 (workspace-write): kill a confirm between its ledger write and mirror write, retry with the new code, and observe whether “differs” is permanent (finding #1). Budget: 30 min.
+- RC3 (workspace-write): write a new worker-untouched file mid-confirm-check and observe whether apply succeeds on the old code (finding #2). Budget: 30 min.
+
+### Findings
+
+- **F05-1** [major] `crates/c3/src/work/isolate/own_changes.rs:443`, `crates/c3/src/work/isolate/own_changes.rs:325` - A crash between the ledger write and the run.json mirror in the confirm check-settle path (and the same two-write shape in update_trusted_run_verification callers) permanently bricks confirmation: the ledger list grows, run.json keeps the old list, and every later confirm refuses with 'differs' with no code path that re-syncs the mirror. Trigger: Kill the process between the ledger write and the run.json write in settle's hits branch, then retry --apply --own-changes with any code. Evidence: read-code: settle merges ran.hits into row.tampered_paths via edit_row, then mirrors into run.json; a crash between them leaves the lists diverged.; read-code: confirm entry refuses whenever mirror_agrees is false, before any repair; nothing else re-mirrors the grown list. Verify: Kill between the two writes (or hand-edit run.json one path short of the ledger), then confirm the retry always refuses with 'differs' and no retry path repairs it. Remedy: Make the ledger-plus-mirror update atomic (single failure point), or let confirm entry re-mirror a ledger-newer list into run.json (display sync, no confirmation recorded) before the code check so a retry can proceed.
+- **F05-2** [major] `crates/c3/src/work/isolate.rs:5152`, `crates/c3/src/work/isolate/own_changes.rs:370` - A live-checkout edit landing after confirm's after-snapshot (including the unlock gap between settle and the apply preflight) is never added to tampered_paths, yet the already-recorded code stays valid; the apply preflight only conflicts on files the worker changed, so an edit to a worker-untouched file slips through unconfirmed. Trigger: Two commands at once, or a timed edit: while --apply --own-changes runs its check, write a new worker-untouched file in the live checkout. Evidence: read-code: confirm runs the check and both snapshots without the repository lock, then releases the lock again before the apply section, which decides purely on stored lists.; read-code: apply blocks on tamper_blocks/mirror_agrees over stored lists, with no fresh live snapshot before deciding.; read-code: preflight compares live-vs-start only for each worker-changed path, so unverified-file edits are invisible there. Verify: Add the new path mid-confirm and show the apply still succeeds with the old code and the path never joins tampered_paths. Remedy: Take one final live snapshot under the apply lock after confirm and merge it into the list before the tamper_blocks decision, killing the stale code when it grows.
+- **F05-3** [major] `crates/c3/src/work/isolate/own_changes.rs:370` - A transient snapshot failure (or unattributed/incomplete marker) during confirm's own check is merged into the permanent union list, which never shrinks, so one flaky snapshot during confirmation permanently makes the run never-confirmable. Trigger: A snapshot error (or unattributed change) occurring only while confirm's check runs, on a run whose original list was clean. Evidence: read-code: run_check_once maps an after-snapshot error to a '<snapshot-error:...>' hit.; read-code: settle unconditionally merges hits into the persistent union list.; read-code: any such marker makes never_confirmable return Some forever. Verify: Force the after-snapshot to fail once during confirm, then show the ledger keeps the marker and all later codes refuse as never-confirmable. Remedy: Do not persist confirm-time snapshot-error markers into the union, or allow a later clean snapshot pair to clear markers that confirm-time observation introduced.
+- **F05-4** [minor] `crates/c3/src/work/isolate/own_changes.rs:125` - The 'differs' refusal prints only the ledger list, never run.json's list, so the operator cannot see what differs and cannot decide which side is right. Trigger: Hand-edit run.json tampered_paths to differ by one path, then run --apply and read the refusal. Evidence: read-code: tampered_refusal prefers row.tampered_paths whenever non-empty and the differs message adds no rec list. Verify: Produce a diverged pair and check the refusal text contains both lists. Remedy: When the lists differ, print both the ledger list and the run.json list side by side in the refusal.
+- **F05-5** [note] `crates/c3/src/work/isolate/own_changes.rs:405` - settle's changed-meanwhile guard omits check_cmd, scope and verified_files, so a ledger edit to those between admission and settle is silently accepted with a stale check result. Trigger: A concurrent ledger mutation to check_cmd or verified_files landing while confirm's check runs. Evidence: read-code: changed_meanwhile compares generation, paths, outcome, check state, own_changes and worktree_path only. Verify: Mutate check_cmd mid-check and show settle still records success against the new command. Remedy: Compare check_cmd, scope and verified_files too before accepting the check result.
+- **F05-6** [note] `crates/c3/src/work/isolate/own_changes.rs:36` - The 12-hex (48-bit) code is short enough to brute-force for a chosen list, and it binds run id plus generation plus paths but not task or collab identity, so an identical trio elsewhere shares the code. Trigger: Same run id, generation and path list under a different task or collab dir; or offline brute force of 2^48. Evidence: read-code: code_for hashes a fixed prefix plus run id, generation and sorted paths, truncated to 12 hex chars. Verify: Compute code_for for two tasks with identical ids/generations/lists and show equality. Remedy: Bind task and collab identity into the hash and print a longer code.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+Three major availability/correctness gaps (crash-divergence deadlock, confirm-to-apply TOCTOU, marker poisoning) need fixes before acceptance; the core ledger-decides design is otherwise sound.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- Whether discard_run succeeds once ledger and run.json have diverged (finding #1 says confirmation is bricked; discardability was not verified because discard_run's entry checks were only partly read).
+- Whether an outcome of done paired with check_passed Some(false) is reachable in the ledger, which would let confirm retry a genuinely failed check (Q3 caveat; the flag logic looks sound but the state combination was not proven unreachable).
+- Whether the quota alarm path (as distinct from resume/kick claim paths) refuses a confirmed run; only the resume/kick refusal was read in code and tests.
+
+### First-run checklist (observable)
+
+_(none)_
+
+=== panel c9261e13 member 2 of 2: grok :: grok-4.7 [grok] (roster #12) ===
+codex-consult: usable reply - grok :: grok-4.7 [grok], mode new, thread 01a27c1f-14b2-7051-bd2c-806eeecba1af (source: events), wall 923.8 s
+verdict    : HOLD - The eight invariants hold on the paths that can be read, but resume_once does not compile and a crash in settle leaves a passed check that --apply cannot finish.
+findings   : 1 blocker, 1 major, 1 minor, 0 note -> F06-1..F06-3 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\own-changes\.collab\own-changes\handoffs\06-grok-diff-review-grok.md
+reply json : C:\Users\Dmytro\C3-hosts\own-changes\.collab\own-changes\handoffs\06-grok-diff-review-grok.reply.json
+events file: C:\Users\Dmytro\C3-hosts\own-changes\.collab\own-changes\handoffs\06-grok-diff-review-grok.events.jsonl
+
+## 1
+No sequence I can trace applies a tampered run unless the ledger code matches that run, generation and current path list. `tamper_blocks` (`own_changes.rs` 45-55) stays true until `own_changes` matches `code_for` of the row's paths. `apply_run` (`isolate.rs` 5152-5156) refuses when that is true or `mirror_agrees` fails. A wrong code returns in `refuse_unless_confirmable` (322-327) before any ledger or `run.json` write. A longer list fails the code. `never_confirmable` (59-88) rejects snapshot errors, an incomplete snapshot, an unattributed change, `.git/hooks`, an empty path list, and any outcome other than `done` or `check_failed` with `check_stopped_by_tamper`.
+
+The check runs again only when `check_cmd` is set and `check_passed != Some(true)` (98-100), after the repo lock drops (`confirm` 513-520), between two snapshots (`run_check_once` 365-383), with no self-fix. `settle` locks again and returns if generation, paths, outcome, check state, confirmation or worktree path changed (405-416). Apply then still checks scope (5158), the check record (5165), worktree fingerprints and live-versus-start (5337-5437). Journal and backup code is untouched.
+
+Resume, kick and the alarm test `tampered`, which is only set with `||=` (`isolate.rs` 1614; `mod.rs` 3610, 4535; claim at 1133). Confirmation does not clear it. MCP does not pass `own_changes`. A C3 child is refused for `c3 work`. After a CLI confirmation, MCP `apply` can apply with no flag, because the block is already lifted. That matches a later `--apply`. It does not match the new MCP sentence that a tampered run is applied only from the command line.
+
+`resume_once` does not compile (finding #1), so invariant 8 is not a program yet. `do_kick` writes `.kick` for a live `waiting_quota` sleeper without reading `tampered` (`mod.rs` 4758). A tampered run is not parked (`run_prepared` returns at 2130; `alarm_loop` checks at 4535). Not a reachable bypass.
+
+Design point 7 (arena) is outside these eight. Suppression trusts `run.json` only (finding #3).
+
+## 2
+A wrong code writes nothing. `--discard` still applies.
+
+A crash in `record_confirmation` after the ledger write and before the mirror (341-350) leaves the path list unchanged, so a later `--apply` proceeds.
+
+A crash in `settle` after the success `edit_row` (481-490) and before `mirror` (492) is not repaired. The ledger already says `done`, `check_passed: true` and confirmed. The retry skips the check, and `mirror` copies only tamper fields (242-246), not `status` or `check`. `apply_run` then refuses on status (5198) or the check record (5165). Discard gates through `isolate.rs` 6628 do not compare status with outcome, so the run is discardable and not appliable.
+
+A crash after the live-hit `edit_row` (443-451) and before `mirror` makes the lists differ. `tampered_refusal` then prints no code (137-145). Same: discardable, not appliable, until `run.json` is hand-edited to the ledger list.
+
+## 3
+No. `run_check_cmd` uses `status.success()` (`mod.rs` 5518). `Ok(true)` needs `stop_reason == "tampered"` and `last_check_passed` (6073-6080). A failed command sets `last_check_passed` false before tamper forces `passed = false` (5666, 5936, 6005), so `never_confirmable` rejects it (86). `settle` writes `done` only when `ran.passed` and `hits` is empty (468-499). A failed confirmation check forces `check_failed` and clears the stopped flag (430-434, 468-471).
+
+A check skipped because the tree was already dirty leaves worker status `done` with no `check_passed` (`mod.rs` 1913, 2017-2018). That check did not fail. Apply still requires `check_passed == Some(true)` when a command is set.
+
+## 4
+Yes for the list the code binds. `tampered_refusal` (114-173) prints every ledger path, marks paths also in `verified_files`, names `check_cmd` when a check will run, warns for `.git/config`, `.git/wt-admin/config` and `.git/info`, and prints the command with the 12 hex digits. `code_for` (27-40) is run id, generation and that sorted unique list. It does not include the worker-overlap mark. The refusal does not say that one added path kills the code. Paths are comma-joined, so a comma inside a path is ambiguous. `print_tampered` (`mod.rs` 2144) lists paths and points at `--apply`; it does not print the code.
+
+## 5
+Covered: wrong code, another run's code, hooks, snapshot markers, a legacy empty list, an edited `run.json`, a skipped check that fails, a live edit during that check, a pass on the new code, a worker-file conflict, `--resume` and `--kick` after the outcome is edited to `quota`, arena after apply and revert.
+
+Not covered: finding #1, finding #2, a check that ran and was stopped (`Ok(true)`) rather than skipped, a confirmation check that edits a verified worktree file, the quota alarm process, two confirms at once. Race points `work-own-changes-before-check` and `work-own-changes-after-check` have no test.
+
+Unread: the apply transaction after preflight, and `discard_run` past line 6628.
+
+## Requested checks
+RC1. Repository root: `cargo check -p c3 --offline` (workspace-write, about 3 minutes). `error[E0382]` at `crates/c3/src/work/mod.rs:4258` confirms finding #1.
+
+### Findings
+
+- **F06-1** [blocker] `crates/c3/src/work/mod.rs:4255`, `crates/c3/src/work/mod.rs:4258` - resume_once moves the Result of run_check_and_self_fix in the first if-let and uses that same value in the second if-let. Result<bool, String> is not Copy, so crates/c3 does not compile and no quota or timeout resume that reaches --check can run. Trigger: cargo check -p c3, or c3 work --resume on an isolated run whose --check is non-empty. Evidence: read-code: checked is bound to run_check_and_self_fix(...), consumed by if let Ok(stopped) = checked, then used again by if let Err(e) = checked.; read-code: The function returns Result<bool, String>. The first-attempt path matches that Result once. The resume path matches it twice.; inferred: String is not Copy, so the second match is E0382. Verify: In the repository root run cargo check -p c3 --offline and expect error[E0382] at crates/c3/src/work/mod.rs:4258. Remedy: Match the Result once, as run_prepared does at mod.rs 1990: Ok sets check_stopped, Err calls finalize_attempt_error.
+- **F06-2** [major] `crates/c3/src/work/isolate/own_changes.rs:242`, `crates/c3/src/work/isolate/own_changes.rs:443`, `crates/c3/src/work/isolate/own_changes.rs:481`, `crates/c3/src/work/isolate/own_changes.rs:492`, `crates/c3/src/work/isolate.rs:5165`, `crates/c3/src/work/isolate.rs:5198` - If the process dies after settle's ledger write and before run.json is mirrored, a confirmation check that already passed cannot be applied. The retry skips the check and does not copy status or the check record. A crash after a live-hit path merge and before the mirror makes the lists differ and the refusal prints no new code. Trigger: Kill the process after write_trusted_ledger returns from settle's success edit_row (own_changes.rs 481-490) and before mirror (492). Or kill it after the hits edit_row (443-451) and before its mirror. Then run the same --apply --own-changes command. Evidence: read-code: Success edit_row sets outcome done, check_passed true and own_changes. mirror then sets run.json status and check. mirror itself copies only tampered, tampered_paths and own_changes before the closure.; read-code: A retry sees check_passed Some(true), so check_needed is false, and record_confirmation calls mirror with an empty closure.; read-code: apply_run refuses when run.json status is not done or the check record did not pass. When the path lists differ, tampered_refusal returns before it prints a code.; read-code: discard_run's verify_rec_matches_trusted does not compare status to outcome, and the following gates do not either, for an active run that is not yet applied. Verify: Under a debugger, stop after the success edit_row's write_trusted_ledger and skip the mirror. Run --apply --id <run> --own-changes <code> again. Expect a refusal that status is not done or the check did not pass, while the ledger row is already outcome done with check_passed true. Then --discard --discard-reason operator should still succeed. Remedy: On a retry, if the ledger already has outcome done, check_passed true and a matching confirmation, write that status and check record into run.json before the apply gates. If a live-hit merge was committed only to the ledger, still print the new code after showing both lists, or mirror the ledger list under the lock before refusing.
+- **F06-3** [minor] `crates/c3/src/work/arena.rs:181`, `crates/c3/src/work/detach.rs:399` - Arena tamper suppression and the status exit code treat any run.json that has own_changes set and is applied or reverted as not tampered. They never check the ledger, the code, or that the stored paths still match. Trigger: Edit that run's run.json so own_changes is an object and apply_state is applied, while tampered stays true and the ledger has no confirmation. Evidence: read-code: confirmed_own is rec.own_changes.is_some() && (is_applied || is_reverted). raw_tampered is then forced false.; read-code: exit_of uses the same own_changes.is_some() && applied|reverted test against the public record.; read-code: OwnChanges fields default, so a JSON object {} deserializes as Some. Verify: On a tampered, unconfirmed run, set run.json own_changes to {} and apply_state to applied. Run c3 work --arena --json and expect tampered 0 for that provider. Remedy: Count a run as confirmed only when the ledger row's own_changes.code equals code_for of that row's current tampered_paths, and the run is applied or reverted.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+The eight invariants hold on the paths that can be read, but resume_once does not compile and a crash in settle leaves a passed check that --apply cannot finish.
+
+### Blockers
+
+- **F06-1** `crates/c3/src/work/mod.rs:4255`, `crates/c3/src/work/mod.rs:4258` - resume_once moves the Result of run_check_and_self_fix in the first if-let and uses that same value in the second if-let. Result<bool, String> is not Copy, so crates/c3 does not compile and no quota or timeout resume that reaches --check can run. Verify: In the repository root run cargo check -p c3 --offline and expect error[E0382] at crates/c3/src/work/mod.rs:4258. Remedy: Match the Result once, as run_prepared does at mod.rs 1990: Ok sets check_stopped, Err calls finalize_attempt_error.
+
+### Unproven scenarios
+
+- The crate was not compiled and the tests were not executed.
+- No crash was injected between the ledger write and the run.json write.
+- A real quota-alarm sleeper was not run, only the tampered checks in alarm_loop, resume_env_with_prompt and record_trusted_resume_claim_locked.
+- check_stopped_by_tamper was not followed through an actual run_check_and_self_fix execution; the Ok(true) condition was read.
+- Two overlapping --apply --own-changes processes were not run.
+- discard_run was not read past isolate.rs:6628.
+
+### First-run checklist (observable)
+
+_(none)_
+
+Panel c9261e13: 2 of 33 entries ran (asked 2, started 2, usable 2; wall clock 959.3 s; at once)
+  gemini :: gemini-4-neon-high [agy]             skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  openai :: gpt-6.3-astra                        skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  zai :: GLM-5.4 [zcode]                         skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  gemini :: gemini-4-carbon-high [agy]           skipped  on request only
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-spark-1.3-contributor [muse]      HOLD     0 blocker, 3 major, 1 minor, 2 note  prior: none  274.3 s  handoffs/05-muse-diff-review-meta.md
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  grok :: grok-4.7 [grok]                        HOLD     1 blocker, 1 major, 1 minor          prior: none  923.8 s  handoffs/06-grok-diff-review-grok.md
+  mistral :: mistral-large-4 [vibe]              skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  minimax :: MiniMax-M4 [mcode]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mimo-claude :: mimo-v2.6-pro [claude]          skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  alibaba-claude :: qwen4-max [claude]           skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  weighty reviewer; purpose diff-review is light (use -PanelAll)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): openai :: gpt-6.2-sol, zai :: GLM-5.3-Flash [zcode], gemini :: gemini-4-hydrogen-high [agy], mistral :: deepseek-v4-1-flash-1017 [vibe], minimax :: MiniMax-M3.1-Flash [mcode], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], alibaba-claude :: qwen3.8-flash [claude], mimo :: mimo-v2.6-pro [mimo], minimax-claude :: DeepSeek-Flash [claude]

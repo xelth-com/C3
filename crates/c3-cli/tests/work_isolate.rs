@@ -8539,6 +8539,7 @@ fn own_changes_worker(dir: &Path) -> String {
                 "echo worker>app.txt\r\n",
                 "if \"%TEST_LIVE_MODE%\"==\"edit\" echo mine>\"%TEST_LIVE_REPO%\\other.txt\"\r\n",
                 "if \"%TEST_LIVE_MODE%\"==\"same\" echo mine>\"%TEST_LIVE_REPO%\\app.txt\"\r\n",
+                "if \"%TEST_LIVE_MODE%\"==\"arm\" echo 1>\"%TEST_LIVE_REPO%\\..\\chk-arm.touch\"\r\n",
                 "if \"%TEST_LIVE_MODE%\"==\"hook\" echo mine>\"%TEST_LIVE_REPO%\\.git\\hooks\\pre-commit\"\r\n",
                 "if \"%TEST_LIVE_MODE%\"==\"commit\" git -C \"%TEST_LIVE_REPO%\" commit --allow-empty -q -m own >nul 2>&1\r\n",
                 "@echo {\"type\":\"thread.started\",\"thread_id\":\"55555555-5555-4555-8555-555555555555\"}\r\n",
@@ -8554,6 +8555,7 @@ fn own_changes_worker(dir: &Path) -> String {
                 "case \"$TEST_LIVE_MODE\" in\n",
                 "  edit) echo mine > \"$TEST_LIVE_REPO/other.txt\" ;;\n",
                 "  same) echo mine > \"$TEST_LIVE_REPO/app.txt\" ;;\n",
+                "  arm) echo 1 > \"$TEST_LIVE_REPO/../chk-arm.touch\" ;;\n",
                 "  hook) echo mine > \"$TEST_LIVE_REPO/.git/hooks/pre-commit\" ;;\n",
                 "  commit) git -C \"$TEST_LIVE_REPO\" commit --allow-empty -q -m own >/dev/null 2>&1 ;;\n",
                 "esac\n",
@@ -8905,11 +8907,11 @@ fn own_changes_check(e: &IsoEnv, name: &str) -> (String, PathBuf, PathBuf, PathB
         name,
         &if cfg!(windows) {
             format!(
-                "@echo off\r\necho run>>\"{r}\"\r\nif exist \"{tc}\" echo during>\"{th}\"\r\nif exist \"{f}\" exit /b 1\r\nexit /b 0\r\n"
+                "@echo off\r\necho run>>\"{r}\"\r\nif exist \"{tc}\" echo during>>\"{th}\"\r\nif exist \"{f}\" exit /b 1\r\nexit /b 0\r\n"
             )
         } else {
             format!(
-                "#!/bin/sh\necho run >>\"{r}\"\nif [ -f \"{tc}\" ]; then echo during >\"{th}\"; fi\nif [ -f \"{f}\" ]; then exit 1; fi\nexit 0\n"
+                "#!/bin/sh\necho run >>\"{r}\"\nif [ -f \"{tc}\" ]; then echo during >>\"{th}\"; fi\nif [ -f \"{f}\" ]; then exit 1; fi\nexit 0\n"
             )
         },
     );
@@ -9018,6 +9020,47 @@ fn own_changes_a_skipped_check_runs_once_and_must_pass() {
     assert_eq!(r["check"]["passed"], true, "{r}");
 }
 
+/// (`F06-2`) A check that RAN and was stopped: the checkout changed during it, and it had passed. The
+/// run is `check_failed`, but not by its check: with the code the check runs once more and the run is
+/// applied. A check that failed while the checkout changed stays failed.
+#[test]
+fn own_changes_a_check_stopped_by_the_change_runs_again() {
+    let e = IsoEnv::new("own_stop");
+    // the worker arms the check, so the baseline before it leaves the checkout alone
+    let (check, _, touch, ran) = own_changes_check(&e, "chk-arm");
+
+    let t = "town_stop_ok";
+    own_changes_run(&e, t, "arm", &["--check", &check]);
+    std::fs::remove_file(&touch).unwrap();
+    let r = own_changes_status(&e, t);
+    let id = r["id"].as_str().unwrap().to_string();
+    assert_eq!(r["status"], "check_failed", "{r}");
+    assert_eq!(r["check"]["stop_reason"], "tampered", "{r}");
+    assert_eq!(row_of(&e, t)["check_stopped_by_tamper"], true);
+    let (err, code) = own_changes_refusal(&e, t);
+    assert!(err.contains("`third.txt`"), "{err}");
+    let before = runs_of_check(&ran);
+    let ok = own_changes_apply(&e, t, &id, &code);
+    assert!(ok.status.success(), "{}", stderr_of(&ok));
+    assert_eq!(runs_of_check(&ran), before + 1);
+    assert_eq!(live_text(&e, "app.txt"), "worker\n");
+    let r = own_changes_status(&e, t);
+    assert_eq!(r["status"], "done", "{r}");
+    assert_eq!(r["check"]["passed"], true, "{r}");
+
+    let e = IsoEnv::new("own_stop_red");
+    let (check, fail, _, _) = own_changes_check(&e, "chk-arm");
+    let t = "town_stop_red";
+    std::fs::write(&fail, "1").unwrap();
+    own_changes_run(&e, t, "arm", &["--check", &check]);
+    let (err, code) = own_changes_refusal(&e, t);
+    assert!(
+        code.is_empty() && err.contains("its --check failed"),
+        "{err}"
+    );
+    assert_eq!(live_text(&e, "app.txt"), "one\n");
+}
+
 /// Test 6 and 7: an edit of one's own in the file the worker changed too. The refusal marks it; the
 /// confirmed apply still ends in a conflict and writes nothing; `--resume` and `--kick` still refuse
 /// the run, also when its record says it waits for a usage limit.
@@ -9031,7 +9074,10 @@ fn own_changes_an_edit_in_the_workers_file_stays_a_conflict() {
         .unwrap()
         .to_string();
     let (err, code) = own_changes_refusal(&e, t);
-    assert!(err.contains("app.txt [the worker changed it too]"), "{err}");
+    assert!(
+        err.contains("`app.txt` [the worker changed it too]"),
+        "{err}"
+    );
     assert_eq!(code.len(), 12, "{err}");
     let out = own_changes_apply(&e, t, &id, &code);
     assert!(!out.status.success(), "a conflict is not applied");

@@ -396,7 +396,7 @@ fn exit_of(runs: &[WorkRun]) -> i32 {
         // (own-changes) a run applied after the operator confirmed the changes as their own needs no
         // hand any more
         let confirmed_and_applied =
-            rec.own_changes.is_some() && matches!(rec.apply_state.as_str(), "applied" | "reverted");
+            rec.changes_confirmed() && matches!(rec.apply_state.as_str(), "applied" | "reverted");
         if rec.status != "done"
             || (rec.tampered && !confirmed_and_applied)
             || !rec.scope_violations.is_empty()

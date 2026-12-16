@@ -33,6 +33,7 @@ fn tampered_run(fx: &Fx, row: &TrustedRunRecord) -> Root {
         .unwrap();
     rec.tampered = row.tampered;
     rec.tampered_paths = row.tampered_paths.clone();
+    rec.check_cmd = row.check_cmd.clone();
     rec.apply_state = "pending".into();
     write_record_in(root.dir(), root.path(), &rec).unwrap();
     root
@@ -282,15 +283,19 @@ fn a_refused_confirmation_changes_nothing() {
     assert!(err.contains("earlier version"), "{err}");
     assert!(fx.load("05-r").own_changes.is_none());
 
-    // a run.json whose list was edited: neither the ledger's code nor the edited list's works
+    // a run.json that names a change the ledger does not know: neither the ledger's code nor the
+    // edited list's works, and the refusal says which path it is
     let row = tampered_row(&fx, "06-r", &["notes.txt", "other.txt"]);
     let root = tampered_run(&fx, &row);
     let mut rec = public(&root, "06-r");
-    rec.tampered_paths = paths(&["notes.txt"]);
+    rec.tampered_paths = paths(&["notes.txt", "x.txt"]);
     write_record_in(root.dir(), root.path(), &rec).unwrap();
     assert!(!mirror_agrees(&row, &rec));
     let plain = apply_run(&fx.repo, &fx.collab, TASK, "06-r", None, CLI).unwrap_err();
-    assert!(plain.contains("differs"), "{plain}");
+    assert!(
+        plain.contains("differs") && plain.contains("does not know `x.txt`"),
+        "{plain}"
+    );
     for list in [&row.tampered_paths, &rec.tampered_paths] {
         let code = code_for("06-r", &row.generation, list);
         let err = apply_run(&fx.repo, &fx.collab, TASK, "06-r", Some(&code), CLI).unwrap_err();
@@ -312,6 +317,89 @@ fn a_refused_confirmation_changes_nothing() {
     )
     .unwrap_err();
     assert!(err.contains("recorded no change"), "{err}");
+}
+
+/// (`F05-1`, `F06-2`) The ledger is written first. When C3 ends before `run.json` follows, the run is
+/// not lost: the refusal goes by the ledger's list, and the next confirmation writes `run.json` anew
+/// from the ledger - the longer list, and a check that had passed.
+#[test]
+fn a_crash_between_ledger_and_run_json_is_made_good_by_the_next_confirmation() {
+    let fx = Fx::new("owncrash");
+
+    // a change during the confirmation's check reached only the ledger
+    let row = tampered_row(&fx, "01-r", &["notes.txt", "third.txt"]);
+    let root = tampered_run(&fx, &row);
+    let mut rec = public(&root, "01-r");
+    rec.tampered_paths = paths(&["notes.txt"]);
+    write_record_in(root.dir(), root.path(), &rec).unwrap();
+    let code = code_for("01-r", &row.generation, &row.tampered_paths);
+    let plain = apply_run(&fx.repo, &fx.collab, TASK, "01-r", None, CLI).unwrap_err();
+    assert!(
+        plain.contains("`third.txt`") && plain.contains(&code),
+        "{plain}"
+    );
+    let short = code_for("01-r", &row.generation, &rec.tampered_paths);
+    let err = apply_run(&fx.repo, &fx.collab, TASK, "01-r", Some(&short), CLI).unwrap_err();
+    assert!(err.contains("is not the code"), "{err}");
+    let err = apply_run(&fx.repo, &fx.collab, TASK, "01-r", Some(&code), CLI).unwrap_err();
+    assert!(!err.contains("tampering"), "past the tamper gate: {err}");
+    let rec = public(&root, "01-r");
+    assert_eq!(rec.tampered_paths, row.tampered_paths);
+    assert!(rec.changes_confirmed());
+
+    // the check passed and the confirmation was recorded, in the ledger only
+    let mut row = tampered_row(&fx, "02-r", &["notes.txt"]);
+    let code = code_for("02-r", &row.generation, &row.tampered_paths);
+    row.check_cmd = "chk".into();
+    row.check_passed = Some(true);
+    row.own_changes = Some(OwnChanges {
+        code: code.clone(),
+        paths: row.tampered_paths.clone(),
+        confirmed_at: "2026-12-16T00:00:00+01:00".into(),
+    });
+    let root = tampered_run(&fx, &row);
+    let before = public(&root, "02-r");
+    assert!(before.check.is_none() && before.own_changes.is_none());
+    let plain = apply_run(&fx.repo, &fx.collab, TASK, "02-r", None, CLI).unwrap_err();
+    assert!(plain.contains("did not pass requested"), "{plain}");
+    let err = apply_run(&fx.repo, &fx.collab, TASK, "02-r", Some(&code), CLI).unwrap_err();
+    assert!(!err.contains("did not pass requested"), "{err}");
+    let rec = public(&root, "02-r");
+    let check = rec.check.clone().unwrap();
+    assert!(check.passed && check.command == "chk" && rec.status == "done");
+    assert!(rec.changes_confirmed() && fx.load("02-r").apply_eligible);
+
+    // a check that failed is never made good this way
+    let mut row = tampered_row(&fx, "03-r", &["notes.txt"]);
+    row.check_cmd = "chk".into();
+    row.check_passed = Some(false);
+    row.outcome = "check_failed".into();
+    let root = tampered_run(&fx, &row);
+    let code = code_for("03-r", &row.generation, &row.tampered_paths);
+    let err = apply_run(&fx.repo, &fx.collab, TASK, "03-r", Some(&code), CLI).unwrap_err();
+    assert!(err.contains("its --check failed"), "{err}");
+    assert!(public(&root, "03-r").check.is_none());
+}
+
+/// `--status` and the arena read the record alone: an empty or stale confirmation in it is none.
+#[test]
+fn a_record_counts_as_confirmed_only_for_its_own_list() {
+    let mut rec = RunRecord {
+        tampered: true,
+        tampered_paths: paths(&["a.txt"]),
+        ..Default::default()
+    };
+    assert!(!rec.changes_confirmed());
+    rec.own_changes = Some(OwnChanges::default());
+    assert!(!rec.changes_confirmed());
+    rec.own_changes = Some(OwnChanges {
+        code: "0123456789ab".into(),
+        paths: paths(&["a.txt"]),
+        confirmed_at: String::new(),
+    });
+    assert!(rec.changes_confirmed());
+    rec.tampered_paths.push("b.txt".into());
+    assert!(!rec.changes_confirmed());
 }
 
 /// Git's own settings can be confirmed (`c3 branches --set` writes them), but the refusal says to read
@@ -358,10 +446,10 @@ fn a_confirmation_is_recorded_and_a_resume_stays_refused() {
     let refusal = tampered_refusal(&row, &public(&root, "01-r"), CLI);
     assert!(refusal.contains(&command), "{refusal}");
     assert!(
-        refusal.contains("a.txt [the worker changed it too]"),
+        refusal.contains("`a.txt` [the worker changed it too]"),
         "{refusal}"
     );
-    assert!(refusal.contains("notes.txt") && !refusal.contains("notes.txt ["));
+    assert!(refusal.contains("`notes.txt`") && !refusal.contains("`notes.txt` ["));
     assert!(refusal.contains("--discard-reason operator"), "{refusal}");
     let plain = apply_run(&fx.repo, &fx.collab, TASK, "01-r", None, CLI).unwrap_err();
     assert_eq!(plain, refusal);
@@ -418,9 +506,9 @@ fn a_confirmation_is_recorded_and_a_resume_stays_refused() {
     assert!(err.contains("tampering"), "{err}");
     drop(lock);
 
-    // run.json edited after the confirmation: the ordinary --apply refuses again
+    // run.json names one more change after the confirmation: the ordinary --apply refuses again
     let mut rec = public(&root, "01-r");
-    rec.tampered_paths = paths(&["a.txt"]);
+    rec.tampered_paths = paths(&["a.txt", "notes.txt", "x.txt"]);
     write_record_in(root.dir(), root.path(), &rec).unwrap();
     let err = apply_run(&fx.repo, &fx.collab, TASK, "01-r", None, CLI).unwrap_err();
     assert!(err.contains("differs"), "{err}");

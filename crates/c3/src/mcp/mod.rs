@@ -1699,7 +1699,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "c3_work",
-            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered is applied only from the command line), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
+            "description": "Manage or launch a bounded worker run (`c3 work`) without consuming coordinator tokens: `action` selects `run` (launch worker, optionally `--isolate`d and gated by `--check` + `--max-self-fix`), `status` (compact JSON summary), `wait`, `apply` (transactional live apply; a run marked tampered needs a confirmation on the command line first), `revert` (hash-verified journal restore), `discard` (requires `discard_reason`), `reconcile` (requires `id`: closes a run whose launch was interrupted, once no worker of it is found), `resume`, `kick`, `board_read`/`board_post`/`board_resolve`, or passive `arena`/`recommend`. Coordinator-only: refused inside child workers/reviewers.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

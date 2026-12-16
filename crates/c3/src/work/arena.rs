@@ -178,7 +178,7 @@ fn push_kind(acc: &mut KindAccum, rec: &RunRecord) {
     let operator_discard = arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("operator"));
     // (own-changes) The operator confirmed the changes in the checkout as their own and the run was
     // applied: it counts like any other applied run.
-    let confirmed_own = rec.own_changes.is_some() && (is_applied || is_reverted);
+    let confirmed_own = rec.changes_confirmed() && (is_applied || is_reverted);
     let raw_tampered = !confirmed_own
         && (rec.tampered
             || arena.is_some_and(|a| a.discard_reason.eq_ignore_ascii_case("tampered")));

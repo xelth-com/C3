@@ -252,7 +252,7 @@ fn prepare_paths_with(o: &Options, may_move: bool) -> Result<(PathBuf, PathBuf, 
     Ok((repo_root, collab_root, task_dir))
 }
 
-/// The roster's worker entries: a worker engine (claude | codex | muse), role `worker` (the
+/// The roster's worker entries: an engine [`WorkerEngine::parse`] accepts, role `worker` (the
 /// EXISTING `roles` key — the design changes no schema).
 fn worker_entries(roster: &Roster) -> Vec<&RosterEntry> {
     roster
@@ -270,7 +270,10 @@ fn worker_entries(roster: &Roster) -> Vec<&RosterEntry> {
 fn worker_list(roster: &Roster) -> String {
     let workers = worker_entries(roster);
     if workers.is_empty() {
-        "the roster has no worker entries (a worker engine — claude, codex or muse — with role \"worker\"); add \"roles\": [\"worker\"] to such an entry first.".to_string()
+        format!(
+            "the roster has no worker entries (a worker engine — {} — with role \"worker\"); add \"roles\": [\"worker\"] to such an entry first.",
+            engines::WORKER_ENGINE_LIST
+        )
     } else {
         format!(
             "the roster's worker entries: {}",
@@ -4251,10 +4254,8 @@ fn resume_once(
             live_before: live_before.as_ref(),
         };
         let checked =
-            run_check_and_self_fix(&ctx, &mut nrec, &mut events_text, &mut deferred_temps);
-        if let Ok(stopped) = checked {
-            check_stopped = stopped;
-        }
+            run_check_and_self_fix(&ctx, &mut nrec, &mut events_text, &mut deferred_temps)
+                .map(|stopped| check_stopped = stopped);
         if let Err(e) = checked {
             let _ = finalize_attempt_error(
                 &renv.repo_root,
@@ -6238,6 +6239,27 @@ mod tests {
         let err = select_worker(&r, "ZAI-claude").unwrap_err();
         assert!(err.contains("is not a worker"), "{err}");
         assert!(err.contains("no worker entries"), "{err}");
+    }
+
+    #[test]
+    fn an_empty_worker_list_names_every_worker_engine() {
+        let text = worker_list(&roster(vec![]));
+        for engine in [
+            WorkerEngine::Claude,
+            WorkerEngine::Codex,
+            WorkerEngine::Muse,
+            WorkerEngine::Vibe,
+            WorkerEngine::Zcode,
+            WorkerEngine::Mcode,
+            WorkerEngine::Mimo,
+            WorkerEngine::Kimi,
+            WorkerEngine::Grok,
+            WorkerEngine::Agy,
+        ] {
+            let engine = engine.as_str();
+            assert!(WorkerEngine::parse(engine).is_some());
+            assert!(text.contains(engine), "{text}");
+        }
     }
 
     #[test]

@@ -226,6 +226,16 @@ pub struct OwnChanges {
     pub confirmed_at: String,
 }
 
+impl RunRecord {
+    /// Whether this record says that the changes it lists were confirmed as the coordinator's own. For
+    /// `--status` and the arena, which only read records; `--apply` asks the trusted ledger.
+    pub fn changes_confirmed(&self) -> bool {
+        self.own_changes
+            .as_ref()
+            .is_some_and(|o| !o.code.is_empty() && o.paths == self.tampered_paths)
+    }
+}
+
 /// Mechanical record of the `--check` gate and bounded self-fix attempts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CheckRecord {

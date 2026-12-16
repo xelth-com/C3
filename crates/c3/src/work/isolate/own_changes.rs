@@ -4,7 +4,9 @@
 //! The guard itself is unchanged: `tampered` is never cleared, `--resume`, `--kick` and the quota
 //! alarm keep refusing such a run, and `--apply` refuses it until the coordinator has confirmed the
 //! list. The trusted ledger decides; `run.json` only mirrors the list and the confirmation for
-//! `--status`, and a `run.json` whose list differs from the ledger's is refused.
+//! `--status`. The ledger is written first, so a crash between the two leaves `run.json` behind it:
+//! the next confirmation writes it anew from the ledger. A `run.json` that names a change the ledger
+//! does not know is refused.
 //!
 //! A refusal of `--apply` names a code: the first 12 hex digits of a SHA-256 over the run id, the
 //! generation and the sorted list ([`code_for`]). Only someone who was shown the list knows it, and
@@ -97,10 +99,19 @@ pub(crate) fn never_confirmable(row: &TrustedRunRecord) -> Option<String> {
     }
 }
 
-/// Whether `run.json` mirrors the ledger's list (a confirmation is never made from, or against, a
-/// list the ledger does not have).
+/// What `run.json` names and the ledger does not. A confirmation never goes against such a list. The
+/// other way round is what a crash between the two writes leaves (`F05-1`, `F06-2`): the ledger's
+/// list is the one that is shown, coded and confirmed, and `run.json` is written anew from it.
+pub(crate) fn unknown_to_ledger(row: &TrustedRunRecord, rec: &RunRecord) -> Vec<String> {
+    normalized(&rec.tampered_paths)
+        .into_iter()
+        .filter(|p| !row.tampered_paths.contains(p))
+        .collect()
+}
+
+/// Whether `run.json` says nothing about the changes that the ledger does not say.
 pub(crate) fn mirror_agrees(row: &TrustedRunRecord, rec: &RunRecord) -> bool {
-    rec.tampered == row.tampered && normalized(&rec.tampered_paths) == row.tampered_paths
+    rec.tampered == row.tampered && unknown_to_ledger(row, rec).is_empty()
 }
 
 /// Whether the confirmation has to run the run's `--check` first: it has one, and it did not pass.
@@ -134,9 +145,9 @@ pub(crate) fn tampered_refusal(row: &TrustedRunRecord, rec: &RunRecord, cli: &st
             .iter()
             .map(|p| {
                 if row.verified_files.contains(p) {
-                    format!("{p} [the worker changed it too]")
+                    format!("`{p}` [the worker changed it too]")
                 } else {
-                    p.clone()
+                    format!("`{p}`")
                 }
             })
             .collect::<Vec<_>>()
@@ -145,7 +156,16 @@ pub(crate) fn tampered_refusal(row: &TrustedRunRecord, rec: &RunRecord, cli: &st
     let head = format!("work run {id} detected live-tree tampering ({shown}); apply is blocked");
     let not_yours = never_confirmable(row).or_else(|| {
         (!mirror_agrees(row, rec)).then(|| {
-            "the list in its run.json differs from the one in the coordinator's ledger".into()
+            let unknown = unknown_to_ledger(row, rec);
+            if unknown.is_empty() {
+                "its run.json and the coordinator's ledger do not agree that the live checkout changed"
+                    .into()
+            } else {
+                format!(
+                    "its run.json differs from the coordinator's ledger, which does not know `{}`",
+                    unknown.join("`, `")
+                )
+            }
         })
     });
     if let Some(why) = not_yours {
@@ -238,12 +258,39 @@ impl Locked<'_> {
         Ok(written)
     }
 
-    /// Bring `run.json` in line with the row (after the ledger was written).
+    /// Bring `run.json` in line with the row (after the ledger was written). A check the ledger knows
+    /// as passed and `run.json` does not - C3 ended between the two writes of [`settle`] - is put
+    /// down there too, else `--apply` would refuse the run for good (`F06-2`).
     fn mirror(&mut self, f: impl FnOnce(&mut RunRecord)) -> Result<(), String> {
         self.rec.tampered = self.row.tampered;
         self.rec.tampered_paths = self.row.tampered_paths.clone();
         self.rec.own_changes = self.row.own_changes.clone();
         f(&mut self.rec);
+        let (row, rec) = (&self.row, &mut self.rec);
+        let check_known = rec
+            .check
+            .as_ref()
+            .is_some_and(|c| c.passed && c.command == row.check_cmd);
+        if row.outcome == "done"
+            && row.check_passed == Some(true)
+            && !row.check_cmd.trim().is_empty()
+            && !check_known
+        {
+            rec.status = "done".to_string();
+            rec.check = Some(CheckRecord {
+                command: row.check_cmd.clone(),
+                baseline_red: row.baseline_red,
+                passed: true,
+                // the only exit code of a check that passed
+                exit_code: Some(0),
+                self_fix_attempts: rec.check.as_ref().map_or(0, |c| c.self_fix_attempts),
+                log_path: "check.log".to_string(),
+                ..Default::default()
+            });
+            if let Some(a) = rec.arena.as_mut() {
+                a.check_passed = Some(true);
+            }
+        }
         write_record_in(self.rec_root.dir(), self.rec_root.path(), &self.rec)
     }
 
@@ -407,7 +454,11 @@ fn settle(
         || l.row.outcome != before.outcome
         || l.row.check_passed != before.check_passed
         || l.row.own_changes != before.own_changes
-        || l.row.worktree_path != before.worktree_path;
+        || l.row.worktree_path != before.worktree_path
+        || l.row.check_cmd != before.check_cmd
+        || l.row.scope != before.scope
+        || l.row.verified_files != before.verified_files
+        || l.row.verified_fingerprints != before.verified_fingerprints;
     if changed_meanwhile {
         return Err(format!(
             "work run {id} changed in the coordinator's ledger while its check ran; nothing was applied. Ask --apply --id {id} again."
@@ -441,6 +492,9 @@ fn settle(
         }
     };
     if !ran.hits.is_empty() {
+        // Also a snapshot that failed stays on the list for good, although the next one may succeed:
+        // the check runs what the worker wrote, and the next attempt would start from a checkout that
+        // may hold what this one let through unseen (`F05-3`, not changed).
         let passed = ran.passed;
         l.edit_row(|r| {
             merge_paths(&mut r.tampered_paths, &ran.hits);

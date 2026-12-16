@@ -19,6 +19,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   errors, changes C3 could not attribute or a failed check, it is not offered through MCP or to a C3 child, and
   `--resume` and `--kick` still refuse the run. The arena counts a confirmed run as applied, not as tampered.
 
+### Fixed
+
+- `c3 work` without a worker entry in the roster named three worker engines; it names all ten now.
+
 ### Changed
 
 - **Telemetry is give and take, and C3 says so.** With `CODEX_CONSULT_TELEMETRY=off` C3 has never fetched the ratings
