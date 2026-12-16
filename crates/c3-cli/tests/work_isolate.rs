@@ -88,6 +88,10 @@ impl IsoEnv {
     }
 
     fn run_c3(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
+        self.run_c3_in(&self.repo, args, extra_env)
+    }
+
+    fn run_c3_in(&self, dir: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
         let mut cmd = Command::new(c3_bin());
         for (k, _) in std::env::vars() {
             let ku = k.to_uppercase();
@@ -110,7 +114,7 @@ impl IsoEnv {
             }
         }
         let uh = self.work.join("userhome");
-        cmd.current_dir(&self.repo)
+        cmd.current_dir(dir)
             .env("CODEX_HOME", self.work.join("codexhome"))
             .env("HOME", &uh)
             .env("USERPROFILE", &uh)
@@ -9244,7 +9248,7 @@ fn own_changes_a_second_confirmation_waits_for_the_check() {
             stderr_of(&worker)
         );
         assert!(
-            !discard.status.success() && stderr_of(&discard).contains("runs its check"),
+            !discard.status.success() && stderr_of(&discard).contains("its check runs for"),
             "{}",
             stderr_of(&discard)
         );
@@ -9284,6 +9288,126 @@ fn own_changes_a_failed_check_is_kept_without_a_readable_run_json() {
     assert_eq!(live_text(&e, "app.txt"), "one\n");
 }
 
+/// (`F15-1` of release-0.2.22) The lock of a running check is found by whoever reads the same ledger,
+/// also when the C3 that holds it was given that folder by a relative path and the other one works in
+/// another directory.
+#[test]
+fn own_changes_a_running_check_is_seen_from_another_directory() {
+    let e = IsoEnv::new("own_dir");
+    let t = "town_dir";
+    let (id, code, gate, ran) = own_changes_waiting_check(&e, t);
+    let before = runs_of_check(&ran);
+    let sub = e.repo.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let relative = [("CODEX_HOME", "../codexhome")];
+    let brief = e.brief.to_string_lossy().to_string();
+    std::thread::scope(|s| {
+        let first = s.spawn(|| {
+            let args = [
+                "work",
+                "--task",
+                t,
+                "--id",
+                &id,
+                "--apply",
+                "--own-changes",
+                &code,
+            ];
+            e.run_c3(&args, &relative)
+        });
+        wait_until("the check", || runs_of_check(&ran) > before);
+        let args = [
+            "work",
+            "--task",
+            t,
+            "--id",
+            &id,
+            "--discard",
+            "--discard-reason",
+            "operator",
+        ];
+        let discard = e.run_c3_in(&sub, &args, &[]);
+        let args = [
+            "work",
+            "--task",
+            t,
+            "--brief",
+            &brief,
+            "--provider",
+            "openai",
+            "--isolate",
+        ];
+        let worker = e.run_c3_in(&sub, &args, &[]);
+        std::fs::write(&gate, "1").unwrap();
+        for out in [discard, worker] {
+            let err = stderr_of(&out);
+            assert!(
+                !out.status.success() && err.contains("its check runs for"),
+                "{err}"
+            );
+        }
+        let out = first.join().unwrap();
+        assert!(out.status.success(), "{}", stderr_of(&out));
+    });
+    assert_eq!(runs_of_check(&ran), before + 1);
+    assert_eq!(live_text(&e, "app.txt"), "worker\n");
+}
+
+/// (`F15-2`, `F15-3` of release-0.2.22) The result of a confirmation's check waits for a lock that stays
+/// busy longer than one try takes: neither a failure nor a pass is lost, and no check runs twice.
+#[test]
+fn own_changes_the_result_of_a_check_waits_for_busy_locks() {
+    for (t, passes) in [("town_busy_pass", true), ("town_busy_fail", false)] {
+        let e = IsoEnv::new(t);
+        let (id, code, gate, ran) = own_changes_waiting_check(&e, t);
+        let before = runs_of_check(&ran);
+        // the pass meets the admission lock of the task, the failure the lock of the repository
+        let lock = if passes {
+            r10_rec_dir(&e, t).parent().unwrap().join(".admission.lock")
+        } else {
+            let ledgers = e.work.join("codexhome/c3/work-ledger");
+            let names = std::fs::read_dir(&ledgers).unwrap();
+            let is_lock = |p: &PathBuf| {
+                let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                name.ends_with(".lock") && !name.contains(".check.")
+            };
+            names.map(|f| f.unwrap().path()).find(is_lock).unwrap()
+        };
+        std::thread::scope(|s| {
+            let first = s.spawn(|| own_changes_apply(&e, t, &id, &code));
+            wait_until("the check", || runs_of_check(&ran) > before);
+            let held = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&lock);
+            let held = held.unwrap();
+            held.lock().unwrap();
+            let end = if passes {
+                gate.clone()
+            } else {
+                PathBuf::from(format!("{}.fail", gate.display()))
+            };
+            std::fs::write(end, "1").unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(14));
+            drop(held);
+            let out = first.join().unwrap();
+            let err = stderr_of(&out);
+            assert_eq!(out.status.success(), passes, "{err}");
+            assert!(err.contains("still has to be written down"), "{err}");
+        });
+        let row = row_of(&e, t);
+        assert_eq!(row["check_passed"], passes, "{row}");
+        assert!(row.get("own_check").is_none(), "{row}");
+        if !passes {
+            let err = stderr_of(&own_changes_apply(&e, t, &id, &code));
+            assert!(err.contains("its --check failed"), "{err}");
+        }
+        assert_eq!(runs_of_check(&ran), before + 1);
+        let text = if passes { "worker\n" } else { "one\n" };
+        assert_eq!(live_text(&e, "app.txt"), text);
+    }
+}
+
 /// (`F03-2` of release-0.2.22) C3 is killed while a confirmation's check runs: nobody compared the
 /// checkout after it. While the checkout is as it was before that check, the confirmation is simply
 /// given again; once it is not, what the check changed is unknown, and only the way by hand is left.
@@ -9307,9 +9431,20 @@ fn own_changes_an_interrupted_check_is_taken_up_only_over_an_unchanged_checkout(
                 Command::new("kill").args(["-9", &pid]).output()
             }
             .unwrap();
-            // the check outlives C3 and may hold its output open: let it end
-            std::fs::write(&gate, "1").unwrap();
             assert!(killed.status.success(), "{}", stderr_of(&killed));
+            // the check outlives C3 and waits for its gate, but it does not hold the lock of C3
+            let ledgers = std::fs::read_dir(e.work.join("codexhome/c3/work-ledger")).unwrap();
+            let lock = ledgers
+                .map(|f| f.unwrap().path())
+                .find(|p| p.to_string_lossy().ends_with(".check.lock"))
+                .unwrap();
+            let free = || {
+                let file = std::fs::File::open(&lock).unwrap();
+                file.try_lock().is_ok()
+            };
+            wait_until("the lock of the killed C3", free);
+            // it may hold C3's output open: let it end
+            std::fs::write(&gate, "1").unwrap();
             assert!(!first.join().unwrap().status.success());
         });
         let digest = row_of(&e, t)["own_check"]["live_digest"].clone();

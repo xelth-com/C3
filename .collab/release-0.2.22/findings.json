@@ -2376,7 +2376,7 @@
                      },
                      {
                          "id":  "F11-2",
-                         "status":  "verified",
+                         "status":  "superseded",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -2431,7 +2431,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F15-2"
                                            ],
                          "source":  {
                                         "consult":  7,
@@ -2458,6 +2458,15 @@
                                              "evidence":  "read in wait_for_repo_lock and settle; tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16. No test holds the repository lock for more than a minute",
                                              "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
                                              "tree_sha256":  "88555f85cba3813056862abf9db5bbc389bb7c7406b9550f13e807091c40d80c"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:35:28+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "By F15-2 and F15-3: the wait has no limit now",
+                                             "evidence":  "",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "40f5d92443e12e5876aa62a7a5c68cfcc2fbfe6412eb3f0e4470a7b1d61cf123"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -2538,7 +2547,7 @@
                      },
                      {
                          "id":  "F12-1",
-                         "status":  "verified",
+                         "status":  "superseded",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -2570,7 +2579,7 @@
 
                                         ],
                          "superseded_by":  [
-
+                                               "F15-2"
                                            ],
                          "source":  {
                                         "consult":  8,
@@ -2597,6 +2606,15 @@
                                              "evidence":  "read in wait_for_repo_lock; tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16. No test holds the repository lock for more than a minute",
                                              "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
                                              "tree_sha256":  "88555f85cba3813056862abf9db5bbc389bb7c7406b9550f13e807091c40d80c"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:35:28+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "By F15-2",
+                                             "evidence":  "",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "40f5d92443e12e5876aa62a7a5c68cfcc2fbfe6412eb3f0e4470a7b1d61cf123"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -2670,6 +2688,554 @@
                                              "evidence":  "",
                                              "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
                                              "tree_sha256":  "88555f85cba3813056862abf9db5bbc389bb7c7406b9550f13e807091c40d80c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  1093
+                                           }
+                                       ],
+                         "claim":  "give_back calls hold.release() unconditionally even when arm_check returned Err(changed_meanwhile) because another process replaced r.own_check (!ours), unlike settle which guards hold.release() with written.get(); after an external manual deletion of the lock file, this would unlink the replacement holder\u0027s live lock file.",
+                         "trigger":  "Manually delete the lock file in C3\u0027s private ledger directory while confirmation A is inside prepare_check, let confirmation B take over and create a new lock file at the same path, and let A proceed into arm_check and give_back.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:724-739,1042-1052,1070-1094",
+                                              "observation":  "arm_check returns Err(changed_meanwhile) when r.own_check != was.own_check, leaving reserved.row unchanged; confirm routes that Err to give_back, which unconditionally calls hold.release() (dropping its handle and unlinking the path) at line 1093."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:815-817,877-913",
+                                              "observation":  "settle only calls hold.release() when written.get() is true, so a !ours mismatch in write_result drops CheckHold without unlinking the path."
+                                          }
+                                      ],
+                         "verification":  "Use race_point work-own-changes-reserved to unlink the lock file and let a second confirmation acquire a new lock before the first resumes; verify the second holder\u0027s lock file remains present after the first exits.",
+                         "remedy":  "In give_back, skip hold.release() (just drop hold) when r.own_check was already replaced by another reservation (i.e. not equal to row.own_check and not cleared by our own cut_off arm_check).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-agy-acceptance-3-gemini.md",
+                                        "thread":  "f3c81bb7-9785-4ca5-9b5e-53f0912fb3ab",
+                                        "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                        "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:19:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:35:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The file is removed only while the reservation in the ledger is this one\u0027s",
+                                             "evidence":  "read in give_back; tests_own 12 passed, work_isolate own_changes 13 passed, Windows, 2026-12-16. No test deletes the file by hand",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "40f5d92443e12e5876aa62a7a5c68cfcc2fbfe6412eb3f0e4470a7b1d61cf123"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F14-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  53
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6514
+                                           }
+                                       ],
+                         "claim":  "live_coordinator omits OwnCheck::lock from the --discard refusal message (unlike OwnCheck::busy_with), so if a leftover lock file ever becomes unreadable and causes is_running() to fail closed, --discard refuses without naming the lock file path.",
+                         "trigger":  "Kill C3 during a confirmation check, strip read permissions from the leftover \u003ckey\u003e.\u003cgeneration\u003e.check.lock file, and run c3 work --task \u003ct\u003e --id \u003crun\u003e --discard --discard-reason operator.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:55-72",
+                                              "observation":  "OwnCheck::is_running returns true on any File::open error other than NotFound, and busy_with includes self.lock in its refusal string."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:53-55; crates/c3/src/work/isolate.rs:6514-6518",
+                                              "observation":  "live_coordinator returns only (c.owner_pid, \"runs its check for --own-changes\"), and discard_run formats only pid and that static string without the lock path."
+                                          }
+                                      ],
+                         "verification":  "In a Unix unit test, chmod 000 the leftover lock file for a tampered row with own_check set, call discard_run, and check whether the error names the lock file path.",
+                         "remedy":  "Return a String (or include OwnCheck::busy_with()) from live_coordinator so --discard refusals name the lock file path just like busy_reason refusals do.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  9,
+                                        "reply":  "handoffs/14-agy-acceptance-3-gemini.md",
+                                        "thread":  "f3c81bb7-9785-4ca5-9b5e-53f0912fb3ab",
+                                        "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                        "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:19:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:35:28+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The refusal of --discard is the same text as every other, with the path of the lock",
+                                             "evidence":  "a_running_check_of_a_confirmation_holds_the_run; tests_own 12 passed, work_isolate own_changes 13 passed, Windows, 2026-12-16",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "40f5d92443e12e5876aa62a7a5c68cfcc2fbfe6412eb3f0e4470a7b1d61cf123"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  60
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  89
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  689
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  765
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  6520
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  53
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  91
+                                           }
+                                       ],
+                         "claim":  "A relative CODEX_HOME makes the stored reservation lock relative to the holder\u0027s working directory. Another caller can reach the same ledger while probing a different lock path, admit an overlapping worker or discard the live run, and remove the actual held lock file.",
+                         "trigger":  "From /tmp/demo/repo confirm a gated check with CODEX_HOME=../home. From /tmp/demo/repo/sub invoke C3 for the same task and run with CODEX_HOME=/tmp/demo/home. The stored ../home/c3/work-ledger/... resolves under /tmp/demo/repo for the second caller, where it is absent. On Unix discard can unlink the actual held file and proceed with worktree cleanup.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:3005-3009 and crates/c3/src/work/isolate.rs:754-782",
+                                              "observation":  "The environment value is used as supplied when constructing the ledger base. Only the repository identity is canonicalized."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:55-63,82-95,685-694",
+                                              "observation":  "The reservation stores hold.path as a string, probes that string directly, treats NotFound as free and computes the cleanup path separately from the current ledger location."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:234-241 and crates/c3/src/work/isolate.rs:6508-6520,6686-6689",
+                                              "observation":  "Repository and collaboration roots can remain the same across invocation directories. Discard tests live_coordinator before removing the recomputed lock and subsequently cleaning the worktree."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Two invocation directories sharing one ledger",
+                                              "observation":  "The busy probe and deletion can refer to different files without anyone manually deleting the lock. A second confirmation alone still encounters CheckHold::take on the actual lock while its directory entry remains intact."
+                                          }
+                                      ],
+                         "verification":  "Use RC1 with an existing repository subdirectory, then also attempt an overlapping worker from that subdirectory and observe whether both operations refuse while the original gate remains closed.",
+                         "remedy":  "Derive the lock used by every ownership probe from the current trusted ledger location and generation. Make ledger paths absolute before storing them and require successful exclusive ownership of the actual file before discard removes it. Add a cross-working-directory integration test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-codex-acceptance-3-openai.md",
+                                        "thread":  "01a27ec2-f6e1-7673-b380-fc6df0b920f8",
+                                        "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                        "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:15:53+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:35:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Proven and fixed: no path is stored any more, whoever reads a ledger derives the lock from that ledger and the generation",
+                                             "evidence":  "own_changes_a_running_check_is_seen_from_another_directory FAILS on 7befdaa (the discard went on to remove the worktree of the running check) and passes now; tests_own 12 passed, work_isolate own_changes 13 passed, Windows, 2026-12-16",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "40f5d92443e12e5876aa62a7a5c68cfcc2fbfe6412eb3f0e4470a7b1d61cf123"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  795
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  812
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  824
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  712
+                                           }
+                                       ],
+                         "claim":  "A completed failure can still be lost when repository-lock retries expire or both ledger publication attempts fail. The next confirmation can rerun that failed check over an unchanged checkout and accept a later pass.",
+                         "trigger":  "A gated check fails while another process keeps the repository mutation lock through all 60 attempts, approximately eleven minutes including sleeps. Release the lock after confirmation exits and retry the unchanged run with its original code. A persistent ledger publication error during settlement has the same consequence once storage recovers.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:793-818,824-846",
+                                              "observation":  "The wait returns an error after 60 attempts. The early return drops CheckHold without recording ran. Two unsuccessful record calls also leave written false."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:805-816",
+                                              "observation":  "Each busy repository-lock acquisition waits up to ten seconds."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:685-695,710-735,1038-1057",
+                                              "observation":  "An unheld armed reservation with a matching digest is taken over and the check is invoked again. There is no durable completed-result state outside the ledger."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "F11-2(b,c), F12-1",
+                                              "observation":  "The longer wait reduces incidence but leaves the original failure mode after the new deadline. A changed checkout instead produces permanent interrupted-check refusal."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with a check that fails only on its first invocation and uses a counter outside the checkout. Observe the ledger and counter after retry.",
+                         "remedy":  "Keep the completed result until it is durably recorded. Use a recoverable, generation-bound pending-result record written before relinquishing ownership, or keep retrying while ownership is held and require explicit recovery if persistence cannot complete.",
+                         "supersedes":  [
+                                            "F11-2",
+                                            "F12-1"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-codex-acceptance-3-openai.md",
+                                        "thread":  "01a27ec2-f6e1-7673-b380-fc6df0b920f8",
+                                        "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                        "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:15:53+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:35:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Proven and fixed: a C3 that has a result keeps the reservation and tries without a limit until the ledger took it, and says so every minute",
+                                             "evidence":  "own_changes_the_result_of_a_check_waits_for_busy_locks (repository lock busy 14 s, failed check, one run); read in settle; tests_own 12 passed, work_isolate own_changes 13 passed, Windows, 2026-12-16",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "40f5d92443e12e5876aa62a7a5c68cfcc2fbfe6412eb3f0e4470a7b1d61cf123"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  518
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  803
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  812
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  898
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  854
+                                           }
+                                       ],
+                         "claim":  "A transient task admission-lock timeout discards an otherwise valid passing check even when run.json remains readable and unchanged. Retrying the same code invokes the check again.",
+                         "trigger":  "Keep the task\u0027s .admission.lock exclusively held for more than ten seconds as an unchanged, verified confirmation check exits successfully. Release it and repeat confirmation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:506-522 and crates/c3/src/work/record.rs:849-860",
+                                              "observation":  "with_run_open acquires the admission lock before reading run.json and returns an error after ten seconds of contention."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:803-817,877-908",
+                                              "observation":  "The fallback passes the acquisition error as refused, clears own_check and leaves the check open because recording a pass requires refused.is_none()."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:256-258,1022-1030",
+                                              "observation":  "An unrecorded pass still satisfies check_needed on the next confirmation."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 with the invocation counter outside the repository and verify whether the second command increments it.",
+                         "remedy":  "Distinguish temporary admission contention from a genuinely unreadable or divergent record. Retry admission after releasing the repository lock while retaining CheckHold and the completed result, or persist the pending pass for subsequent validation without another execution.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-codex-acceptance-3-openai.md",
+                                        "thread":  "01a27ec2-f6e1-7673-b380-fc6df0b920f8",
+                                        "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                        "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:15:53+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:35:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Proven and fixed: a busy admission lock is another try, not a refusal",
+                                             "evidence":  "own_changes_the_result_of_a_check_waits_for_busy_locks FAILS on 7befdaa (the pass was lost after 10 s) and passes now; tests_own 12 passed, work_isolate own_changes 13 passed, Windows, 2026-12-16",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "40f5d92443e12e5876aa62a7a5c68cfcc2fbfe6412eb3f0e4470a7b1d61cf123"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  60
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  102
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/tests_own.rs",
+                                               "line":  513
+                                           }
+                                       ],
+                         "claim":  "A readable but non-writable leftover lock no longer makes the task appear busy, but confirmation takeover still fails indefinitely until its permissions are repaired or the file is removed.",
+                         "trigger":  "Kill a coordinator during its check, make the leftover lock read-only on Windows or non-writable for the Unix caller, and retry confirmation while the checkout digest remains unchanged.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:55-63,100-108",
+                                              "observation":  "is_running uses a read-only open, while CheckHold::take still requests read and write access to the existing file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/tests_own.rs:507-520",
+                                              "observation":  "The new test checks the read-only probe and restores writable permissions before discard. It does not attempt confirmation takeover while the file remains read-only."
+                                          }
+                                      ],
+                         "verification":  "Extend the killed-holder fixture to attempt a real confirmation with the stale lock still read-only and observe whether the check starts.",
+                         "remedy":  "Handle an unlocked read-only stale file under the repository lock using an ownership-safe replacement where supported, or explicitly diagnose the required permission repair and document that takeover limitation.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-codex-acceptance-3-openai.md",
+                                        "thread":  "01a27ec2-f6e1-7673-b380-fc6df0b920f8",
+                                        "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                        "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:15:53+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:35:26+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A leftover is opened for reading only, which is enough for the exclusive lock",
+                                             "evidence":  "a_running_check_of_a_confirmation_holds_the_run takes over a read-only leftover; tests_own 12 passed, work_isolate own_changes 13 passed, Windows, 2026-12-16",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "40f5d92443e12e5876aa62a7a5c68cfcc2fbfe6412eb3f0e4470a7b1d61cf123"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F15-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  608
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  2152
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  4605
+                                           },
+                                           {
+                                               "path":  "docs/work-mode.md",
+                                               "line":  336
+                                           }
+                                       ],
+                         "claim":  "The documented worktree comparison exclusion is broader than files Git does not report. Git-visible collaboration-directory and prompt-staging files can also influence the check without participating in the manifest comparison or apply.",
+                         "trigger":  "In a repository where the collaboration directory is Git-visible, use a check that passes for the baseline but requires a fixture beneath that directory for the worker\u0027s modified app. Add the fixture only to the retained worktree before confirmation and leave it there.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:2152-2160,4602-4619",
+                                              "observation":  "Candidate discovery explicitly removes collaboration and prompt-staging paths even when Git reports them."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:608-629,752-775 and crates/c3/src/work/isolate.rs:5351-5369",
+                                              "observation":  "Both check comparisons and the ordinary apply rescan use the same filtered candidate set. The command itself runs in the retained worktree."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Git-visible fixture under the excluded collaboration directory",
+                                              "observation":  "The fixture can make verification succeed while remaining absent from the applied output. This is a pre-existing exclusion and does not permit applying unseen bytes."
+                                          }
+                                      ],
+                         "verification":  "Use a gated isolated fixture with a Git-visible collaboration directory and demonstrate that Git reports the added fixture while confirmation and the apply rescan omit it.",
+                         "remedy":  "Document the control-directory exclusions alongside ignored files and mode handling. If checks must establish independence from those directories, provide a clean verification environment without mutable control inputs.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/15-codex-acceptance-3-openai.md",
+                                        "thread":  "01a27ec2-f6e1-7673-b380-fc6df0b920f8",
+                                        "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                        "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:15:53+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "bfc9d760cfe124af61ca3dd050ffecbbd2eafae2eb3d1a961f98057ab152aa1b"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:35:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Documented beside the other exclusions in docs/work-mode.md; older than this change",
+                                             "evidence":  "read: docs/work-mode.md line 336",
+                                             "base_commit":  "7befdaa7a04e8ac172fe289c20bed24f88a5b6ee",
+                                             "tree_sha256":  "40f5d92443e12e5876aa62a7a5c68cfcc2fbfe6412eb3f0e4470a7b1d61cf123"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -2861,6 +3427,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797422933
+                    },
+                    {
+                        "n":  9,
+                        "consult_id":  "ae7d1b99-15ec-48e3-bdc3-d1c166a4ab4d",
+                        "lineage":  "gemini :: gemini-4-neon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-neon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T13:11:52+01:00",
+                        "useful":  "partly",
+                        "note":  "Two true small gaps, both fixed; but ACCEPT beside a proven blocker, and the lost result was named in the text as non-blocking only",
+                        "when":  "2026-12-16T13:35:28+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797424528
+                    },
+                    {
+                        "n":  10,
+                        "consult_id":  "e24b56b1-5e52-4235-b0bc-6954b844e3ec",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T13:10:33+01:00",
+                        "useful":  "yes",
+                        "note":  "Found the relative lock path nobody else saw, and kept on the lost result until it was really fixed; both proven by tests that fail on the old code",
+                        "when":  "2026-12-16T13:35:29+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797424529
                     }
                 ]
 }

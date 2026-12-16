@@ -46,18 +46,19 @@ pub(crate) fn live_owner(row: &TrustedRunRecord) -> Option<i64> {
 /// turn ([`live_owner`]), it runs the check of a confirmation in the run's worktree (own-changes), or
 /// it sleeps until the usage limit of a parked run resets. Read from the
 /// ledger alone (`F27-3`): what the public `run.json` says about a pid, anybody may have written.
-pub(crate) fn live_coordinator(row: &TrustedRunRecord) -> Option<(i64, &'static str)> {
+pub(crate) fn live_coordinator(ledger_path: &Path, row: &TrustedRunRecord) -> Option<String> {
+    let says = |pid: i64, does: &str| format!("its coordinator, pid {pid}, {does}");
     if let Some(pid) = live_owner(row) {
-        return Some((pid, "is at work on it"));
+        return Some(says(pid, "is at work on it"));
     }
-    if let Some(c) = row.own_check.as_ref().filter(|c| c.is_running()) {
-        return Some((c.owner_pid, "runs its check for --own-changes"));
+    if let Some(why) = own_changes::check_runs(ledger_path, row) {
+        return Some(why);
     }
     row.owner_pid
         .filter(|_| matches!(row.outcome.as_str(), "quota" | "waiting_quota"))
         .filter(|pid| *pid != i64::from(std::process::id()))
         .filter(|pid| is_owner_alive(*pid, &row.owner_start))
-        .map(|pid| (pid, "waits for its usage limit to reset"))
+        .map(|pid| says(pid, "waits for its usage limit to reset"))
 }
 
 /// The recorded worker of the run, when it is still alive.
@@ -83,13 +84,13 @@ pub(crate) struct TrustedBusyRun {
     pub(crate) why: String,
 }
 
-fn busy_reason(row: &TrustedRunRecord) -> Option<String> {
+fn busy_reason(ledger_path: &Path, row: &TrustedRunRecord) -> Option<String> {
     if let Some(pid) = live_child(row) {
         return Some(format!("its worker, pid {pid}, is still running"));
     }
     // (`F08-1`, `F09-1` of release-0.2.22) a worker started now would be in the way of its result
-    if let Some(c) = row.own_check.as_ref().filter(|c| c.is_running()) {
-        return Some(c.busy_with());
+    if let Some(why) = own_changes::check_runs(ledger_path, row) {
+        return Some(why);
     }
     if row.lifecycle != "active" {
         return None;
@@ -123,7 +124,7 @@ pub(crate) fn trusted_busy_runs(
         .filter(|r| !r.collab_id.is_empty() && r.collab_id == cid && r.task == task)
         .filter(|r| exclude != Some(r.run_id.as_str()))
         .filter_map(|r| {
-            busy_reason(r).map(|why| TrustedBusyRun {
+            busy_reason(&ledger_path, r).map(|why| TrustedBusyRun {
                 run_id: r.run_id.clone(),
                 isolated: r.isolated,
                 scope: r.scope.clone(),

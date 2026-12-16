@@ -36,10 +36,8 @@ const INTERRUPTED_CHECK: &str = "<interrupted-check>";
 /// A confirmation's check that was reserved and is not settled yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnCheck {
-    /// The file whose lock the C3 that reserved it holds until the check is settled.
-    #[serde(default)]
-    pub lock: String,
-    /// Who that is, for messages only.
+    /// The C3 that reserved it, for messages only: whether it still does is told by its lock
+    /// ([`check_runs`]).
     #[serde(default)]
     pub owner_pid: i64,
     #[serde(default)]
@@ -49,63 +47,67 @@ pub struct OwnCheck {
     pub live_digest: String,
 }
 
-impl OwnCheck {
-    /// Whether the C3 that reserved the check still holds its lock. What cannot be told counts as
-    /// held. Askers take a shared lock for that moment, so they never see one another.
-    pub(crate) fn is_running(&self) -> bool {
-        if self.lock.is_empty() {
-            return false;
-        }
-        // (reading is enough for a shared lock, also where the asker may not write: `F11-1`)
-        match std::fs::File::open(&self.lock) {
-            Ok(file) => file.try_lock_shared().is_err(),
-            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
-        }
-    }
+/// The lock file of the check of the run `generation`: beside the ledger it belongs to. Nobody stores
+/// this path: whoever reads a ledger finds the locks of that ledger, however the folder was named to
+/// the C3 that holds them (`F15-1` of release-0.2.22).
+pub(crate) fn check_lock_path(ledger_path: &Path, generation: &str) -> PathBuf {
+    ledger_path.with_extension(format!("{generation}.check.lock"))
+}
 
-    /// What the run is busy with, in the words of every refusal about it.
-    pub(crate) fn busy_with(&self) -> String {
+/// What the run is busy with while the C3 that reserved its check still holds the lock, in the words
+/// of every refusal about it. What cannot be told counts as held. Askers take a shared lock for that
+/// moment, so they never see one another; reading is enough for it, also where the asker may not
+/// write (`F11-1`).
+pub(crate) fn check_runs(ledger_path: &Path, row: &TrustedRunRecord) -> Option<String> {
+    let c = row.own_check.as_ref()?;
+    let lock = check_lock_path(ledger_path, &row.generation);
+    let held = match std::fs::File::open(&lock) {
+        Ok(file) => file.try_lock_shared().is_err(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    };
+    held.then(|| {
         format!(
             "its check runs for --own-changes (pid {}, since {}; it holds {})",
-            self.owner_pid, self.started, self.lock
+            c.owner_pid,
+            c.started,
+            lock.display()
         )
-    }
+    })
 }
 
 /// The lock of a reservation, held. It ends with this process, whatever happens to it.
-struct CheckHold {
+pub(super) struct CheckHold {
     file: std::fs::File,
     path: PathBuf,
-}
-
-/// The lock file of the check of the run `generation`: beside the ledger of the repository.
-fn check_lock_path(repo_root: &Path, generation: &str) -> Result<PathBuf, String> {
-    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
-    Ok(ledger_path.with_extension(format!("{generation}.check.lock")))
 }
 
 /// A check that was cut off left its lock file, and the run is discarded: remove it (under the
 /// repository lock, when nobody holds it).
 pub(crate) fn forget_check_lock(repo_root: &Path, row: &TrustedRunRecord) {
     if row.own_check.is_some() {
-        if let Ok(path) = check_lock_path(repo_root, &row.generation) {
-            let _ = std::fs::remove_file(path);
+        if let Ok(hold) = CheckHold::take(repo_root, &row.generation) {
+            hold.release();
         }
     }
 }
 
 impl CheckHold {
     /// Take the lock of the run `generation` (under the repository lock). An asker may hold it for a
-    /// moment ([`OwnCheck::is_running`]).
-    fn take(repo_root: &Path, generation: &str) -> Result<CheckHold, String> {
-        let path = check_lock_path(repo_root, generation)?;
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(|e| format!("could not open {}: {e}", path.display()))?;
+    /// moment ([`check_runs`]). A leftover is opened for reading only, which is enough to lock it, so
+    /// one that may not be written is taken over like any other (`F15-4`).
+    pub(super) fn take(repo_root: &Path, generation: &str) -> Result<CheckHold, String> {
+        let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+        let path = check_lock_path(&ledger_path, generation);
+        let file = match std::fs::File::open(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&path),
+            opened => opened,
+        }
+        .map_err(|e| format!("could not open {}: {e}", path.display()))?;
         for _ in 0..80 {
             match file.try_lock() {
                 Ok(()) => return Ok(CheckHold { file, path }),
@@ -414,7 +416,7 @@ struct Locked<'a> {
 }
 
 /// Change the ledger row of one run and generation (under the repository lock), and return it as
-/// written.
+/// written. `None`: the ledger has no such row; `Err`: it could not be read or written.
 fn edit_ledger_row(
     repo_root: &Path,
     collab_root: &Path,
@@ -422,21 +424,21 @@ fn edit_ledger_row(
     run_id: &str,
     generation: &str,
     f: impl FnOnce(&mut TrustedRunRecord),
-) -> Result<TrustedRunRecord, String> {
+) -> Result<Option<TrustedRunRecord>, String> {
     let (_, ledger_path) = repo_ledger_paths(repo_root)?;
     let mut ledger = read_trusted_ledger(&ledger_path)?;
     let cid = collab_identity(repo_root, collab_root);
-    let row = ledger
+    let Some(row) = ledger
         .runs
         .iter_mut()
         .find(|r| row_is(r, &cid, task, run_id, generation))
-        .ok_or_else(|| {
-            format!("trusted run record missing for {task}/{run_id} while recording own changes")
-        })?;
+    else {
+        return Ok(None);
+    };
     f(row);
     let written = row.clone();
     write_trusted_ledger(&ledger_path, &ledger)?;
-    Ok(written)
+    Ok(Some(written))
 }
 
 impl Locked<'_> {
@@ -449,7 +451,8 @@ impl Locked<'_> {
             self.run_id,
             &self.row.generation,
             f,
-        )?;
+        )?
+        .ok_or_else(|| changed_meanwhile(self.run_id))?;
         Ok(())
     }
 
@@ -686,7 +689,6 @@ fn reserve_check(l: &mut Locked<'_>) -> Result<Reserved, String> {
     let hold = CheckHold::take(l.repo_root, &l.row.generation)?;
     let left = l.row.own_check.take();
     let mine = OwnCheck {
-        lock: hold.path.to_string_lossy().into_owned(),
         owner_pid: i64::from(std::process::id()),
         started: crate::work::iso_now(),
         live_digest: left.map(|c| c.live_digest).unwrap_or_default(),
@@ -734,11 +736,13 @@ fn arm_check(
             }
         },
     )?;
-    if !ours {
-        return Err(changed_meanwhile(&was.run_id));
+    match now {
+        Some(now) if ours => {
+            reserved.row = now;
+            Ok(())
+        }
+        _ => Err(changed_meanwhile(&was.run_id)),
     }
-    reserved.row = now;
-    Ok(())
 }
 
 /// The run's check, once, in its verified worktree, without a self-fix, between two snapshots of the
@@ -783,6 +787,10 @@ fn run_check_once(
 /// worker's files were the verified ones before and after. `check.log` and `run.json` follow; what
 /// cannot be read or written there loses nothing (`F03-2` of release-0.2.22), and neither does
 /// another run of the task (`F08-1`, `F09-1`): the live checkout is not touched here.
+///
+/// A busy lock or a ledger that cannot be written is no end: the result exists only here, so this C3
+/// keeps the reservation and tries until it is written down (`F15-2`, `F15-3`). When somebody stops it
+/// instead, that is a check that was cut off.
 fn settle(
     repo_root: &Path,
     collab_root: &Path,
@@ -792,56 +800,78 @@ fn settle(
     cli: &str,
 ) -> Result<(), String> {
     let Reserved { row: before, hold } = reserved;
-    let repo_lock = wait_for_repo_lock(repo_root, &before.run_id)?;
-    let (task, id) = (before.task.as_str(), before.run_id.as_str());
-    let written = std::cell::Cell::new(false);
-    let record = |refused: Option<&String>| {
-        let state = write_result(repo_root, collab_root, &before, &ran, refused, code)?;
-        written.set(true);
-        Ok::<_, String>(state)
-    };
-    let told = with_run_open(&repo_lock, repo_root, collab_root, task, id, |l, _| {
-        let refused = refuse_unless_confirmable(l, code, cli).err();
-        let (row, end) = record(refused.as_ref())?;
-        l.row = row;
-        contain::race_point("work-own-changes-settled");
-        tell_result(l, &ran, end, refused, cli)
-    });
-    let result = match told {
-        // `run.json` could not even be read: the ledger still hears what the check did
-        Err(why) if !written.get() => record(Some(&why)).and(Err(why)),
-        told => told,
-    };
-    if written.get() {
-        hold.release();
-    }
-    result
-}
-
-/// The repository lock for a result that is there already: a lock that stays busy is no reason to lose
-/// it (`F11-2`, `F12-1`). Each try waits 10 seconds itself; the end after some ten minutes is for a lock
-/// that nobody will ever give back.
-fn wait_for_repo_lock(repo_root: &Path, id: &str) -> Result<RepoMutationLock, String> {
-    const TRIES: u32 = 60;
-    let mut tried = 0;
+    let mut said: Option<std::time::Instant> = None;
     loop {
         let why = match repo_mutation_lock(repo_root) {
-            Ok(lock) => return Ok(lock),
             Err(why) => why,
+            Ok(repo_lock) => {
+                match settle_once(&repo_lock, repo_root, collab_root, &before, &ran, code, cli) {
+                    Settled::Written(result) => {
+                        hold.release();
+                        return result;
+                    }
+                    Settled::NotOurs => return Err(changed_meanwhile(&before.run_id)),
+                    Settled::NotNow(why) => why,
+                }
+            }
         };
-        tried += 1;
-        if tried == TRIES {
-            return Err(format!(
-                "the check of work run {id} ended, but its result could not be written down: {why}"
-            ));
-        }
-        if tried == 1 {
+        if said.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60)) {
             eprintln!(
-                "{}: the check of work run {id} ended; its result waits for the coordinator's ledger ({why})",
-                crate::work::TOOL
+                "{}: the check of work run {} ended ({}), and its result still has to be written down: {why}. Waiting for that; when this C3 is stopped, the result is lost.",
+                crate::work::TOOL,
+                before.run_id,
+                if ran.passed { "passed" } else { "failed" },
             );
+            said = Some(std::time::Instant::now());
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+/// What one try of [`settle`] came to.
+enum Settled {
+    /// The ledger holds the result; what the confirmation came to.
+    Written(Result<(), String>),
+    /// The ledger has another state or reservation of this run: there is nothing to write.
+    NotOurs,
+    /// The ledger was not written; nothing was changed.
+    NotNow(String),
+}
+
+/// One try to write the result down, under the repository lock.
+fn settle_once(
+    repo_lock: &RepoMutationLock,
+    repo_root: &Path,
+    collab_root: &Path,
+    before: &TrustedRunRecord,
+    ran: &CheckRan,
+    code: &str,
+    cli: &str,
+) -> Settled {
+    let (task, id) = (before.task.as_str(), before.run_id.as_str());
+    let record =
+        |refused: Option<&String>| write_result(repo_root, collab_root, before, ran, refused, code);
+    let told = with_run_open(repo_lock, repo_root, collab_root, task, id, |l, _| {
+        let refused = refuse_unless_confirmable(l, code, cli).err();
+        Ok(match record(refused.as_ref()) {
+            Err(why) => Settled::NotNow(why),
+            Ok(None) => Settled::NotOurs,
+            Ok(Some((row, end))) => {
+                l.row = row;
+                contain::race_point("work-own-changes-settled");
+                Settled::Written(tell_result(l, ran, end, refused, cli))
+            }
+        })
+    });
+    match told {
+        Ok(settled) => settled,
+        Err(why) if why == crate::work::record::ADMISSION_BUSY => Settled::NotNow(why),
+        // `run.json` cannot be read: the ledger still hears what the check did
+        Err(why) => match record(Some(&why)) {
+            Err(why) => Settled::NotNow(why),
+            Ok(None) => Settled::NotOurs,
+            Ok(Some(_)) => Settled::Written(Err(why)),
+        },
     }
 }
 
@@ -856,7 +886,7 @@ enum CheckEnd {
     Open,
 }
 
-/// The one ledger write after the check (see [`settle`]).
+/// The one ledger write after the check (see [`settle`]). `None`: the row is not this reservation's.
 fn write_result(
     repo_root: &Path,
     collab_root: &Path,
@@ -864,7 +894,7 @@ fn write_result(
     ran: &CheckRan,
     refused: Option<&String>,
     code: &str,
-) -> Result<(TrustedRunRecord, CheckEnd), String> {
+) -> Result<Option<(TrustedRunRecord, CheckEnd)>, String> {
     let mut end = CheckEnd::Open;
     let mut ours = false;
     let row = edit_ledger_row(
@@ -908,10 +938,7 @@ fn write_result(
             }
         },
     )?;
-    if !ours {
-        return Err(changed_meanwhile(&before.run_id));
-    }
-    Ok((row, end))
+    Ok(row.filter(|_| ours).map(|row| (row, end)))
 }
 
 /// What follows the ledger: `check.log`, `run.json`, the eligibility - and the words for whoever asked.
@@ -1072,13 +1099,11 @@ fn give_back(
         return why.unwrap_or_else(|| changed_meanwhile(&row.run_id));
     };
     let (task, id) = (row.task.as_str(), row.run_id.as_str());
-    if row
-        .own_check
-        .as_ref()
-        .is_some_and(|c| c.live_digest.is_empty())
-    {
+    let mut ours = row.own_check.is_none();
+    if let Some(c) = row.own_check.as_ref() {
         let _ = edit_ledger_row(repo_root, collab_root, task, id, &row.generation, |r| {
-            if r.own_check == row.own_check {
+            ours = r.own_check == row.own_check;
+            if ours && c.live_digest.is_empty() {
                 r.own_check = None;
             }
         });
@@ -1090,6 +1115,9 @@ fn give_back(
         })
         .map_or_else(|e| e, |refusal| format!("{refusal}\nNothing was applied."))
     });
-    hold.release();
+    // (`F14-1`) the file of another reservation is not this one's to remove
+    if ours {
+        hold.release();
+    }
     said
 }

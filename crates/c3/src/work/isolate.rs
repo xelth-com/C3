@@ -6511,9 +6511,10 @@ pub fn discard_run(
     let mut trusted = load_trusted_run(repo_root, collab_root, expected_task, expected_run_id)?;
     // (`F27-3`) Before anything else, for EVERY branch below, and from the ledger alone: the public
     // `run.json` may say that nobody works on the run while its coordinator does.
-    if let Some((pid, does)) = live_coordinator(&trusted) {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    if let Some(why) = live_coordinator(&ledger_path, &trusted) {
         return Err(format!(
-            "work run {expected_run_id} is not discarded: its coordinator, pid {pid}, {does}; wait for it or stop it first"
+            "work run {expected_run_id} is not discarded: {why}; wait for it or stop it first"
         ));
     }
     // (own-changes) a confirmation's check that was cut off left its lock file; nobody holds it

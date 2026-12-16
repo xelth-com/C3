@@ -2,8 +2,8 @@
 //! block this row", the changes that can never be confirmed, and refusals that change nothing.
 
 use super::own_changes::{
-    code_for, merge_paths, never_confirmable, normalized, note_changes, tampered_refusal,
-    unknown_to_ledger, OwnCheck,
+    check_lock_path, code_for, merge_paths, never_confirmable, normalized, note_changes,
+    tampered_refusal, unknown_to_ledger, CheckHold, OwnCheck,
 };
 use super::tests_r10::{Fx, DEAD_PID, DEAD_START, TASK};
 use super::tests_r11::public_record;
@@ -481,41 +481,36 @@ fn a_running_check_of_a_confirmation_holds_the_run() {
     let fx = Fx::new("ownheld");
     let mut row = tampered_row(&fx, "01-r", &["notes.txt"]);
     let (_, ledger_path) = repo_ledger_paths(&fx.repo).unwrap();
-    let lock = ledger_path.with_extension(format!("{}.check.lock", row.generation));
+    let lock = check_lock_path(&ledger_path, &row.generation);
     row.own_check = Some(OwnCheck {
-        lock: lock.to_string_lossy().into_owned(),
         owner_pid: i64::from(std::process::id()),
         ..Default::default()
     });
     tampered_run(&fx, &row);
-    let reserved = row.own_check.clone().unwrap();
     let busy = || trusted_busy_runs(&fx.repo, &fx.collab, TASK, None).unwrap();
-    assert!(!reserved.is_running(), "no lock file");
-    assert!(busy().is_empty());
+    assert!(busy().is_empty(), "no lock file");
 
     let holder = std::fs::File::create(&lock).unwrap();
     holder.try_lock().unwrap();
-    assert!(reserved.is_running());
-    assert!(
-        busy()[0].why.contains("its check runs"),
-        "{busy:?}",
-        busy = busy()
-    );
+    let why = busy()[0].why.clone();
+    assert!(why.contains("its check runs"), "{why}");
     let err = discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").unwrap_err();
-    assert!(err.contains("runs its check"), "{err}");
+    assert!(err.contains(&why), "{err}");
+    assert!(err.contains(&*lock.to_string_lossy()), "{err}");
     let code = code_for(&row);
     let err = apply_run(&fx.repo, &fx.collab, TASK, "01-r", Some(&code), CLI).unwrap_err();
     assert!(err.contains("its check runs"), "{err}");
 
     drop(holder);
-    assert!(!reserved.is_running() && busy().is_empty());
-    // a leftover that may only be read holds nothing back either (`F11-1`)
-    let writable = std::fs::metadata(&lock).unwrap().permissions();
-    let mut read_only = writable.clone();
+    assert!(busy().is_empty());
+    // a leftover that may only be read holds nothing back either, and is taken over (`F11-1`, `F15-4`)
+    let mut read_only = std::fs::metadata(&lock).unwrap().permissions();
     read_only.set_readonly(true);
     std::fs::set_permissions(&lock, read_only).unwrap();
-    assert!(!reserved.is_running());
-    std::fs::set_permissions(&lock, writable).unwrap();
+    assert!(busy().is_empty());
+    let taken = CheckHold::take(&fx.repo, &row.generation).unwrap();
+    assert_eq!(busy().len(), 1);
+    drop(taken);
     discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").unwrap();
     assert!(!lock.exists());
 }
