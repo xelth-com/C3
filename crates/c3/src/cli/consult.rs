@@ -197,7 +197,7 @@ pub struct ConsultArgs {
     /// One role assigned to every panel member (in the prompt after the ask).
     #[arg(long, default_value = "")]
     pub role: String,
-    /// Roles assigned to panel seats by score rank and willingness (repeatable).
+    /// Roles assigned to panel seats by seat order and willingness (repeatable).
     #[arg(long)]
     pub roles: Vec<String>,
     /// A topic tag for routing/rating (repeatable).

@@ -1479,7 +1479,7 @@ fn tool_defs() -> Value {
                     "order": { "type": "string", "description": "routed (a seeded weighted draw, default) | roster." },
                     "require": { "type": "array", "items": { "type": "string" }, "description": "Required reviewer matcher(s) (#n, a label, or `<provider> :: <model> [engine]`); at most 8, each at most 128 bytes, no control characters, never starting with '-'." },
                     "role": { "type": "string", "description": "One role (a slug) assigned to every panel member." },
-                    "roles": { "type": "array", "items": { "type": "string" }, "description": "Roles (slugs) assigned to panel seats by score rank and willingness." },
+                    "roles": { "type": "array", "items": { "type": "string" }, "description": "Roles (slugs) assigned to panel seats by seat order and willingness." },
                     "topics": { "type": "array", "items": { "type": "string" }, "description": "Topic tag(s) (slugs) for routing/rating." },
                     "dry_run": { "type": "boolean", "description": "Print the plan and exit; writes nothing (default false)." },
                     "detach": { "type": "boolean", "description": "Run in the background and return at once. DEFAULT TRUE." },

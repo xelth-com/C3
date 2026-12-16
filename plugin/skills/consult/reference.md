@@ -91,7 +91,7 @@ diff; who named a proven (judged blocker/major, not rejected) problem beats the 
 not, a shared one is a draw at a quarter of the weight, a refuted blocker/major claim (rejected
 with evidence) loses to the players who did not name it at all (who named it minor or note takes
 no part in it). Any number of models can share a case; every pair of them is counted, and the case
-weighs one game per player (with k models each duel weighs 1/(k-1)). The coordinator's and the judge's model (by family) are not players. The table
+weighs at most one game per player (with k models each duel weighs 1/(k-1)). The coordinator's and the judge's model (by family) are not players. The table
 shows rating, range (90 % of 200 seeded resamples of the cases), cases, found alone, missed,
 shared, refuted and `provisional` (under 10 cases or a range over 200). `--cases` adds one line
 per case. A case counts only when one of its findings was created with `by_model` in its first
@@ -144,7 +144,7 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
 or `<provider> :: <model> [engine]`. One that is out refuses the run before anything starts;
 `--require none` alone drops the roster's requirement (only after the operator agreed).
 
-`--role <name>` (one role for every member) / `--roles <a> --roles <b>` (roles by score rank):
+`--role <name>` (one role for every member) / `--roles <a> --roles <b>` (roles by willingness, then seat order):
 `edge-cases`, `security`, `tests`, `docs` ship as `templates/role-*.md`; a repo adds its own as
 `<collab>/roles/<name>.md`. The role narrows what the reviewer looks at; the format and verdict
 rules stay.

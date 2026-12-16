@@ -404,8 +404,8 @@ pub fn duel(a: &CasePlayer, b: &CasePlayer) -> Option<Duel> {
     })
 }
 
-/// Every duel of a case, one per pair of players (players taken in name order). A case weighs one
-/// game per player however many models read it: with `k` players each duel weighs `1 / (k - 1)` of
+/// Every duel of a case, one per pair of players (players taken in name order). A case weighs at
+/// most one game per player however many models read it: with `k` players each duel weighs `1 / (k - 1)` of
 /// its own weight (operator, 2026-12-16), or one case with ten models would count like 45 cases
 /// with two.
 pub fn case_duels(case: &Case) -> Vec<Duel> {

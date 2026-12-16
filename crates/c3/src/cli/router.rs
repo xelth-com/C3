@@ -33,7 +33,8 @@ impl RouterArgs {
 /// The `c3 router` actions.
 #[derive(Subcommand, Debug)]
 pub enum RouterAction {
-    /// Run the offline RC2 routing simulation (deterministic, no network).
+    /// Run the offline RC2 simulation of draws that weigh the marks, which C3's own draw no longer
+    /// does (deterministic, no network).
     Simulate(SimulateArgs),
     /// Replay a routed panel from the ledger and confirm the seats match.
     Replay(ReplayArgs),

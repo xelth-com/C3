@@ -1,4 +1,5 @@
-//! `c3 router simulate` (M9 §4): the RC2 offline routing simulation.
+//! `c3 router simulate` (M9 §4): the RC2 offline routing simulation - of draws that weigh the
+//! marks. (0.2.23) C3's own draw weighs the budget alone ([`super::weighs_marks`]).
 //!
 //! Deterministic by `--seed`, no network, no `.collab` access. It builds a seeded world of
 //! reviewers with a true usefulness on a logit scale, runs each policy through rounds of

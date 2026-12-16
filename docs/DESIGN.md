@@ -165,7 +165,9 @@ hash.
 - Policy v1: per (reviewer, purpose, topic tag) a smoothed score from the reward with a global prior from `priors.json`
   (hierarchical: the server's aggregate is the prior, local evidence the posterior); exploration as a mixture over feasible
   panels, not a per-member floor. Later policies (Thompson sampling once enough rated consultations exist; similarity over
-  stored briefs) are new `Router` versions chosen by simulation, never by argument.
+  stored briefs) are new `Router` versions chosen by simulation, never by argument. Since 0.2.23 C3's own draw uses no
+  marks and no priors: every reviewer weighs the same times what is left of its plan (`RouterContext.neutral`), until the
+  arena's results can take their place; policy v1 runs only with `C3_PLUGIN_COMPAT=1`.
 
 ## 6. Packs and snapshots
 

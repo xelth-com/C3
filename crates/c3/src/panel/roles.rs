@@ -400,8 +400,14 @@ pub fn select_role_assignment(members: &[RoleMember], roles: &[String]) -> RoleA
             format!("{}: willing {}", roles[ri], ws.join(" "))
         })
         .collect();
+    // (0.2.23) without marks every score is the same, so the rank is the order of the seats
+    let by = if crate::router::weighs_marks() {
+        "score rank"
+    } else {
+        "seat order"
+    };
     r.note = format!(
-        "roles: no assignment gives every role a willing member ({}) - the roles went by score rank, a willing member first where one was left",
+        "roles: no assignment gives every role a willing member ({}) - the roles went by {by}, a willing member first where one was left",
         unmet.join("; ")
     );
     let mut left: Vec<usize> = (0..order.len()).collect();

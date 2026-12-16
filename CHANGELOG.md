@@ -27,7 +27,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   the same purpose, brief, tree, base commit and diff; who named a proven problem (judged blocker or major, not
   rejected) beats every player who did not, a shared one is a draw at a quarter of the weight, a refuted blocker or
   major claim (rejected with evidence) loses to every player who did not name it at all (who named it as minor or
-  note takes no part in it); two or more models can take part in one case, and every pair of them is counted: one duel per pair and case, split by share, and a case weighs one game per player (with k models each duel weighs 1/(k-1)), so a large panel does not outweigh many small ones. The coordinator's and the judge's model (by
+  note takes no part in it); two or more models can take part in one case, and every pair of them is counted: one duel per pair and case, split by share, and a case weighs at most one game per player (with k models each duel weighs 1/(k-1)), so a large panel does not outweigh many small ones. The coordinator's and the judge's model (by
   family) are not players; one model on two plans is one player. The rating is Bradley-Terry with one virtual draw
   per player at 1500, on the Elo scale, with a range from 200 seeded resamples of the cases; `provisional` under 10
   cases or a range over 200. A clean sheet: a case counts only when one of its players' findings was created by a

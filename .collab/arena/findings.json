@@ -1574,7 +1574,7 @@
                      },
                      {
                          "id":  "F08-10",
-                         "status":  "proposed",
+                         "status":  "verified",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -1632,6 +1632,15 @@
                                              "evidence":  "",
                                              "base_commit":  "b70e9d465e2061606e7467bd63804d0f2d060741",
                                              "tree_sha256":  "f7fdd61039de59fa7aa85343588a49100e56715f6f215e45390c035d36f35af8"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T22:21:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the marks left the draw (RouterContext.neutral); seats, tier and exploration rules stay; a later outcome-based draw is stage 2\u0027s question",
+                                             "evidence":  "plan.rs the_neutral_draw_weighs_the_budget_alone: nine marks change no seat over 400 seeds",
+                                             "base_commit":  "3f979631877b500ae874faf01745b004762335a8",
+                                             "tree_sha256":  "0615e37adb6e6fd0346892d56eae859db6523aeae0600e79e8671989be400f77"
                                          }
                                      ],
                          "reviewer_checks":  [
