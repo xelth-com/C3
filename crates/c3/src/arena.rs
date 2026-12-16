@@ -428,7 +428,7 @@ pub fn case_line(c: &Case, duels: &[Duel]) -> String {
         let ds: Vec<String> = duels
             .iter()
             .map(|d| {
-                if d.weight < 1.0 {
+                if d.counts.a + d.counts.b == 0 {
                     format!("{} draw {}", d.a, d.b)
                 } else {
                     let a = (d.score_a * 100.0).round() as i64;

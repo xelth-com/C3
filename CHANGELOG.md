@@ -27,7 +27,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   the same purpose, brief, tree, base commit and diff; who named a proven problem (judged blocker or major, not
   rejected) beats every player who did not, a shared one is a draw at a quarter of the weight, a refuted blocker or
   major claim (rejected with evidence) loses to every player who did not name it at all (who named it as minor or
-  note takes no part in it); two or more models can take part in one case, and every pair of them is counted: one duel per pair and case, split by share. The coordinator's and the judge's model (by
+  note takes no part in it); two or more models can take part in one case, and every pair of them is counted: one duel per pair and case, split by share, and a case weighs one game per player (with k models each duel weighs 1/(k-1)), so a large panel does not outweigh many small ones. The coordinator's and the judge's model (by
   family) are not players; one model on two plans is one player. The rating is Bradley-Terry with one virtual draw
   per player at 1500, on the Elo scale, with a range from 200 seeded resamples of the cases; `provisional` under 10
   cases or a range over 200. A clean sheet: a case counts only when one of its players' findings was created by a
@@ -37,6 +37,17 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Changed
 
+- **The usefulness marks no longer decide who reviews.** The draw of a panel and of a bare consultation weighed each
+  reviewer by the marks coordinators gave it, and by the ratings collected from all installations. 86 % of the marks
+  say "useful", so that score followed how often a model was asked, and seating by it fed itself; nine of nine models
+  asked about it said the same. Every reviewer now has the same weight, changed only by what is left of its plan; one
+  seat per lab, the upper tier, the exploration, the reserves and the acceptors' own draw stay. A repository without
+  marks is drawn too: the old fallback to the roster's order (`no ratings`) is gone, `--panel-order roster` still asks
+  for it. The plugin's first-seats floor (a weight of at least 1.125) does not apply: without marks it would have shut
+  out every plan a little ahead of its calendar. C3 no longer fetches the hub's `priors.json` by itself. New records
+  carry `ext.c3.weighs: "budget"`; a record without it replays under the old rule, and an older C3 reports a
+  difference for a new one. `c3 findings --rate`, `c3 scoreboard` and the telemetry event are unchanged: a mark is a
+  note on the reply. The arena's results are meant to take the place of the marks once it has enough cases.
 - **The entry that sits for a lab in a one-seat-per-lab panel is drawn, not always the best.** Until now, once a lab
   was picked, its seat went to its best-weighted entry for good: a model that led early kept the seat and the
   lab's other models never earned a record. The labs are drawn as before (a lab weighs what its best entry weighs);

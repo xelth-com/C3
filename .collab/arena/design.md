@@ -77,6 +77,8 @@ For a pair (a, b) in a case: `A` = proven problems only a named + refuted claims
 other player named lower counts for nobody either.
 - `A + B > 0`: one duel, weight 1, score of a = `(A + S/8) / (A + B + S/4)`.
 - `A + B = 0`, `S > 0`: a draw, weight 1/4.
+- A case weighs one game per player, however many models read it: with k players every duel's weight is divided by
+  k - 1 (operator, 2026-12-16). Without that a case with ten models would count like 45 cases with two.
 - else none.
 
 ## 4. The rating

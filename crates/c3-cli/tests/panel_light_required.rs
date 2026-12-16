@@ -278,7 +278,8 @@ const ROSTER_ONE_LAB: &str = r#"{"roster_version":1,"reviewers":[{"provider":"ZA
 #[test]
 fn a_dry_run_panel_seats_one_entry_per_lab_and_the_upper_tier() {
     let f = fixture("panel-one-lab", ROSTER_ONE_LAB);
-    let out = f.run(&[
+    // (0.2.23) without the order asked for, the panel is drawn - no mark is needed for that
+    let panel = [
         "consult",
         "--task",
         "t",
@@ -288,7 +289,19 @@ fn a_dry_run_panel_seats_one_entry_per_lab_and_the_upper_tier() {
         "--purpose",
         "framing",
         "--dry-run",
-    ]);
+    ];
+    let out = f.run(&panel);
+    let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("Routing: drawn by the budget left - size 2")
+            && stdout.contains("; budget x1)")
+            && !stdout.contains("no ratings"),
+        "{stdout}"
+    );
+    let mut in_order = panel.to_vec();
+    in_order.extend(["--panel-order", "roster"]);
+    let out = f.run(&in_order);
     let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(
@@ -326,6 +339,8 @@ fn a_dry_run_panel_seats_one_entry_per_lab_and_the_upper_tier() {
         "--task",
         "t",
         "--panel-all",
+        "--panel-order",
+        "roster",
         "--prompt",
         "x",
         "--purpose",
@@ -722,6 +737,8 @@ fn a_staging_refusal_is_reseated_from_the_reserve() {
             "--panel",
             "--panel-size",
             "2",
+            "--panel-order",
+            "roster",
             "--brief",
             "brief.md",
             "--prompt",

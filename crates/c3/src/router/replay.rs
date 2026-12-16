@@ -157,7 +157,7 @@ fn replay_one(n: i64, routing: &PanelRouting) -> Option<String> {
                     &cands,
                     routing.size as usize,
                     &seed,
-                    ROUTING_NEUTRAL,
+                    recorded_floor(routing),
                     explore,
                     &upper,
                     recorded_lab_model(routing),
@@ -168,7 +168,7 @@ fn replay_one(n: i64, routing: &PanelRouting) -> Option<String> {
                 &cands,
                 routing.size as usize,
                 &seed,
-                ROUTING_NEUTRAL,
+                recorded_floor(routing),
                 explore,
             ),
         }
@@ -339,6 +339,22 @@ fn recorded_seating(routing: &PanelRouting) -> Option<Vec<i64>> {
             .map(|a| a.iter().filter_map(|p| p.as_i64()).collect())
             .unwrap_or_default(),
     )
+}
+
+/// (0.2.23) The weight a lab needed for one of the first seats: none when the record says its draw
+/// weighed the budget alone (`ext.c3.weighs = "budget"`), else the plugin's neutral score.
+fn recorded_floor(routing: &PanelRouting) -> f64 {
+    let weighs = routing
+        .extra
+        .get("ext")
+        .and_then(|v| v.get("c3"))
+        .and_then(|v| v.get("weighs"))
+        .and_then(|v| v.as_str());
+    if weighs == Some("budget") {
+        0.0
+    } else {
+        ROUTING_NEUTRAL
+    }
 }
 
 /// (0.2.23) How the record's draw chose the entry that sits for a lab: `ext.c3.seating.lab_model =

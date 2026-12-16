@@ -3272,8 +3272,13 @@ fn routing_lines(rt: &RoutingRecord, purpose: &str) -> Vec<String> {
     );
     if rt.mode == "routed" {
         let seed = &rt.seed[..rt.seed.len().min(12)];
+        let by = if crate::router::weighs_marks() {
+            "routed by the ratings"
+        } else {
+            "drawn by the budget left"
+        };
         lines.push(format!(
-            "Routing: routed by the ratings - {size_text}; seed {seed} (nonce {} from {}); exploration 0.2 per slot",
+            "Routing: {by} - {size_text}; seed {seed} (nonce {} from {}); exploration 0.2 per slot",
             rt.nonce, rt.nonce_source
         ));
     } else {
@@ -3302,6 +3307,15 @@ fn routing_lines(rt: &RoutingRecord, purpose: &str) -> Vec<String> {
                 String::new()
             };
             let req = if e.required { "; required" } else { "" };
+            if !crate::router::weighs_marks() {
+                return format!(
+                    "#{} {} (lab {}{lab_by}; budget x{}{req})",
+                    e.position,
+                    e.lineage,
+                    e.lab,
+                    fmt_ps(e.mult, 2)
+                );
+            }
             format!(
                 "#{} {} (lab {}{lab_by}; score {} {}{of}{req})",
                 e.position,

@@ -90,7 +90,8 @@ a case is the structured replies of one task on the same purpose, brief, tree, b
 diff; who named a proven (judged blocker/major, not rejected) problem beats the players who did
 not, a shared one is a draw at a quarter of the weight, a refuted blocker/major claim (rejected
 with evidence) loses to the players who did not name it at all (who named it minor or note takes
-no part in it). Any number of models can share a case; every pair of them is counted. The coordinator's and the judge's model (by family) are not players. The table
+no part in it). Any number of models can share a case; every pair of them is counted, and the case
+weighs one game per player (with k models each duel weighs 1/(k-1)). The coordinator's and the judge's model (by family) are not players. The table
 shows rating, range (90 % of 200 seeded resamples of the cases), cases, found alone, missed,
 shared, refuted and `provisional` (under 10 cases or a range over 200). `--cases` adds one line
 per case. A case counts only when one of its findings was created with `by_model` in its first
@@ -131,7 +132,7 @@ eligible one; `--panel-size <n>` overrides). Needs a roster; refused with `--pro
   eligible (available, not held, not on-request) and no required entry already is one (rule
   `tier-draw`, or `tier` in roster order).
 - `--panel-all` — include `"weighty"` roster entries whatever the purpose (forces size 0).
-- `--panel-order routed` (default, a seeded weighted draw by track record) or `roster`.
+- `--panel-order routed` (default, a seeded draw that weighs the budget left of each plan; the usefulness marks weigh nothing) or `roster`.
 - `--panel-seed <nonce>` — pins the draw so a dry run and the real run seat the same members.
 - `--panel-concurrency <k>` — 0 = no cap, 1 = strictly sequential, k = at most k at once.
 - Each member is a complete, independent consultation: its own preflight, lineage and reply

@@ -1165,8 +1165,10 @@ fn prepare(ctx: &RouterContext, input: &PanelRoutingInput) -> Prepared {
     let mut fallback = String::new();
     // (M9) a published prior cell is evidence too: a fresh installation with priors routes
     // instead of falling back to the roster order. Without priors this is the plugin's rule.
+    // (0.2.23) C3's neutral draw needs no evidence: it is always drawn.
     let has_prior_cell = prior_uses.iter().any(|u| u.prior_basis != "none");
     if mode == "routed"
+        && !ctx.neutral
         && !has_prior_cell
         && !eligible_idx
             .iter()
@@ -1294,7 +1296,10 @@ pub fn select_panel_routing_with(
         nonce_source,
         ..
     } = input;
-    let neutral = ROUTING_NEUTRAL;
+    // (0.2.23) The plugin's draw fills the first seats among labs weighing at least `neutral`: a
+    // reviewer marked better than an unknown one. Without marks every weight is the budget alone,
+    // and that floor would shut out every plan a little ahead of its calendar.
+    let neutral = if ctx.neutral { 0.0 } else { ROUTING_NEUTRAL };
     let Prepared {
         mut seated,
         prior_uses,
@@ -1553,6 +1558,11 @@ pub fn select_panel_routing_with(
     // [the upper-tier positions, empty when the guarantee was not in force]}`. Otherwise the draws
     // are the same and the record stays the plugin's.
     let mut ext = router::routing_ext(ctx, &prior_uses);
+    // (0.2.23) the draw weighed the budget alone, without the plugin's floor: replay must know
+    if ctx.neutral && mode == "routed" {
+        let v = ext.get_or_insert_with(|| serde_json::json!({ "c3": {} }));
+        v["c3"]["weighs"] = serde_json::json!("budget");
+    }
     let labs_shared = cands
         .iter()
         .enumerate()
@@ -2934,7 +2944,88 @@ mod tests {
             params: Default::default(),
             priors: Some(crate::router::Priors::validate(body.as_bytes()).unwrap()),
             source: Default::default(),
+            neutral: false,
         }
+    }
+
+    /// (0.2.23) C3's own draw: the marks weigh nothing, and it draws without any.
+    #[test]
+    fn the_neutral_draw_weighs_the_budget_alone() {
+        let mut members = vec![
+            member(1, "openai", "gpt-6", "run"),
+            member(2, "zai", "glm-5.3", "run"),
+            member(3, "google", "gemini-3", "run"),
+        ];
+        members[1].budget_mult = 0.5;
+        let now = Utc::now();
+        let marks: Vec<Rating> = (0..9)
+            .map(|_| Rating {
+                provider: "zai".into(),
+                model: "glm-5.3".into(),
+                engine: "codex".into(),
+                purpose: "framing".into(),
+                topics: vec![],
+                consult_when: Some(now.into()),
+                useful: "yes".into(),
+            })
+            .collect();
+        let ctx = RouterContext {
+            neutral: true,
+            ..Default::default()
+        };
+        let draw = |ratings: &[Rating], nonce: &str| {
+            select_panel_routing_with(
+                &ctx,
+                &PanelRoutingInput {
+                    members: &members,
+                    size: 1,
+                    size_source: "-PanelSize",
+                    order: "routed",
+                    ratings,
+                    purpose: "framing",
+                    topics: &[],
+                    utc_now: now,
+                    task: "task",
+                    brief_sha: "sha",
+                    nonce,
+                    nonce_source: "date",
+                    required: &[],
+                },
+            )
+        };
+        let mut first: std::collections::BTreeMap<i64, i64> = Default::default();
+        for i in 0..400 {
+            let nonce = i.to_string();
+            let res = draw(&marks, &nonce);
+            assert_eq!(
+                (res.routing.mode.as_str(), res.routing.fallback.as_str()),
+                ("routed", "")
+            );
+            for e in &res.routing.eligible {
+                assert_eq!(
+                    (e.score, e.basis.as_str(), e.ratings),
+                    (ROUTING_NEUTRAL, "neutral", 0.0)
+                );
+            }
+            assert_eq!(res.picked[0].position, draw(&[], &nonce).picked[0].position);
+            // the record says what it weighed, and replays; under the plugin's floor (#2 could
+            // never be drawn there) a seat of #2 would not
+            let v = crate::panel::run::routing_value(&res.routing);
+            assert_eq!(v["ext"]["c3"]["weighs"], "budget");
+            let replay = |v: &serde_json::Value| {
+                crate::router::replay::replay_record(&serde_json::from_value(v.clone()).unwrap())
+            };
+            assert_eq!(replay(&v), None, "nonce {nonce}");
+            if res.picked[0].position == 2 {
+                let mut old = v.clone();
+                old["ext"]["c3"].as_object_mut().unwrap().remove("weighs");
+                assert!(replay(&old).is_some(), "nonce {nonce}");
+            }
+            *first.entry(res.picked[0].position).or_insert(0) += 1;
+        }
+        // nine marks "yes" do not help #2; its half spent plan seats it about half as often
+        assert!(first[&2] < first[&1] && first[&2] < first[&3], "{first:?}");
+        assert!((first[&1] - first[&3]).abs() < 60, "{first:?}");
     }
 
     fn routed(ctx: &RouterContext, members: &[MemberInput]) -> PanelRoutingResult {

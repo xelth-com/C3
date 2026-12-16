@@ -692,7 +692,8 @@ fn only_the_full_worktree_name_counts_in_any_case() {
 
 // (0.2.16, F02-7) `c3 consult --status` inside a child runs no priors refresh (telemetry left on,
 // a scratch codex home; the priors source is an address that fails at once, so a refresh would only
-// record its attempt). A consultation outside a child does refresh - the control.
+// record its attempt). A consultation outside a child does refresh - the control. (0.2.23) Both in
+// the plugin-compat run, the only one whose draw weighs ratings; C3's own run fetches none at all.
 #[test]
 fn a_status_query_in_a_child_refreshes_no_priors() {
     let f = Fixture::new("priors");
@@ -709,7 +710,15 @@ fn a_status_query_in_a_child_refreshes_no_priors() {
         ("HOME", user_home.as_str()),
         ("USERPROFILE", user_home.as_str()),
     ];
-    let mut child = telemetry_on.to_vec();
+    let one = ["consult", "--task", "t", "--prompt", "x"];
+    let (_code, out, err) = f.c3(&f.repo, &one, &telemetry_on);
+    assert!(
+        !priors.exists(),
+        "a run whose draw weighs no ratings fetched them: {out}\n{err}"
+    );
+    let mut compat = telemetry_on.to_vec();
+    compat.push(("C3_PLUGIN_COMPAT", "1"));
+    let mut child = compat.clone();
     child.push(("C3_CHILD", "1"));
     let (_code, out, err) = f.c3(&f.repo, &["consult", "--task", "t", "--status"], &child);
     assert!(!err.contains(GUARD), "{out}\n{err}");
@@ -719,11 +728,7 @@ fn a_status_query_in_a_child_refreshes_no_priors() {
     );
     // the control: a consultation outside a child starts the refresh (its launcher is missing, so
     // the run itself ends at once)
-    let (_code, out, err) = f.c3(
-        &f.repo,
-        &["consult", "--task", "t", "--prompt", "x"],
-        &telemetry_on,
-    );
+    let (_code, out, err) = f.c3(&f.repo, &one, &compat);
     assert!(
         priors.join("priors.meta.json").is_file(),
         "the control run refreshed nothing - the check above proves nothing: {out}\n{err}"

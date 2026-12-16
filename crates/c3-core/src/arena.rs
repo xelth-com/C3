@@ -354,7 +354,7 @@ pub struct DuelCounts {
 }
 
 /// One duel of a case: `score_a` is the first player's share, `weight` 1 (a decided duel) or 1/4
-/// (a draw of shared problems only).
+/// (a draw of shared problems only), in a case of `k` players divided by `k - 1` ([`case_duels`]).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Duel {
     pub a: String,
@@ -404,14 +404,19 @@ pub fn duel(a: &CasePlayer, b: &CasePlayer) -> Option<Duel> {
     })
 }
 
-/// Every duel of a case, one per pair of players (players taken in name order).
+/// Every duel of a case, one per pair of players (players taken in name order). A case weighs one
+/// game per player however many models read it: with `k` players each duel weighs `1 / (k - 1)` of
+/// its own weight (operator, 2026-12-16), or one case with ten models would count like 45 cases
+/// with two.
 pub fn case_duels(case: &Case) -> Vec<Duel> {
     let mut players: Vec<&CasePlayer> = case.players.iter().collect();
     players.sort_by(|a, b| a.model.cmp(&b.model));
+    let share = 1.0 / (players.len().max(2) - 1) as f64;
     let mut out = Vec::new();
     for i in 0..players.len() {
         for j in i + 1..players.len() {
-            if let Some(d) = duel(players[i], players[j]) {
+            if let Some(mut d) = duel(players[i], players[j]) {
+                d.weight *= share;
                 out.push(d);
             }
         }
@@ -827,6 +832,10 @@ mod tests {
             ("c-d", 1.0), // only the refuted claim of d
         ];
         assert_eq!(got, want.map(|(p, s)| (p.to_string(), s)).to_vec());
+        // one game per player: each of the three duels of a model weighs a third
+        assert!(case_duels(&t.cases[0])
+            .iter()
+            .all(|d| (d.weight - 1.0 / 3.0).abs() < 1e-12));
         let order: Vec<String> = standings(&t.cases, SEED)
             .into_iter()
             .map(|s| s.model)

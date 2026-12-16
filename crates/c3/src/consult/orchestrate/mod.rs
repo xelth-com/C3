@@ -1359,7 +1359,8 @@ pub fn run(o: Options) -> i32 {
         && !o.dry_run
         && !query_only
         && crate::engines::child_or_reviewer_worktree().is_none();
-    let bg = if real {
+    // (0.2.23) the collected ratings are fetched only where the draw weighs marks
+    let bg = if real && crate::router::weighs_marks() {
         Some(crate::router::refresh_priors_in_background())
     } else {
         None
@@ -1957,9 +1958,9 @@ fn build_context(
                 walk_ctx.seed_engine_launcher(&engine_exe_engine, &engine_exe_launcher);
             }
             // (0.2.4, D) On a non-standing purpose the bare default is ONE reviewer picked by the
-            // SAME seeded routed draw a panel uses (weight = usefulness score x effective budget
-            // multiplier), so repeated bare consultations spread and a drained/held first entry
-            // yields to another. On a standing purpose (acceptance / core-contract) it stays the
+            // SAME seeded routed draw a panel uses (weight = the effective budget multiplier; the
+            // plugin-compat run also weighs the marks), so repeated bare consultations spread and a
+            // drained/held first entry yields to another. On a standing purpose (acceptance / core-contract) it stays the
             // first available roster entry - the standing partner. No candidate -> the plain walk.
             //
             // (F06-3) A bare run must not hop reviewers within a task: when the effective mode is

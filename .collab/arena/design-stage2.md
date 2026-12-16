@@ -4,7 +4,7 @@ Stage 1 counts locally. Stage 2 sends the outcome of a case to the hub, stage 3 
 https://xelth.com/C3/ARENA. Decided by the operator: telemetry on by default with an off switch, a clean sheet,
 GitHub sign-in voluntary, the switch "all votes / only GitHub votes", two or more models per case counted pairwise.
 A council of nine models read the first draft (handoffs 08-17, all nine: change it before building). What it changed
-is marked (c). Three points wait for the operator, marked (?).
+is marked (c). The operator's answers of the same evening: 1 yes, 3 yes, 2 "has to be tested in reality".
 
 ## What the table promises (c)
 With an open program nobody can prove that a review took place: a signature proves who sent a vote, not that it is
@@ -34,10 +34,13 @@ repeated. `CODEX_CONSULT_TELEMETRY=off` sends no votes. Several keys confirmed b
 
 ## How the hub counts (c)
 1. A case weighs one game per player, however many models read it: with k models each of the k(k-1)/2 duels weighs
-   1/(k-1). Without that one case with ten models would weigh as 45 cases with two. (?)
+   1/(k-1). Without that one case with ten models would weigh as 45 cases with two. (Operator: yes; in stage 1 too.)
 2. One voter weighs at most 1 in the whole table: a duel of weight b counts b / (5 + sum of all b of this voter).
-3. All unconfirmed voters together weigh at most as much as all confirmed ones (at least as one voter). A thousand
-   made-up keys therefore never outvote the GitHub votes. (?) No age of keys: a script waits seven days as well.
+3. OPEN, decided with real votes (operator: «не знаю надо тестировать как будет в реальности»): may all unconfirmed
+   voters together weigh at most as much as all confirmed ones? A thousand made-up keys could then not outvote them.
+   The hub keeps the cases, never only a result, and works out three fits: GitHub votes, all votes as they are, all
+   votes with that bound. The page shows the first two (the switch); the third and the gap between them stand in the
+   admin view, and the rule can be chosen later for all votes already in. No age of keys: a script waits as well.
 4. One Bradley-Terry fit per group of models that are connected through duels; no order across unconnected groups.
    The range resamples voters.
 5. Places only from 10 confirmed voters on. Before that the page shows pairs: who was ahead how often, from how many
@@ -52,7 +55,6 @@ Left out of the first version: an admin list of influential voters, per-case pag
 
 ## The old table and who sits in a panel
 All nine: the usefulness marks say almost nothing about quality (86 % "useful"; the score follows the number of marks,
-rank correlation 0.84). Done: the page shows use only, without places and scores. (?) The same marks still multiply the
-chances in C3's own draw of reviewers. Proposal: neutral weight for everybody until the arena has enough cases; what
-stays is the plan's remaining budget, one seat per lab, the exploration and the acceptors' own rule. Later the arena's
-result takes the place of the marks.
+rank correlation 0.84). Done: the page shows use only, without places and scores. Done on branch `feat/neutral-draw`
+(operator: yes): the marks no longer weigh in C3's own draw of reviewers; what stays is the plan's remaining budget, one
+seat per lab, the exploration and the acceptors' own rule. Later the arena's result takes the place of the marks.

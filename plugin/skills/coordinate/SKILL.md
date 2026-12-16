@@ -60,7 +60,7 @@ cycle are under *Wait without blocking* below.)
     - *Compaction* only at a wave boundary (the report is read, the state is on disk) and only while the cache is warm. The agent has no means to compact itself: while work runs, keep the context warm however long the wait; when idle, hand over as above.
     - *(R30) The bridge marks the boundary and re-hydrates where the host supports it.* Right after a detached launch (`c3 consult --detach`, `--panel --detach`, the MCP `c3_panel` tool) the bridge prints one `compact now (wave boundary): /compact keep the task ..., the detach id ... and the coordinator record; then \`c3 consult --task ... --status --id ...\` on wake` line to stderr — the one safe point to compact, with the background already spawned. Run that `/compact` keeping exactly the task, the detach id and the coordinator record. In Claude Code the next SessionStart hook fires on the `compact` source and prints the recovered coordinator identity and detached runs. Z Code does the same through its own SessionStart context. Kimi Code prints the hint but has no `compact` source: after compaction, re-read this skill and resume with the recorded status command.
 - **Rate every consultation** once its reply is read (`c3 findings --task <task> --rate <n>
-  --useful yes|partly|no`). A routed panel draws its seats from these marks.
+  --useful yes|partly|no`). They are a note on the reply; a panel's seats are drawn without them.
 - **Ask the operator before going on without a required reviewer** — when one the topic needs is
   out, or `--require` refuses the run, tell the operator who is out and until when.
 

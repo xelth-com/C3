@@ -360,7 +360,7 @@ fn print_status() {
     );
     // Give and take: the switch that stops the sending stops the collected ratings too.
     if sw.on {
-        println!("give & take: on - the ratings collected from all installations may be used in the draw (c3 router priors status); with CODEX_CONSULT_TELEMETRY=off they are neither fetched nor used");
+        println!("give & take: on - C3 may use what all installations collect (today the draw of reviewers uses no ratings); with CODEX_CONSULT_TELEMETRY=off it is neither fetched nor used");
     } else {
         println!("give & take: off - {}", telemetry::COLLECTED_OFF);
     }

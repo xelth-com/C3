@@ -70,7 +70,7 @@ It can read the task history the plugin left in `.collab/`. Since then it has go
 - ten coordinator hosts instead of one, and an MCP server (`c3 mcp`) for those that use MCP;
 - reviewers through the labs' own CLIs, and any OpenAI-compatible API through packs (`http`);
 - workers that write code, isolated, with apply and revert, a check gate and a board;
-- routing by the marks the reviewers earned and by what is left of each plan;
+- a draw of the reviewers by what is left of each plan;
 - weekly updates of the vendor CLIs and model ids, with a smoke test and a rollback;
 - project state, hand-off snapshots, branch records, and an optional code index.
 
@@ -112,8 +112,8 @@ c3 findings --task <slug> --rate <n> --useful yes|partly|no                     
 - **Purposes:** `framing`, `decision`, `checkpoint`, `diff-review`, `core-contract`, `acceptance`,
   `stuck`, `chore`. The purpose sets the panel size (decision 3, acceptance 4, stuck everybody; else
   `--panel-size`) and what the reviewer is told to look for.
-- **Who is asked:** without `--provider` the seat is drawn from the roster by the reviewers' marks and
-  the budget left; `--require "<provider> :: <model>"` seats one by name. `--dry-run` prints the
+- **Who is asked:** without `--provider` the seat is drawn from the roster, with better chances for a
+  plan that has more budget left; `--require "<provider> :: <model>"` seats one by name. `--dry-run` prints the
   decision and the command and starts nothing.
 - **What they see:** the repository (an `http` reviewer gets a redacted pack instead of tools);
   `--rev` reviews a given commit in a throwaway worktree, `--diff` writes the patch, redacted, beside
@@ -569,15 +569,14 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   counts as off), or `--telemetry off` per run - a run's own `--telemetry on|off` wins over the
   variable, and a panel passes it to its members. The first run after an install prints this
   notice once; the dry run says whether it is on.
-* **Give and take:** the hub adds up the ratings of all installations and serves them back as one
-  signed file (`https://xelth.com/T/v2/priors.json`); a consultation fetches it at most once a day,
-  and the draw of reviewers uses it beside your own marks. With `CODEX_CONSULT_TELEMETRY=off` C3
-  neither fetches that file nor reads a copy fetched earlier: the rating of every model starts from
-  zero and grows from your own marks alone. A run's `--telemetry off` keeps only that run's event
-  back; `C3_PRIORS=off` refuses the collected ratings while telemetry stays on. The hub lists a model
-  only once at least 3 installations have rated it, so the file can be empty. Not tied to the switch:
-  the table on <https://xelth.com/C3/>, which anyone can read, and the public coding board
-  (`C3_MODEL_RANKING`), which is not collected by C3. `c3 router priors status` shows what is in use.
+* **Give and take:** with `CODEX_CONSULT_TELEMETRY=off` C3 neither fetches nor uses what all
+  installations collect. Today the draw of reviewers uses no ratings at all, neither yours nor the
+  collected ones (86 % of the marks say "useful", so they hardly tell the models apart), and no
+  consultation fetches the hub's signed file of ratings (`https://xelth.com/T/v2/priors.json`);
+  `c3 router priors fetch|status|clear` still handle it by hand. The results of the arena are meant
+  to take their place. A run's `--telemetry off` keeps only that run's event back. Not tied to the
+  switch: the table on <https://xelth.com/C3/>, which anyone can read, and the public coding board
+  (`C3_MODEL_RANKING`), which is not collected by C3.
 * **Never blocks a run; never lost silently:** events queue in C3's own outbox
   (`<codex home>/c3/telemetry/spool.ndjson`, one `{v, kind, queued_unix, body}` line each), are sent
   by a detached sender a run starts right after its commit (a consultation, a panel - once -, a

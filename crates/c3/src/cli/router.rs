@@ -127,6 +127,9 @@ pub fn run(args: RouterArgs) -> i32 {
 fn run_priors(action: PriorsAction) -> i32 {
     match action {
         PriorsAction::Status => {
+            if !router::weighs_marks() {
+                println!("the draw of reviewers uses no ratings, neither yours nor the collected ones; nothing is fetched by itself");
+            }
             match download::resolve_mode() {
                 download::Mode::Off => {
                     if crate::telemetry::env_off() {
@@ -481,7 +484,11 @@ fn run_explain(args: ExplainArgs) -> i32 {
         budget_cells.insert(key, (m, crate::budget::explain_budget_cell(&windows, &gov)));
     }
 
-    println!("priors: {} (v{})", ctx.source.source, ctx.source.version);
+    if ctx.neutral {
+        println!("weight: the budget left of each plan; the usefulness marks seat nobody");
+    } else {
+        println!("priors: {} (v{})", ctx.source.source, ctx.source.version);
+    }
     println!(
         "{:<40} {:>6} {:>7} {:>5} {:<16} {:>16} {:>10} prior(mean/support/m)",
         "lineage", "score", "weight", "mult", "budget", "basis", "local n"

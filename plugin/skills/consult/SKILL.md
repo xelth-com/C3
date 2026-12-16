@@ -112,7 +112,7 @@ set; do not guess your own.
   (a senior model of it may be): see the lab rule below.
 - **every other purpose** (diff-review, checkpoint, framing, decision, stuck, chore, none) - the
   router picks ONE reviewer by the same seeded weighted draw a panel uses, among the entries a panel
-  of that purpose would seat (usefulness score x remaining-budget multiplier). So repeated bare
+  of that purpose would seat (by the budget left of each plan; the usefulness marks weigh nothing). So repeated bare
   consultations spread instead of draining the first entry, and a drained or held reviewer yields to
   another. The bare run prints the pick, its weight and why the first entry was not it. Pass
   `--provider`/`--model` to name a reviewer yourself, or `--panel-seed` to reproduce a draw.
@@ -149,8 +149,8 @@ nothing. Two protections back this up:
   panel draw or `--panel-all`. Run it only when the operator's own prompt asks for it, and then name
   it (`--provider`/`--model`, or `--require` it into a panel).
 
-Do not let one reviewer take every consultation: the track record that seats panels is built from
-marks, and a reviewer that is never asked never earns a seat. So:
+Do not let one reviewer take every consultation: the arena compares models that read the same change,
+and a reviewer that is never asked is never compared. So:
 
 - A **cheap, near-free reviewer** may be asked on almost every consultation, as the constant second
   opinion.
@@ -170,7 +170,7 @@ Before choosing, glance at `c3 scoreboard` (per-reviewer counts of this reposito
 `c3 providers` (the quota windows the bridge can read; where it shows none, a limit is known only from
 a `failed: quota` outcome).
 
-A panel (same brief to several roster reviewers, sized by purpose, seated by track record):
+A panel (same brief to several roster reviewers, sized by purpose, seated by a draw that weighs the budget left):
 
 ```
 c3 consult --task <task> --panel --purpose <purpose> --brief .collab/<task>/handoffs/<NN>-<coordinator>-<slug>.md --reply-name <slug> [--detach]
@@ -218,7 +218,7 @@ c3 findings --task <task> --rate <n> --useful yes|partly|no --note "<why, requir
 
 `<n>` is the ledger entry number, not a finding id. Rate **every** consultation, including a
 prose reply that raised no ids. `c3 scoreboard` (add `--task`, `--json`, or `--by topic`) sums
-these marks per reviewer and purpose, and a routed panel seats members by them. Rate a failed
+these marks per reviewer and purpose; they are a note on how useful a reply was and seat nobody. Rate a failed
 consultation `--useful no` only when the failure was the reviewer's (a refusal, an invented
 finding, an unformattable reply); **skip the rating** when a timeout or plan limit killed it —
 resume it instead.
