@@ -3659,6 +3659,104 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F23-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  829
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  429
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  436
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  888
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  902
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  837
+                                           }
+                                       ],
+                         "claim":  "Settlement treats a temporarily missing ledger as proof that the reservation is no longer owned and discards a completed result. A later confirmation can rerun a failed check.",
+                         "trigger":  "A gated check fails with unchanged verified files and live checkout. The ledger lookup in with_run_open succeeds, but symlink_metadata reports NotFound during the subsequent edit_ledger_row read, for example while the ledger file is temporarily moved aside and then restored unchanged.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:820-841",
+                                              "observation":  "read_trusted_ledger converts metadata NotFound into a successful empty WorkLedger."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:420-441,920-971",
+                                              "observation":  "edit_ledger_row rereads the ledger and returns Ok(None) when the generation cannot be found. write_result propagates that absence."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:826-851,884-905",
+                                              "observation":  "Both settlement branches translate Ok(None) to NotOurs, which exits the retry loop without recording the result."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:61-75,712-769",
+                                              "observation":  "An unlocked reservation can be taken over and its check armed again when the live digest is unchanged."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Settlement and reservation control flow",
+                                              "observation":  "Restoring the original ledger after the holder returns restores the unfinished reservation without the completed failure. This fault was not injected during the read-only review."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with a one-shot missing-ledger fault on the second settlement read and inspect the trusted row and check invocation counter.",
+                         "remedy":  "Require an existing ledger when settling an already reserved check. Map a missing ledger to a retryable access error, preserving the reservation and in-memory result. Keep NotOurs for an actually observed conflicting reservation or generation. Add the focused regression test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/23-codex-acceptance-5-openai.md",
+                                        "thread":  "01a27efd-cde4-7ac1-aab8-480eb0519202",
+                                        "base_commit":  "4141d744066150c6bff917fb53f548cd77b8fb3e",
+                                        "tree_sha256":  "f47302a05dc43fea8a923237634f01224f6f60faead8b3b0a5aad73422785af4"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T14:18:05+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4141d744066150c6bff917fb53f548cd77b8fb3e",
+                                             "tree_sha256":  "f47302a05dc43fea8a923237634f01224f6f60faead8b3b0a5aad73422785af4"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T14:26:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Fixed: a ledger without the row is an error and another try; only a row with another reservation ends the wait. Needs somebody to move C3\u0027s private ledger away for a moment",
+                                             "evidence":  "unit test a_ledger_that_is_away_is_no_proof_of_another_reservation (the old code returned Ok(None) there: read); tests_own 13, own_changes 13 passed, Windows, 2026-12-16",
+                                             "base_commit":  "4141d744066150c6bff917fb53f548cd77b8fb3e",
+                                             "tree_sha256":  "9539353532f44af1c2827406f7408daee63245d421feb1dfae31c1a2913cbdc6"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -3983,6 +4081,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797426774
+                    },
+                    {
+                        "n":  15,
+                        "consult_id":  "db294277-42b9-4953-a630-36fa415fa1b0",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T14:14:50+01:00",
+                        "useful":  "yes",
+                        "note":  "Followed the last read of the ledger to the end; true, though it needs a hand in C3\u0027s private folder",
+                        "when":  "2026-12-16T14:26:45+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797427605
+                    },
+                    {
+                        "n":  16,
+                        "consult_id":  "48bd32e7-f3e1-4887-be51-fa83e51203e8",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T14:15:23+01:00",
+                        "useful":  "yes",
+                        "note":  "Checked every path from the check to the ledger and said which give-up is left; missed the missing-ledger case",
+                        "when":  "2026-12-16T14:26:45+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797427605
                     }
                 ]
 }

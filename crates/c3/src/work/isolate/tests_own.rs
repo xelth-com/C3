@@ -3,7 +3,7 @@
 
 use super::own_changes::{
     check_lock_path, code_for, merge_paths, never_confirmable, normalized, note_changes,
-    tampered_refusal, unknown_to_ledger, CheckHold, OwnCheck,
+    tampered_refusal, unknown_to_ledger, write_result, CheckEnd, CheckHold, CheckRan, OwnCheck,
 };
 use super::tests_r10::{Fx, DEAD_PID, DEAD_START, TASK};
 use super::tests_r11::public_record;
@@ -513,6 +513,34 @@ fn a_running_check_of_a_confirmation_holds_the_run() {
     drop(taken);
     discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").unwrap();
     assert!(!lock.exists());
+}
+
+/// (`F23-1` of release-0.2.22) A check's result is dropped only when the ledger shows another reservation
+/// of the run. A ledger that is not there for a moment is an error, so the result is tried again.
+#[test]
+fn a_ledger_that_is_away_is_no_proof_of_another_reservation() {
+    let fx = Fx::new("ownaway");
+    let mut row = tampered_row(&fx, "01-r", &["notes.txt"]);
+    row.own_check = Some(OwnCheck::default());
+    tampered_run(&fx, &row);
+    let before = fx.load("01-r");
+    let failed = CheckRan::default();
+    let write = || write_result(&fx.repo, &fx.collab, &before, &failed, None, "");
+
+    let (_, ledger_path) = repo_ledger_paths(&fx.repo).unwrap();
+    let aside = ledger_path.with_extension("aside");
+    std::fs::rename(&ledger_path, &aside).unwrap();
+    let err = write().err().unwrap();
+    assert!(err.contains("has no row of work run 01-r"), "{err}");
+    std::fs::rename(&aside, &ledger_path).unwrap();
+    assert_eq!(fx.load("01-r").own_check, before.own_check);
+
+    let (after, end) = write().unwrap().unwrap();
+    assert_eq!(end, CheckEnd::Failed);
+    assert_eq!(after.check_passed, Some(false));
+    assert!(after.own_check.is_none());
+    // now the reservation is gone, and that is a proof
+    assert!(write().unwrap().is_none());
 }
 
 /// `--status` and the arena read the record alone: an empty or stale confirmation in it is none.

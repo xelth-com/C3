@@ -1,0 +1,179 @@
+codex-consult: detached run 17790100 (detach id 17790100-c9ef-4210-9ccc-dfa7022d6c78) - pid 22668 on LAPTOP-9SGIHQ03, started 2026-12-16T14:14:06+01:00; status file C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\.consult.detached-17790100.status.json
+Panel 1174a93e: 2 of 33 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id 1174a93e-89b8-4491-8021-52c738d8a574)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - skipped: weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  #2 openai :: gpt-6.3-astra - member, n=15, handoff 23, required, acceptor
+  #3 openai :: gpt-6.2-sol - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #4 zai :: GLM-5.4 [zcode] - not picked: panel size 2
+  #5 zai :: GLM-5.3-Flash [zcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #6 gemini :: gemini-4-carbon-high [agy] - skipped: weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  #7 gemini :: gemini-4-hydrogen-high [agy] - skipped: weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - not picked: panel size 2
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - member, n=16, handoff 24, required, acceptor
+  #13 mistral :: mistral-large-4 [vibe] - not picked: panel size 2
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #15 minimax :: MiniMax-M4 [mcode] - not picked: panel size 2
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - not picked: panel size 2
+  #18 alibaba-claude :: qwen4-max [claude] - not picked: panel size 2
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: coordinator's lab (anthropic) - name it with --require
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: stand-in for #4; it runs when #4 is out (name it to run it now)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+  #36 minimax-claude :: DeepSeek-Flash [claude] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed 0e636c626704 (nonce 2026-12-16 from date); exploration 0.2 per slot
+  eligible: #2 openai :: gpt-6.3-astra (lab openai by vendor; score 1.924 purpose of 21; required), #4 zai :: GLM-5.4 [zcode] (lab zhipu by vendor; score 1.65 all-purpose of 3), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.764 all-purpose of 24), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 0.95 purpose of 3; required), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.5 all-purpose of 5), #15 minimax :: MiniMax-M4 [mcode] (lab minimax by vendor; score 1.708 all-purpose of 4), #17 mimo-claude :: mimo-v2.6-pro [claude] (lab xiaomi by vendor; score 1.65 all-purpose of 3), #18 alibaba-claude :: qwen4-max [claude] (lab alibaba by vendor; score 1.781 all-purpose of 10), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral), #36 minimax-claude :: DeepSeek-Flash [claude] (lab minimax by vendor; score 1.125 neutral)
+  picked  : 1. #2 openai :: gpt-6.3-astra (required), 2. #12 grok :: grok-4.7 [grok] (required)
+  required: openai :: gpt-6.3-astra, grok :: grok-4.7 [grok]
+1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require
+Concurrency: at once - endpoint groups: openai x1, grok x1; -PanelConcurrency 0 (no cap)
+Timeout: 3600 s per member (the default of purpose acceptance); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 2 finished: openai :: gpt-6.3-astra - usable reply (206.2 s)
+  panel member 2 of 2 finished: grok :: grok-4.7 [grok] - usable reply (301.1 s)
+
+=== panel 1174a93e member 1 of 2: openai :: gpt-6.3-astra (roster #2) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - openai :: gpt-6.3-astra, mode new, thread 01a27efd-cde4-7ac1-aab8-480eb0519202 (source: events), wall 194.5 s
+quota      : 5h 25% until 17:22; wk 59% until Dec 19; this run 535376 input tokens (485293 cached) in 18 calls, max 50032 per call of 258400; sub-agents 0
+verdict    : HOLD - A transient missing ledger during the second settlement read can still discard a completed check while C3 is alive.
+findings   : 0 blocker, 1 major, 0 minor, 0 note -> F23-1 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\23-codex-acceptance-5-openai.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\23-codex-acceptance-5-openai.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\23-codex-acceptance-5-openai.events.jsonl
+
+1. **F20-1 and F20-2 are fixed.** Diagnostic write errors are ignored, and every admission-lock acquisition error retries. F21-1's original `load_trusted_run` failure also retries. A related gap remains in the subsequent ledger read (finding #1).
+
+2. **Yes.** `write_result` rereads the ledger through `edit_ledger_row`. A transient `NotFound` becomes an empty ledger, then `Ok(None)`, then `Settled::NotOurs`. C3 returns and drops its reservation lock without recording the result. Restoring the original ledger leaves a reservation that another confirmation can take over and rerun. This can lose a failure as well as a pass.
+
+3. **No new route to an unearned pass or apply found.** The verified file sets and fingerprints, reservation identity, unchanged run state, confirmation code and live-checkout comparisons remain enforced. Ordinary apply independently rechecks the verified output.
+
+**HOLD** pending finding #1. I read all three patch paths, the named design section and findings, and the relevant settlement and apply paths. I did not read unrelated implementation sections or excluded collaboration history, run tests, or inspect CI.
+
+## Requested checks
+
+RC1 — Repository root, workspace-write, one focused regression test. Inject a single `NotFound` from ledger metadata inspection during `write_result` after `with_run_open` succeeds for a failed check. Restore normal reads immediately. Require the original process to record `check_passed=false`, clear `own_check`, and refuse another confirmation with the invocation counter unchanged. Budget 20 minutes.
+
+### Findings
+
+- **F23-1** [major] `crates/c3/src/work/isolate.rs:829`, `crates/c3/src/work/isolate/own_changes.rs:429`, `crates/c3/src/work/isolate/own_changes.rs:436`, `crates/c3/src/work/isolate/own_changes.rs:888`, `crates/c3/src/work/isolate/own_changes.rs:902`, `crates/c3/src/work/isolate/own_changes.rs:837` - Settlement treats a temporarily missing ledger as proof that the reservation is no longer owned and discards a completed result. A later confirmation can rerun a failed check. Trigger: A gated check fails with unchanged verified files and live checkout. The ledger lookup in with_run_open succeeds, but symlink_metadata reports NotFound during the subsequent edit_ledger_row read, for example while the ledger file is temporarily moved aside and then restored unchanged. Evidence: read-code: read_trusted_ledger converts metadata NotFound into a successful empty WorkLedger.; read-code: edit_ledger_row rereads the ledger and returns Ok(None) when the generation cannot be found. write_result propagates that absence.; read-code: Both settlement branches translate Ok(None) to NotOurs, which exits the retry loop without recording the result.; read-code: An unlocked reservation can be taken over and its check armed again when the live digest is unchanged.; inferred: Restoring the original ledger after the holder returns restores the unfinished reservation without the completed failure. This fault was not injected during the read-only review. Verify: Run RC1 with a one-shot missing-ledger fault on the second settlement read and inspect the trusted row and check invocation counter. Remedy: Require an existing ledger when settling an already reserved check. Map a missing ledger to a retryable access error, preserving the reservation and in-memory result. Keep NotOurs for an actually observed conflicting reservation or generation. Add the focused regression test.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+A transient missing ledger during the second settlement read can still discard a completed check while C3 is alive.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- The transient NotFound scenario was established by code inspection and has not been reproduced dynamically.
+- The coordinator-reported Windows regression results were not independently rerun. Linux and Windows CI were not inspected.
+- The review covered the complete supplied patch and targeted surrounding functions, excluding unrelated source sections and collaboration history.
+
+### First-run checklist (observable)
+
+- [ ] Observe the three lock regression cases complete, with waiting diagnostics for both passing cases and successful settlement despite closed stderr in the failing case.
+- [ ] For each passing case, observe exactly one check invocation, trusted check_passed=true, no own_check reservation, and the verified worker content in app.txt.
+- [ ] For the failing case, observe trusted check_passed=false, no own_check reservation, unchanged live app.txt, and a repeated confirmation refused without another invocation.
+- [ ] For the missing-ledger regression, observe the original holder retry after access returns and persist the failure before releasing its reservation.
+- [ ] Confirm the Linux and Windows test reports include the intended own_changes tests and contain no failures or unexpected skips.
+
+=== panel 1174a93e member 2 of 2: grok :: grok-4.7 [grok] (roster #12) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - grok :: grok-4.7 [grok], mode new, thread 01a27efe-4f74-7113-b728-41dcf3b5e694 (source: events), wall 237.3 s
+verdict    : ACCEPT - F20-1, F20-2 and F21-1 are closed in the settlement path, and the delta does not add a way to drop an in-memory result or to record a pass that skips the existing gates.
+findings   : none
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\24-grok-acceptance-5-grok.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\24-grok-acceptance-5-grok.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\24-grok-acceptance-5-grok.events.jsonl
+
+**1.** F20-1, F20-2 and F21-1 do not still fail in the ways that were found.
+
+F20-1: `say` is `writeln!` to stderr with the error ignored. `settle` and the check.log warning use it, and `own_changes.rs` has no `eprintln!`. A closed or full stderr does not kill this process, so the result stays in the retry loop.
+
+F20-2: every `admission_lock_in` error is `NotOpen::Access` and becomes `Settled::NotNow` with no call to `write_result`. A busy lock, a lock that is not a regular file, and an open or lock error keep the reservation and try again.
+
+F21-1: `load_trusted_run` runs before `run.json` and is `NotOpen::Access`. A ledger read error is another try, not a refusal, so a pass is not cleared.
+
+**2.** No step beyond that give-up. `CheckRan` stays in memory until `Settled::Written` or `NotOurs`. Lock and ledger errors are `NotNow`. The only give-up of a pass while this C3 is alive is `NotOpen::Record` (the work folder, the run folder, `run.json`, or `verify_rec_matches_trusted`): `write_result` is called with a refusal, `own_check` is cleared, and `check_passed` is not set. That is the accepted unreadable-`run.json` case, and this delta keeps the same give-up for the work folder and the run folder. A failed check on that path is still stored when the row is unchanged and there is no drift.
+
+**3.** No. A pass is stored only in the closure, after `refuse_unless_confirmable` returns Ok, and only when the check passed, `hits` is empty, there is no drift, and the row is unchanged. `NotOpen::Record` always passes a refusal, so it cannot set `check_passed`. The closure returns `T` and `confirm` uses `??`, so an open error is not taken as `Admitted::Confirmed`. After that, `apply_run` still recomputes the verified set and fingerprints before it writes.
+
+ACCEPT.
+
+Not read: `apply_run` after that compare, `run_check_cmd`, and the other own-changes tests. Tests were not executed here.
+
+### Findings
+
+_(none)_
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+F20-1, F20-2 and F21-1 are closed in the settlement path, and the delta does not add a way to drop an in-memory result or to record a pass that skips the existing gates.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- fmt, clippy and the own_changes tests were not executed in this consultation
+- closed-stderr settlement was not observed on Linux here
+- no test injects a transient read error of the trusted ledger; F21-1 is from reading with_run_open
+- apply_run after the verified-set compare was not read
+
+### First-run checklist (observable)
+
+- [ ] If the ledger write waits, stderr contains 'still has to be written down' with the run id and passed or failed, and the process is still running.
+- [ ] Exit code 0 only after the trusted row has check_passed true, own_check absent, own_changes set and apply_eligible true, and run.json has check.passed true and status done.
+- [ ] The check command shows one new invocation for that confirmation.
+- [ ] The applied file bytes match the verified worker output.
+
+Panel 1174a93e: 2 of 33 entries ran (asked 2, started 2, usable 2; wall clock 301.2 s; at once)
+  gemini :: gemini-4-neon-high [agy]             skipped  weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  openai :: gpt-6.3-astra                        HOLD     0 blocker, 1 major, 0 minor  prior: none  194.5 s  handoffs/23-codex-acceptance-5-openai.md
+  openai :: gpt-6.2-sol                          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  zai :: GLM-5.3-Flash [zcode]                   skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  gemini :: gemini-4-carbon-high [agy]           skipped  weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  gemini :: gemini-4-hydrogen-high [agy]         skipped  weekly window 100 % used, resets 2026-12-20T19:00:55+01:00
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  grok :: grok-4.7 [grok]                        ACCEPT   0 blocker, 0 major, 0 minor  prior: none  237.3 s  handoffs/24-grok-acceptance-5-grok.md
+  mistral :: deepseek-v4-1-flash-1017 [vibe]     skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  minimax :: MiniMax-M3.1-Flash [mcode]          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  coordinator's lab (anthropic) - name it with --require
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-claude :: qwen3.8-flash [claude]       skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  stand-in for #4; it runs when #4 is out (name it to run it now)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): zai :: GLM-5.4 [zcode], meta :: muse-spark-1.3-contributor [muse], mistral :: mistral-large-4 [vibe], minimax :: MiniMax-M4 [mcode], mimo-claude :: mimo-v2.6-pro [claude], alibaba-claude :: qwen4-max [claude], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], mimo :: mimo-v2.6-pro [mimo], minimax-claude :: DeepSeek-Flash [claude]

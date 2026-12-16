@@ -395,8 +395,9 @@ struct Prepared {
 
 /// The output of the check run for a confirmation, and what changed meanwhile: in the live checkout,
 /// and in the worker's files (`drift`: the check says nothing about what the worker wrote then).
-struct CheckRan {
-    passed: bool,
+#[derive(Default)]
+pub(super) struct CheckRan {
+    pub(super) passed: bool,
     exit_code: Option<i32>,
     duration_ms: u64,
     output: String,
@@ -862,7 +863,7 @@ fn say(line: &str) {
 enum Settled {
     /// The ledger holds the result; what the confirmation came to.
     Written(Result<(), String>),
-    /// The ledger has another state or reservation of this run: there is nothing to write.
+    /// The ledger has another reservation of this run, or none: there is nothing to write.
     NotOurs,
     /// The ledger was not written; nothing was changed.
     NotNow(String),
@@ -907,7 +908,7 @@ fn settle_once(
 
 /// How a confirmation's check ended for the run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CheckEnd {
+pub(super) enum CheckEnd {
     /// It passed, and the confirmation stands.
     Confirmed,
     /// It failed: the run is `check_failed`.
@@ -916,8 +917,10 @@ enum CheckEnd {
     Open,
 }
 
-/// The one ledger write after the check (see [`settle`]). `None`: the row is not this reservation's.
-fn write_result(
+/// The one ledger write after the check (see [`settle`]). `None`: the row is not this reservation's. A
+/// ledger without the row says nothing about the reservation - a run with one is never evicted - so
+/// that is an error, and another try (`F23-1`).
+pub(super) fn write_result(
     repo_root: &Path,
     collab_root: &Path,
     before: &TrustedRunRecord,
@@ -968,7 +971,13 @@ fn write_result(
             }
         },
     )?;
-    Ok(row.filter(|_| ours).map(|row| (row, end)))
+    let row = row.ok_or_else(|| {
+        format!(
+            "the coordinator's ledger has no row of work run {}",
+            before.run_id
+        )
+    })?;
+    Ok(ours.then_some((row, end)))
 }
 
 /// What follows the ledger: `check.log`, `run.json`, the eligibility - and the words for whoever asked.
