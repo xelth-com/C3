@@ -898,13 +898,13 @@ mod kill_record_tests {
         // E23: a kill not confirmed that names no pid - the root may still run
         let d = check(
             false,
-            "the children could not be enumerated (process inspection denied (test hook CODEX_CONSULT_TEST_KILL_DENIED)) and taskkill /T /F failed (exit 1) - the root exited, its children may not have",
+            "the children could not be enumerated (process inspection denied (test hook CODEX_CONSULT_TEST_KILL_DENIED)) - the root exited, its children may not have",
             10,
             &[],
         );
         assert_eq!(
             main_kill_outcome("timeout after 4 s", &d, &[]),
-            "failed: timeout after 4 s (kill not confirmed: the children could not be enumerated (process inspection denied (test hook CODEX_CONSULT_TEST_KILL_DENIED)) and taskkill /T /F failed (exit 1) - the root exited, its children may not have; pid 10 may still run)"
+            "failed: timeout after 4 s (kill not confirmed: the children could not be enumerated (process inspection denied (test hook CODEX_CONSULT_TEST_KILL_DENIED)) - the root exited, its children may not have; pid 10 may still run)"
         );
         // a confirmed kill, and survivors without unverified descendants
         assert_eq!(

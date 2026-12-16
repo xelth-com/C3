@@ -4734,7 +4734,8 @@ fn run_live(mut ctx: Context) -> i32 {
                 };
                 if let Err(err) = write {
                     // Fail closed: stop the child tree by pid, leave the record at `launching`.
-                    crate::engines::subprocess::kill_tree_by_pid(child_pid);
+                    // The turn that started it a moment ago still holds it.
+                    crate::engines::subprocess::kill_tree_by_pid(child_pid, chrono::Utc::now());
                     r.state = PendingState::Launching;
                     r.child_pid = None;
                     r.child_start_time = String::new();

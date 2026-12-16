@@ -1262,8 +1262,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 slots[i].wall = round1(elapsed);
                 slots[i].state = SlotState::Done;
             } else if elapsed > slots[i].guard {
+                let ran = slots[i].watch.map(|w| w.elapsed()).unwrap_or_default();
                 if let Some(c) = slots[i].child.as_mut() {
-                    kill_tree(c);
+                    kill_tree(c, ran);
                 }
                 slots[i].exit = Some(-1);
                 slots[i].wall = round1(elapsed);
@@ -2594,28 +2595,11 @@ fn panel_member_guard(timeout: i64, continue_sec: i64, repair: bool, denial: boo
     g as f64
 }
 
-/// Kill a member's process tree (`Stop-ProcessTree`): `taskkill /F /T` on Windows, else the
-/// descendants from the process table (best effort) and then the member itself.
-fn kill_tree(child: &mut Child) {
-    #[cfg(windows)]
-    {
-        let pid = child.id();
-        let _ = Command::new("taskkill")
-            .args(["/F", "/T", "/PID", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    #[cfg(not(windows))]
-    {
-        for pid in crate::liveness::proc::descendants_of(child.id()) {
-            let _ = Command::new("kill")
-                .args(["-9", &pid.to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
-    }
+/// Kill a member's process tree (`Stop-ProcessTree`): the member, started `ran` ago, and what it
+/// started - by lineage and start time ([`crate::bounded::stop_tree`]).
+fn kill_tree(child: &mut Child, ran: std::time::Duration) {
+    let ran = chrono::Duration::from_std(ran).unwrap_or_default();
+    crate::bounded::stop_tree(child.id(), chrono::Utc::now() - ran);
     let _ = child.kill();
     let _ = child.wait();
 }

@@ -98,25 +98,59 @@ fn hung_tree(root: u32) -> String {
         .join(", ")
 }
 
-/// (0.2.6) What a killed probe had printed: its two readers end once the tree is gone; they get
-/// two seconds (a survivor that still holds a pipe must not hang the caller a second time).
-fn printed_so_far(
-    out: std::thread::JoinHandle<String>,
-    err: std::thread::JoinHandle<String>,
-) -> String {
-    let until = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < until && !(out.is_finished() && err.is_finished()) {
-        std::thread::sleep(Duration::from_millis(25));
+/// How long a probe's readers get once its process has ended: something it started may still hold a
+/// pipe, and must not hang the caller. What was read until then is the output.
+const READERS_WAIT: Duration = Duration::from_secs(5);
+
+/// The two readers of a probe's output, each copying what it reads into `sink`.
+struct Readers {
+    out: std::thread::JoinHandle<Vec<u8>>,
+    err: std::thread::JoinHandle<Vec<u8>>,
+    sink: crate::bounded::OutputSink,
+}
+
+impl Readers {
+    fn start(
+        out: impl std::io::Read + Send + 'static,
+        err: impl std::io::Read + Send + 'static,
+    ) -> Readers {
+        use crate::bounded::read_copying;
+        let sink = crate::bounded::OutputSink::default();
+        let (a, b) = (sink.clone(), sink.clone());
+        Readers {
+            out: std::thread::spawn(move || read_copying(out, Some((a, false)))),
+            err: std::thread::spawn(move || read_copying(err, Some((b, true)))),
+            sink,
+        }
     }
-    let mut text = String::new();
-    if out.is_finished() {
-        text.push_str(&out.join().unwrap_or_default());
+
+    /// Stdout and stderr: whole when the readers end within `limit`, else what they have read so
+    /// far (its last 64 KiB).
+    fn finish(self, limit: Duration) -> (String, String) {
+        let until = Instant::now() + limit;
+        while Instant::now() < until && !(self.out.is_finished() && self.err.is_finished()) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let so_far = {
+            let g = self.sink.lock().unwrap_or_else(|e| e.into_inner());
+            (g.0.clone(), g.1.clone())
+        };
+        let take = |h: std::thread::JoinHandle<Vec<u8>>, so_far: Vec<u8>| {
+            let all = if h.is_finished() {
+                h.join().unwrap_or(so_far)
+            } else {
+                so_far
+            };
+            String::from_utf8_lossy(&all).to_string()
+        };
+        (take(self.out, so_far.0), take(self.err, so_far.1))
     }
-    if err.is_finished() {
-        text.push(' ');
-        text.push_str(&err.join().unwrap_or_default());
-    }
-    let line = one_line(text.trim());
+}
+
+/// (0.2.6) What a killed probe had printed, as one short line; its readers get two seconds.
+fn printed_so_far(readers: Readers) -> String {
+    let (out, err) = readers.finish(Duration::from_secs(2));
+    let line = one_line(format!("{out} {err}").trim());
     line.chars().take(160).collect()
 }
 
@@ -141,7 +175,6 @@ fn hung_note(tree: &str, printed: &str) -> String {
 /// `Invoke-ClaudeProbe`: `<launcher> <args>` in the child environment of `auth` (D3), nothing on
 /// stdin, stdout and stderr as UTF-8, killed (its tree) after `timeout_sec`.
 pub fn probe(launcher: &str, args: &[&str], timeout_sec: u64, env: &ChildEnv) -> Probe {
-    use std::io::Read;
     use std::process::{Command, Stdio};
     let mut p = Probe {
         exit: -1,
@@ -162,6 +195,7 @@ pub fn probe(launcher: &str, args: &[&str], timeout_sec: u64, env: &ChildEnv) ->
     // (0.2.5, F02-5 / F04-6) a probe is a child C3 started: marked like a turn (the allow list
     // already carries the mark; set here too, so a hand-built environment cannot drop it)
     cmd.env(super::C3_CHILD_ENV, "1");
+    let spawned_at = chrono::Utc::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -170,36 +204,27 @@ pub fn probe(launcher: &str, args: &[&str], timeout_sec: u64, env: &ChildEnv) ->
         }
     };
     p.started = true;
-    let mut out = child.stdout.take().expect("piped");
-    let mut err = child.stderr.take().expect("piped");
-    let oh = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = out.read_to_end(&mut b);
-        String::from_utf8_lossy(&b).to_string()
-    });
-    let eh = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = err.read_to_end(&mut b);
-        String::from_utf8_lossy(&b).to_string()
-    });
+    let readers = Readers::start(
+        child.stdout.take().expect("piped"),
+        child.stderr.take().expect("piped"),
+    );
     let start = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
                 p.exit = status.code().unwrap_or(-1);
-                p.out = oh.join().unwrap_or_default();
-                p.err = eh.join().unwrap_or_default();
+                (p.out, p.err) = readers.finish(READERS_WAIT);
                 return p;
             }
             Ok(None) => {
                 if start.elapsed() >= Duration::from_secs(timeout_sec) {
                     // (0.2.6) who was still there, before the kill: the next hang names itself
                     let tree = hung_tree(child.id());
-                    super::subprocess::kill_tree_by_pid(child.id());
+                    super::subprocess::kill_tree_by_pid(child.id(), spawned_at);
                     let _ = child.kill();
                     let _ = child.wait();
                     p.timed_out = true;
-                    p.hung = hung_note(&tree, &printed_so_far(oh, eh));
+                    p.hung = hung_note(&tree, &printed_so_far(readers));
                     return p;
                 }
                 std::thread::sleep(Duration::from_millis(50));
@@ -826,6 +851,34 @@ pub fn harness(launcher: &str, auth: &str, endpoint: Option<&ClaudeEndpoint>) ->
 mod tests {
     use super::*;
     use c3_core::credential::State;
+
+    /// A probe whose process ended while something it started still holds a pipe: its output so far
+    /// is the answer, after a limit - the caller does not wait for the pipe.
+    #[test]
+    fn a_held_pipe_does_not_hang_the_probes_readers() {
+        struct Held(bool, std::sync::mpsc::Receiver<()>);
+        impl std::io::Read for Held {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if std::mem::replace(&mut self.0, true) {
+                    let _ = self.1.recv(); // held until the test ends
+                    return Ok(0);
+                }
+                buf[..6].copy_from_slice(b"signed");
+                Ok(6)
+            }
+        }
+        let (hold, held) = std::sync::mpsc::channel();
+        let readers = Readers::start(Held(false, held), &b"a note"[..]);
+        let start = Instant::now();
+        let (out, err) = readers.finish(Duration::from_millis(500));
+        assert!(start.elapsed() < Duration::from_secs(30));
+        assert_eq!((out.as_str(), err.as_str()), ("signed", "a note"));
+        drop(hold);
+        // both ended: no waiting at all
+        let readers = Readers::start(&b"out"[..], &b""[..]);
+        let (out, err) = readers.finish(Duration::from_secs(600));
+        assert_eq!((out.as_str(), err.as_str()), ("out", ""));
+    }
 
     fn scratch(tag: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()

@@ -144,6 +144,17 @@ pub fn terminate_pid(pid: u32) {
     imp::terminate_pid(pid)
 }
 
+/// Terminate the process that runs as `pid` since `created` (a start time the process table or
+/// [`process_start_iso`] gave), and no other: on Windows the start time is read again through the very
+/// handle that terminates it, so a pid given out again in between is never hit; elsewhere it is read
+/// again right before the signal. Never this process. Best effort.
+pub(crate) fn terminate_started(pid: u32, created: chrono::DateTime<chrono::Utc>) {
+    if pid == 0 || pid == std::process::id() {
+        return;
+    }
+    imp::terminate_started(pid, created)
+}
+
 /// `Test-PidAlive`: a pid is alive when a process with that id exists and — if a start time
 /// was recorded — still has that start time (otherwise the pid was reused).
 pub fn pid_alive(pid: u32, start_time: &str) -> bool {
@@ -959,29 +970,74 @@ pub fn process_group(pid: u32) -> Option<u32> {
     imp::process_group(pid)
 }
 
-/// The live descendants of `pid` (children first, then their children, ...), from one read of the
-/// process table. Used by the non-Windows tree kill, where no `taskkill /T` exists: a reviewer
-/// launcher's own children would otherwise outlive the kill as orphans.
+/// The live descendants of the process that runs as `pid` now, from one read of the process table
+/// ([`descendants_in`]).
 pub fn descendants_of(pid: u32) -> Vec<u32> {
     descendants_in(&enumerate_processes(), pid)
 }
 
-/// [`descendants_of`] over a given process table (pure): every row is visited at most once, so
-/// the walk is bounded by the table itself and never truncates (F09-4).
+/// [`descendants_of`] over a given process table: by lineage AND start time
+/// ([`descendants_since`]). A `pid` the table does not list has none - nothing says when the
+/// process that had the pid started.
 pub fn descendants_in(procs: &[ScanProc], pid: u32) -> Vec<u32> {
-    let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
-    seen.insert(pid);
-    let mut out = Vec::new();
-    let mut frontier = vec![pid];
-    while let Some(parent) = frontier.pop() {
-        for p in procs.iter().filter(|p| p.ppid == parent) {
-            if seen.insert(p.pid) {
-                out.push(p.pid);
-                frontier.push(p.pid);
-            }
+    descendants_since(procs, pid, None)
+        .into_iter()
+        .map(|(d, _)| d)
+        .collect()
+}
+
+/// The live descendants of `pid` in `procs`, each with its start time: a process is a child only
+/// when its parent pid is the parent's AND it started at or after the parent did. Windows never
+/// clears a dead parent's pid from its children, so when a pid is given out again - to a launcher
+/// of ours, say - an orphan of its earlier owner names it as its parent too, and with it a whole
+/// foreign subtree (seen in CI on 2026-12-16: every process of the machine below a `gh` just
+/// started). The start of `pid` itself is the table's; `spawned_at` (read just before the spawn)
+/// stands in for a root that has exited already and left children behind. This process and its
+/// ancestors are never part of the answer. Every row is visited at most once (F09-4).
+pub fn descendants_since(
+    procs: &[ScanProc],
+    pid: u32,
+    spawned_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Vec<(u32, chrono::DateTime<chrono::Utc>)> {
+    lineage(procs, std::process::id(), pid, spawned_at)
+}
+
+/// [`descendants_since`] for the process `me` (pure).
+fn lineage(
+    procs: &[ScanProc],
+    me: u32,
+    pid: u32,
+    spawned_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Vec<(u32, chrono::DateTime<chrono::Utc>)> {
+    let start = procs.iter().find(|p| p.pid == pid).and_then(|p| p.created);
+    let Some(spawned_at) = spawned_at.or(start) else {
+        return Vec::new();
+    };
+    let root = crate::bounded::StartedChild {
+        pid,
+        start,
+        spawned_at,
+        reaped_at: None,
+    };
+    crate::bounded::tree_to_reap(procs, &[root], &own_line(procs, me), |_| None)
+}
+
+/// `me` and its ancestors (by lineage and start time) in `procs`: never on a kill list, whatever
+/// the clock did. A parent whose start time is unknown counts as one. Empty when the table does not
+/// list `me`.
+pub(crate) fn own_line(procs: &[ScanProc], me: u32) -> std::collections::HashSet<u32> {
+    let mut line = std::collections::HashSet::new();
+    let mut at = procs.iter().find(|p| p.pid == me);
+    while let Some(p) = at {
+        if !line.insert(p.pid) {
+            break;
         }
+        at = procs.iter().find(|q| {
+            let later = matches!((q.created, p.created), (Some(a), Some(b)) if a > b);
+            q.pid == p.ppid && q.pid != p.pid && !later
+        });
     }
-    out
+    line
 }
 
 #[cfg(windows)]
@@ -1263,6 +1319,32 @@ mod imp {
         None
     }
 
+    /// `TerminateProcess` on `pid` through a handle whose creation time is `created`.
+    pub fn terminate_started(pid: u32, created: chrono::DateTime<chrono::Utc>) {
+        // SAFETY: OpenProcess returns 0 on failure; GetProcessTimes writes into stack FILETIMEs we
+        // own; the handle is closed after use.
+        unsafe {
+            let h = OpenProcess(
+                PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                0,
+                pid,
+            );
+            if h == 0 {
+                return;
+            }
+            let mut creation = FILETIME::default();
+            let mut exit = FILETIME::default();
+            let mut kernel = FILETIME::default();
+            let mut user = FILETIME::default();
+            let ok = GetProcessTimes(h, &mut creation, &mut exit, &mut kernel, &mut user);
+            let started = ((creation.high as u64) << 32) | (creation.low as u64);
+            if ok != 0 && filetime_to_utc(started) == Some(created) {
+                TerminateProcess(h, 1);
+            }
+            CloseHandle(h);
+        }
+    }
+
     /// `TerminateProcess` on `pid` (best effort).
     pub fn terminate_pid(pid: u32) {
         // SAFETY: OpenProcess returns 0 on failure; the handle is closed after use.
@@ -1499,6 +1581,16 @@ mod imp {
     pub fn name_and_parent(pid: u32) -> Option<(String, u32)> {
         let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
         Some((comm.trim().to_string(), parent_pid(pid).unwrap_or(0)))
+    }
+
+    /// `kill -9 <pid>` while its start time reads `created`.
+    pub fn terminate_started(pid: u32, created: chrono::DateTime<chrono::Utc>) {
+        let same = process_start_iso(pid)
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(&s).ok())
+            .is_some_and(|s| s == created);
+        if same {
+            terminate_pid(pid);
+        }
     }
 
     /// `kill -9 <pid>` (best effort).
@@ -2096,10 +2188,104 @@ mod tests {
         procs.push(p(9000, 5100, "grandchild", 2, ""));
         procs.push(p(9001, 9000, "great", 3, ""));
         procs.push(p(9001, 9001, "self-parented twin", 3, ""));
-        let d = descendants_in(&procs, 100);
+        let d = pids(&procs, 100, None);
         assert_eq!(d.len(), 5002, "{}", d.len());
         assert!(d.contains(&9001) && d.contains(&9000) && !d.contains(&100));
-        assert!(descendants_in(&procs, 9001).is_empty());
+        assert!(pids(&procs, 9001, None).is_empty());
+    }
+
+    /// The pids of [`lineage`], sorted; asked by a process the table does not list.
+    fn pids(
+        procs: &[ScanProc],
+        pid: u32,
+        spawned_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Vec<u32> {
+        let mut d: Vec<u32> = lineage(procs, u32::MAX, pid, spawned_at)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        d.sort_unstable();
+        d
+    }
+
+    /// A pid given out again (the Windows CI run of 2026-12-16): the orphans of its earlier owner
+    /// still name it as their parent, with everything below them. They started before it, so they
+    /// are no children of it - and the whole foreign subtree stays out.
+    #[test]
+    fn a_recycled_parent_pid_makes_no_descendants() {
+        let procs = [
+            p(700, 600, "winlogon.exe", 10, ""), // 600 was the session manager, long gone
+            p(710, 700, "explorer.exe", 20, ""),
+            p(720, 710, "cargo.exe", 30, ""),
+            p(600, 720, "gh.cmd", 500, ""), // 600 again: ours
+            p(610, 600, "ping.exe", 501, ""),
+            p(611, 610, "conhost.exe", 501, ""),
+        ];
+        assert_eq!(
+            pids(&procs, 600, None),
+            [610, 611],
+            "only what started after it"
+        );
+        // the root exited already: its spawn time stands in for its start; without it, nothing
+        let gone: Vec<ScanProc> = procs.iter().filter(|r| r.pid != 600).cloned().collect();
+        assert!(pids(&gone, 600, None).is_empty());
+        assert_eq!(pids(&gone, 600, at(500)), [610, 611]);
+    }
+
+    /// A process is terminated only as the one that was seen: with another start time - its pid given
+    /// out again - the call does nothing.
+    #[test]
+    fn only_the_process_that_was_seen_is_terminated() {
+        let mut cmd = if cfg!(windows) {
+            let mut c = std::process::Command::new("ping");
+            c.args(["-n", "60", "127.0.0.1"]);
+            c
+        } else {
+            let mut c = std::process::Command::new("sleep");
+            c.arg("60");
+            c
+        };
+        let mut child = cmd
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("a sleeper");
+        let created = enumerate_processes()
+            .iter()
+            .find(|p| p.pid == child.id())
+            .and_then(|p| p.created)
+            .expect("its start time");
+        terminate_started(child.id(), created - chrono::Duration::seconds(1));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let spared = child.try_wait().unwrap().is_none();
+        terminate_started(child.id(), created);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while child.try_wait().unwrap().is_none() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let gone = child.try_wait().unwrap().is_some();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(spared, "another start time: another process");
+        assert!(gone, "its own start time");
+    }
+
+    /// This process and its ancestors are never taken, even where the start times would allow it
+    /// (the clock was set back between two starts).
+    #[test]
+    fn the_own_line_is_never_a_descendant() {
+        let procs = [
+            p(1, 0, "init", 0, ""),
+            p(20, 1, "shell", 5, ""),
+            p(30, 20, "c3", 6, ""),
+            p(40, 30, "child", 7, ""),
+            p(50, 20, "sibling", 8, ""),
+        ];
+        let line = own_line(&procs, 30);
+        assert_eq!(line, std::collections::HashSet::from([1, 20, 30]));
+        assert!(own_line(&procs, 99).is_empty());
+        assert!(lineage(&procs, 30, 1, None).is_empty(), "20 is an ancestor");
+        assert_eq!(lineage(&procs, 30, 20, None), [(50, at(8).unwrap())]);
+        assert_eq!(pids(&procs, 20, None), [30, 40, 50], "another process asks");
     }
 
     #[test]

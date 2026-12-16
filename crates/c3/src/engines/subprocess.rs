@@ -4,8 +4,8 @@
 //! One turn is: write the prompt where the engine expects it (per [`PromptDelivery`]),
 //! spawn the launcher from the repo root with stdout redirected to the run's
 //! `.events.jsonl`, stderr to a sidecar file, feed stdin, then wait up to `timeout`. On a
-//! timeout the process tree is killed (Windows `taskkill /T`, Unix a plain kill of the
-//! child) and the wall time is measured and rounded to one decimal exactly like the plugin
+//! timeout the process tree is killed (by lineage and start time, [`crate::bounded`]) and the
+//! wall time is measured and rounded to one decimal exactly like the plugin
 //! (`[math]::Round($watch.Elapsed.TotalSeconds, 1)`).
 //!
 //! This module is engine-agnostic: it delivers the prompt and captures the streams; parsing
@@ -242,6 +242,10 @@ impl TurnResult {
 /// (wave 27c, D5) The bounded stream reader's carry cap: the text after the last line end is kept
 /// only up to 1 MiB; a longer unfinished line is discarded up to its end and counted.
 const STREAM_CARRY_CAP: usize = 1024 * 1024;
+
+/// How many looks a checked kill takes at the process table for what is left of the tree: one every
+/// 50 ms, so about three seconds on a machine where something keeps turning up.
+const KILL_ROUNDS: usize = 60;
 
 /// (wave 27c, D6 / 28b, D12 / F36-11, F32-7) An open tool call cannot suspend the stall timer for
 /// ever, and no completion event is needed to end the suspension: while a tool call is open the
@@ -815,10 +819,10 @@ pub(crate) fn run_turn_as_with_handles(
         // (wave 27c D16, 28c D8, 28e E1/E23) the tree kill, CONFIRMED (`Stop-ProcessTreeChecked`):
         // the survivors it saw, the descendants it could not verify, why it is not confirmed.
         // CODEX_CONSULT_TEST_KILL_DENIED=1 (test mode) simulates a restricted host - the children
-        // cannot be enumerated and taskkill fails: only the root is stopped, its children are left
-        // running as orphans and the kill is not confirmed.
+        // cannot be enumerated: only the root is stopped, its children are left running as orphans
+        // and the kill is not confirmed.
         // (wave 3e, F30-2) the caller writes the record that names the tree BEFORE the kill
-        let (mut s, check) = kill_tree_checked(child, req.on_kill);
+        let (mut s, check) = kill_tree_checked(child, launch, req.on_kill);
         // TEST HOOK: CODEX_CONSULT_TEST_SURVIVORS=<pid>[,<pid>] — these pids, when alive, are
         // reported as survivors of this kill (no test can make a real process outlive a kill).
         // Only ever adds (a stricter outcome), matching `$env:CODEX_CONSULT_TEST_SURVIVORS`.
@@ -1118,11 +1122,42 @@ fn iso_now() -> String {
         .to_string()
 }
 
-/// (wave 28c, D8) `Get-DescendantTree`: the root's descendants from one read of the process table,
-/// each with the start time read at the enumeration (`"<gone>"` when it exited meanwhile, `""` when
-/// it cannot be read), or why the children could not be enumerated. TEST HOOK (test mode only):
-/// `CODEX_CONSULT_TEST_KILL_DENIED=1` - the enumeration is denied.
-fn descendant_tree(root: u32) -> Result<Vec<(u32, String)>, String> {
+/// (wave 28c, D8) `Get-DescendantTree`: the descendants of `root`, a child started no earlier than
+/// `spawned_at`, in the process table `table`
+/// ([`crate::liveness::proc::descendants_since`]: by lineage and start time), each with the start
+/// time read now - `"<gone>"` when it exited meanwhile or its pid is another process's already, `""`
+/// when it cannot be read. A process whose start time the table does not know either, with a parent
+/// in that tree, is listed with `""`: it may be one of them and is never killed.
+fn descendant_tree(
+    table: &[crate::liveness::proc::ScanProc],
+    root: u32,
+    spawned_at: chrono::DateTime<chrono::Utc>,
+) -> Vec<(u32, String)> {
+    use crate::liveness::proc::{descendants_since, process_start_iso};
+    let known = descendants_since(table, root, Some(spawned_at));
+    let mut tree: Vec<(u32, String)> = known
+        .iter()
+        .map(|&(d, created)| {
+            let st = match process_start_iso(d) {
+                Some(s) if s.is_empty() || crate::bounded::still_same(d, created) => s,
+                _ => "<gone>".to_string(),
+            };
+            (d, st)
+        })
+        .collect();
+    tree.extend(
+        table
+            .iter()
+            .filter(|p| p.created.is_none() && p.pid != 0 && p.pid != root)
+            .filter(|p| p.ppid == root || known.iter().any(|&(d, _)| d == p.ppid))
+            .map(|p| (p.pid, String::new())),
+    );
+    tree
+}
+
+/// The process table before a checked kill. TEST HOOK (test mode only):
+/// `CODEX_CONSULT_TEST_KILL_DENIED=1` - the read is denied.
+fn table_before_kill() -> Result<Vec<crate::liveness::proc::ScanProc>, String> {
     if c3_core::test_hooks::hook("CODEX_CONSULT_TEST_KILL_DENIED")
         .map(|v| v.trim() == "1")
         .unwrap_or(false)
@@ -1131,35 +1166,7 @@ fn descendant_tree(root: u32) -> Result<Vec<(u32, String)>, String> {
             "process inspection denied (test hook CODEX_CONSULT_TEST_KILL_DENIED)".to_string(),
         );
     }
-    let table = crate::liveness::proc::enumerate_processes_checked()?;
-    Ok(crate::liveness::proc::descendants_in(&table, root)
-        .into_iter()
-        .map(|d| {
-            let st = crate::liveness::proc::process_start_iso(d).unwrap_or_else(|| "<gone>".into());
-            (d, st)
-        })
-        .collect())
-}
-
-/// `Invoke-TaskKillTree`: `taskkill /PID <root> /T /F` - its exit code (`-1` when it could not
-/// run). TEST HOOK (test mode only): `CODEX_CONSULT_TEST_KILL_DENIED=1` or `=taskkill` - it fails
-/// (exit 1) without running.
-#[cfg(windows)]
-fn taskkill_tree(root: u32) -> i32 {
-    if c3_core::test_hooks::hook("CODEX_CONSULT_TEST_KILL_DENIED")
-        .map(|v| matches!(v.trim(), "1" | "taskkill"))
-        .unwrap_or(false)
-    {
-        return 1;
-    }
-    Command::new("taskkill")
-        .args(["/PID", &root.to_string(), "/T", "/F"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .ok()
-        .and_then(|s| s.code())
-        .unwrap_or(-1)
+    crate::liveness::proc::enumerate_processes_checked()
 }
 
 /// Whether the root has exited, waiting up to `ms` for it (the handle is immune to pid reuse).
@@ -1181,15 +1188,17 @@ fn root_exited_within(child: &mut Child, ms: u64) -> bool {
 
 /// (wave 27c D16; 28b D14; 28c D8; 28e E1/E23) `Stop-ProcessTreeChecked`: kill the process AND its
 /// descendants (the launcher is usually a shim: cmd.exe or node in front of the real codex), and
-/// say what the kill could confirm. Windows: `taskkill /T /F` first, then the root by its handle,
-/// then every descendant whose identity is confirmed (the start time read at the enumeration
-/// matches the one read now) by its pid; elsewhere the root and the descendants by pid. The killed
-/// pids are polled (100 ms steps, up to 3 s): only those still alive then are survivors (a process
-/// merely still exiting is none). A descendant whose start time cannot be read is neither killed by
-/// its pid nor counted as gone - it is listed as unverified and the kill is "not confirmed: start
-/// time of pid <n> unreadable". When the children cannot be enumerated (a restricted host) the kill
-/// falls back to `taskkill /T /F` once more while the root is still there; the kill is then
-/// confirmed only when the root exited AND taskkill reported success (outside Windows never).
+/// say what the kill could confirm. `spawned_at` is a moment just before the child was started. The
+/// root is stopped by its handle, then everything below it - by lineage AND start time, each pid only
+/// while it still is the process that was enumerated - round after round, until a look at the process
+/// table finds nothing more ([`crate::bounded::stop_descendants`]). `taskkill /T` is never used: it
+/// walks parent pids alone, and once a pid was given out again it stops processes C3 did not start.
+/// The killed pids are polled (100 ms steps, up to 3 s): only those still alive then are survivors (a
+/// process merely still exiting is none). A descendant whose start time cannot be read is neither
+/// killed by its pid nor counted as gone - it is listed as unverified and the kill is "not confirmed:
+/// start time of pid <n> unreadable". When the children cannot be enumerated (a restricted host) only
+/// the root is stopped and the kill is not confirmed; nor is it when new processes of the tree kept
+/// turning up.
 /// (wave 3e, F30-2) `on_kill` hears [`KillEvent::Before`] once the tree is enumerated, before
 /// anything is stopped; (wave 7) its answer comes back here. (Wave 7b, F38-1) NO KILL WITHOUT A
 /// RECORD: a record written nowhere - neither to the recovery record, nor to its fallback, nor to
@@ -1199,15 +1208,19 @@ fn root_exited_within(child: &mut Child, ms: u64) -> bool {
 /// (<why>): the reviewer tree (pid <root>) is left alive as the evidence; the task is refused until
 /// it is gone or recorded`). TEST HOOK (test mode only): `CODEX_CONSULT_TEST_KILL_SPARE=<file>` -
 /// the pids that file names (read at the kill; separated by whitespace or commas) stand for a
-/// helper the kill cannot stop: they are not stopped by pid and no `taskkill /T` runs over the tree
-/// (it would reach them). Returns `(survivors, check)`.
+/// helper the kill cannot stop: they are not stopped. Returns `(survivors, check)`.
 fn kill_tree_checked(
     child: &mut Child,
+    spawned_at: chrono::DateTime<chrono::Utc>,
     on_kill: Option<&dyn Fn(KillEvent<'_>) -> KillRecord>,
 ) -> (Vec<u32>, c3_core::engine::KillCheck) {
     use crate::liveness::proc::{pid_identity, PidIdentity};
     let root = child.id();
-    let tree = descendant_tree(root);
+    let table = table_before_kill();
+    let tree = match &table {
+        Ok(t) => Ok(descendant_tree(t, root, spawned_at)),
+        Err(why) => Err(why.clone()),
+    };
     let record = on_kill
         .map(|cb| cb(KillEvent::Before { root, tree: &tree }))
         .unwrap_or_default();
@@ -1219,25 +1232,18 @@ fn kill_tree_checked(
         return left_alive(child, &descendants, &why);
     }
     let spared = kill_spared_pids();
-    #[cfg(windows)]
-    let mut taskkill_exit = if spared.is_empty() {
-        taskkill_tree(root)
-    } else {
-        1
-    };
-    #[cfg(not(windows))]
-    let taskkill_exit = -1;
     // The root before its descendants: a root that outlives its children reacts to their death (a
     // shell or node shim carries on and may start new processes).
     let _ = child.kill();
-    for (d, st0) in &descendants {
-        // (wave 28b, D14) never a pid that meanwhile belongs to another process; (wave 28c, D8)
-        // never one whose identity cannot be confirmed
-        if st0 == "<gone>" || spared.contains(d) || pid_identity(*d, st0) != PidIdentity::Alive {
-            continue;
-        }
-        crate::liveness::proc::terminate_pid(*d);
-    }
+    // (wave 28b, D14) never a pid that meanwhile belongs to another process; (wave 28c, D8) never
+    // one whose identity cannot be confirmed
+    let (stopped, finished) = if denied.is_empty() {
+        crate::bounded::stop_descendants(root, spawned_at, table, KILL_ROUNDS, |p, c| {
+            !spared.contains(&p) && crate::bounded::still_same(p, c)
+        })
+    } else {
+        (Vec::new(), true)
+    };
     let _ = root_exited_within(child, 10_000);
     // The root by its handle; a descendant counts as alive only while a process with its pid exists
     // WITH the start time read at the enumeration; one whose start time cannot be read is unknown.
@@ -1262,6 +1268,12 @@ fn kill_tree_checked(
                 PidIdentity::Gone => {}
             }
         }
+        // what the tree started after it was enumerated
+        for &(p, c) in &stopped {
+            if !alive.contains(&p) && crate::bounded::still_same(p, c) {
+                alive.push(p);
+            }
+        }
         if (alive.is_empty() && unknown.is_empty()) || Instant::now() >= deadline {
             break;
         }
@@ -1279,34 +1291,19 @@ fn kill_tree_checked(
                 .join(", ")
         );
         check.unverified = unknown;
+    } else if !finished {
+        check.confirmed = false;
+        check.why = "new processes of the tree kept turning up, or the process table could not be read again after the kill".to_string();
     }
     if !denied.is_empty() {
-        // the children are not known: the fallback taskkill once more when the root is still
-        // there, then the root checked again
-        #[cfg(windows)]
-        if !root_gone {
-            taskkill_exit = taskkill_tree(root);
-            root_gone = root_exited_within(child, 3_000);
-            if root_gone {
-                alive.retain(|p| *p != root);
-            }
-        }
-        if !root_gone {
-            check.confirmed = false;
-            check.why = format!(
-                "the children could not be enumerated ({denied}) and the root process did not exit"
-            );
-        } else if !cfg!(windows) || taskkill_exit != 0 {
-            check.confirmed = false;
-            let taskkill = if cfg!(windows) {
-                format!(" and taskkill /T /F failed (exit {taskkill_exit})")
-            } else {
-                String::new()
-            };
-            check.why = format!(
-                "the children could not be enumerated ({denied}){taskkill} - the root exited, its children may not have"
-            );
-        }
+        // the children are not known, and nothing is killed on a guess
+        check.confirmed = false;
+        let rest = if root_gone {
+            " - the root exited, its children may not have"
+        } else {
+            " and the root process did not exit"
+        };
+        check.why = format!("the children could not be enumerated ({denied}){rest}");
     }
     if !alive.is_empty() {
         check.confirmed = false;
@@ -1369,49 +1366,13 @@ fn kill_spared_pids() -> Vec<u32> {
         .collect()
 }
 
-/// `kill -9 <pid>` through the `kill` binary (no libc dependency); best effort.
-#[cfg(not(windows))]
-fn kill_pid_unix(pid: u32) {
-    let _ = Command::new("kill")
-        .args(["-9", &pid.to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-}
-
-/// Kill the process tree rooted at `pid` (a tree WE started, by pid — never by name). On Windows
-/// `taskkill /F /T /PID <pid>` and then every descendant enumerated before it that still runs; on
-/// Unix a best-effort `kill`. Used by the registration-failure path
-/// where only the child pid is known (the `Child` handle is owned by the running turn).
-pub fn kill_tree_by_pid(pid: u32) {
-    if pid == 0 {
-        return;
-    }
-    #[cfg(windows)]
-    {
-        use crate::liveness::proc::{pid_identity, PidIdentity};
-        // The tree is read BEFORE the kill, each pid with its start time: `taskkill /T` alone has
-        // left a grandchild running on a loaded CI runner (0.2.5: the CI check's deadline test saw
-        // gh.cmd's `ping` outlive it), and once the root is gone the tree can no longer be walked
-        // from it. A pid is terminated only while it is still the process that was enumerated.
-        let descendants = descendant_tree(pid).unwrap_or_default();
-        let _ = Command::new("taskkill")
-            .args(["/F", "/T", "/PID", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        for (d, st0) in &descendants {
-            if st0 != "<gone>" && pid_identity(*d, st0) == PidIdentity::Alive {
-                crate::liveness::proc::terminate_pid(*d);
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        for d in crate::liveness::proc::descendants_of(pid) {
-            kill_pid_unix(d);
-        }
-        kill_pid_unix(pid);
+/// Kill the process tree rooted at `pid` (a tree WE started, by pid — never by name; the pid still
+/// held by whoever started it, no earlier than `spawned_at`): [`crate::bounded::stop_tree`]. Used
+/// where only the child's pid is known (the registration-failure path: the `Child` handle is owned
+/// by the running turn) or no confirmation is asked for.
+pub fn kill_tree_by_pid(pid: u32, spawned_at: chrono::DateTime<chrono::Utc>) {
+    if pid != 0 {
+        crate::bounded::stop_tree(pid, spawned_at);
     }
 }
 
@@ -2322,6 +2283,35 @@ mod tests {
 
     // (wave 27c, D1) a kick request carries an id written atomically; the member acknowledges with
     // `<kick>.ack` holding that id and the result; the id round-trips through the helpers.
+    /// What a checked kill takes for the tree: a process older than its parent (the pid was given
+    /// out again) is not listed at all; one whose start time nobody knows is listed without one, so
+    /// it is never killed and the kill is not confirmed.
+    #[test]
+    fn the_tree_of_a_checked_kill_leaves_out_older_processes_and_marks_unknown_ones() {
+        let at = |s: i64| chrono::DateTime::from_timestamp(1_700_000_000 + s, 0);
+        let row = |pid, ppid, created| crate::liveness::proc::ScanProc {
+            pid,
+            ppid,
+            name: "x".to_string(),
+            created,
+            command_line: String::new(),
+        };
+        // pids no system gives out (Windows: multiples of four; Linux: at most 4194304)
+        let (root, child, old, below_old, unknown) =
+            (9_000_001, 9_000_003, 9_000_005, 9_000_007, 9_000_009);
+        let table = [
+            row(root, 1, at(100)),
+            row(child, root, at(101)),
+            row(old, root, at(10)),
+            row(below_old, old, at(200)),
+            row(unknown, child, None),
+        ];
+        assert_eq!(
+            descendant_tree(&table, root, at(100).unwrap()),
+            [(child, "<gone>".to_string()), (unknown, String::new())]
+        );
+    }
+
     /// (Wave 7, F30-2; wave 7b, F38-1) The caller's answer to `KillEvent::Before` reaches the
     /// killer: a record written nowhere (`KillRecord::Lost`) leaves the tree ALIVE - nothing is
     /// stopped, the root is a survivor, the kill is not confirmed and not done, with the why; a
@@ -2351,9 +2341,10 @@ mod tests {
             }
             KillEvent::After => KillRecord::NotDue,
         };
+        let spawned_at = chrono::Utc::now();
         let mut child = sleeper();
         let root = child.id();
-        let (survivors, check) = kill_tree_checked(&mut child, Some(&lost));
+        let (survivors, check) = kill_tree_checked(&mut child, spawned_at, Some(&lost));
         assert_eq!(told.get(), root, "the hook heard the kill before it");
         let still = child.try_wait().ok().flatten().is_none();
         let _ = child.kill();
@@ -2368,8 +2359,9 @@ mod tests {
             )
         );
         let durable = |_: KillEvent<'_>| KillRecord::Durable { fallback: true };
+        let spawned_at = chrono::Utc::now();
         let mut child = sleeper();
-        let (_, check) = kill_tree_checked(&mut child, Some(&durable));
+        let (_, check) = kill_tree_checked(&mut child, spawned_at, Some(&durable));
         assert!(check.confirmed, "{check:?}");
     }
 
@@ -2436,7 +2428,7 @@ mod tests {
             Some(c3_core::engine::KillCheck {
                 root_pid: 4244,
                 confirmed: false,
-                why: "taskkill failed".to_string(),
+                why: "the table was not read".to_string(),
                 unverified: vec![4245],
                 not_killed: false,
             }),

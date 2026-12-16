@@ -557,7 +557,7 @@ fn f38_a_kill_record_written_nowhere_leaves_the_tree_alive_and_the_task_refused(
         v["state"] == "running" && v["child_pid"].as_u64().is_some()
     });
     let root = launch_rec["child_pid"].as_u64().unwrap();
-    reaper.0.push(root);
+    reaper.add(root);
     set_readonly(&run.path, true);
     let st = run.child.wait().expect("the run ends");
     set_readonly(&run.path, false);
@@ -567,7 +567,7 @@ fn f38_a_kill_record_written_nowhere_leaves_the_tree_alive_and_the_task_refused(
         std::fs::read_to_string(&err_log).unwrap_or_default()
     );
     let intermediate = read_pid(&inter_file);
-    reaper.0.push(intermediate);
+    reaper.add(intermediate);
     // no kill without a record: the tree is alive
     assert!(alive(root), "the root still runs: {text}");
     assert!(
@@ -644,34 +644,29 @@ fn set_readonly(path: &Path, on: bool) {
     std::fs::set_permissions(path, perms).unwrap();
 }
 
-/// A process this test left running is stopped when the test ends, however it ends.
-struct Reaper(Option<u64>);
+/// The processes this test left running, each with the start time it had when the test learned of it:
+/// stopped with what they started when the test ends, however it ends - and only while the pid still
+/// is that process (a pid is given out again; `taskkill /T` would take a foreign tree).
+#[derive(Default)]
+struct Reapers(Vec<(u32, String)>);
 
-impl Drop for Reaper {
-    fn drop(&mut self) {
-        if let Some(pid) = self.0 {
-            let _ = Command::new("taskkill")
-                .args(["/F", "/T", "/PID", &pid.to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+impl Reapers {
+    fn add(&mut self, pid: u64) {
+        let pid = pid as u32;
+        if let Some(start) = c3::liveness::proc::process_start_iso(pid) {
+            self.0.push((pid, start));
         }
     }
 }
 
-/// The processes this test left running, stopped when the test ends, however it ends.
-#[derive(Default)]
-struct Reapers(Vec<u64>);
-
 impl Drop for Reapers {
     fn drop(&mut self) {
-        for pid in &self.0 {
-            if alive(*pid) {
-                let _ = Command::new("taskkill")
-                    .args(["/F", "/T", "/PID", &pid.to_string()])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
+        for (pid, start) in &self.0 {
+            let Ok(started) = chrono::DateTime::parse_from_rfc3339(start) else {
+                continue;
+            };
+            if c3::liveness::proc::pid_alive(*pid, start) {
+                c3::engines::subprocess::kill_tree_by_pid(*pid, started.to_utc());
             }
         }
     }
@@ -844,7 +839,7 @@ fn rc2_recovery_after_a_lost_kill_record(tag: &str, fallback_ok: bool) {
         &env,
         false,
     );
-    let mut reaper = Reaper(None);
+    let mut reaper = Reapers::default();
     let launch_rec = wait_record(&mut run, "the main turn running", |v| {
         v["state"] == "running" && v["child_pid"].as_u64().is_some()
     });
@@ -874,7 +869,7 @@ fn rc2_recovery_after_a_lost_kill_record(tag: &str, fallback_ok: bool) {
         .trim()
         .parse()
         .unwrap();
-    reaper.0 = Some(helper);
+    reaper.add(helper);
     assert!(alive(helper), "the helper survived the kill");
     // what is on disk: the launch record, unchanged; the fallback (or nothing)
     let left = read_record(&run.path).expect("the launch record stays");
@@ -1026,13 +1021,13 @@ fn rc1_f38_a_helper_below_a_dead_intermediate_is_refused_from_the_codex_home_cop
         v["state"] == "running" && v["child_pid"].as_u64().is_some()
     });
     let root = launch_rec["child_pid"].as_u64().unwrap();
-    reaper.0.push(root);
+    reaper.add(root);
     set_readonly(&run.path, true);
     // the tree before the kill: root -> intermediate -> helper
     let intermediate = read_pid(&inter_file);
     let helper = read_pid(&helper_file);
-    reaper.0.push(helper);
-    reaper.0.push(intermediate);
+    reaper.add(helper);
+    reaper.add(intermediate);
     let copy = wait_copy(&mut run);
     // the kill went through (the bridge holds in the pause right after it)
     wait_gone(root);
@@ -1320,9 +1315,9 @@ fn rc2_f40_a_kick_whose_kill_record_is_written_nowhere_is_acknowledged_not_kille
         v["state"] == "running" && v["child_pid"].as_u64().is_some()
     });
     let root = launch_rec["child_pid"].as_u64().unwrap();
-    reaper.0.push(root);
+    reaper.add(root);
     let intermediate = read_pid(&inter_file);
-    reaper.0.push(intermediate);
+    reaper.add(intermediate);
     set_readonly(&run.path, true);
     let nn = launch_rec["nn"].as_str().unwrap().to_string();
     let kick = c3_other(

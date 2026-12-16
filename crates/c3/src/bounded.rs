@@ -103,7 +103,7 @@ fn start_of(pid: u32) -> Option<DateTime<Utc>> {
 }
 
 /// Whether `pid` still is the process that started at `created` (an unreadable start time is no).
-fn still_same(pid: u32, created: DateTime<Utc>) -> bool {
+pub(crate) fn still_same(pid: u32, created: DateTime<Utc>) -> bool {
     start_of(pid) == Some(created)
 }
 
@@ -125,13 +125,16 @@ fn group_of(p: &ScanProc) -> Option<u32> {
 ///
 /// then, from every row taken, its own children started at or after it did, to the bottom of the
 /// tree. A row without a readable start time is never taken, nor a child the set started itself
-/// (the stop holds those by their handle).
+/// (the stop holds those by their handle), nor a pid of `never` (this process and its ancestors:
+/// [`crate::liveness::proc::own_line`]) or anything reached only through one.
 pub(crate) fn tree_to_reap(
     table: &[ScanProc],
     roots: &[StartedChild],
+    never: &HashSet<u32>,
     group_of: impl Fn(&ScanProc) -> Option<u32>,
 ) -> Vec<(u32, DateTime<Utc>)> {
     let mut seen: HashSet<u32> = roots.iter().map(|r| r.pid).collect();
+    seen.extend(never);
     let mut out: Vec<(u32, DateTime<Utc>)> = Vec::new();
     let mut frontier: Vec<(u32, DateTime<Utc>)> = Vec::new();
     for r in roots {
@@ -197,28 +200,32 @@ struct Sweep {
 /// still is the process the table showed (`same`), with every terminated process that still is,
 /// and terminates it. The sweep ends at the first round after round 0 that finds nothing alive -
 /// so at least one read follows the kills, and a grandchild forked after one read is caught by the
-/// next - or after [`SWEEP_ROUNDS`] rounds. A round whose read fails finds nothing and does not end
-/// the sweep.
+/// next - or after `rounds` rounds. A round whose read fails finds nothing and does not end the
+/// sweep. `me` and its ancestors are never taken.
+#[allow(clippy::too_many_arguments)]
 fn sweep_rounds(
+    me: u32,
+    rounds: usize,
     roots: &[StartedChild],
     first: Result<Vec<ScanProc>, String>,
     mut read: impl FnMut() -> Result<Vec<ScanProc>, String>,
     group_of: impl Fn(&ScanProc) -> Option<u32>,
     same: impl Fn(u32, DateTime<Utc>) -> bool,
-    mut terminate: impl FnMut(u32),
+    mut terminate: impl FnMut(u32, DateTime<Utc>),
     pause: Duration,
 ) -> Sweep {
     let mut out = Sweep::default();
     let mut all: Vec<StartedChild> = roots.to_vec();
     let mut table = first;
-    for round in 0..SWEEP_ROUNDS {
+    for round in 0..rounds {
         if round > 0 {
             std::thread::sleep(pause);
             table = read();
         }
         let Ok(t) = &table else { continue };
         out.read_any = true;
-        let mut live: Vec<(u32, DateTime<Utc>)> = tree_to_reap(t, &all, &group_of);
+        let never = crate::liveness::proc::own_line(t, me);
+        let mut live: Vec<(u32, DateTime<Utc>)> = tree_to_reap(t, &all, &never, &group_of);
         live.extend(out.terminated.iter().copied());
         live.retain(|&(p, c)| same(p, c));
         if live.is_empty() && round > 0 {
@@ -226,7 +233,7 @@ fn sweep_rounds(
             break;
         }
         for (pid, created) in live {
-            terminate(pid);
+            terminate(pid, created);
             if !out.terminated.contains(&(pid, created)) {
                 out.terminated.push((pid, created));
                 // its own children are taken in later rounds: started at or after it, and not
@@ -253,17 +260,17 @@ impl ScanChildren {
     /// child by its handle (on Unix also its process group, which it leads and holds) and sweep the
     /// trees of ALL the children the set started ([`sweep_rounds`]): round after round, until a
     /// round after the kills finds no live descendant (at most [`SWEEP_ROUNDS`]). When the table
-    /// cannot be read, each registered child's tree is killed from its pid (`taskkill /T` on
-    /// Windows, its process group elsewhere), and on Unix the group of a child already reaped
-    /// (its orphans keep it) unless another process holds that pid now. Then it waits - at most
+    /// cannot be read, the later rounds read it again, and on Unix the group of a child already
+    /// reaped is killed (its orphans keep it) unless another process holds that pid now; nothing
+    /// is killed on a guess - never `taskkill /T` ([`stop_tree`]). Then it waits - at most
     /// [`REAP_WAIT`], never unbounded - for the killed children to exit (reaping them) and for
     /// what it terminated to leave, and returns what is still alive ([`StopReport`]).
     ///
     /// The remaining limit (F45-2): a descendant that left the child's process group AND was
     /// re-parented - a daemon made with `setsid` after a double fork - is reachable by neither net
-    /// (parent pid, process group) and is not swept. On Windows a child already reaped leaves no
-    /// net either when the table cannot be read: `taskkill /T` walks only from a live root, and
-    /// the bare pid of an exited child may belong to another process by then.
+    /// (parent pid, process group) and is not swept. On Windows there is no net at all while the
+    /// table cannot be read in any round: the registered children are killed, what they started is
+    /// not (`table_read: false`).
     pub fn stop(&self) -> StopReport {
         let (mut held, roots) = {
             let mut g = self.lock();
@@ -276,9 +283,6 @@ impl ScanChildren {
         for (_, child) in held.iter_mut() {
             // the pid is held (an unreaped zombie on Unix, the open handle on Windows), so the
             // group it leads and the tree below it are this child's
-            if first.is_err() {
-                crate::engines::subprocess::kill_tree_by_pid(child.id());
-            }
             kill_group(child.id());
             let _ = child.kill();
         }
@@ -292,12 +296,14 @@ impl ScanChildren {
             }
         }
         let sweep = sweep_rounds(
+            std::process::id(),
+            SWEEP_ROUNDS,
             &roots,
             first,
             crate::liveness::proc::enumerate_processes_checked,
             group_of,
             still_same,
-            crate::liveness::proc::terminate_pid,
+            crate::liveness::proc::terminate_started,
             SWEEP_PAUSE,
         );
         // F45-7: the wait for a killed child is bounded and runs without the lock
@@ -349,6 +355,53 @@ impl ScanChildren {
     pub(crate) fn started_pids(&self) -> Vec<u32> {
         self.lock().started.iter().map(|s| s.pid).collect()
     }
+}
+
+/// Stop the tree of ONE child - `pid`, started no earlier than `spawned_at`, its pid still held by
+/// the caller (the open handle on Windows, the unreaped child on Unix): the child, then everything
+/// below it ([`stop_descendants`]).
+pub(crate) fn stop_tree(pid: u32, spawned_at: DateTime<Utc>) {
+    let first = crate::liveness::proc::enumerate_processes_checked();
+    crate::liveness::proc::terminate_pid(pid);
+    stop_descendants(pid, spawned_at, first, SWEEP_ROUNDS, still_same);
+}
+
+/// Stop everything below the child `pid` (as in [`stop_tree`]; the caller has just stopped the child
+/// itself), from the process table `first` read before that: round after round ([`sweep_rounds`], at
+/// most `rounds` of them) what started at or after its parent did and still is that process
+/// (`same`). Never `taskkill /T`: it walks parent pids alone, so once a pid was given out again it
+/// reaches processes nobody here started. Returns what was terminated and whether a later look found
+/// nothing more.
+pub(crate) fn stop_descendants(
+    pid: u32,
+    spawned_at: DateTime<Utc>,
+    first: Result<Vec<ScanProc>, String>,
+    rounds: usize,
+    same: impl Fn(u32, DateTime<Utc>) -> bool,
+) -> (Vec<(u32, DateTime<Utc>)>, bool) {
+    let listed = first
+        .as_ref()
+        .ok()
+        .and_then(|t| t.iter().find(|p| p.pid == pid))
+        .and_then(|p| p.created);
+    let root = StartedChild {
+        pid,
+        start: listed,
+        spawned_at,
+        reaped_at: None,
+    };
+    let sweep = sweep_rounds(
+        std::process::id(),
+        rounds,
+        &[root],
+        first,
+        crate::liveness::proc::enumerate_processes_checked,
+        |_| None,
+        same,
+        crate::liveness::proc::terminate_started,
+        SWEEP_PAUSE,
+    );
+    (sweep.terminated, sweep.finished)
 }
 
 /// (Unix) Kill the process group `pgid` (a registered child leads its own); a no-op on Windows.
@@ -412,7 +465,7 @@ pub(crate) fn run_registered_into(cmd: Command, sink: OutputSink) -> std::io::Re
 
 /// Read `r` to its end; every chunk is also appended to `sink`'s stdout (`err: false`) or stderr
 /// buffer, which keeps its last [`SINK_KEEP`] bytes.
-fn read_copying(mut r: impl Read, sink: Option<(OutputSink, bool)>) -> Vec<u8> {
+pub(crate) fn read_copying(mut r: impl Read, sink: Option<(OutputSink, bool)>) -> Vec<u8> {
     let mut all = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
@@ -850,9 +903,9 @@ mod tests {
             }, // no start time: never taken
         ];
         let roots = [root(100, 1000, None), root(200, 1500, Some(1600))];
-        let got = tree_to_reap(&table, &roots, |_| None);
+        let got = tree_to_reap(&table, &roots, &HashSet::new(), |_| None);
         assert_eq!(pids(&got), vec![101, 102, 202, 203]);
-        let got = tree_to_reap(&table, &[root(100, 0, None)], |_| None);
+        let got = tree_to_reap(&table, &[root(100, 0, None)], &HashSet::new(), |_| None);
         assert!(pids(&got).contains(&101));
     }
 
@@ -875,7 +928,7 @@ mod tests {
             reaped_at: None,
         };
         let group = |p: &ScanProc| (p.pid == 301).then_some(100);
-        let got = tree_to_reap(&table, &[zombie], group);
+        let got = tree_to_reap(&table, &[zombie], &HashSet::new(), group);
         assert_eq!(pids(&got), vec![101, 102, 103, 301]);
     }
 
@@ -915,12 +968,14 @@ mod tests {
         let killed_same = Arc::clone(&fake.killed);
         let killed_term = Arc::clone(&fake.killed);
         sweep_rounds(
+            u32::MAX,
+            SWEEP_ROUNDS,
             roots,
             first,
             || fake.read(),
             |_| None,
             move |p, _| !killed_same.lock().unwrap().contains(&p),
-            move |p| killed_term.lock().unwrap().push(p),
+            move |p, _| killed_term.lock().unwrap().push(p),
             Duration::from_millis(1),
         )
     }
@@ -1033,12 +1088,22 @@ mod tests {
             301 | 302 => Some(300),
             _ => Some(p.pid),
         };
-        let got = tree_to_reap(&table, &[root(300, 1000, Some(1500))], group);
+        let got = tree_to_reap(
+            &table,
+            &[root(300, 1000, Some(1500))],
+            &HashSet::new(),
+            group,
+        );
         assert_eq!(pids(&got), vec![301, 302]);
         // pid 300 held by another process now: its group is not the child's
         let mut reused = table.clone();
         reused.push(row(300, 1, 1600));
-        let got = tree_to_reap(&reused, &[root(300, 1000, Some(1500))], group);
+        let got = tree_to_reap(
+            &reused,
+            &[root(300, 1000, Some(1500))],
+            &HashSet::new(),
+            group,
+        );
         assert!(got.is_empty(), "{got:?}");
     }
 }

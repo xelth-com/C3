@@ -2,7 +2,7 @@
 //! that need a test hook or a real process tree: the start-time and command-line hooks of the
 //! fail-closed re-check (`Test-UnverifiedProcess`), and the CONFIRMED tree kill
 //! (`Stop-ProcessTreeChecked`) - a clean kill, a descendant whose start time cannot be read (left
-//! alone, unverified) and a kill whose enumeration and taskkill are denied (the root stopped, its
+//! alone, unverified) and a kill whose enumeration is denied (the root stopped, its
 //! child left as an orphan, the kill not confirmed and naming no pid).
 //!
 //! (wave 3c, F23-1 / F23-4) Every hooked check proves the hook took effect on the pid it names: the
@@ -341,14 +341,11 @@ mod tree_kills {
         );
 
         // (b) (wave 28c D8, 28e E1) a descendant whose start time cannot be read: never killed by
-        // its pid, never counted as gone - unverified, the kill not confirmed. taskkill is denied
-        // too (`=taskkill`), so nothing else stops it.
-        set("CODEX_CONSULT_TEST_KILL_DENIED", "taskkill");
+        // its pid, never counted as gone - unverified, the kill not confirmed.
         let (r, _root, child) = hanging_turn("unverified", &|_, c| {
             set("CODEX_CONSULT_TEST_START_UNREADABLE", &c.to_string());
         });
         unset("CODEX_CONSULT_TEST_START_UNREADABLE");
-        unset("CODEX_CONSULT_TEST_KILL_DENIED");
         assert!(child > 0, "the batch file started its PING.EXE");
         let k = r.kill.clone().expect("a kill check");
         let alive = proc::process_start_iso(child).is_some();
@@ -363,7 +360,7 @@ mod tree_kills {
         );
         assert!(alive, "the unverified descendant was left alone");
 
-        // (c) (wave 27c D16, 28e E23) the enumeration and taskkill denied: the root is stopped by
+        // (c) (wave 27c D16, 28e E23) the enumeration denied: the root is stopped by
         // its handle, its child left running as an orphan; the kill is not confirmed and names no
         // pid (no survivor, no unverified descendant)
         set("CODEX_CONSULT_TEST_KILL_DENIED", "1");
@@ -376,7 +373,7 @@ mod tree_kills {
         stop(child);
         assert_eq!(
             k.why,
-            "the children could not be enumerated (process inspection denied (test hook CODEX_CONSULT_TEST_KILL_DENIED)) and taskkill /T /F failed (exit 1) - the root exited, its children may not have"
+            "the children could not be enumerated (process inspection denied (test hook CODEX_CONSULT_TEST_KILL_DENIED)) - the root exited, its children may not have"
         );
         assert!(
             !k.confirmed && k.unverified.is_empty() && r.survivors.is_empty(),
