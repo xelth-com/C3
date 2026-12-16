@@ -479,8 +479,9 @@ fn a_run_json_that_never_heard_of_the_end_is_completed_from_the_ledger() {
 #[test]
 fn a_running_check_of_a_confirmation_holds_the_run() {
     let fx = Fx::new("ownheld");
-    let lock = fx.repo.join("../check.lock");
     let mut row = tampered_row(&fx, "01-r", &["notes.txt"]);
+    let (_, ledger_path) = repo_ledger_paths(&fx.repo).unwrap();
+    let lock = ledger_path.with_extension(format!("{}.check.lock", row.generation));
     row.own_check = Some(OwnCheck {
         lock: lock.to_string_lossy().into_owned(),
         owner_pid: i64::from(std::process::id()),
@@ -508,6 +509,13 @@ fn a_running_check_of_a_confirmation_holds_the_run() {
 
     drop(holder);
     assert!(!reserved.is_running() && busy().is_empty());
+    // a leftover that may only be read holds nothing back either (`F11-1`)
+    let writable = std::fs::metadata(&lock).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    std::fs::set_permissions(&lock, read_only).unwrap();
+    assert!(!reserved.is_running());
+    std::fs::set_permissions(&lock, writable).unwrap();
     discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").unwrap();
     assert!(!lock.exists());
 }

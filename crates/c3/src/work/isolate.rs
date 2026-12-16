@@ -6517,9 +6517,7 @@ pub fn discard_run(
         ));
     }
     // (own-changes) a confirmation's check that was cut off left its lock file; nobody holds it
-    if let Some(c) = trusted.own_check.as_ref().filter(|c| !c.lock.is_empty()) {
-        let _ = std::fs::remove_file(&c.lock);
-    }
+    own_changes::forget_check_lock(repo_root, &trusted);
     // (`F25-12`) The ledger knows the run, so its record directory is C3's to make again when it is
     // gone: the terminal record is written into it.
     let rec_root = work_root_handle

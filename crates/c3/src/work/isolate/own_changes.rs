@@ -56,11 +56,8 @@ impl OwnCheck {
         if self.lock.is_empty() {
             return false;
         }
-        match std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&self.lock)
-        {
+        // (reading is enough for a shared lock, also where the asker may not write: `F11-1`)
+        match std::fs::File::open(&self.lock) {
             Ok(file) => file.try_lock_shared().is_err(),
             Err(e) => e.kind() != std::io::ErrorKind::NotFound,
         }
@@ -69,8 +66,8 @@ impl OwnCheck {
     /// What the run is busy with, in the words of every refusal about it.
     pub(crate) fn busy_with(&self) -> String {
         format!(
-            "its check runs for --own-changes (pid {}, since {})",
-            self.owner_pid, self.started
+            "its check runs for --own-changes (pid {}, since {}; it holds {})",
+            self.owner_pid, self.started, self.lock
         )
     }
 }
@@ -81,12 +78,27 @@ struct CheckHold {
     path: PathBuf,
 }
 
+/// The lock file of the check of the run `generation`: beside the ledger of the repository.
+fn check_lock_path(repo_root: &Path, generation: &str) -> Result<PathBuf, String> {
+    let (_, ledger_path) = repo_ledger_paths(repo_root)?;
+    Ok(ledger_path.with_extension(format!("{generation}.check.lock")))
+}
+
+/// A check that was cut off left its lock file, and the run is discarded: remove it (under the
+/// repository lock, when nobody holds it).
+pub(crate) fn forget_check_lock(repo_root: &Path, row: &TrustedRunRecord) {
+    if row.own_check.is_some() {
+        if let Ok(path) = check_lock_path(repo_root, &row.generation) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 impl CheckHold {
     /// Take the lock of the run `generation` (under the repository lock). An asker may hold it for a
     /// moment ([`OwnCheck::is_running`]).
     fn take(repo_root: &Path, generation: &str) -> Result<CheckHold, String> {
-        let (_, ledger_path) = repo_ledger_paths(repo_root)?;
-        let path = ledger_path.with_extension(format!("{generation}.check.lock"));
+        let path = check_lock_path(repo_root, generation)?;
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -780,10 +792,7 @@ fn settle(
     cli: &str,
 ) -> Result<(), String> {
     let Reserved { row: before, hold } = reserved;
-    // a lock that stays busy for a while is no reason to lose the result
-    let repo_lock = (0..5)
-        .find_map(|_| repo_mutation_lock(repo_root).ok())
-        .map_or_else(|| repo_mutation_lock(repo_root), Ok)?;
+    let repo_lock = wait_for_repo_lock(repo_root, &before.run_id)?;
     let (task, id) = (before.task.as_str(), before.run_id.as_str());
     let written = std::cell::Cell::new(false);
     let record = |refused: Option<&String>| {
@@ -807,6 +816,33 @@ fn settle(
         hold.release();
     }
     result
+}
+
+/// The repository lock for a result that is there already: a lock that stays busy is no reason to lose
+/// it (`F11-2`, `F12-1`). Each try waits 10 seconds itself; the end after some ten minutes is for a lock
+/// that nobody will ever give back.
+fn wait_for_repo_lock(repo_root: &Path, id: &str) -> Result<RepoMutationLock, String> {
+    const TRIES: u32 = 60;
+    let mut tried = 0;
+    loop {
+        let why = match repo_mutation_lock(repo_root) {
+            Ok(lock) => return Ok(lock),
+            Err(why) => why,
+        };
+        tried += 1;
+        if tried == TRIES {
+            return Err(format!(
+                "the check of work run {id} ended, but its result could not be written down: {why}"
+            ));
+        }
+        if tried == 1 {
+            eprintln!(
+                "{}: the check of work run {id} ended; its result waits for the coordinator's ledger ({why})",
+                crate::work::TOOL
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
 }
 
 /// How a confirmation's check ended for the run.

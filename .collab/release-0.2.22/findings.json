@@ -2288,6 +2288,393 @@
 
                                              ],
                          "same_as":  "F08-2"
+                     },
+                     {
+                         "id":  "F11-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  65
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  70
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/reconcile.rs",
+                                               "line":  53
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/isolate.rs",
+                                               "line":  6514
+                                           }
+                                       ],
+                         "claim":  "OwnCheck::is_running opens the lock file for reading AND writing and counts every error other than NotFound as held. A leftover lock file that the asking C3 cannot open for writing keeps the run busy for good: confirmations, --discard (refused by live_coordinator before the line that would remove the file) and every worker of the task that is not provably apart. Nothing in C3 removes the file then and no message names it; the discard refusal tells the operator to stop a pid that is dead or unrelated. This is a run locked out for good in a case the brief does not list as known.",
+                         "trigger":  "C3 is killed during a confirmation check, so the lock file stays. A later C3 runs under an account that may read the file but not write it (another uid sharing CODEX_HOME or the git-common-dir fallback), or on Windows the file carries the read-only attribute.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:55-67",
+                                              "observation":  "is_running opens self.lock with read(true).write(true); the arm Ok(file) =\u003e file.try_lock_shared().is_err() and the arm Err(e) =\u003e e.kind() != NotFound both say held, so a failed open counts as a running check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/reconcile.rs:49-55,86-93",
+                                              "observation":  "live_coordinator and busy_reason both take is_running() for the truth; busy_with names only owner_pid and started, not the lock path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:150-156,6508-6522; crates/c3/src/work/mod.rs:2294-2337",
+                                              "observation":  "confirm is refused through busy_reason; discard_run is refused while live_coordinator says the check runs, which is before remove_file(\u0026c.lock); a worker of the task is refused unless apart. Only a holder\u0027s release or that remove_file line deletes the file."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the paths above",
+                                              "observation":  "No command of C3 ends that busy state; it lasts until the file is removed by hand."
+                                          }
+                                      ],
+                         "verification":  "Unit test next to a_running_check_of_a_confirmation_holds_the_run: create the lock file, make it read-only (Unix: run as non-root), assert is_running() is true, then call discard_run on that row and read the refusal.",
+                         "remedy":  "In is_running open the file for reading only (a shared LockFileEx or flock needs read access alone). Let busy_with and the words of live_coordinator name the lock path, and when the open fails say that nobody may hold it and that the file can be removed after a look.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/11-zcode-delta-review-2-zai.md",
+                                        "thread":  "sess_e0f1fc42-f121-4cb2-a24c-140d2c084e38",
+                                        "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                        "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:04:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:08:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Askers open the lock file for reading only, and the refusal names the file",
+                                             "evidence":  "tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16: a_running_check_of_a_confirmation_holds_the_run with a read-only leftover",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "88555f85cba3813056862abf9db5bbc389bb7c7406b9550f13e807091c40d80c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  803
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  862
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  786
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  506
+                                           }
+                                       ],
+                         "claim":  "In three cases outside the known list the verdict of a check does not reach the ledger and the check runs again. (a) A check that PASSED is not kept when the run cannot be opened at settle (run.json unreadable, the task\u0027s admission lock busy for 10 s, a record that diverged): the fallback calls write_result with refused set, so the pass stays Open, the reservation is cleared, check.log is not written, and the next confirmation runs the check again. (b) When the repository lock stays busy through the six tries (60 s) or the ledger cannot be written, any verdict is lost, hold is dropped with the lock file left and the armed reservation still in the ledger. (c) From (b): the next confirmation runs the check again, a failed one too; if the checkout changed meanwhile it records \u003cinterrupted-check\u003e although the check had completed. All three refuse rather than allow, but the module text says such a result loses nothing.",
+                         "trigger":  "(a) run.json unreadable or the admission lock held for more than 10 s exactly when a passing check ends. (b) Another operation holding \u003cwork-ledger\u003e/\u003ckey\u003e.lock for more than 60 s after the check, or the ledger unwritable at settle.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:782-810",
+                                              "observation":  "When with_run_open fails before its closure and nothing was written, settle calls record(Some(\u0026why)) and returns that error; hold is released only if written."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:841-872",
+                                              "observation":  "With refused set, a passed check never reaches Confirmed: own_check is set to None, check_passed stays as it was, end stays Open. tell_result is not called on that path, so check.log is not written."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/record.rs:849-861; crates/c3/src/work/isolate.rs:805-816",
+                                              "observation":  "The admission lock and the repository lock each give up after 10 s; settle tries the repository lock six times without a pause and then returns Err through ?, which drops hold without release."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/work_isolate.rs:9262-9285",
+                                              "observation":  "The new test covers a failed check beside an unreadable run.json only; no test lets a check pass there."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:670-730",
+                                              "observation":  "With the armed reservation left, the next confirmation takes it over: unchanged checkout, the check runs again; changed checkout, \u003cinterrupted-check\u003e."
+                                          }
+                                      ],
+                         "verification":  "Variant of own_changes_a_failed_check_is_kept_without_a_readable_run_json with a passing check: after the first command restore run.json, confirm again and compare runs_of_check with its value before.",
+                         "remedy":  "Either list these cases under known and accepted, or: (a) when the row is unchanged with no drift and no hit, record check_passed = Some(true) on the ledger alone and leave own_changes to the next confirmation; (b) keep the verdict for a later settle instead of dropping it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/11-zcode-delta-review-2-zai.md",
+                                        "thread":  "sess_e0f1fc42-f121-4cb2-a24c-140d2c084e38",
+                                        "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                        "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:04:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:08:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The result waits up to ten minutes for a busy repository lock. Kept as known: a pass beside an unreadable run.json is not recorded and the check runs again",
+                                             "evidence":  "read in wait_for_repo_lock and settle; tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16. No test holds the repository lock for more than a minute",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "88555f85cba3813056862abf9db5bbc389bb7c7406b9550f13e807091c40d80c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F11-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/isolate.rs",
+                                               "line":  6520
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  89
+                                           }
+                                       ],
+                         "claim":  "discard_run removes whatever path is stored in own_check.lock without checking that it is the ledger\u0027s own \u003ckey\u003e.\u003cgeneration\u003e.check.lock. Under the trust model (the ledger is the coordinator\u0027s own) that is fine; it is a new delete-by-path on --discard for anything that can edit the ledger, whose fallback place lies inside the git common dir.",
+                         "trigger":  "A ledger row whose own_check.lock names another file.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:6519-6522",
+                                              "observation":  "remove_file(\u0026c.lock) uses the stored string as it is."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:87-89",
+                                              "observation":  "CheckHold::take builds the name from the ledger path and the generation, so the expected path can be rebuilt from the row."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "trust model of the private ledger",
+                                              "observation":  "The ledger is taken as the coordinator\u0027s own; nothing else keeps the stored path honest."
+                                          }
+                                      ],
+                         "verification":  "In a unit test, set own_check.lock of a row to a scratch file outside the ledger directory that nobody holds, run discard_run and check whether the scratch file survives.",
+                         "remedy":  "In discard_run build the path from repo_ledger_paths and trusted.generation and remove only that; ignore the stored string there.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/11-zcode-delta-review-2-zai.md",
+                                        "thread":  "sess_e0f1fc42-f121-4cb2-a24c-140d2c084e38",
+                                        "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                        "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:04:40+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:08:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "--discard removes only the path it builds itself from the ledger path and the generation",
+                                             "evidence":  "read in forget_check_lock and discard_run; tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "88555f85cba3813056862abf9db5bbc389bb7c7406b9550f13e807091c40d80c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F12-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  784
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate.rs",
+                                               "line":  810
+                                           }
+                                       ],
+                         "claim":  "If the repository mutation lock stays busy for the whole of settle\u0027s six attempts, the finished check is not written to the ledger, the file lock is dropped, and own_check remains. A later confirmation over the same checkout digest runs the check again, so a failure that never reached the ledger can pass on the retry.",
+                         "trigger":  "The confirmation check has finished and every repo_mutation_lock attempt hits the 10-second busy timeout (about 60 seconds of continuous contention).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:782-809",
+                                              "observation":  "settle calls repo_mutation_lock up to six times and returns on Err before write_result. written stays false, so CheckHold is dropped without release(), leaving own_check in the ledger."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate.rs:805-814",
+                                              "observation":  "repo_mutation_lock returns the error \u0027repository mutation lock stayed busy for 10s\u0027 after a WouldBlock loop; it does not wait beyond that."
+                                          }
+                                      ],
+                         "verification":  "Hold the repository mutation lock for longer than 60 seconds across race point work-own-changes-after-check, fail the gated check, release the lock, and retry --apply --own-changes on an unchanged checkout. The check counter increases by two.",
+                         "remedy":  "Keep waiting for the repository lock until it is acquired, or write the check outcome to the ledger before giving up the reservation so a retry cannot treat the check as not run.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/12-grok-delta-review-2-grok.md",
+                                        "thread":  "01a27ea9-4b74-7810-bf16-fb392abf5f32",
+                                        "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                        "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:59:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:08:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Same as F11-2 (b)",
+                                             "evidence":  "read in wait_for_repo_lock; tests_own 12 passed, work_isolate own_changes 11 passed, Windows, 2026-12-16. No test holds the repository lock for more than a minute",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "88555f85cba3813056862abf9db5bbc389bb7c7406b9550f13e807091c40d80c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F11-2"
+                     },
+                     {
+                         "id":  "F12-2",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  65
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  90
+                                           }
+                                       ],
+                         "claim":  "Deleting the lock path while CheckHold still has the file open makes is_running return false, and a second confirmation can create a new file at that path and run the check beside the first. C3\u0027s own unlink runs only after the handle is closed and while the repository lock is held.",
+                         "trigger":  "Unlink or DeleteFile the path in own_check.lock during run_check_once, then start a second --apply --own-changes for the same run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:55-66",
+                                              "observation":  "is_running opens own_check.lock by path and treats ErrorKind::NotFound as not held. A shared-lock success also means not held."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Rust std sys/fs/windows.rs OpenOptions::new share_mode",
+                                              "observation":  "The default open includes FILE_SHARE_DELETE, so the lock file can be deleted while CheckHold\u0027s handle is open and a later create is a different file."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:113-117 and isolate.rs:6514-6522",
+                                              "observation":  "release and discard_run unlink only after the lock is no longer held, and both do so while the repository lock is held."
+                                          }
+                                      ],
+                         "verification":  "On Linux, after race point work-own-changes-before-check, unlink the lock path from the ledger row and start a second confirmation. The check run counter becomes 2 while the first process is still alive.",
+                         "remedy":  "Open the lock file without delete sharing on Windows. Treat an external unlink as a broken reservation only after the exclusive lock is taken and a nonce stored in the file still matches the ledger, so a recreated file cannot pass for the holder.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  8,
+                                        "reply":  "handoffs/12-grok-delta-review-2-grok.md",
+                                        "thread":  "01a27ea9-4b74-7810-bf16-fb392abf5f32",
+                                        "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                        "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T12:59:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "a3804e110c5bea2d534290dbc2940dcdc49627f4397d6f063fe2e2ae8fa38cfb"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T13:08:52+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Only somebody who deletes a held file by hand in C3\u0027s private ledger directory gets there; C3 itself unlinks after closing, under the repository lock. Named as known in the brief",
+                                             "evidence":  "",
+                                             "base_commit":  "4913106fbda5af326785813e6f055c454b7cfab4",
+                                             "tree_sha256":  "88555f85cba3813056862abf9db5bbc389bb7c7406b9550f13e807091c40d80c"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -2428,6 +2815,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797421236
+                    },
+                    {
+                        "n":  7,
+                        "consult_id":  "6a859c51-2816-42d6-a5fb-13a5b648f66f",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T12:43:10+01:00",
+                        "useful":  "yes",
+                        "note":  "Three real small gaps with exact places, and a clear account of what was not read",
+                        "when":  "2026-12-16T13:08:52+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797422932
+                    },
+                    {
+                        "n":  8,
+                        "consult_id":  "98d68753-72fb-4978-a57d-0dbea33b15c6",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T12:42:31+01:00",
+                        "useful":  "yes",
+                        "note":  "Named the repository-lock timeout as the one way to lose a result; answered the inheritance question from the code",
+                        "when":  "2026-12-16T13:08:53+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797422933
                     }
                 ]
 }
