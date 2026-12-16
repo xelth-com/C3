@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 
-use crate::liveness::proc::{process_started, ScanProc};
+use crate::liveness::proc::{process_start_iso, process_started, PidIdentity, ScanProc};
 
 /// How long the caller of [`within`] waits, after the stop has run, for the worker thread to end.
 const WORKER_GRACE: Duration = Duration::from_millis(1500);
@@ -100,6 +100,29 @@ pub(crate) fn still_same(pid: u32, created: DateTime<Utc>) -> bool {
     process_started(pid) == Some(created)
 }
 
+/// What `pid` is now, for a process that started at `created`: still it, gone (or the pid is another
+/// process's), or a process is there whose start time cannot be read.
+fn identity_of(pid: u32, created: DateTime<Utc>) -> PidIdentity {
+    match process_start_iso(pid) {
+        None => PidIdentity::Gone,
+        Some(s) if s.is_empty() => PidIdentity::Unknown,
+        Some(_) if still_same(pid, created) => PidIdentity::Alive,
+        Some(_) => PidIdentity::Gone,
+    }
+}
+
+/// The process table as a stop reads it: without the rows of processes that ended already (F08-2: on
+/// Linux an ended process stays listed, without a start time, until its parent asks for its exit).
+pub(crate) fn live_table() -> Result<Vec<ScanProc>, String> {
+    let mut table = crate::liveness::proc::enumerate_processes_checked()?;
+    table.retain(|p| p.created.is_some() || process_start_iso(p.pid).is_some());
+    Ok(table)
+}
+
+/// How many looks the stop of a child takes at the process table for what is left of its tree: one
+/// every 50 ms, so about three seconds on a machine where something keeps turning up.
+pub(crate) const KILL_ROUNDS: usize = 60;
+
 /// The process group of a table row (Unix: field 5 of `/proc/<pid>/stat`; Windows has none).
 fn group_of(p: &ScanProc) -> Option<u32> {
     crate::liveness::proc::process_group(p.pid)
@@ -169,8 +192,7 @@ pub(crate) fn tree_to_reap(
 
 /// (F06-3) The rows of `table` that may belong to a tree but cannot be shown to: a row without a
 /// start time whose parent is one of `parents`, and everything below such a row. They are never
-/// terminated; whoever confirms a stop has to say that they are there. (On Linux a process that
-/// ended and is not reaped yet reads the same way: it is gone when asked by its pid.)
+/// terminated; whoever confirms a stop has to say that they are there.
 pub(crate) fn unreadable_below(
     table: &[ScanProc],
     parents: &HashSet<u32>,
@@ -205,6 +227,9 @@ pub struct StopReport {
     /// Whether a sweep round after the kills found no live descendant (`false`: the rounds ran out
     /// while one still turned up, or the table was never read).
     pub finished: bool,
+    /// Processes that may belong to a child's tree but could not be checked, so they were not
+    /// terminated (F09-2).
+    pub unknown: Vec<u32>,
 }
 
 /// The outcome of [`sweep_rounds`].
@@ -213,7 +238,8 @@ struct Sweep {
     /// Every process terminated, with the start time it was terminated as.
     terminated: Vec<(u32, DateTime<Utc>)>,
     /// Every process seen that may belong to the tree but has no readable start time, or sits below
-    /// such a one ([`unreadable_below`]): not terminated.
+    /// such a one ([`unreadable_below`]), or could not be asked for it when it was to be terminated
+    /// (F09-1): not terminated.
     unknown: Vec<u32>,
     /// A round after the first found no live descendant.
     finished: bool,
@@ -238,7 +264,8 @@ struct Taken<H> {
 /// ([`tree_to_reap`]) - and of every process an earlier round took, so a child forked by one of them
 /// just before its end, however it ended, is still found when its parent has left the table - keeps
 /// what still is the process the table showed (`same`), with every process taken before that still
-/// is, and terminates it. The sweep ends at the first round after round 0 that takes nothing new and
+/// is, and terminates it. `seen` are processes to stop with their trees that the caller does not hold:
+/// they count as taken from the start (F08-1). The sweep ends at the first round after round 0 that takes nothing new and
 /// finds nothing alive - a root that the caller has just stopped but that still runs counts as alive
 /// (F05-1: it may start something in its last moment) - so at least one read follows the kills, and a
 /// grandchild forked after one read is caught by the next - or after `rounds` rounds. A round whose
@@ -254,15 +281,22 @@ fn sweep_rounds<H>(
     me: u32,
     rounds: usize,
     roots: &[StartedChild],
+    seen: &[(u32, DateTime<Utc>)],
     first: Result<Vec<ScanProc>, String>,
     mut read: impl FnMut() -> Result<Vec<ScanProc>, String>,
     group_of: impl Fn(&ScanProc) -> Option<u32>,
-    same: impl Fn(u32, DateTime<Utc>) -> bool,
+    same: impl Fn(u32, DateTime<Utc>) -> PidIdentity,
     mut terminate: impl FnMut(u32, DateTime<Utc>) -> Option<H>,
     pause: Duration,
 ) -> Sweep {
     let mut out = Sweep::default();
-    let mut taken: Vec<Taken<H>> = Vec::new();
+    let take = |(pid, created)| Taken {
+        pid,
+        created,
+        held: None,
+        left_at: None,
+    };
+    let mut taken: Vec<Taken<H>> = seen.iter().copied().map(take).collect();
     let mut table = first;
     for round in 0..rounds {
         if round > 0 {
@@ -303,19 +337,25 @@ fn sweep_rounds<H>(
                 out.unknown.push(pid);
             }
         }
-        taken.extend(new.into_iter().map(|(pid, created)| Taken {
-            pid,
-            created,
-            held: None,
-            left_at: None,
-        }));
+        taken.extend(new.into_iter().map(take));
         let mut alive = roots.iter().any(|r| {
             let at = t.iter().find(|p| p.pid == r.pid).and_then(|p| p.created);
             r.reaped_at.is_none()
-                && at.is_some_and(|a| r.start.is_none_or(|s| s == a) && same(r.pid, a))
+                && at.is_some_and(|a| {
+                    r.start.is_none_or(|s| s == a) && same(r.pid, a) == PidIdentity::Alive
+                })
         });
-        for k in taken.iter_mut().filter(|k| same(k.pid, k.created)) {
-            alive = true;
+        for k in taken.iter_mut() {
+            match same(k.pid, k.created) {
+                PidIdentity::Alive => alive = true,
+                PidIdentity::Gone => continue,
+                PidIdentity::Unknown => {
+                    if k.left_at.is_none() && !out.unknown.contains(&k.pid) {
+                        out.unknown.push(k.pid);
+                    }
+                    continue;
+                }
+            }
             let held = terminate(k.pid, k.created);
             k.held = k.held.take().or(held);
             if !out.terminated.contains(&(k.pid, k.created)) {
@@ -359,7 +399,7 @@ impl ScanChildren {
             (held, g.started.clone())
         };
         // the first read comes before the kills: the tree with its parent links intact
-        let first = crate::liveness::proc::enumerate_processes_checked();
+        let first = live_table();
         for (_, child) in held.iter_mut() {
             // the pid is held (an unreaped zombie on Unix, the open handle on Windows), so the
             // group it leads and the tree below it are this child's
@@ -379,10 +419,11 @@ impl ScanChildren {
             std::process::id(),
             SWEEP_ROUNDS,
             &roots,
+            &[],
             first,
-            crate::liveness::proc::enumerate_processes_checked,
+            live_table,
             group_of,
-            still_same,
+            identity_of,
             crate::liveness::proc::terminate_started,
             SWEEP_PAUSE,
         );
@@ -421,6 +462,7 @@ impl ScanChildren {
             survivors,
             table_read: sweep.read_any,
             finished: sweep.finished,
+            unknown: sweep.unknown,
         }
     }
 
@@ -441,33 +483,41 @@ impl ScanChildren {
 /// whose pid the caller HOLDS: the open handle on Windows, the unreaped child on Unix - so it cannot be
 /// another process's. The child is stopped first, then everything below it ([`stop_descendants`]).
 /// Where the process table gives no start time for it, it is stopped by its held pid.
-pub(crate) fn stop_held_tree(pid: u32, spawned_at: DateTime<Utc>) {
-    let first = crate::liveness::proc::enumerate_processes_checked();
+pub(crate) fn stop_held_tree(pid: u32, spawned_at: DateTime<Utc>) -> Stopped {
+    let first = live_table();
     let _held = match listed_start(&first, pid, spawned_at) {
-        Err(()) => return,
+        Err(()) => None, // another process's: stop_descendants says so
         Ok(Some(at)) => crate::liveness::proc::terminate_started(pid, at),
         Ok(None) => {
             crate::liveness::proc::terminate_pid(pid);
             None
         }
     };
-    stop_descendants(pid, spawned_at, first, SWEEP_ROUNDS, still_same);
+    stop_descendants(pid, spawned_at, first, KILL_ROUNDS, |_| false)
 }
 
 /// Stop the tree of the process that started at exactly `started` and ran as `pid` when it was last
 /// seen, without holding it: nothing happens unless the process table still gives that start time, and
-/// the process is ended through the handle that shows it (F05-4, F06-4: a pid given out again since
-/// then is left alone).
+/// from then on it is stopped like any process of a tree - only while it is that process, and what
+/// names its pid after another process got it is left alone (F05-4, F06-4, F08-1).
 pub(crate) fn stop_seen_tree(pid: u32, started: DateTime<Utc>) {
-    let first = crate::liveness::proc::enumerate_processes_checked();
-    if listed_start(&first, pid, started) != Ok(Some(started)) {
+    let first = live_table();
+    let there = |t: &Vec<ScanProc>| t.iter().any(|p| p.pid == pid && p.created == Some(started));
+    if !first.as_ref().is_ok_and(there) {
         return;
     }
-    let held = crate::liveness::proc::terminate_started(pid, started);
-    if cfg!(windows) && held.is_none() {
-        return; // gone meanwhile, and nothing keeps its pid for it
-    }
-    stop_descendants(pid, started, first, SWEEP_ROUNDS, still_same);
+    sweep_rounds(
+        std::process::id(),
+        KILL_ROUNDS,
+        &[],
+        &[(pid, started)],
+        first,
+        live_table,
+        |_| None,
+        identity_of,
+        crate::liveness::proc::terminate_started,
+        SWEEP_PAUSE,
+    );
 }
 
 /// The start time `table` gives for the child `pid` spawned just after `spawned_at` (`None`: it is not
@@ -488,6 +538,27 @@ fn listed_start(
     Ok(at)
 }
 
+impl Stopped {
+    /// Why this stop cannot say that nothing of the tree `pid` is left, `None` when it can.
+    pub(crate) fn incomplete(&self, pid: u32) -> Option<String> {
+        let list = |p: &[u32]| p.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+        if self.foreign_root {
+            Some(format!(
+                "pid {pid} is another process's by its start time; nothing below it was stopped"
+            ))
+        } else if !self.finished {
+            Some(
+                "new processes of the tree kept turning up, or the process table could not be read"
+                    .to_string(),
+            )
+        } else if !self.unknown.is_empty() {
+            Some(format!("pid {} could not be checked", list(&self.unknown)))
+        } else {
+            None
+        }
+    }
+}
+
 /// What [`stop_descendants`] did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Stopped {
@@ -504,7 +575,7 @@ pub(crate) struct Stopped {
 /// Stop everything below the child `pid`, spawned just after `spawned_at` (the caller has just stopped
 /// the child itself and still holds its pid), from the process table `first` read before that: round
 /// after round ([`sweep_rounds`], at most `rounds` of them) what started at or after its parent did and
-/// still is that process (`same`). Never `taskkill /T`: it walks parent pids alone, so once a pid was
+/// still is that process - except what `spare` names (a test's), which is reported as not checked. Never `taskkill /T`: it walks parent pids alone, so once a pid was
 /// given out again it reaches processes nobody here started.
 ///
 /// Not found, as with `taskkill /T` before (F03-1, F06-2): a helper whose own parent had already ended
@@ -515,7 +586,7 @@ pub(crate) fn stop_descendants(
     spawned_at: DateTime<Utc>,
     first: Result<Vec<ScanProc>, String>,
     rounds: usize,
-    same: impl Fn(u32, DateTime<Utc>) -> bool,
+    spare: impl Fn(u32) -> bool,
 ) -> Stopped {
     let Ok(start) = listed_start(&first, pid, spawned_at) else {
         return Stopped {
@@ -533,10 +604,14 @@ pub(crate) fn stop_descendants(
         std::process::id(),
         rounds,
         &[root],
+        &[],
         first,
-        crate::liveness::proc::enumerate_processes_checked,
+        live_table,
         |_| None,
-        same,
+        |p, created| match identity_of(p, created) {
+            PidIdentity::Alive if spare(p) => PidIdentity::Unknown,
+            id => id,
+        },
         crate::liveness::proc::terminate_started,
         SWEEP_PAUSE,
     );
@@ -763,6 +838,17 @@ pub fn within_stopping<T: Send + 'static>(
         }
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
             let report = children.stop();
+            if !report.unknown.is_empty() {
+                eprintln!(
+                    "c3: the deadline stop left process(es) it could not check: pid {}",
+                    report
+                        .unknown
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
             if !report.survivors.is_empty() {
                 eprintln!(
                     "c3: the deadline stop could not end {} process(es): pid {}",
@@ -1118,6 +1204,14 @@ mod tests {
         }
     }
 
+    fn alive_if(yes: bool) -> PidIdentity {
+        if yes {
+            PidIdentity::Alive
+        } else {
+            PidIdentity::Gone
+        }
+    }
+
     fn run_sweep(fake: &mut FakeTables, roots: &[StartedChild]) -> Sweep {
         let first = fake.first();
         let killed_same = Arc::clone(&fake.killed);
@@ -1126,10 +1220,11 @@ mod tests {
             u32::MAX,
             SWEEP_ROUNDS,
             roots,
+            &[],
             first,
             || fake.read(),
             |_| None,
-            move |p, _| !killed_same.lock().unwrap().contains(&p),
+            move |p, _| alive_if(!killed_same.lock().unwrap().contains(&p)),
             move |p, _| {
                 killed_term.lock().unwrap().push(p);
                 None::<()>
@@ -1166,12 +1261,25 @@ mod tests {
     /// What each read shows at `now`, and what `terminate` does, given by the test: a process is the
     /// same as long as the last read listed it.
     fn run_tables(tables: Vec<Vec<ScanProc>>, held: bool) -> Sweep {
+        run_tables_of(tables, held, &[root(100, 1000, None)], &[], &[])
+    }
+
+    /// [`run_tables`] for these `roots` and `seen` processes; those of `unreadable` are listed with
+    /// their start time, which cannot be read again when they are to be terminated.
+    fn run_tables_of(
+        tables: Vec<Vec<ScanProc>>,
+        held: bool,
+        roots: &[StartedChild],
+        seen: &[(u32, DateTime<Utc>)],
+        unreadable: &[u32],
+    ) -> Sweep {
         let next = std::cell::Cell::new(0usize);
         let at = |i: usize| tables[i.min(tables.len() - 1)].clone();
         sweep_rounds(
             u32::MAX,
             SWEEP_ROUNDS,
-            &[root(100, 1000, None)],
+            roots,
+            seen,
             Ok(at(0)),
             || {
                 next.set(next.get() + 1);
@@ -1179,9 +1287,11 @@ mod tests {
             },
             |_| None,
             |p, c| {
-                at(next.get())
-                    .iter()
-                    .any(|r| r.pid == p && r.created == Some(c))
+                let now = at(next.get());
+                match now.iter().find(|r| r.pid == p) {
+                    Some(_) if unreadable.contains(&p) => PidIdentity::Unknown,
+                    r => alive_if(r.is_some_and(|r| r.created == Some(c))),
+                }
             },
             |_, _| held.then_some(()),
             Duration::from_millis(1),
@@ -1248,7 +1358,7 @@ mod tests {
         assert_eq!(listed_start(&table, 100, at(1000)), Ok(Some(at(1000))));
         assert_eq!(listed_start(&table, 999, at(1000)), Ok(None));
         assert_eq!(listed_start(&table, 100, at(1010)), Err(()));
-        let got = stop_descendants(100, at(1010), table, 1, |_, _| true);
+        let got = stop_descendants(100, at(1010), table, 1, |_| false);
         assert!(got.foreign_root && !got.finished && got.terminated.is_empty());
     }
 
@@ -1309,6 +1419,54 @@ mod tests {
         );
         assert_eq!(pids(&sweep.terminated), vec![101]);
         assert_eq!(sweep.unknown, vec![102, 103], "900 is nobody of ours");
+    }
+
+    /// (F09-1) A process that turned up after the first look and cannot be asked for its start time
+    /// when it is to be terminated: not terminated, and reported; what it started is stopped.
+    #[test]
+    fn a_process_that_cannot_be_asked_again_is_reported() {
+        let sweep = run_tables_of(
+            vec![
+                vec![],
+                vec![row(101, 100, 1001), row(102, 101, 1002)],
+                vec![row(101, 100, 1001)],
+            ],
+            false,
+            &[root(100, 1000, None)],
+            &[],
+            &[101],
+        );
+        assert_eq!(sweep.unknown, vec![101]);
+        assert_eq!(pids(&sweep.terminated), vec![102]);
+    }
+
+    /// (F08-1, F09-3) A process nobody holds is stopped with its tree; once its pid is another's, that
+    /// one and its children are left alone.
+    #[test]
+    fn the_next_owner_of_a_seen_pid_is_left_alone() {
+        let at = |s: i64| DateTime::from_timestamp(s, 0).unwrap();
+        let now = Utc::now().timestamp();
+        let sweep = run_tables_of(
+            vec![
+                vec![row(100, 1, 1000), row(101, 100, 1001)],
+                vec![
+                    row(100, 7, now - 5),
+                    row(102, 100, now - 4),
+                    row(103, 100, now - 9),
+                ],
+                vec![row(100, 7, now - 5), row(102, 100, now - 4)],
+            ],
+            false,
+            &[],
+            &[(100, at(1000))],
+            &[],
+        );
+        assert_eq!(
+            pids(&sweep.terminated),
+            vec![100, 101, 103],
+            "102 is the new owner's, 103 was started before it"
+        );
+        assert!(sweep.finished);
     }
 
     /// (F05-4, F06-4) Without holding the pid, a tree is stopped only when the process still has the

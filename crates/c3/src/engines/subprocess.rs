@@ -247,10 +247,6 @@ impl TurnResult {
 /// only up to 1 MiB; a longer unfinished line is discarded up to its end and counted.
 const STREAM_CARRY_CAP: usize = 1024 * 1024;
 
-/// How many looks a checked kill takes at the process table for what is left of the tree: one every
-/// 50 ms, so about three seconds on a machine where something keeps turning up.
-const KILL_ROUNDS: usize = 60;
-
 /// (wave 27c, D6 / 28b, D12 / F36-11, F32-7) An open tool call cannot suspend the stall timer for
 /// ever, and no completion event is needed to end the suspension: while a tool call is open the
 /// stream must still GROW - once it has not grown for 2 x the stall seconds (no floor; the test hook
@@ -1171,7 +1167,7 @@ fn table_before_kill() -> Result<Vec<crate::liveness::proc::ScanProc>, String> {
             "process inspection denied (test hook CODEX_CONSULT_TEST_KILL_DENIED)".to_string(),
         );
     }
-    crate::liveness::proc::enumerate_processes_checked()
+    crate::bounded::live_table()
 }
 
 /// Whether the root has exited, waiting up to `ms` for it (the handle is immune to pid reuse).
@@ -1243,9 +1239,8 @@ fn kill_tree_checked(
     // (wave 28b, D14) never a pid that meanwhile belongs to another process; (wave 28c, D8) never
     // one whose identity cannot be confirmed
     let stopped = if denied.is_empty() {
-        crate::bounded::stop_descendants(root, spawned_at, table, KILL_ROUNDS, |p, c| {
-            !spared.contains(&p) && crate::bounded::still_same(p, c)
-        })
+        let rounds = crate::bounded::KILL_ROUNDS;
+        crate::bounded::stop_descendants(root, spawned_at, table, rounds, |p| spared.contains(&p))
     } else {
         crate::bounded::Stopped::default()
     };
@@ -1302,14 +1297,9 @@ fn kill_tree_checked(
                 .join(", ")
         );
         check.unverified = unknown;
-    } else if stopped.foreign_root {
-        check.confirmed = false;
-        check.why = format!(
-            "pid {root} is another process's by its start time; nothing below it was stopped"
-        );
     } else if !stopped.finished {
         check.confirmed = false;
-        check.why = "new processes of the tree kept turning up, or the process table could not be read again after the kill".to_string();
+        check.why = stopped.incomplete(root).unwrap_or_default();
     }
     if !denied.is_empty() {
         // the children are not known, and nothing is killed on a guess
@@ -1386,10 +1376,15 @@ fn kill_spared_pids() -> Vec<u32> {
 /// caller holds and which was spawned just after `spawned_at`: [`crate::bounded::stop_held_tree`].
 /// Used where only the child's pid is known (the registration-failure path: the `Child` handle is
 /// owned by the running turn) or no confirmation is asked for.
-pub(crate) fn kill_tree_by_pid(pid: u32, spawned_at: chrono::DateTime<chrono::Utc>) {
-    if pid != 0 {
-        crate::bounded::stop_held_tree(pid, spawned_at);
+/// `Some(why)` when it cannot be said that nothing of the tree is left (F09-4).
+pub(crate) fn kill_tree_by_pid(
+    pid: u32,
+    spawned_at: chrono::DateTime<chrono::Utc>,
+) -> Option<String> {
+    if pid == 0 {
+        return None;
     }
+    crate::bounded::stop_held_tree(pid, spawned_at).incomplete(pid)
 }
 
 /// Kill the tree of a process the caller does not hold, only while `pid` still is the process that

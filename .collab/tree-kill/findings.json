@@ -1500,6 +1500,570 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F08-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  461
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  530
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  148
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1620
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1397
+                                           }
+                                       ],
+                         "claim":  "On Unix, stop_seen_tree / kill_tree_of signals the matched pid and then sweeps with that root\u0027s reaped_at left None, so after the pid is reused a later round terminates children of the new process that started at or after the old start.",
+                         "trigger":  "kill_tree_of on a process the caller does not hold, whose parent reaps it during the sweep, and whose pid is then taken by a process that already has a child.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:461-470",
+                                              "observation":  "stop_seen_tree returns early only when cfg(windows) and terminate_started returned None; otherwise it always calls stop_descendants."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:526-531 and 137-150",
+                                              "observation":  "The root is built with reaped_at: None and tree_to_reap computes holder and next_start only when reaped_at is Some, so every child with ppid equal to the root and created \u003e= the old start is taken."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1620-1627",
+                                              "observation":  "Unix terminate_started always returns None, so nothing keeps the pid after the signal."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:1332-1340",
+                                              "observation":  "The sleeper test calls try_wait only after stop_seen_tree returns, so the pid stays unreaped for the whole sweep and the new owner\u0027s children are never present."
+                                          }
+                                      ],
+                         "verification":  "Unit-test sweep_rounds with round 0 showing pid 100 at start T and round 1 showing pid 100 at a later start plus a child of 100; assert that child is absent from terminated.",
+                         "remedy":  "Give the stop_descendants root the same left_at/reaped_at update taken rows get, and on Unix return before the sweep when a re-read no longer shows the exact start (as Windows does when the handle was not kept).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-grok-delta-review-3-grok.md",
+                                        "thread":  "01a27fcd-6eed-7b93-aa08-adaf5f9bef9a",
+                                        "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                        "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T18:17:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T18:34:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "a process nobody holds counts as taken from the start: its next owner is left alone",
+                                             "evidence":  "the_next_owner_of_a_seen_pid_is_left_alone; cargo test -p c3 (1265 passed), kill_record_durable 12, wave9 4, subagent_guard 4 on Windows",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "049adc7b29e65df8c989a0c4991cd55fee0cfab43b379e0d2d6aaf9059ec3f95"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F08-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1699
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  184
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1253
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  72
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  1258
+                                           }
+                                       ],
+                         "claim":  "A Linux zombie is enumerated with created None, recorded by unreadable_below, and polled with an empty start string, so a live process that reuses that pid before the survivor poll makes KillCheck.confirmed false.",
+                         "trigger":  "An ordinary Linux tree kill whose descendant is a zombie during a sweep round, then that pid is reused after the zombie is reaped and before pid_identity runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1590-1600 and 1699-1700",
+                                              "observation":  "Enumerate sets created from process_start_iso, and a stat line in state Z returns None, so the zombie row has created: None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:174-193",
+                                              "observation":  "unreadable_below appends every child of a tree parent whose created is None, and the sweep keeps those pids in unknown."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1253-1274 and crates/c3/src/liveness/proc.rs:65-74",
+                                              "observation":  "Those pids are pushed with start \"\", then the root is waited up to 10s; pid_identity returns Unknown whenever a process exists and the recorded start is empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:1258-1311",
+                                              "observation":  "The root-still-runs test and the unreadable-start test never leave the same pid in the table with created: None."
+                                          }
+                                      ],
+                         "verification":  "Drive kill_tree_checked\u0027s poll inputs with a descendant (pid, \"\") whose process_start_iso is a new process\u0027s start, and assert confirmed is false with that pid in unverified.",
+                         "remedy":  "Do not record a zombie as an empty start. Treat state Z as gone in unreadable_below (or drop unknown pids whose pid_identity is Gone before the refusal decision) so a later owner of the pid is not an unverified member of this tree.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  5,
+                                        "reply":  "handoffs/08-grok-delta-review-3-grok.md",
+                                        "thread":  "01a27fcd-6eed-7b93-aa08-adaf5f9bef9a",
+                                        "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                        "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T18:17:51+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T18:34:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "live_table drops the rows of ended processes at the read",
+                                             "evidence":  "bounded.rs live_table; cargo test -p c3 (1265 passed), kill_record_durable 12, wave9 4, subagent_guard 4 on Windows; Linux: CI of this commit",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "049adc7b29e65df8c989a0c4991cd55fee0cfab43b379e0d2d6aaf9059ec3f95"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  301
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  317
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1253
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1294
+                                           }
+                                       ],
+                         "claim":  "A process of the tree that turns up after the first table read, whose start time the table gives but process_start_iso does not (Windows OpenProcess access denied, or a pid in kill_spared_pids), is taken by the sweep, never terminated, never put in unknown, never in stopped.terminated and never in descendants; the sweep can report finished and kill_tree_checked can return confirmed: true while it runs.",
+                         "trigger":  "A helper forked in sweep round 1 or later whose OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION) is denied (same_user elevation, runas), or the test hook CODEX_CONSULT_TEST_START_UNREADABLE on a pid that appears after table_before_kill().",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:292-324",
+                                              "observation":  "new comes from tree_to_reap (readable created only); unknown is filled only from unreadable_below; terminate and out.terminated are inside the filter same(k.pid, k.created), so a taken pid whose same() fails is recorded nowhere."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:171-190 (unreadable_below)",
+                                              "observation":  "below = p.created.is_none() || !parents.contains(\u0026parent): a row with a readable table start under a tree pid is never reported."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1495-1504",
+                                              "observation":  "process_start_iso returns Some(\"\") on ERROR_ACCESS_DENIED, so process_started is None and still_same is false while the process runs; the NtQuery table still gives its creation time."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1252-1257, 1283-1287",
+                                              "observation":  "Only stopped.unknown is added to descendants; survivors are polled from descendants (first table) and stopped.terminated, so a later-round taken pid is invisible."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/tests/recovery_wave3a.rs:343-361",
+                                              "observation":  "The unverified-descendant test hooks a pid that is already in the first table; no test covers a later round."
+                                          }
+                                      ],
+                         "verification":  "RC1 and RC2.",
+                         "remedy":  "In sweep_rounds, a taken pid for which same() fails while the table still lists it with that created must go to out.unknown (or be re-read by pid), and finished must stay false while such a pid is listed; include spared pids the same way.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-mcode-delta-review-3-minimax.md",
+                                        "thread":  "mvs_addb340af95844378931ce8ad2fd59de",
+                                        "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                        "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T18:13:57+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T18:34:31+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "a taken process that cannot be asked again goes to unknown, the kill is not confirmed",
+                                             "evidence":  "a_process_that_cannot_be_asked_again_is_reported; cargo test -p c3 (1265 passed), kill_record_durable 12, wave9 4, subagent_guard 4 on Windows",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "049adc7b29e65df8c989a0c4991cd55fee0cfab43b379e0d2d6aaf9059ec3f95"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  420
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  301
+                                           }
+                                       ],
+                         "claim":  "ScanChildren::stop discards sweep.unknown, so StopReport can say finished: true, survivors: [] while a row that may belong to the tree and cannot be verified is alive; the deadline caller only logs survivors.",
+                         "trigger":  "A descendant whose start time cannot be read (Linux unreadable /proc/\u003cpid\u003e/stat, Windows Toolhelp fallback) below a taken pid during a deadline stop.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:378-424",
+                                              "observation":  "sweep_rounds returns Sweep { unknown, .. } but stop() builds StopReport { survivors, table_read, finished } and never reads sweep.unknown."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:196-207",
+                                              "observation":  "StopReport has no field for unverifiable rows; finished is documented as \u0027a sweep round after the kills found no live descendant\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:764-768",
+                                              "observation":  "within_stopping uses only report.survivors."
+                                          }
+                                      ],
+                         "verification":  "Add a StopReport.unknown field and a unit test in bounded.rs that drives a sweep with an unreadable row and asserts the report names it.",
+                         "remedy":  "Carry sweep.unknown into StopReport and let within_stopping print it next to the survivors.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-mcode-delta-review-3-minimax.md",
+                                        "thread":  "mvs_addb340af95844378931ce8ad2fd59de",
+                                        "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                        "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T18:13:57+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T18:34:32+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "StopReport.unknown, printed by the deadline stop",
+                                             "evidence":  "bounded.rs; cargo test -p c3 (1265 passed), kill_record_durable 12, wave9 4, subagent_guard 4 on Windows",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "049adc7b29e65df8c989a0c4991cd55fee0cfab43b379e0d2d6aaf9059ec3f95"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-3",
+                         "status":  "superseded",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  461
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  466
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  137
+                                           }
+                                       ],
+                         "claim":  "On Linux stop_seen_tree checks the exact start time once; afterwards the root keeps reaped_at: None, so tree_to_reap keeps taking every row that names the pid and started at or after the seen start. If the seen process dies and its pid is recycled during the sweep rounds, the new holder\u0027s children are terminated.",
+                         "trigger":  "A caller that does not hold the process (kill_record_durable Reapers, wave9_consilium) whose process exits right after the first table read and whose pid is given out again within the five rounds (about 250 ms).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:461-471",
+                                              "observation":  "The exact-match test is done against `first` only; on Linux terminate_started returns None by type, so the sweep always runs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:136-150",
+                                              "observation":  "holder and next_start are computed only when r.reaped_at.is_some(); the root built by stop_descendants always has reaped_at: None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1616-1628",
+                                              "observation":  "On Unix HeldProcess is an empty enum and terminate_started always returns None, so nothing keeps the pid."
+                                          }
+                                      ],
+                         "verification":  "RC3, then a pid-reuse stress on Linux: spawn and reap processes until a recorded pid is recycled between the first read and the last round, and observe whether a foreign child is terminated.",
+                         "remedy":  "Give the root the same left_at/holder treatment as taken processes (stop walking once a row with another start time holds the pid), or make stop_seen_tree re-check the pid\u0027s start in every round.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-mcode-delta-review-3-minimax.md",
+                                        "thread":  "mvs_addb340af95844378931ce8ad2fd59de",
+                                        "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                        "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T18:13:57+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T18:34:33+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "the same as F08-1",
+                                             "evidence":  "",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "049adc7b29e65df8c989a0c4991cd55fee0cfab43b379e0d2d6aaf9059ec3f95"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F08-1"
+                     },
+                     {
+                         "id":  "F09-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  444
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1389
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  2604
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  4738
+                                           }
+                                       ],
+                         "claim":  "stop_held_tree returns nothing, so where the process table cannot be read in any round the root is stopped and everything below it is left running with no signal, in the panel member kill, the claude_auth probe and the registration-failure path, whose record says the engine process was stopped.",
+                         "trigger":  "A restricted host (or the CODEX_CONSULT_TEST_KILL_DENIED hook) during a registration failure or a panel guard kill.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:444-455",
+                                              "observation":  "The function returns (); stop_descendants\u0027 Stopped (unknown, finished, foreign_root) is dropped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:4728-4740",
+                                              "observation":  "The callback calls kill_tree_by_pid(child_pid, launch) and then writes the record that says the engine was stopped; nothing reports an unconfirmed stop."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:2602-2608",
+                                              "observation":  "kill_tree ignores the outcome and only calls child.kill()/wait()."
+                                          }
+                                      ],
+                         "verification":  "RC4.",
+                         "remedy":  "Return the Stopped from stop_held_tree and let the registration path record \u0027not confirmed\u0027 instead of \u0027stopped\u0027 when the table could not be read.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-mcode-delta-review-3-minimax.md",
+                                        "thread":  "mvs_addb340af95844378931ce8ad2fd59de",
+                                        "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                        "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T18:13:57+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T18:34:33+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "stop_held_tree returns what it could not do; registration failure, panel and probe say it",
+                                             "evidence":  "orchestrate/mod.rs, panel/run.rs, claude_auth.rs; cargo test -p c3 (1265 passed), kill_record_durable 12, wave9 4, subagent_guard 4 on Windows",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "049adc7b29e65df8c989a0c4991cd55fee0cfab43b379e0d2d6aaf9059ec3f95"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-5",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  137
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  485
+                                           }
+                                       ],
+                         "claim":  "When the held root\u0027s start time is unknown (row absent or without a start time), the floor for its children is spawned_at minus SPAWN_SLACK_MS, 100 ms on Windows, so an orphan of the pid\u0027s previous owner that still names the pid and started in that window is terminated.",
+                         "trigger":  "Registration failure or panel kill on Windows where the child has already exited (row gone) and the pid\u0027s previous owner left an orphan less than 100 ms before the spawn.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:128-150",
+                                              "observation":  "start = r.start.unwrap_or(r.spawned_at - SPAWN_SLACK_MS); the pid is held, so next_start is never applied to the root."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:476-489",
+                                              "observation":  "listed_start returns Ok(None) for an absent row and for a row without a start time, both of which lead to the floor path."
+                                          }
+                                      ],
+                         "verification":  "Unit test tree_to_reap with a root whose start is None, spawned_at = now, and a row whose ppid is that pid and whose created is 50 ms before spawned_at; assert it is not returned on Windows.",
+                         "remedy":  "For a root without a start time, use spawned_at itself as the floor on Windows (the caller holds the pid), or require the child rows to be descendants of the pre-spawn instant with no slack.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/09-mcode-delta-review-3-minimax.md",
+                                        "thread":  "mvs_addb340af95844378931ce8ad2fd59de",
+                                        "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                        "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T18:13:57+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "c9c245a306e350c27ca4b818aeb13699d199f3a729d5c2dacf1f838067838d34"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T18:34:33+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True but the window is 100 ms and needs a stale orphan of the same pid born in it; the system clock of a start time lags by up to a tick (16 ms), so some slack is needed",
+                                             "evidence":  "read bounded.rs SPAWN_SLACK_MS",
+                                             "base_commit":  "8b9ba477779d0a9bc112ac237554acee802b3c72",
+                                             "tree_sha256":  "049adc7b29e65df8c989a0c4991cd55fee0cfab43b379e0d2d6aaf9059ec3f95"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -1594,6 +2158,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797440343
+                    },
+                    {
+                        "n":  5,
+                        "consult_id":  "6fd4ad94-760d-4aea-b168-55873518935d",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T18:01:35+01:00",
+                        "useful":  "yes",
+                        "note":  "found the next owner of an unheld pid",
+                        "when":  "2026-12-16T18:34:34+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797442474
+                    },
+                    {
+                        "n":  6,
+                        "consult_id":  "19b96b3e-f3ff-47de-b83b-30097b59ab52",
+                        "lineage":  "minimax :: MiniMax-M4 [mcode]",
+                        "provider":  "minimax",
+                        "model":  "MiniMax-M4",
+                        "engine":  "mcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T18:01:55+01:00",
+                        "useful":  "yes",
+                        "note":  "found the late row nobody reports",
+                        "when":  "2026-12-16T18:34:34+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797442474
                     }
                 ]
 }

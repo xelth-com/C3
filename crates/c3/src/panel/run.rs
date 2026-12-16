@@ -2603,7 +2603,9 @@ fn panel_member_guard(timeout: i64, continue_sec: i64, repair: bool, denial: boo
 /// what it started - by lineage and start time ([`crate::bounded::stop_held_tree`]).
 fn kill_tree(child: &mut Child, spawned_at: Option<chrono::DateTime<chrono::Utc>>) {
     if let Some(at) = spawned_at {
-        crate::bounded::stop_held_tree(child.id(), at);
+        if let Some(why) = crate::bounded::stop_held_tree(child.id(), at).incomplete(child.id()) {
+            eprintln!("c3: a panel member was stopped, but not everything below it may be: {why}");
+        }
     }
     let _ = child.kill();
     let _ = child.wait();

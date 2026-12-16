@@ -4735,7 +4735,7 @@ fn run_live(mut ctx: Context) -> i32 {
                 if let Err(err) = write {
                     // Fail closed: stop the child tree by pid, leave the record at `launching`.
                     // The turn that started it still holds it.
-                    crate::engines::subprocess::kill_tree_by_pid(child_pid, launch);
+                    let left = crate::engines::subprocess::kill_tree_by_pid(child_pid, launch);
                     r.state = PendingState::Launching;
                     r.child_pid = None;
                     r.child_start_time = String::new();
@@ -4743,7 +4743,12 @@ fn run_live(mut ctx: Context) -> i32 {
                         "the engine process could not be registered; it was stopped".to_string();
                     let _ = cb_store.write_pending(&cb_pending, &r);
                     if let Ok(mut slot) = cb_error.lock() {
-                        *slot = Some(err);
+                        *slot = Some(match left {
+                            Some(why) => {
+                                format!("{err}; not everything below it may be stopped: {why}")
+                            }
+                            None => err,
+                        });
                     }
                 }
             }
