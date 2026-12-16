@@ -1366,13 +1366,14 @@ fn kill_spared_pids() -> Vec<u32> {
         .collect()
 }
 
-/// Kill the process tree rooted at `pid` (a tree WE started, by pid — never by name; the pid still
-/// held by whoever started it, no earlier than `spawned_at`): [`crate::bounded::stop_tree`]. Used
-/// where only the child's pid is known (the registration-failure path: the `Child` handle is owned
-/// by the running turn) or no confirmation is asked for.
-pub fn kill_tree_by_pid(pid: u32, spawned_at: chrono::DateTime<chrono::Utc>) {
+/// Kill the process tree rooted at `pid` (a tree WE started, by pid — never by name):
+/// [`crate::bounded::stop_tree`]. `started` is the root's own start time or, when that is not known, a
+/// moment just before its spawn; the caller still holds the pid or has just seen that process run.
+/// Used where only the child's pid is known (the registration-failure path: the `Child` handle is
+/// owned by the running turn) or no confirmation is asked for.
+pub fn kill_tree_by_pid(pid: u32, started: chrono::DateTime<chrono::Utc>) {
     if pid != 0 {
-        crate::bounded::stop_tree(pid, spawned_at);
+        crate::bounded::stop_tree(pid, started);
     }
 }
 

@@ -1,0 +1,882 @@
+{
+    "task_id":  "tree-kill",
+    "findings":  [
+                     {
+                         "id":  "F02-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  365
+                                           }
+                                       ],
+                         "claim":  "bounded::stop_tree kills the root with terminate_pid (pid only) before any start-time check, so a reused pid kills a foreign process.",
+                         "trigger":  "Root exited and its pid was reused before stop_tree runs (unheld callers: detached kill, Reaper drop, registration-failure race).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:363-366",
+                                              "observation":  "stop_tree reads the table then calls terminate_pid(pid) unconditionally; terminate_pid only skips pid 0 and self."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:138-156",
+                                              "observation":  "terminate_pid is documented as best-effort pid kill with no identity check; checked variant is terminate_started."
+                                          }
+                                      ],
+                         "verification":  "Inspect stop_tree and terminate_pid; test a reused-pid case where listed start differs from spawned_at.",
+                         "remedy":  "Verify the root first (listed start vs spawned_at, still_same) and kill it with terminate_started; skip when identity is unknown.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a27f7b-941d-74e2-94f4-f150bf359332",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:35:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "stop_tree ends the root through terminate_started with the start time the table gives",
+                                             "evidence":  "bounded.rs stop_tree; only_the_process_that_was_seen_is_terminated; cargo test -p c3 (1259 passed), kill_record_durable 12, wave9 4, claude 21 on Windows",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  382
+                                           }
+                                       ],
+                         "claim":  "stop_descendants trusts any table row with the root pid as the root, never comparing listed start against spawned_at, so a pid reuser\u0027s whole subtree is taken as ours.",
+                         "trigger":  "Root exited, pid reused by a foreign process whose start is before or after spawned_at; table lists the foreign start.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:382-392",
+                                              "observation":  "listed is taken from the pre-kill table and used as start with no spawned_at/slack comparison; start falls back to spawned_at-2s only when listed is missing."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:141-143",
+                                              "observation":  "tree_to_reap uses r.start when present, ignoring spawned_at entirely for a listed root."
+                                          }
+                                      ],
+                         "verification":  "Unit test with listed start older/newer than spawned_at; confirm empty tree and unfinished kill.",
+                         "remedy":  "Reject a listed root whose start is earlier than spawned_at minus slack or later than a small future tolerance (treat as gone: empty tree, not confirmed).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a27f7b-941d-74e2-94f4-f150bf359332",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:35:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:51+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "listed_start refuses a root that started before its spawn: nothing is stopped, not finished",
+                                             "evidence":  "a_root_older_than_its_spawn_is_not_the_child; cargo test -p c3 (1259 passed), kill_record_durable 12, wave9 4, claude 21 on Windows",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-3",
+                         "status":  "rejected",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  106
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "On Linux still_same and terminate_started use exact DateTime equality, but start times quantize (~10ms/btime seconds), so a live descendant can read as not-same, be filtered from live, and the kill still reports confirmed.",
+                         "trigger":  "Linux descendant whose two successive start reads differ by \u003c10ms or cross a btime-second boundary during a sweep.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:106-108",
+                                              "observation":  "still_same is start_of(pid) == Some(created) with no tolerance; same_start_time\u0027s 10ms tolerance exists elsewhere but is unused here."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1583-1600",
+                                              "observation":  "Unix terminate_started re-reads start and requires s == created exactly before kill."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:228-234",
+                                              "observation":  "sweep filters live by same() and sets finished when live is empty, so an equality miss looks like nothing left."
+                                          }
+                                      ],
+                         "verification":  "Linux test that reads one pid twice across ticks and asserts still_same holds; kill test with jittered table times.",
+                         "remedy":  "Reuse the established start-time comparison with tick tolerance for same/terminate decisions on non-Windows, or normalize both sides to the same quantization.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a27f7b-941d-74e2-94f4-f150bf359332",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:35:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:51+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "A Linux start time is the kernel\u0027s tick count since boot plus btime: two reads of one process give the same value; quantizing does not make them differ. Only a clock step within the seconds of a stop moves btime - the stated clock limit",
+                                             "evidence":  "proc.rs start_iso_from_stat, boot_time_secs",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  241
+                                           }
+                                       ],
+                         "claim":  "Every terminated pid is re-registered with reaped_at=now, and tree_to_reap then excludes its children created after that instant, so children forked while a still-alive parent keeps running are never swept yet finished can be true.",
+                         "trigger":  "Parent survives terminate (or forks during the 50ms pause) and spawns a child after its reaped_at stamp while the sweep continues.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:237-246",
+                                              "observation":  "sweep pushes StartedChild{start:Some(created), spawned_at:created, reaped_at:Some(now)} for each terminated pid regardless of kill success."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:119-121",
+                                              "observation":  "tree_to_reap requires child created \u003c= reaped_at for reaped roots, cutting off later forks of a pid that is still ours."
+                                          }
+                                      ],
+                         "verification":  "Fake-sweep test: terminate no-op, child appears after reaped_at; confirm it is taken and finished stays false.",
+                         "remedy":  "Set reaped_at only after the pid is observed gone, or exempt pids where still_same holds from the created\u003c=reaped_at cutoff.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a27f7b-941d-74e2-94f4-f150bf359332",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:35:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "no cap while the parent is listed or its pid is held; after that the read that no longer listed it, and the next holder\u0027s start",
+                                             "evidence":  "a_child_forked_after_the_attempt_to_stop_its_parent_is_taken; cargo test -p c3 (1259 passed), kill_record_durable 12, wave9 4, claude 21 on Windows",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-5",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "Several kill_tree_by_pid callers pass Utc::now() at kill time as spawned_at, violating the just-before-spawn contract; when the root is missing from the table the fallback window now-2s misses real children.",
+                         "trigger":  "Root already reaped or table misses it at kill time; children started long before kill-time-minus-2s are left as orphans with no confirmation signal (kill_tree_by_pid returns void).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                              "observation":  "Registration-failure path, detached-run test, isolate stop helper, and Reaper drop all call kill_tree_by_pid(pid, Utc::now())."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:141-143",
+                                              "observation":  "Missing root falls back to spawned_at minus SPAWN_SLACK_SECS, i.e. kill-time minus 2s, far later than the real spawn."
+                                          }
+                                      ],
+                         "verification":  "Review each kill_tree_by_pid call site for the spawn instant it could pass; test missing-root case with old children.",
+                         "remedy":  "Thread the real spawn instant through (turn start, probe spawn, test spawn) instead of now(); where unknown, fail closed with unfinished status rather than a narrowed window.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a27f7b-941d-74e2-94f4-f150bf359332",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:35:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "registration failure passes the child\u0027s own start time, the panel the moment before the spawn, the tests the start time read",
+                                             "evidence":  "consult/orchestrate/mod.rs, panel/run.rs; cargo test -p c3 (1259 passed), kill_record_durable 12, wave9 4, claude 21 on Windows",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F02-6",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/claude_auth.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "Timed-out probe abandons unreadable reader threads without join; each held pipe leaks a blocked thread and fd even though the caller returns on time.",
+                         "trigger":  "Probe times out while a grandchild holds stdout/stderr open; repeated sign-in checks accumulate blocked reader threads.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/claude_auth.rs:500-516",
+                                              "observation":  "Readers::finish returns so_far when handles are unfinished and drops the JoinHandles without join or detach accounting."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/claude_auth.rs:574-584",
+                                              "observation":  "Timeout path calls printed_so_far(readers) once and returns, leaving the held-pipe readers blocked."
+                                          }
+                                      ],
+                         "verification":  "Count threads/fds across several held-pipe probe timeouts.",
+                         "remedy":  "Detach with documented leak, close the pipe ends, or make reads cancellable/timeout so threads exit.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  1,
+                                        "reply":  "handoffs/02-muse-diff-review-meta.md",
+                                        "thread":  "01a27f7b-941d-74e2-94f4-f150bf359332",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:35:28+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:52+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "The reader of a held pipe ends with the pipe or with c3, a short process; std has no cancellable pipe read. Said in the comment of READERS_WAIT",
+                                             "evidence":  "claude_auth.rs",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-1",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  399
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  231
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1282
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1294
+                                           }
+                                       ],
+                         "claim":  "On Unix, a child forked after the first look and reparented before the next look is left running, and kill_tree_checked still reports the kill confirmed. stop_descendants never consults the process group, and engine spawns are not given their own group, so the ppid walk is the only net. Once that child is gone from the walk the next round is empty, finished is set, and the child is in neither the first descendant list nor the stopped list, so the survivor poll does not see it.",
+                         "trigger":  "During a checked kill, an intermediate parent forks a helper and then exits in the 50 ms gap before the next process-table read, so the helper\u0027s ppid is init (or a subreaper) by the time of that read.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:393-404",
+                                              "observation":  "stop_descendants calls sweep_rounds with a group function that always returns None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:150-165 and 231-232",
+                                              "observation":  "A row is taken only when its ppid is the parent (or a taken ancestor). An empty later round sets finished."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1237-1296",
+                                              "observation":  "confirmed starts true and is cleared for an unfinished sweep, but a reparented new child is not added to unknown, alive, or stopped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:508-511",
+                                              "observation":  "process_group(0) is set for ScanChildren registrations. A search of subprocess.rs shows no process_group call on the engine spawn."
+                                          }
+                                      ],
+                         "verification":  "Add a sweep_rounds fixture whose round 0 contains parent 101 under root 100, and whose round 1 contains child 102 with ppid 1 and a start after 101. Assert 102 is absent from terminated and finished is true; kill_tree_checked would then confirm.",
+                         "remedy":  "Spawn the engine launcher in its own process group, as run_registered does, and pass the real group_of into stop_descendants for that group only. Until then, leave confirmed false when a parent seen in an earlier round has left the table and its group was not swept.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27f7b-9715-7b63-8982-a1d7ef82cc2a",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:47:55+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:52+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True on Linux and as before this change: an orphan gets a new parent at once. A process group for the engine would take Ctrl+C away from it, so the remedy (subreaper or group) needs its own change: TECH_DEBT. Said in the sweep_rounds comment and the CHANGELOG",
+                                             "evidence":  "read bounded.rs",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  4738
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  143
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  774
+                                           }
+                                       ],
+                         "claim":  "When the registration write fails, the callback kills with Utc::now() and then clears child_start, which it just recorded. If the launcher pid is already absent from the table, stop_descendants cuts descendants off at now minus 2s. A child started more than 2s earlier is left alive, and the pending note says the engine was stopped.",
+                         "trigger":  "on_running\u0027s pending write fails after the launcher has exited (a short-lived .cmd or shell shim) and more than 2s after its children were created. The turn still holds the handle, so the pid is not reused, but the root row is gone.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:4735-4743",
+                                              "observation":  "On write failure it calls kill_tree_by_pid(child_pid, Utc::now()), sets child_start_time to empty, and notes that the engine was stopped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:772-775",
+                                              "observation":  "The callback is invoked synchronously with the Child still in scope and is given process_start_iso of that pid."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:382-391 and 141-143",
+                                              "observation":  "stop_descendants stores reaped_at None and, when the pid has no created time in the table, uses spawned_at minus SPAWN_SLACK_SECS (2) as the cutoff."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1484-1490",
+                                              "observation":  "On Windows a held exited process reads as gone once its exit FILETIME is set, so the root is missing from the table and the slack cutoff is what the walk uses."
+                                          }
+                                      ],
+                         "verification":  "In a lib test, call stop_descendants with spawned_at = Utc::now(), a table that has no row for the root, and one child with that ppid created 3s earlier, and same always true. The child is absent from the returned list.",
+                         "remedy":  "Pass the captured child_start instant when it is non-empty. When it is empty, pass the pre-spawn launch time from the turn. Do not pass Utc::now().",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27f7b-9715-7b63-8982-a1d7ef82cc2a",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:47:55+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the callback passes child_start; without one, a second before it was called right after the spawn",
+                                             "evidence":  "consult/orchestrate/mod.rs; cargo test -p c3 (1259 passed), kill_record_durable 12, wave9 4, claude 21 on Windows",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  49
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  143
+                                           }
+                                       ],
+                         "claim":  "The 2s spawn slack, justified for Linux btime whole seconds, is also applied on Windows whenever the root has no table start. A stale child of the previous owner of that pid, started up to 2s before spawned_at, is then eligible to be killed.",
+                         "trigger":  "The root has exited and is absent from the Windows table, the caller still holds the pid, and a foreign process with that ppid started inside the 2s before spawned_at.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:46-49 and 141-143",
+                                              "observation":  "SPAWN_SLACK_SECS is 2 and is subtracted whenever StartedChild.start is None, with no platform split."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:387-391",
+                                              "observation":  "stop_descendants sets start from the table row only, so a missing row forces the slack path and leaves reaped_at None, which puts no upper bound on the stale ppid."
+                                          }
+                                      ],
+                         "verification":  "Unit-test tree_to_reap with a root whose start is None, spawned_at = T, and a row ppid = root created at T minus 1s. It is returned today; on a Windows-only zero slack it would not be.",
+                         "remedy":  "Use the 2s slack only for start times built from Linux btime. On Windows, when the root row is missing, cut off at the captured creation time with no extra slack.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27f7b-9715-7b63-8982-a1d7ef82cc2a",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:47:55+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "SPAWN_SLACK_MS is 100 on Windows",
+                                             "evidence":  "a_zombie_child_is_swept_from_the_time_it_was_spawned; cargo test -p c3 (1259 passed), kill_record_durable 12, wave9 4, claude 21 on Windows",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  365
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/wave9_consilium.rs",
+                                               "line":  420
+                                           }
+                                       ],
+                         "claim":  "stop_tree kills the root with terminate_pid before any start-time check. wave9_consilium calls kill_tree_by_pid with Utc::now() on a detached pid taken from a status file, which the test does not hold, so a pid reused since that read is killed, and if the new process is listed its recent children are swept with it.",
+                         "trigger":  "The detached background exits and the pid is recycled between the status read and kill_tree_by_pid.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:363-366",
+                                              "observation":  "stop_tree enumerates, then terminate_pid(pid), then stop_descendants. terminate_pid only refuses pid 0 and this process."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/wave9_consilium.rs:399-420",
+                                              "observation":  "The test reads pid from the detached status file and calls kill_tree_by_pid(pid, Utc::now()) with no Child handle and no recorded start."
+                                          }
+                                      ],
+                         "verification":  "Replace the wave9 call with a pid that has already exited and been reused by a sleeper, and observe the sleeper die.",
+                         "remedy":  "Have stop_tree call terminate_started with the table start when the row exists, and require callers that do not hold the handle to pass a recorded start and skip the kill when still_same is false. Point the wave9 test at that start.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27f7b-9715-7b63-8982-a1d7ef82cc2a",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:47:55+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "root ended by start time; wave9 passes the start time it read",
+                                             "evidence":  "cargo test -p c3 (1259 passed), kill_record_durable 12, wave9 4, claude 21 on Windows",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-5",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  147
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  161
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1764
+                                           }
+                                       ],
+                         "claim":  "Parent and child start times are compared with created \u003c start and created \u003e= parent_start, so an equal stamp is treated as this tree. Linux start times are quantized to 10 ms (USER_HZ 100), so a foreign process that shares the parent\u0027s tick and still names that pid as its parent is killed with the tree.",
+                         "trigger":  "A stale ppid heir and the new root both start inside the same 10 ms tick, and the root is listed so the table start is the cutoff.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:147-161",
+                                              "observation":  "Rows strictly older than the root are skipped; an equal created time is inserted and then walked with created \u003e= parent_start."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1762-1766",
+                                              "observation":  "start_iso_from_stat converts ticks with USER_HZ 100, so distinct starts inside one tick format as the same instant."
+                                          }
+                                      ],
+                         "verification":  "Unit-test tree_to_reap with a root created at tick T and a foreign row with the same created, ppid equal to the root. The foreign pid is in the result.",
+                         "remedy":  "State the equal-tick window beside the clock-setback limit. Closing it without missing a real same-tick child needs the process group or a job object from finding #1.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27f7b-9715-7b63-8982-a1d7ef82cc2a",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:47:55+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:53+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "On Linux no process keeps a dead parent\u0027s pid: the orphan\u0027s parent field is changed when the parent ends, so a stale heir in the same tick cannot exist there; Windows start times have 100 ns units",
+                                             "evidence":  "kernel behaviour; see F03-1",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F03-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  245
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  989
+                                           }
+                                       ],
+                         "claim":  "The test that a grandchild forked after a read is caught builds every row at Unix time 1001, while sweep_rounds stamps reaped_at with Utc::now(). created \u003c= reaped_at is therefore true for every fixture child, so the test does not prove the cap. That stamp is also left at the first terminate attempt, so a child born after a failed attempt stays over the cap on every later round.",
+                         "trigger":  "A sweep fixture, or a live parent that survives the first terminate_started, then forks before a later attempt succeeds.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:235-246",
+                                              "observation":  "After terminate, the process is pushed with reaped_at Some(Utc::now()) and is not pushed again, so the stamp does not move."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:860-867 and 986-991",
+                                              "observation":  "row() uses from_timestamp(at, 0) and the late-grandchild fixture uses 1001, about 1970, which is always \u003c= Utc::now()."
+                                          }
+                                      ],
+                         "verification":  "Replay a_grandchild_forked_after_a_read with the late child\u0027s created set to Utc::now() plus 1s and assert whether it is terminated.",
+                         "remedy":  "Add that fixture. Advance reaped_at on each terminate attempt so a child born after a failed attempt remains eligible.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  2,
+                                        "reply":  "handoffs/03-grok-diff-review-grok.md",
+                                        "thread":  "01a27f7b-9715-7b63-8982-a1d7ef82cc2a",
+                                        "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                        "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T16:47:55+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "eb5dfef712b247511ef4cc4d8a8415eea94ea3ade0b3fd209d4097f55a85c1bf"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T17:10:54+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "no stamp at the attempt any more; fixture with times ahead of the clock",
+                                             "evidence":  "a_child_forked_after_the_attempt_to_stop_its_parent_is_taken, a_child_of_a_parent_that_left_between_two_reads_is_taken; cargo test -p c3 (1259 passed), kill_record_durable 12, wave9 4, claude 21 on Windows",
+                                             "base_commit":  "58a731c1f1b87abd1c3fe7615d9987df578d191e",
+                                             "tree_sha256":  "ba5f8090fe85eab1e58d7304adcb7b10f817126cb095f4e88df26dd244d8ca54"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     }
+                 ],
+    "ratings":  [
+                    {
+                        "n":  1,
+                        "consult_id":  "74c4c965-481c-4822-900d-c56537d439b5",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T16:32:13+01:00",
+                        "useful":  "yes",
+                        "note":  "caught the missing check of the root and the cap",
+                        "when":  "2026-12-16T17:10:54+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797437454
+                    },
+                    {
+                        "n":  2,
+                        "consult_id":  "e46b3c19-97eb-472a-9524-af2c49126369",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T16:32:13+01:00",
+                        "useful":  "yes",
+                        "note":  "precise: cap, slack, Linux orphan, fixture that proved nothing",
+                        "when":  "2026-12-16T17:10:54+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797437454
+                    }
+                ]
+}

@@ -99,7 +99,8 @@ fn hung_tree(root: u32) -> String {
 }
 
 /// How long a probe's readers get once its process has ended: something it started may still hold a
-/// pipe, and must not hang the caller. What was read until then is the output.
+/// pipe, and must not hang the caller. What was read until then is the output; the reader of a held
+/// pipe is left behind and ends with the pipe, or with this process.
 const READERS_WAIT: Duration = Duration::from_secs(5);
 
 /// The two readers of a probe's output, each copying what it reads into `sink`.

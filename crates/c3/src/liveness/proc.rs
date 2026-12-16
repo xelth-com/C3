@@ -147,12 +147,25 @@ pub fn terminate_pid(pid: u32) {
 /// Terminate the process that runs as `pid` since `created` (a start time the process table or
 /// [`process_start_iso`] gave), and no other: on Windows the start time is read again through the very
 /// handle that terminates it, so a pid given out again in between is never hit; elsewhere it is read
-/// again right before the signal. Never this process. Best effort.
-pub(crate) fn terminate_started(pid: u32, created: chrono::DateTime<chrono::Utc>) {
+/// again right before the signal. Never this process. Best effort. Returns, where the system has such
+/// a thing (Windows), what keeps the pid from being given out again until it is dropped.
+pub(crate) fn terminate_started(
+    pid: u32,
+    created: chrono::DateTime<chrono::Utc>,
+) -> Option<imp::HeldProcess> {
     if pid == 0 || pid == std::process::id() {
-        return;
+        return None;
     }
     imp::terminate_started(pid, created)
+}
+
+/// The start time of the process that runs as `pid` now, `None` when there is none or it cannot be
+/// read.
+pub fn process_started(pid: u32) -> Option<chrono::DateTime<chrono::Utc>> {
+    let iso = process_start_iso(pid)?;
+    chrono::DateTime::parse_from_rfc3339(&iso)
+        .ok()
+        .map(|d| d.with_timezone(&chrono::Utc))
 }
 
 /// `Test-PidAlive`: a pid is alive when a process with that id exists and — if a start time
@@ -1319,10 +1332,25 @@ mod imp {
         None
     }
 
-    /// `TerminateProcess` on `pid` through a handle whose creation time is `created`.
-    pub fn terminate_started(pid: u32, created: chrono::DateTime<chrono::Utc>) {
+    /// An open process handle: the pid stays this process's, also after its end, until the drop.
+    pub struct HeldProcess(HANDLE);
+
+    impl Drop for HeldProcess {
+        fn drop(&mut self) {
+            // SAFETY: the handle was opened by `terminate_started` and is closed only here.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// `TerminateProcess` on `pid` through a handle whose creation time is `created`; the handle.
+    pub fn terminate_started(
+        pid: u32,
+        created: chrono::DateTime<chrono::Utc>,
+    ) -> Option<HeldProcess> {
         // SAFETY: OpenProcess returns 0 on failure; GetProcessTimes writes into stack FILETIMEs we
-        // own; the handle is closed after use.
+        // own; the handle is closed by its owner's drop.
         unsafe {
             let h = OpenProcess(
                 PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
@@ -1330,18 +1358,20 @@ mod imp {
                 pid,
             );
             if h == 0 {
-                return;
+                return None;
             }
+            let held = HeldProcess(h);
             let mut creation = FILETIME::default();
             let mut exit = FILETIME::default();
             let mut kernel = FILETIME::default();
             let mut user = FILETIME::default();
             let ok = GetProcessTimes(h, &mut creation, &mut exit, &mut kernel, &mut user);
             let started = ((creation.high as u64) << 32) | (creation.low as u64);
-            if ok != 0 && filetime_to_utc(started) == Some(created) {
-                TerminateProcess(h, 1);
+            if ok == 0 || filetime_to_utc(started) != Some(created) {
+                return None;
             }
-            CloseHandle(h);
+            TerminateProcess(h, 1);
+            Some(held)
         }
     }
 
@@ -1583,14 +1613,18 @@ mod imp {
         Some((comm.trim().to_string(), parent_pid(pid).unwrap_or(0)))
     }
 
+    /// Nothing holds a pid here (an orphan names its new parent, never a dead one's pid).
+    pub enum HeldProcess {}
+
     /// `kill -9 <pid>` while its start time reads `created`.
-    pub fn terminate_started(pid: u32, created: chrono::DateTime<chrono::Utc>) {
-        let same = process_start_iso(pid)
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(&s).ok())
-            .is_some_and(|s| s == created);
-        if same {
+    pub fn terminate_started(
+        pid: u32,
+        created: chrono::DateTime<chrono::Utc>,
+    ) -> Option<HeldProcess> {
+        if super::process_started(pid) == Some(created) {
             terminate_pid(pid);
         }
+        None
     }
 
     /// `kill -9 <pid>` (best effort).
@@ -2254,10 +2288,10 @@ mod tests {
             .find(|p| p.pid == child.id())
             .and_then(|p| p.created)
             .expect("its start time");
-        terminate_started(child.id(), created - chrono::Duration::seconds(1));
+        let none = terminate_started(child.id(), created - chrono::Duration::seconds(1));
         std::thread::sleep(std::time::Duration::from_millis(300));
-        let spared = child.try_wait().unwrap().is_none();
-        terminate_started(child.id(), created);
+        let spared = none.is_none() && child.try_wait().unwrap().is_none();
+        let held = terminate_started(child.id(), created);
         let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while child.try_wait().unwrap().is_none() && std::time::Instant::now() < until {
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -2267,6 +2301,7 @@ mod tests {
         let _ = child.wait();
         assert!(spared, "another start time: another process");
         assert!(gone, "its own start time");
+        assert_eq!(held.is_some(), cfg!(windows), "its pid stays held there");
     }
 
     /// This process and its ancestors are never taken, even where the start times would allow it

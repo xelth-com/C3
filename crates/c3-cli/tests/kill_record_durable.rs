@@ -648,25 +648,22 @@ fn set_readonly(path: &Path, on: bool) {
 /// stopped with what they started when the test ends, however it ends - and only while the pid still
 /// is that process (a pid is given out again; `taskkill /T` would take a foreign tree).
 #[derive(Default)]
-struct Reapers(Vec<(u32, String)>);
+struct Reapers(Vec<(u32, chrono::DateTime<chrono::Utc>)>);
 
 impl Reapers {
     fn add(&mut self, pid: u64) {
         let pid = pid as u32;
-        if let Some(start) = c3::liveness::proc::process_start_iso(pid) {
-            self.0.push((pid, start));
+        if let Some(started) = c3::liveness::proc::process_started(pid) {
+            self.0.push((pid, started));
         }
     }
 }
 
 impl Drop for Reapers {
     fn drop(&mut self) {
-        for (pid, start) in &self.0 {
-            let Ok(started) = chrono::DateTime::parse_from_rfc3339(start) else {
-                continue;
-            };
-            if c3::liveness::proc::pid_alive(*pid, start) {
-                c3::engines::subprocess::kill_tree_by_pid(*pid, started.to_utc());
+        for &(pid, started) in &self.0 {
+            if c3::liveness::proc::process_started(pid) == Some(started) {
+                c3::engines::subprocess::kill_tree_by_pid(pid, started);
             }
         }
     }

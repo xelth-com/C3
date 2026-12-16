@@ -938,6 +938,8 @@ struct Slot {
     state: SlotState,
     child: Option<Child>,
     watch: Option<Instant>,
+    /// Just before the member was started.
+    spawned_at: Option<chrono::DateTime<chrono::Utc>>,
     exit: Option<i32>,
     wall: f64,
     out_path: PathBuf,
@@ -1262,9 +1264,9 @@ fn schedule(o: Options, r: Resolved, b: Built) -> i32 {
                 slots[i].wall = round1(elapsed);
                 slots[i].state = SlotState::Done;
             } else if elapsed > slots[i].guard {
-                let ran = slots[i].watch.map(|w| w.elapsed()).unwrap_or_default();
+                let spawned_at = slots[i].spawned_at;
                 if let Some(c) = slots[i].child.as_mut() {
-                    kill_tree(c, ran);
+                    kill_tree(c, spawned_at);
                 }
                 slots[i].exit = Some(-1);
                 slots[i].wall = round1(elapsed);
@@ -2158,6 +2160,7 @@ fn build_slot(p: &SlotBuild) -> Slot {
         state: SlotState::Waiting,
         child: None,
         watch: None,
+        spawned_at: None,
         exit: None,
         wall: 0.0,
         out_path: panel_tmp.join(format!("{nn:02}.out")),
@@ -2275,6 +2278,7 @@ fn start_member(slots: &mut [Slot], m: &MemberStart) {
     // shim), so the member must NOT inherit the harness shim's bridge pid: clear it so the member
     // records its OWN pid as the writer and starts no fate-sharing watchdog of its own.
     cmd.env_remove("CODEX_CONSULT_TEST_BRIDGE_PID");
+    slots[i].spawned_at = Some(chrono::Utc::now());
     match cmd.spawn() {
         Ok(child) => {
             slots[i].child = Some(child);
@@ -2595,11 +2599,12 @@ fn panel_member_guard(timeout: i64, continue_sec: i64, repair: bool, denial: boo
     g as f64
 }
 
-/// Kill a member's process tree (`Stop-ProcessTree`): the member, started `ran` ago, and what it
-/// started - by lineage and start time ([`crate::bounded::stop_tree`]).
-fn kill_tree(child: &mut Child, ran: std::time::Duration) {
-    let ran = chrono::Duration::from_std(ran).unwrap_or_default();
-    crate::bounded::stop_tree(child.id(), chrono::Utc::now() - ran);
+/// Kill a member's process tree (`Stop-ProcessTree`): the member, spawned just after `spawned_at`, and
+/// what it started - by lineage and start time ([`crate::bounded::stop_tree`]).
+fn kill_tree(child: &mut Child, spawned_at: Option<chrono::DateTime<chrono::Utc>>) {
+    if let Some(at) = spawned_at {
+        crate::bounded::stop_tree(child.id(), at);
+    }
     let _ = child.kill();
     let _ = child.wait();
 }
