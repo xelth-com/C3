@@ -4708,18 +4708,13 @@ fn run_live(mut ctx: Context) -> i32 {
     // engine could not be registered. The error travels back to `finish` through this cell.
     let register_error: std::sync::Arc<std::sync::Mutex<Option<String>>> =
         std::sync::Arc::new(std::sync::Mutex::new(None));
-    let on_running: std::sync::Arc<dyn Fn(u32, String) + Send + Sync> = {
+    let on_running: std::sync::Arc<crate::engines::subprocess::OnRunning> = {
         let cb_store = store.clone();
         let cb_pending = pending.clone();
         let cb_rec = std::sync::Arc::clone(&rec_arc);
         let cb_events = events_rel_for_record.clone();
         let cb_error = std::sync::Arc::clone(&register_error);
-        std::sync::Arc::new(move |child_pid: u32, child_start: String| {
-            // its start time, or - it has exited already - a moment before the spawn just made
-            let started = chrono::DateTime::parse_from_rfc3339(&child_start).map_or_else(
-                |_| chrono::Utc::now() - chrono::Duration::seconds(1),
-                |t| t.to_utc(),
-            );
+        std::sync::Arc::new(move |child_pid: u32, child_start: String, launch| {
             // A forced failure (test hook) or a real write failure of the `running` record.
             let forced = c3_core::test_hooks::hook("CODEX_CONSULT_TEST_REGISTER_FAIL")
                 .map(|v| !v.trim().is_empty() && v.trim() != "0")
@@ -4740,7 +4735,7 @@ fn run_live(mut ctx: Context) -> i32 {
                 if let Err(err) = write {
                     // Fail closed: stop the child tree by pid, leave the record at `launching`.
                     // The turn that started it still holds it.
-                    crate::engines::subprocess::kill_tree_by_pid(child_pid, started);
+                    crate::engines::subprocess::kill_tree_by_pid(child_pid, launch);
                     r.state = PendingState::Launching;
                     r.child_pid = None;
                     r.child_start_time = String::new();
@@ -5005,7 +5000,7 @@ fn setup_failure_outcome(msg: &str) -> (AttemptOutcome, EngineDetail) {
 /// plus the engine detail.
 fn run_primary_turn(
     ctx: &Context,
-    on_running: Option<std::sync::Arc<dyn Fn(u32, String) + Send + Sync>>,
+    on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
     // (wave 3e, F30-2) the main turn's kill writes its record BEFORE the kill
     on_kill: Option<crate::engines::subprocess::KillHook>,
 ) -> Result<(AttemptOutcome, EngineDetail), String> {

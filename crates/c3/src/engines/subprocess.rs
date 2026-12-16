@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 
 use c3_core::engine::PromptDelivery;
 
+/// What hears that a turn's child runs ([`SpawnRequest::on_running`]), where it is shared.
+pub type OnRunning = dyn Fn(u32, String, chrono::DateTime<chrono::Utc>) + Send + Sync;
+
 /// One subprocess turn to run.
 pub struct SpawnRequest<'a> {
     /// The resolved launcher path (may be a `.cmd`/`.bat` on Windows).
@@ -52,10 +55,11 @@ pub struct SpawnRequest<'a> {
     /// names the open call(s). `None` = no suspension (the timer still resets on byte growth).
     pub tool_flight: Option<&'a dyn Fn(&str) -> ToolFlight>,
     /// Called once, right after the child is spawned and before it is waited on, with the
-    /// child pid and its start time (.NET `o` string, or empty when unavailable). The
+    /// child pid, its start time (.NET `o` string, or empty when unavailable) and a moment just
+    /// before the spawn (what a stop by that pid goes by when the child has exited already). The
     /// orchestrator uses it to flip the recovery record `launching` -> `running` while the
     /// child is live (`codex-consult.ps1:3330-3339`).
-    pub on_running: Option<&'a dyn Fn(u32, String)>,
+    pub on_running: Option<&'a dyn Fn(u32, String, chrono::DateTime<chrono::Utc>)>,
     /// (wave 3e, F30-2) Called around a tree kill of this turn (the timeout, the stall cut, the
     /// kick): [`KillEvent::Before`] once the tree is enumerated and BEFORE anything is stopped -
     /// the orchestrator writes the recovery record that names it there, so a bridge that dies
@@ -772,7 +776,7 @@ pub(crate) fn run_turn_as_with_handles(
     if let Some(cb) = req.on_running {
         let pid = child.id();
         let start = crate::liveness::proc::process_start_iso(pid).unwrap_or_default();
-        cb(pid, start);
+        cb(pid, start, launch);
     }
 
     // Feed stdin. muse gets an empty stdin; codex/agy get their text. Closing the handle
@@ -1127,7 +1131,8 @@ fn iso_now() -> String {
 /// ([`crate::liveness::proc::descendants_since`]: by lineage and start time), each with the start
 /// time read now - `"<gone>"` when it exited meanwhile or its pid is another process's already, `""`
 /// when it cannot be read. A process whose start time the table does not know either, with a parent
-/// in that tree, is listed with `""`: it may be one of them and is never killed.
+/// in that tree, and what is below it, are listed with `""`: they may be of the tree and are never
+/// killed ([`crate::bounded::unreadable_below`]).
 fn descendant_tree(
     table: &[crate::liveness::proc::ScanProc],
     root: u32,
@@ -1145,12 +1150,12 @@ fn descendant_tree(
             (d, st)
         })
         .collect();
+    let parents = known.iter().map(|&(d, _)| d).chain([root]).collect();
+    let never = crate::liveness::proc::own_line(table, std::process::id());
     tree.extend(
-        table
-            .iter()
-            .filter(|p| p.created.is_none() && p.pid != 0 && p.pid != root)
-            .filter(|p| p.ppid == root || known.iter().any(|&(d, _)| d == p.ppid))
-            .map(|p| (p.pid, String::new())),
+        crate::bounded::unreadable_below(table, &parents, &never)
+            .into_iter()
+            .map(|p| (p, String::new())),
     );
     tree
 }
@@ -1224,7 +1229,7 @@ fn kill_tree_checked(
     let record = on_kill
         .map(|cb| cb(KillEvent::Before { root, tree: &tree }))
         .unwrap_or_default();
-    let (descendants, denied) = match tree {
+    let (mut descendants, denied) = match tree {
         Ok(d) => (d, String::new()),
         Err(why) => (Vec::new(), why),
     };
@@ -1237,13 +1242,19 @@ fn kill_tree_checked(
     let _ = child.kill();
     // (wave 28b, D14) never a pid that meanwhile belongs to another process; (wave 28c, D8) never
     // one whose identity cannot be confirmed
-    let (stopped, finished) = if denied.is_empty() {
+    let stopped = if denied.is_empty() {
         crate::bounded::stop_descendants(root, spawned_at, table, KILL_ROUNDS, |p, c| {
             !spared.contains(&p) && crate::bounded::still_same(p, c)
         })
     } else {
-        (Vec::new(), true)
+        crate::bounded::Stopped::default()
     };
+    // seen only after the enumeration, and not to be verified
+    for &p in &stopped.unknown {
+        if descendants.iter().all(|(d, _)| *d != p) {
+            descendants.push((p, String::new()));
+        }
+    }
     let _ = root_exited_within(child, 10_000);
     // The root by its handle; a descendant counts as alive only while a process with its pid exists
     // WITH the start time read at the enumeration; one whose start time cannot be read is unknown.
@@ -1269,7 +1280,7 @@ fn kill_tree_checked(
             }
         }
         // what the tree started after it was enumerated
-        for &(p, c) in &stopped {
+        for &(p, c) in &stopped.terminated {
             if !alive.contains(&p) && crate::bounded::still_same(p, c) {
                 alive.push(p);
             }
@@ -1291,7 +1302,12 @@ fn kill_tree_checked(
                 .join(", ")
         );
         check.unverified = unknown;
-    } else if !finished {
+    } else if stopped.foreign_root {
+        check.confirmed = false;
+        check.why = format!(
+            "pid {root} is another process's by its start time; nothing below it was stopped"
+        );
+    } else if !stopped.finished {
         check.confirmed = false;
         check.why = "new processes of the tree kept turning up, or the process table could not be read again after the kill".to_string();
     }
@@ -1366,14 +1382,21 @@ fn kill_spared_pids() -> Vec<u32> {
         .collect()
 }
 
-/// Kill the process tree rooted at `pid` (a tree WE started, by pid — never by name):
-/// [`crate::bounded::stop_tree`]. `started` is the root's own start time or, when that is not known, a
-/// moment just before its spawn; the caller still holds the pid or has just seen that process run.
+/// Kill the process tree rooted at `pid` (a tree WE started, by pid — never by name), whose pid the
+/// caller holds and which was spawned just after `spawned_at`: [`crate::bounded::stop_held_tree`].
 /// Used where only the child's pid is known (the registration-failure path: the `Child` handle is
 /// owned by the running turn) or no confirmation is asked for.
-pub fn kill_tree_by_pid(pid: u32, started: chrono::DateTime<chrono::Utc>) {
+pub(crate) fn kill_tree_by_pid(pid: u32, spawned_at: chrono::DateTime<chrono::Utc>) {
     if pid != 0 {
-        crate::bounded::stop_tree(pid, started);
+        crate::bounded::stop_held_tree(pid, spawned_at);
+    }
+}
+
+/// Kill the tree of a process the caller does not hold, only while `pid` still is the process that
+/// started at `started`: [`crate::bounded::stop_seen_tree`] (the tests clean up with it).
+pub fn kill_tree_of(pid: u32, started: chrono::DateTime<chrono::Utc>) {
+    if pid != 0 {
+        crate::bounded::stop_seen_tree(pid, started);
     }
 }
 
@@ -2088,7 +2111,7 @@ mod tests {
     fn guarded_turn(
         f: &GuardFixture,
         timeout_secs: u64,
-        on_running: Option<&dyn Fn(u32, String)>,
+        on_running: Option<&dyn Fn(u32, String, chrono::DateTime<chrono::Utc>)>,
     ) -> TurnResult {
         guarded_turn_polled(f, timeout_secs, on_running, 100)
     }
@@ -2097,7 +2120,7 @@ mod tests {
     fn guarded_turn_polled(
         f: &GuardFixture,
         timeout_secs: u64,
-        on_running: Option<&dyn Fn(u32, String)>,
+        on_running: Option<&dyn Fn(u32, String, chrono::DateTime<chrono::Utc>)>,
         poll_ms: u64,
     ) -> TurnResult {
         let watch = BudgetWatch {
@@ -2171,7 +2194,7 @@ mod tests {
         )
         .unwrap();
         let rollout = f.rollout.clone();
-        let slow = move |_pid: u32, _start: String| {
+        let slow = move |_pid: u32, _start: String, _| {
             // the turn's own call, made right after the spawn, before the watch starts
             let mut text = std::fs::read_to_string(&rollout).unwrap();
             text.push_str(&guard_spawn_line(chrono::Utc::now()));
@@ -2205,7 +2228,7 @@ mod tests {
         )
         .unwrap();
         let rollout = f.rollout.clone();
-        let spawn_now = move |_pid: u32, _start: String| {
+        let spawn_now = move |_pid: u32, _start: String, _| {
             let mut text = std::fs::read_to_string(&rollout).unwrap();
             text.push_str(&guard_spawn_line(chrono::Utc::now()));
             text.push('\n');

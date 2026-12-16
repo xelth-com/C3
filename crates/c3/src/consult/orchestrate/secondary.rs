@@ -200,7 +200,7 @@ struct RunSecondary<'a> {
     events_path: &'a Path,
     stderr_path: &'a Path,
     timeout_sec: f64,
-    on_running: Option<std::sync::Arc<dyn Fn(u32, String) + Send + Sync>>,
+    on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
     // (wave 3e, F30-2) the turn's kill writes its record BEFORE the kill
     on_kill: Option<crate::engines::subprocess::KillHook>,
 }
@@ -536,7 +536,7 @@ pub(super) struct TimeoutContinuation<'a> {
     // (wave 27c, D2) rewrites the pending record to `running` with the CONTINUATION's child pid the
     // moment it spawns, so a concurrent `--kick` (and the liveness check) find a live child of this
     // run — the main turn's child was killed at the timeout.
-    pub(super) on_running: Option<std::sync::Arc<dyn Fn(u32, String) + Send + Sync>>,
+    pub(super) on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
 }
 
 pub(super) fn run_timeout_continuation(args: TimeoutContinuation) {
@@ -919,11 +919,11 @@ pub(super) fn run_format_repair(args: FormatRepair) {
     let _ = store.write_pending(pending, &launching);
 
     let rec_arc = std::sync::Arc::new(std::sync::Mutex::new(launching));
-    let on_running: std::sync::Arc<dyn Fn(u32, String) + Send + Sync> = {
+    let on_running: std::sync::Arc<crate::engines::subprocess::OnRunning> = {
         let cb_store = store.clone();
         let cb_pending = pending.clone();
         let cb_rec = std::sync::Arc::clone(&rec_arc);
-        std::sync::Arc::new(move |child_pid: u32, child_start: String| {
+        std::sync::Arc::new(move |child_pid: u32, child_start: String, _| {
             if let Ok(mut r) = cb_rec.lock() {
                 r.state = PendingState::Running;
                 r.child_pid = Some(child_pid);

@@ -1261,7 +1261,7 @@ pub struct ClaudeEngine {
     pub secondary: TurnFiles,
     pub stall_sec: i64,
     pub kick_path: Option<PathBuf>,
-    pub on_running: Option<std::sync::Arc<dyn Fn(u32, String) + Send + Sync>>,
+    pub on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
     /// (wave 3e, F30-2) Told around every tree kill of a turn (`SpawnRequest::on_kill`): the
     /// orchestrator writes the recovery record that names the tree BEFORE the kill. `None`: nothing.
     pub on_kill: Option<super::subprocess::KillHook>,
@@ -1350,7 +1350,7 @@ impl ClaudeEngine {
             on_running: self
                 .on_running
                 .as_ref()
-                .map(|a| a.as_ref() as &dyn Fn(u32, String)),
+                .map(|a| a.as_ref() as &dyn Fn(u32, String, chrono::DateTime<chrono::Utc>)),
             on_kill: self.on_kill.as_ref().map(|a| {
                 a.as_ref()
                     as &dyn Fn(super::subprocess::KillEvent<'_>) -> super::subprocess::KillRecord

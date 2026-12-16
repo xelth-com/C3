@@ -67,7 +67,7 @@ pub struct KimiEngine {
     /// The operator's kick file for the PRIMARY turn (`None` = no kick watch).
     pub kick_path: Option<PathBuf>,
     /// Called once per turn, right after the child spawns and before it is waited on.
-    pub on_running: Option<std::sync::Arc<dyn Fn(u32, String) + Send + Sync>>,
+    pub on_running: Option<std::sync::Arc<crate::engines::subprocess::OnRunning>>,
     /// Told around every tree kill of a turn (`SpawnRequest::on_kill`).
     pub on_kill: Option<super::subprocess::KillHook>,
     /// (0.2.5 D7) The sentence a turn that fails with the CLI's "created under a different
@@ -260,7 +260,7 @@ impl KimiEngine {
             on_running: self
                 .on_running
                 .as_ref()
-                .map(|a| a.as_ref() as &dyn Fn(u32, String)),
+                .map(|a| a.as_ref() as &dyn Fn(u32, String, chrono::DateTime<chrono::Utc>)),
             on_kill: self.on_kill.as_ref().map(|a| {
                 a.as_ref()
                     as &dyn Fn(super::subprocess::KillEvent<'_>) -> super::subprocess::KillRecord

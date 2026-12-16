@@ -32,9 +32,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   taken only when it started at or after its parent did, is checked once more through the handle that ends it, and
   is never C3 itself or one of its ancestors. `taskkill /T` is not used any more: where the process table cannot be
   read, only the run's own process is stopped and the stop is reported as not confirmed. A stop now looks again
-  until nothing of the tree is left, and finds what a process started in its last moment. Known limits: when the
-  clock is set back during a run, a process started after that can look older than its parent and is left running;
-  on Linux a helper whose own parent ended before C3 saw it gets a new parent from the system and is not found (as
+  until nothing of the tree is left; a process that may belong to it but cannot be checked is named, and the stop is
+  not confirmed. Known limits: when the clock is set back during a run, a process started after that can look older
+  than its parent and is left running; a helper whose own parent had already ended when C3 looked is not found (as
   before).
 - **A sign-in check of the `claude` engine no longer waits for a pipe somebody else holds.** `claude auth status`
   could end while a helper it had started kept its output open; the check then waited without a limit. What was

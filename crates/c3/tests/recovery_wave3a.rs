@@ -281,7 +281,7 @@ mod tree_kills {
         let stderr = dir.join("err.txt");
         let root = AtomicU32::new(0);
         let child = AtomicU32::new(0);
-        let cb = |pid: u32, _start: String| {
+        let cb = |pid: u32, _start: String, _| {
             root.store(pid, Ordering::SeqCst);
             let c = ping_descendant(pid);
             child.store(c, Ordering::SeqCst);

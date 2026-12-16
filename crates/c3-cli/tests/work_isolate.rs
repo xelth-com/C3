@@ -163,16 +163,29 @@ impl Drop for IsoEnv {
 #[cfg(windows)]
 fn write_codex_script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let p = dir.join(format!("{name}.cmd"));
-    std::fs::write(&p, body).unwrap();
+    std::fs::write(&p, own_session_id(dir, body)).unwrap();
     p
 }
 
 #[cfg(unix)]
 fn write_codex_script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let p = dir.join(format!("{name}.sh"));
-    std::fs::write(&p, body).unwrap();
+    std::fs::write(&p, own_session_id(dir, body)).unwrap();
     set_exec(&p);
     p
+}
+
+/// The fakes' session id, made this test's own: a run's worker is looked for by its session id on the
+/// command lines of the whole machine, and the tests run side by side (CI, 2026-12-16).
+fn own_session_id(dir: &Path, body: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (dir, std::process::id()).hash(&mut h);
+    let own = format!("{:012x}", h.finish() & 0xffff_ffff_ffff);
+    body.replace(
+        "aaaaaa10-1111-4111-8111-111111111111",
+        &format!("aaaaaa10-1111-4111-8111-{own}"),
+    )
 }
 
 /// Turn a finished journal into the one C3 writes in `state` while nothing is confirmed as applied
