@@ -808,11 +808,6 @@ pub fn self_owner() -> (i64, String) {
 /// check-and-write, released on drop or when the process dies).
 pub const ADMISSION_LOCK: &str = ".admission.lock";
 
-/// What [`admission_lock`] and [`admission_lock_in`] say when they gave up waiting: the one refusal of
-/// theirs that another try can end.
-pub(crate) const ADMISSION_BUSY: &str =
-    "the task's admission lock stayed busy (another c3 work is admitting a run)";
-
 /// (0.2.4, F89-2) An exclusive OS lock on the task's admission-lock file, released when dropped
 /// (or when the process dies). The same advisory-lock mechanism the telemetry spool uses.
 pub struct AdmissionLock {
@@ -857,7 +852,10 @@ pub(crate) fn admission_lock_in(work_root: &crate::contain::Root) -> Result<Admi
             Ok(()) => return Ok(AdmissionLock { _file: file }),
             Err(std::fs::TryLockError::WouldBlock) => {
                 if started.elapsed() >= std::time::Duration::from_secs(10) {
-                    return Err(ADMISSION_BUSY.into());
+                    return Err(
+                        "the task's admission lock stayed busy (another c3 work is admitting a run)"
+                            .into(),
+                    );
                 }
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
@@ -886,7 +884,10 @@ pub fn admission_lock(work_root: &Path) -> Result<AdmissionLock, String> {
             Ok(()) => return Ok(AdmissionLock { _file: file }),
             Err(std::fs::TryLockError::WouldBlock) => {
                 if started.elapsed() >= std::time::Duration::from_secs(10) {
-                    return Err(ADMISSION_BUSY.into());
+                    return Err(
+                        "the task's admission lock stayed busy (another c3 work is admitting a run)"
+                            .into(),
+                    );
                 }
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }

@@ -50,9 +50,10 @@ and the run then goes through every other check of `--apply` unchanged.
 - The path of that file is nowhere stored: whoever reads a ledger derives it from that ledger and the run's generation.
   Stored, it was relative when `CODEX_HOME` was, and a C3 in another directory saw no lock (round 3: F15-1).
 - The result goes into the ledger under the repository lock alone: neither another run of the task nor an unreadable
-  `run.json` can keep a failure or a change out of it. While a lock is busy or the ledger cannot be written, the C3 that has
-  the result keeps the reservation and tries again, without a limit and with a line every minute; stopping it is the case of
-  a cut-off check (F15-2, F15-3). The one result that is given up is a pass beside a `run.json` that cannot be read.
+  `run.json` can keep a failure or a change out of it. While a lock cannot be had or the ledger cannot be read or written,
+  the C3 that has the result keeps the reservation and tries again, without a limit and with a line every minute; stopping it is the case of
+  a cut-off check (F15-2, F15-3, round 4: F20-2, F21-1).
+  Its lines are written with the error ignored, because `eprintln!` panics on a closed pipe (F20-1). The one result that is given up is a pass beside a `run.json` that cannot be read.
 - What the check did is one ledger write before `check.log` and `run.json`.
 - The code also covers how often changes were seen (`tamper_sightings`): a listed path that changes again kills it.
 - `run.json` may be behind the ledger in everything the end of a run writes, not only in the list. A confirmation that was

@@ -8,7 +8,7 @@
 //! - `c3 finish` passive Arena survival metrics
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
@@ -92,6 +92,11 @@ impl IsoEnv {
     }
 
     fn run_c3_in(&self, dir: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
+        let mut cmd = self.c3_cmd(dir, args, extra_env);
+        cmd.output().expect("c3 binary runs")
+    }
+
+    fn c3_cmd(&self, dir: &Path, args: &[&str], extra_env: &[(&str, &str)]) -> Command {
         let mut cmd = Command::new(c3_bin());
         for (k, _) in std::env::vars() {
             let ku = k.to_uppercase();
@@ -127,7 +132,8 @@ impl IsoEnv {
         for (k, v) in extra_env {
             cmd.env(k, v);
         }
-        cmd.args(args).output().expect("c3 binary runs")
+        cmd.args(args);
+        cmd
     }
 }
 
@@ -9353,48 +9359,83 @@ fn own_changes_a_running_check_is_seen_from_another_directory() {
     assert_eq!(live_text(&e, "app.txt"), "worker\n");
 }
 
-/// (`F15-2`, `F15-3` of release-0.2.22) The result of a confirmation's check waits for a lock that stays
-/// busy longer than one try takes: neither a failure nor a pass is lost, and no check runs twice.
+/// (`F15-2`, `F15-3`, `F20-1`, `F20-2` of release-0.2.22) The result of a confirmation's check waits for
+/// a lock that stays busy longer than one try takes, or cannot be opened at all, and also when nobody
+/// reads what C3 says meanwhile: neither a failure nor a pass is lost, and no check runs twice.
 #[test]
-fn own_changes_the_result_of_a_check_waits_for_busy_locks() {
-    for (t, passes) in [("town_busy_pass", true), ("town_busy_fail", false)] {
+fn own_changes_the_result_of_a_check_waits_for_the_locks() {
+    for t in ["town_busy_pass", "town_odd_pass", "town_busy_fail"] {
         let e = IsoEnv::new(t);
         let (id, code, gate, ran) = own_changes_waiting_check(&e, t);
         let before = runs_of_check(&ran);
-        // the pass meets the admission lock of the task, the failure the lock of the repository
-        let lock = if passes {
-            r10_rec_dir(&e, t).parent().unwrap().join(".admission.lock")
-        } else {
-            let ledgers = e.work.join("codexhome/c3/work-ledger");
-            let names = std::fs::read_dir(&ledgers).unwrap();
-            let is_lock = |p: &PathBuf| {
-                let name = p.file_name().unwrap().to_string_lossy().into_owned();
-                name.ends_with(".lock") && !name.contains(".check.")
-            };
-            names.map(|f| f.unwrap().path()).find(is_lock).unwrap()
-        };
-        std::thread::scope(|s| {
-            let first = s.spawn(|| own_changes_apply(&e, t, &id, &code));
-            wait_until("the check", || runs_of_check(&ran) > before);
-            let held = std::fs::OpenOptions::new()
+        let passes = t.ends_with("pass");
+        let admission = r10_rec_dir(&e, t).parent().unwrap().join(".admission.lock");
+        let args = [
+            "work",
+            "--task",
+            t,
+            "--id",
+            &id,
+            "--apply",
+            "--own-changes",
+            &code,
+        ];
+        let mut first = e
+            .c3_cmd(&e.repo, &args, &[])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_until("the check", || runs_of_check(&ran) > before);
+        if !passes {
+            // whoever started C3 does not listen any more
+            drop(first.stderr.take());
+        }
+        // the passes meet the admission lock of the task, the failure the lock of the repository
+        let hold = |path: &Path| {
+            let file = std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
-                .open(&lock);
-            let held = held.unwrap();
-            held.lock().unwrap();
-            let end = if passes {
-                gate.clone()
-            } else {
-                PathBuf::from(format!("{}.fail", gate.display()))
-            };
-            std::fs::write(end, "1").unwrap();
+                .open(path);
+            let file = file.unwrap();
+            file.lock().unwrap();
+            std::fs::write(
+                if passes {
+                    gate.clone()
+                } else {
+                    PathBuf::from(format!("{}.fail", gate.display()))
+                },
+                "1",
+            )
+            .unwrap();
             std::thread::sleep(std::time::Duration::from_secs(14));
-            drop(held);
-            let out = first.join().unwrap();
-            let err = stderr_of(&out);
-            assert_eq!(out.status.success(), passes, "{err}");
-            assert!(err.contains("still has to be written down"), "{err}");
-        });
+        };
+        match t {
+            "town_busy_pass" => hold(&admission),
+            "town_busy_fail" => {
+                let ledgers = std::fs::read_dir(e.work.join("codexhome/c3/work-ledger")).unwrap();
+                let repo_lock = ledgers.map(|f| f.unwrap().path()).find(|p| {
+                    let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                    name.ends_with(".lock") && !name.contains(".check.")
+                });
+                hold(&repo_lock.unwrap());
+            }
+            _ => {
+                std::fs::remove_file(&admission).unwrap();
+                std::fs::create_dir(&admission).unwrap();
+                std::fs::write(&gate, "1").unwrap();
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                std::fs::remove_dir(&admission).unwrap();
+            }
+        }
+        let out = first.wait_with_output().unwrap();
+        let err = stderr_of(&out);
+        assert_eq!(out.status.success(), passes, "{t}: {err}");
+        assert_eq!(
+            err.contains("still has to be written down"),
+            passes,
+            "{err}"
+        );
         let row = row_of(&e, t);
         assert_eq!(row["check_passed"], passes, "{row}");
         assert!(row.get("own_check").is_none(), "{row}");

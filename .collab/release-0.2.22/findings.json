@@ -3440,6 +3440,225 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F20-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  819
+                                           }
+                                       ],
+                         "claim":  "The settlement retry diagnostic can panic before the result reaches the ledger, losing a completed failure and allowing the check to run again.",
+                         "trigger":  "A check fails while the repository lock remains busy past the first timeout, and the confirming process has stderr redirected to a failing output such as Linux /dev/full. A full volume containing both the ledger and the redirected diagnostic log is another case.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:802-827",
+                                              "observation":  "The only completed result is held in memory while the retry loop calls eprintln! before sleeping and retrying."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:688-746",
+                                              "observation":  "Once the holder exits, a later confirmation can take over the reservation when the live digest is unchanged."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "https://doc.rust-lang.org/std/macro.eprintln.html#panics",
+                                              "observation":  "Rust specifies that eprintln! panics on stderr write failure. This can terminate the holder without any external request to stop it."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and inspect the ledger and invocation counter after the repository lock is released.",
+                         "remedy":  "Make settlement progress reporting fallible and explicitly ignore diagnostic write errors, for example by using writeln! on stderr with its Result discarded. Preserve the retry loop and reservation independently of diagnostic success.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/20-codex-acceptance-4-openai.md",
+                                        "thread":  "01a27ee4-f610-7473-b4fc-e47107eeba88",
+                                        "base_commit":  "4950d8f98c5daae450cbd8ebeb51190a925cc525",
+                                        "tree_sha256":  "9e0500dfd9c6a6583db312e38a1651bff418f5ead317042e9ff40c14cb24cb56"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:50:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4950d8f98c5daae450cbd8ebeb51190a925cc525",
+                                             "tree_sha256":  "9e0500dfd9c6a6583db312e38a1651bff418f5ead317042e9ff40c14cb24cb56"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T14:12:52+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Proven and fixed: nothing between the end of the check and the ledger can panic on a closed or full output any more. More likely than the finder thought: a closed pipe (2\u003e\u00261 | head) is enough",
+                                             "evidence":  "own_changes_the_result_of_a_check_waits_for_the_locks, case town_busy_fail (stderr closed, repository lock busy 14 s), FAILS on 4950d8f (check_passed empty) and passes now; tests_own in 149 unit tests of work, work_isolate own_changes 13 passed, Windows, 2026-12-16",
+                                             "base_commit":  "4950d8f98c5daae450cbd8ebeb51190a925cc525",
+                                             "tree_sha256":  "0960118f69c364647d017efd118e8f5c8ebb29998705e005851b06a21d64d038"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F20-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  521
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  868
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  912
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  928
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/record.rs",
+                                               "line":  846
+                                           }
+                                       ],
+                         "claim":  "A transient admission-lock access error discards a completed pass even when run.json remains readable and unchanged.",
+                         "trigger":  "After a confirmation starts its gated check, make the existing task admission-lock file temporarily non-writable to the caller. Let the check pass, restore permissions after settlement returns, and repeat confirmation with the same code.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/record.rs:837-865",
+                                              "observation":  "The admission lock requires a writable handle. An open failure returns a distinct error string, while only a WouldBlock timeout returns ADMISSION_BUSY."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:517-525,866-875",
+                                              "observation":  "Admission acquisition precedes reading run.json. Only ADMISSION_BUSY triggers another attempt. Other errors call record(Some(\u0026why)) even when reading run.json was never attempted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:907-938,258-260",
+                                              "observation":  "The fallback clears own_check, and a passing result requires refused.is_none() to be recorded. An unchanged retry consequently still needs the check."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 and compare the invocation counter and trusted check_passed field before and after restoring admission-lock access.",
+                         "remedy":  "Distinguish admission acquisition and transient ledger access errors from public-record refusal using typed error categories. Retry recoverable acquisition errors with the reservation held, retaining the existing fail-closed behavior for genuinely unsafe records.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/20-codex-acceptance-4-openai.md",
+                                        "thread":  "01a27ee4-f610-7473-b4fc-e47107eeba88",
+                                        "base_commit":  "4950d8f98c5daae450cbd8ebeb51190a925cc525",
+                                        "tree_sha256":  "9e0500dfd9c6a6583db312e38a1651bff418f5ead317042e9ff40c14cb24cb56"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T13:50:49+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4950d8f98c5daae450cbd8ebeb51190a925cc525",
+                                             "tree_sha256":  "9e0500dfd9c6a6583db312e38a1651bff418f5ead317042e9ff40c14cb24cb56"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T14:12:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Proven and fixed: every failure to get the admission lock or to read the ledger is another try (NotOpen::Access); only what is wrong with the run\u0027s own record gives a pass up",
+                                             "evidence":  "own_changes_the_result_of_a_check_waits_for_the_locks, case town_odd_pass (the lock cannot be opened for 5 s), FAILS on 4950d8f and passes now; tests_own in 149 unit tests of work, work_isolate own_changes 13 passed, Windows, 2026-12-16",
+                                             "base_commit":  "4950d8f98c5daae450cbd8ebeb51190a925cc525",
+                                             "tree_sha256":  "0960118f69c364647d017efd118e8f5c8ebb29998705e005851b06a21d64d038"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F21-1",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  524
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/isolate/own_changes.rs",
+                                               "line":  870
+                                           }
+                                       ],
+                         "claim":  "settle_once treats any non-ADMISSION_BUSY error from with_run_open as an unreadable run.json and passes it as refused to write_result, even though with_run_open also calls load_trusted_run on the private ledger; if a transient ledger read failure occurred at load_trusted_run after run.json was read and cleared before the fallback record(Some(\u0026why)) call, a passing check would be settled as CheckEnd::Open (clearing own_check without recording check_passed = Some(true)) and rerun on retry.",
+                         "trigger":  "A confirmation check passes with a valid readable run.json, load_trusted_run inside with_run_open hits a transient read error on \u003ckey\u003e.json (e.g. an external file scanner briefly blocking read access), and the error clears microseconds later before record(Some(\u0026why)) calls edit_ledger_row in the same settle_once attempt.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:522-525",
+                                              "observation":  "with_run_open reads run.json via read_record_for_root at line 522, then reads the private trusted ledger via load_trusted_run at line 524."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/isolate/own_changes.rs:866-875,912-938",
+                                              "observation":  "settle_once maps only ADMISSION_BUSY to Settled::NotNow and routes every other Err(why) from with_run_open to record(Some(\u0026why)); when ran.passed is true and refused.is_some(), write_result clears r.own_check = None without setting check_passed = Some(true)."
+                                          }
+                                      ],
+                         "verification":  "In a unit test in crates/c3/src/work/isolate/tests_own.rs, inject a one-shot read failure on read_trusted_ledger during with_run_open in settle_once for a passing CheckRan with a valid run.json and observe whether settle_once returns Settled::Written(Err(...)) with check_passed still None instead of Settled::NotNow.",
+                         "remedy":  "Treat trusted-ledger read errors from load_trusted_run inside with_run_open as Settled::NotNow in settle_once (or load the trusted row before entering the run.json fallback boundary) so only genuine public-record or containment errors discard a passing check.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/21-agy-acceptance-4-gemini.md",
+                                        "thread":  "e3944f12-5a8e-4dc2-aa70-4cf73d8d468b",
+                                        "base_commit":  "4950d8f98c5daae450cbd8ebeb51190a925cc525",
+                                        "tree_sha256":  "9e0500dfd9c6a6583db312e38a1651bff418f5ead317042e9ff40c14cb24cb56"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T14:03:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "4950d8f98c5daae450cbd8ebeb51190a925cc525",
+                                             "tree_sha256":  "9e0500dfd9c6a6583db312e38a1651bff418f5ead317042e9ff40c14cb24cb56"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T14:12:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Fixed with F20-2: the ledger is read before run.json, and a failure there is another try",
+                                             "evidence":  "read in with_run_open and settle_once; tests_own in 149 unit tests of work, work_isolate own_changes 13 passed, Windows, 2026-12-16. No test injects a read error of the ledger",
+                                             "base_commit":  "4950d8f98c5daae450cbd8ebeb51190a925cc525",
+                                             "tree_sha256":  "0960118f69c364647d017efd118e8f5c8ebb29998705e005851b06a21d64d038"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -3718,6 +3937,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797425210
+                    },
+                    {
+                        "n":  13,
+                        "consult_id":  "750bb90d-3317-450d-9c27-83211efb4256",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T13:47:42+01:00",
+                        "useful":  "yes",
+                        "note":  "Two ways left to lose a result, both proven by tests that fail on the old code; nothing invented",
+                        "when":  "2026-12-16T14:12:53+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797426773
+                    },
+                    {
+                        "n":  14,
+                        "consult_id":  "e2235b06-f9a6-4aa0-bfb1-62a628a2aa6f",
+                        "lineage":  "gemini :: gemini-4-carbon-high [agy]",
+                        "provider":  "gemini",
+                        "model":  "gemini-4-carbon-high",
+                        "engine":  "agy",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T13:48:34+01:00",
+                        "useful":  "partly",
+                        "note":  "One true gap of the same class with the exact line and remedy, called theoretical; ACCEPT beside two proven losses",
+                        "when":  "2026-12-16T14:12:54+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797426774
                     }
                 ]
 }

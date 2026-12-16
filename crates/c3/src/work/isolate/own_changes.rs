@@ -504,6 +504,23 @@ impl Locked<'_> {
     }
 }
 
+/// Why [`with_run_open`] could not hand out the run.
+enum NotOpen {
+    /// The task's admission lock or the ledger, for whatever reason: nothing of the run was read, so
+    /// nothing is known against it, and another try may work (`F15-3`, `F20-2` of release-0.2.22).
+    Access(String),
+    /// The run's own record cannot be read, or is not the one the ledger knows.
+    Record(String),
+}
+
+impl From<NotOpen> for String {
+    fn from(e: NotOpen) -> String {
+        match e {
+            NotOpen::Access(why) | NotOpen::Record(why) => why,
+        }
+    }
+}
+
 /// Read run `run_id` of `task` under the held repository lock, then the admission lock (the order
 /// every mutation keeps), verify `run.json` against the ledger, and hand both to `f`.
 fn with_run_open<T>(
@@ -512,18 +529,25 @@ fn with_run_open<T>(
     collab_root: &Path,
     task: &str,
     run_id: &str,
-    f: impl FnOnce(&mut Locked<'_>, &Root) -> Result<T, String>,
-) -> Result<T, String> {
-    let work_root = open_contained_work_root(repo_root, collab_root, task)?;
+    f: impl FnOnce(&mut Locked<'_>, &Root) -> T,
+) -> Result<T, NotOpen> {
+    let work_root =
+        open_contained_work_root(repo_root, collab_root, task).map_err(NotOpen::Record)?;
     let rec_root = work_root
         .open_child_root(Path::new(run_id), false)
-        .map_err(|e| format!("refusing unsafe work record `{run_id}`: {}", e.why))?;
-    let _adm = admission_lock_in(&work_root)?;
-    let rec = read_record_for_root(&rec_root, task, run_id)?
-        .ok_or_else(|| format!("no work record in {}", rec_root.path().display()))?;
-    let row = load_trusted_run(repo_root, collab_root, task, run_id)?;
-    verify_rec_matches_trusted(&rec, &row, task, run_id, "--apply --own-changes")?;
-    f(
+        .map_err(|e| {
+            NotOpen::Record(format!("refusing unsafe work record `{run_id}`: {}", e.why))
+        })?;
+    let _adm = admission_lock_in(&work_root).map_err(NotOpen::Access)?;
+    let row = load_trusted_run(repo_root, collab_root, task, run_id).map_err(NotOpen::Access)?;
+    let rec = read_record_for_root(&rec_root, task, run_id)
+        .and_then(|rec| {
+            rec.ok_or_else(|| format!("no work record in {}", rec_root.path().display()))
+        })
+        .map_err(NotOpen::Record)?;
+    verify_rec_matches_trusted(&rec, &row, task, run_id, "--apply --own-changes")
+        .map_err(NotOpen::Record)?;
+    Ok(f(
         &mut Locked {
             repo_root,
             collab_root,
@@ -534,7 +558,7 @@ fn with_run_open<T>(
             row,
         },
         &work_root,
-    )
+    ))
 }
 
 /// Everything that refuses a confirmation without running anything. `Err` changes nothing.
@@ -788,9 +812,9 @@ fn run_check_once(
 /// cannot be read or written there loses nothing (`F03-2` of release-0.2.22), and neither does
 /// another run of the task (`F08-1`, `F09-1`): the live checkout is not touched here.
 ///
-/// A busy lock or a ledger that cannot be written is no end: the result exists only here, so this C3
-/// keeps the reservation and tries until it is written down (`F15-2`, `F15-3`). When somebody stops it
-/// instead, that is a check that was cut off.
+/// A lock that cannot be had or a ledger that cannot be written is no end: the result exists only
+/// here, so this C3 keeps the reservation and tries until it is written down (`F15-2`, `F15-3`,
+/// `F20-2`). When somebody stops it instead, that is a check that was cut off.
 fn settle(
     repo_root: &Path,
     collab_root: &Path,
@@ -816,16 +840,22 @@ fn settle(
             }
         };
         if said.is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(60)) {
-            eprintln!(
-                "{}: the check of work run {} ended ({}), and its result still has to be written down: {why}. Waiting for that; when this C3 is stopped, the result is lost.",
-                crate::work::TOOL,
+            say(&format!(
+                "the check of work run {} ended ({}), and its result still has to be written down: {why}. Waiting for that; when this C3 is stopped, the result is lost.",
                 before.run_id,
                 if ran.passed { "passed" } else { "failed" },
-            );
+            ));
             said = Some(std::time::Instant::now());
         }
         std::thread::sleep(std::time::Duration::from_secs(1));
     }
+}
+
+/// A line for whoever watches. `eprintln!` would end this C3 when nobody reads it any more (a closed
+/// pipe, a full disk), and with it what it still has to write down (`F20-1`).
+fn say(line: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{}: {line}", crate::work::TOOL);
 }
 
 /// What one try of [`settle`] came to.
@@ -853,7 +883,7 @@ fn settle_once(
         |refused: Option<&String>| write_result(repo_root, collab_root, before, ran, refused, code);
     let told = with_run_open(repo_lock, repo_root, collab_root, task, id, |l, _| {
         let refused = refuse_unless_confirmable(l, code, cli).err();
-        Ok(match record(refused.as_ref()) {
+        match record(refused.as_ref()) {
             Err(why) => Settled::NotNow(why),
             Ok(None) => Settled::NotOurs,
             Ok(Some((row, end))) => {
@@ -861,13 +891,13 @@ fn settle_once(
                 contain::race_point("work-own-changes-settled");
                 Settled::Written(tell_result(l, ran, end, refused, cli))
             }
-        })
+        }
     });
     match told {
         Ok(settled) => settled,
-        Err(why) if why == crate::work::record::ADMISSION_BUSY => Settled::NotNow(why),
-        // `run.json` cannot be read: the ledger still hears what the check did
-        Err(why) => match record(Some(&why)) {
+        Err(NotOpen::Access(why)) => Settled::NotNow(why),
+        // the ledger still hears what the check did
+        Err(NotOpen::Record(why)) => match record(Some(&why)) {
             Err(why) => Settled::NotNow(why),
             Ok(None) => Settled::NotOurs,
             Ok(Some(_)) => Settled::Written(Err(why)),
@@ -954,10 +984,9 @@ fn tell_result(
         match crate::work::write_contained_file(&l.rec_root, "check.log", ran.output.as_bytes()) {
             Ok(()) => "check.log".to_string(),
             Err(why) => {
-                eprintln!(
-                    "{}: the output of the check of work run {id} could not be kept: {why}",
-                    crate::work::TOOL
-                );
+                say(&format!(
+                    "the output of the check of work run {id} could not be kept: {why}"
+                ));
                 String::new()
             }
         };
@@ -1051,12 +1080,13 @@ pub(crate) fn confirm(
                 )?;
                 refuse_unless_confirmable(l, &code, cli)?;
                 if check_needed(&l.row) {
-                    return Ok(Admitted::NeedsCheck(Box::new(reserve_check(l)?)));
+                    let reserved = reserve_check(l)?;
+                    return Ok::<_, String>(Admitted::NeedsCheck(Box::new(reserved)));
                 }
                 record_confirmation(l, &code)?;
                 Ok(Admitted::Confirmed)
             },
-        )?
+        )??
     };
     let Admitted::NeedsCheck(mut reserved) = admitted else {
         return Ok(());
@@ -1111,8 +1141,10 @@ fn give_back(
     let said = why.unwrap_or_else(|| {
         with_run_open(&repo_lock, repo_root, collab_root, task, id, |l, _| {
             l.mirror(|_| {})?;
-            Ok(tampered_refusal(&l.row, &l.rec, cli))
+            Ok::<_, String>(tampered_refusal(&l.row, &l.rec, cli))
         })
+        .map_err(String::from)
+        .and_then(|said| said)
         .map_or_else(|e| e, |refusal| format!("{refusal}\nNothing was applied."))
     });
     // (`F14-1`) the file of another reservation is not this one's to remove

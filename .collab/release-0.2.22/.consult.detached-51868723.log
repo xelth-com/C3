@@ -1,0 +1,195 @@
+codex-consult: detached run 51868723 (detach id 51868723-e963-4836-b3be-823b8465bc79) - pid 4060 on LAPTOP-9SGIHQ03, started 2026-12-16T13:47:23+01:00; status file C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\.consult.detached-51868723.status.json
+Panel 05146c97: 2 of 33 roster entries run, at once (roster C:\Users\Dmytro\.codex\codex-consult-roster.json; panel id 05146c97-d46a-416f-ae85-4923917dc813)
+  mode: new - every member starts a new thread (pass --mode fork to fork the previous threads)
+  #1 gemini :: gemini-4-neon-high [agy] - not picked: lab google already seated by #6
+  #2 openai :: gpt-6.3-astra - member, n=13, handoff 20, required, acceptor
+  #3 openai :: gpt-6.2-sol - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #4 zai :: GLM-5.4 [zcode] - not picked: panel size 2
+  #5 zai :: GLM-5.3-Flash [zcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #6 gemini :: gemini-4-carbon-high [agy] - member, n=14, handoff 21, required, acceptor
+  #7 gemini :: gemini-4-hydrogen-high [agy] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #8 kimi :: kimi-code/k3.1-pro [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #9 kimi :: kimi-code/kimi-for-coding [kimi] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #10 meta :: muse-spark-1.3-contributor [muse] - not picked: panel size 2
+  #11 meta :: muse-wonder-1.0 [muse] - skipped: on request only
+  #12 grok :: grok-4.7 [grok] - not picked: panel size 2
+  #13 mistral :: mistral-large-4 [vibe] - not picked: panel size 2
+  #14 mistral :: deepseek-v4-1-flash-1017 [vibe] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #15 minimax :: MiniMax-M4 [mcode] - not picked: panel size 2
+  #16 minimax :: MiniMax-M3.1-Flash [mcode] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #17 mimo-claude :: mimo-v2.6-pro [claude] - not picked: panel size 2
+  #18 alibaba-claude :: qwen4-max [claude] - not picked: panel size 2
+  #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] - not picked: panel size 2
+  #20 ZAI-claude :: glm-5.4 [claude] - skipped: on request only
+  #21 ZAI-claude :: glm-5.3-flash [claude] - skipped: on request only
+  #22 kimi-claude :: k3.1-pro [claude] - skipped: monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  #23 minimax-claude :: MiniMax-M4 [claude] - skipped: on request only
+  #24 minimax-claude :: MiniMax-M3.1-Flash [claude] - skipped: on request only
+  #28 anthropic :: opus [claude] - skipped: coordinator's lab (anthropic) - name it with --require
+  #29 anthropic-agy :: claude-opus-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #30 anthropic-agy :: claude-sonnet-5-5-high [agy] - skipped: weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  #31 alibaba-claude :: qwen3.8-flash [claude] - skipped: light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  #32 alibaba-glm-claude :: glm-5.4 [claude] - skipped: on request only
+  #33 mimo :: mimo-v2.6-pro [mimo] - not picked: panel size 2
+  #34 mistral :: zai-glm-5-3 [vibe] - skipped: stand-in for #4; it runs when #4 is out (name it to run it now)
+  #35 mistral :: zai-glm-5-3-flash [vibe] - skipped: stand-in for #5; it runs when #5 is out (name it to run it now)
+  #36 minimax-claude :: DeepSeek-Flash [claude] - not picked: panel size 2
+Routing: routed by the ratings - size 2 (-PanelSize); seed cba43ffb8536 (nonce 2026-12-16 from date); exploration 0.2 per slot
+  eligible: #1 gemini :: gemini-4-neon-high [agy] (lab google by vendor; score 1.663 purpose of 11), #2 openai :: gpt-6.3-astra (lab openai by vendor; score 1.921 purpose of 20; required), #4 zai :: GLM-5.4 [zcode] (lab zhipu by vendor; score 1.65 all-purpose of 3), #6 gemini :: gemini-4-carbon-high [agy] (lab google by vendor; score 1.125 neutral; required), #10 meta :: muse-spark-1.3-contributor [muse] (lab meta by vendor; score 1.764 all-purpose of 24), #12 grok :: grok-4.7 [grok] (lab xai by vendor; score 0.95 purpose of 3), #13 mistral :: mistral-large-4 [vibe] (lab mistral by vendor; score 1.5 all-purpose of 5), #15 minimax :: MiniMax-M4 [mcode] (lab minimax by vendor; score 1.708 all-purpose of 4), #17 mimo-claude :: mimo-v2.6-pro [claude] (lab xiaomi by vendor; score 1.65 all-purpose of 3), #18 alibaba-claude :: qwen4-max [claude] (lab alibaba by vendor; score 1.781 all-purpose of 10), #19 alibaba-claude :: deepseek-v4.1-flash-1017 [claude] (lab deepseek by vendor; score 1.125 neutral), #33 mimo :: mimo-v2.6-pro [mimo] (lab xiaomi by vendor; score 1.125 neutral), #36 minimax-claude :: DeepSeek-Flash [claude] (lab minimax by vendor; score 1.125 neutral)
+  picked  : 1. #2 openai :: gpt-6.3-astra (required), 2. #6 gemini :: gemini-4-carbon-high [agy] (required)
+  required: openai :: gpt-6.3-astra, gemini :: gemini-4-carbon-high [agy]
+1 reviewer(s) of the coordinator's lab (anthropic) not seated; name one with --require
+Concurrency: at once - endpoint groups: openai x1, gemini x1; -PanelConcurrency 0 (no cap)
+Timeout: 3600 s per member (the default of purpose acceptance); continuation after a timeout kill: up to 900 s on the same thread
+  panel member 1 of 2 finished: openai :: gpt-6.3-astra - usable reply (190.4 s)
+  panel member 2 of 2 finished: gemini :: gemini-4-carbon-high [agy] - usable reply (939.4 s)
+
+=== panel 05146c97 member 1 of 2: openai :: gpt-6.3-astra (roster #2) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - openai :: gpt-6.3-astra, mode new, thread 01a27ee4-f610-7473-b4fc-e47107eeba88 (source: events), wall 185.8 s
+quota      : 5h 21% until 17:22; wk 58% until Dec 19; this run 691563 input tokens (641486 cached) in 21 calls, max 50017 per call of 258400; sub-agents 0
+verdict    : HOLD - Two settlement error paths still lose completed checks, including a failed check when the retry diagnostic itself cannot be written.
+findings   : 1 blocker, 1 major, 0 minor, 0 note -> F20-1..F20-2 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\20-codex-acceptance-4-openai.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\20-codex-acceptance-4-openai.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\20-codex-acceptance-4-openai.events.jsonl
+
+1. **F15-2 and F15-3 remain partially open.** The original timeout cases are fixed. However, the retry diagnostic can terminate settlement when stderr fails, and an admission-lock open error still discards a pass despite a readable `run.json`. I found no remaining defect in F14-1, F14-2, F15-1, F15-4 or the documentation correction for F15-5.
+
+2. **Yes, a result can be lost and the check repeated.** A full filesystem shared by the ledger and redirected stderr makes the new `eprintln!` particularly consequential. [Rust documents that this macro panics on write failure](https://doc.rust-lang.org/std/macro.eprintln.html#panics). Separately, a temporarily non-writable `.admission.lock` takes the same fallback as an unreadable public record. Both cases fall outside the stated exceptions. I found no additional permanent wait in the lock protocol itself.
+
+3. **No new direct bypass of verified-file comparison was found.** Settlement requires the matching reservation, unchanged run state and no output drift. Ordinary apply independently rechecks the manifest, fingerprints and live conflicts. Finding #1 nevertheless allows a failed check to disappear and a later invocation to pass on unchanged files.
+
+**HOLD** pending both fixes. I read all seven supplied patch paths, the named design section, relevant findings and surrounding implementation. I did not read unrelated repository code, historical consultation logs or CI logs, and did not execute tests.
+
+## Requested checks
+
+- **RC1** — Repository root, workspace-write, Linux, one gated failure test (two minutes). Adapt `own_changes_the_result_of_a_check_waits_for_busy_locks` to redirect the confirming process's stderr to `/dev/full`. Hold the repository lock for 14 seconds. The failure must reach the ledger after release and retry must leave the invocation count unchanged.
+- **RC2** — Repository root, workspace-write, one gated pass test (two minutes). Temporarily make `.admission.lock` read-only for a nonprivileged caller while the check finishes, then restore permissions. The same confirmation must settle successfully with exactly one invocation.
+
+### Findings
+
+- **F20-1** [blocker] `crates/c3/src/work/isolate/own_changes.rs:819` - The settlement retry diagnostic can panic before the result reaches the ledger, losing a completed failure and allowing the check to run again. Trigger: A check fails while the repository lock remains busy past the first timeout, and the confirming process has stderr redirected to a failing output such as Linux /dev/full. A full volume containing both the ledger and the redirected diagnostic log is another case. Evidence: read-code: The only completed result is held in memory while the retry loop calls eprintln! before sleeping and retrying.; read-code: Once the holder exits, a later confirmation can take over the reservation when the live digest is unchanged.; inferred: Rust specifies that eprintln! panics on stderr write failure. This can terminate the holder without any external request to stop it. Verify: Run RC1 and inspect the ledger and invocation counter after the repository lock is released. Remedy: Make settlement progress reporting fallible and explicitly ignore diagnostic write errors, for example by using writeln! on stderr with its Result discarded. Preserve the retry loop and reservation independently of diagnostic success.
+- **F20-2** [major] `crates/c3/src/work/isolate/own_changes.rs:521`, `crates/c3/src/work/isolate/own_changes.rs:868`, `crates/c3/src/work/isolate/own_changes.rs:912`, `crates/c3/src/work/isolate/own_changes.rs:928`, `crates/c3/src/work/record.rs:846` - A transient admission-lock access error discards a completed pass even when run.json remains readable and unchanged. Trigger: After a confirmation starts its gated check, make the existing task admission-lock file temporarily non-writable to the caller. Let the check pass, restore permissions after settlement returns, and repeat confirmation with the same code. Evidence: read-code: The admission lock requires a writable handle. An open failure returns a distinct error string, while only a WouldBlock timeout returns ADMISSION_BUSY.; read-code: Admission acquisition precedes reading run.json. Only ADMISSION_BUSY triggers another attempt. Other errors call record(Some(&why)) even when reading run.json was never attempted.; read-code: The fallback clears own_check, and a passing result requires refused.is_none() to be recorded. An unchanged retry consequently still needs the check. Verify: Run RC2 and compare the invocation counter and trusted check_passed field before and after restoring admission-lock access. Remedy: Distinguish admission acquisition and transient ledger access errors from public-record refusal using typed error categories. Retry recoverable acquisition errors with the reservation held, retaining the existing fail-closed behavior for genuinely unsafe records.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: HOLD
+
+Two settlement error paths still lose completed checks, including a failed check when the retry diagnostic itself cannot be written.
+
+### Blockers
+
+- **F20-1** `crates/c3/src/work/isolate/own_changes.rs:819` - The settlement retry diagnostic can panic before the result reaches the ledger, losing a completed failure and allowing the check to run again. Verify: Run RC1 and inspect the ledger and invocation counter after the repository lock is released. Remedy: Make settlement progress reporting fallible and explicitly ignore diagnostic write errors, for example by using writeln! on stderr with its Result discarded. Preserve the retry loop and reservation independently of diagnostic success.
+
+### Unproven scenarios
+
+- The two reported failure scenarios were traced statically and were not reproduced in this read-only consultation.
+- The reported Windows test results and Linux CI results were not independently executed or inspected.
+- Recovery after prolonged ledger publication failure and repeated minute diagnostics was not exercised.
+- The review covered the supplied patch and relevant surrounding functions, excluding unrelated code, earlier consultation transcripts and CI logs.
+
+### First-run checklist (observable)
+
+- [ ] Observe the initial tamper refusal listing the expected paths and confirmation code, followed by exactly one invocation of the skipped check.
+- [ ] From a different working directory using the same ledger, observe overlapping work, discard and duplicate confirmation refuse with the same check-lock path.
+- [ ] With contention exceeding ten seconds, observe the waiting diagnostic identify the run, check outcome and reason. Confirm the reservation remains held until settlement.
+- [ ] After contention clears, observe the trusted ledger clear own_check and persist the actual check outcome. A failed check must remain failed on retry without another invocation.
+- [ ] For a successful apply, verify the trusted confirmation and run.json agree, the applied files match the verified fingerprints, and unrelated live edits remain intact.
+- [ ] Observe RC1 and RC2 retain their respective results across diagnostic and admission-lock errors before accepting a successful release run.
+
+=== panel 05146c97 member 2 of 2: gemini :: gemini-4-carbon-high [agy] (roster #6) ===
+coordinator: anthropic :: claude-fable-5-2 [claude] (not in the roster - no reviewer can match it)
+codex-consult: usable reply - gemini :: gemini-4-carbon-high [agy], mode new, thread e3944f12-5a8e-4dc2-aa70-4cf73d8d468b (source: events), wall 841.7 s
+warning    : the main working tree changed during the run (3 files: crates/c3-cli/tests/work_isolate.rs, crates/c3/src/work/isolate/own_changes.rs, crates/c3/src/work/record.rs) - the reviewer ran in a throwaway worktree, the change is not the reviewer's
+verdict    : ACCEPT - All seven round-3 findings (F14-1, F14-2, F15-1..F15-5) are resolved without introducing a path to a duplicate check, lost result, unexpected hang, or unearned pass/apply.
+findings   : 0 blocker, 0 major, 0 minor, 1 note -> F21-1 in findings.json
+reply file : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\21-agy-acceptance-4-gemini.md
+reply json : C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\21-agy-acceptance-4-gemini.reply.json
+events file: C:\Users\Dmytro\C3-hosts\coordinator-model\.collab\release-0.2.22\handoffs\21-agy-acceptance-4-gemini.events.jsonl
+
+**Verdict: ACCEPT**
+
+### 1. Round-3 findings
+None of the round-3 findings still fails:
+- **F15-1:** `OwnCheck` no longer stores a path; `check_lock_path(ledger_path, &row.generation)` derives `<key>.<generation>.check.lock` beside the ledger being read (`own_changes.rs:53-76`, `reconcile.rs:49-62,87-135`), and `forget_check_lock` unlinks only after acquiring the exclusive lock (`own_changes.rs:86-92`).
+- **F15-2, F15-3:** `settle` retains `CheckHold` across an unbounded retry loop (`own_changes.rs:794-829`), mapping `repo_mutation_lock` contention, `record::ADMISSION_BUSY` (`record.rs:813-815,860,889`), and `write_result` errors to `Settled::NotNow` while dropping `repo_lock` during the 1s sleep and printing a status line every 60s.
+- **F15-4:** `CheckHold::take` opens existing lock files read-only via `File::open` (`own_changes.rs:101-110`), sufficient for exclusive advisory locks on Windows and Unix while keeping handles non-inheritable/`O_CLOEXEC`.
+- **F14-1:** `give_back` calls `hold.release()` only when `ours` holds under `repo_lock` (`own_changes.rs:1102-1121`), matching `settle` (`own_changes.rs:809-813`).
+- **F14-2:** `check_runs` formats one refusal naming `lock.display()` for both `live_coordinator` and `busy_reason`.
+- **F15-5:** `docs/work-mode.md:336` documents collaboration and prompt-folder exclusions.
+
+### 2. Double run, lost result, or permanent hang
+No blocker or major gap remains outside the known/accepted cases:
+- Global lock order (`RepoMutationLock` -> `AdmissionLock`) is preserved everywhere, `settle` releases `repo_lock` before sleeping, and `Settled::NotOurs` exits cleanly if the row disappears.
+- One minor theoretical edge (`finding #1`, `note`): `with_run_open` calls `load_trusted_run` (`own_changes.rs:524`) inside `told`; if an external transient read error on `<key>.json` occurred there after `read_record_for_root` succeeded and cleared microseconds later before `record(Some(&why))` (`own_changes.rs:870`), a passing check would settle as `CheckEnd::Open` and rerun on retry.
+
+### 3. Unearned recorded pass or apply
+No. `prepare_check` and `run_check_once` still enforce `holds_verified_output` against `row.verified_files` and `row.verified_fingerprints` before and after `--check`, `write_result` requires `same_run_state`, `ran.drift.is_none()`, `refused.is_none()`, and `ran.hits.is_empty()` before recording `check_passed = Some(true)`, and `apply_run` re-verifies the worktree manifest and pre-live hashes under lock.
+
+### Observable first-run checklist
+- Plain `--apply` refusal lists live paths and prints `--apply --own-changes <code>`.
+- Concurrent `--discard` from a subdirectory refuses naming `<ledger-dir>/<key>.<generation>.check.lock`.
+- Contended `settle` prints `still has to be written down` on stderr.
+- Exit 0 prints `applied isolated work run` and `you confirmed the changes`, removes `.check.lock`, and persists `check_passed: true`, `own_check: None`, `apply_state: "applied"`.
+
+### Scope read / not read
+- **Read:** brief, delta patch, `.collab/own-changes/design.md`, `.collab/release-0.2.22/findings.json` (F02-1..F03-3, F11-3..F18-2), `own_changes.rs` whole, `reconcile.rs` whole, relevant ranges of `isolate.rs`, `runtime.rs`, `record.rs`, `work/mod.rs`, `detach.rs`, `tests_own.rs`, `work_isolate.rs`, `docs/work-mode.md`, `Cargo.toml`.
+- **Not read:** non-work crates/modules, `tests_r10`..`tests_r13`, `work_isolate.rs:130-9199`, `.c3/JOURNAL.md`.
+
+### Findings
+
+- **F21-1** [note] `crates/c3/src/work/isolate/own_changes.rs:524`, `crates/c3/src/work/isolate/own_changes.rs:870` - settle_once treats any non-ADMISSION_BUSY error from with_run_open as an unreadable run.json and passes it as refused to write_result, even though with_run_open also calls load_trusted_run on the private ledger; if a transient ledger read failure occurred at load_trusted_run after run.json was read and cleared before the fallback record(Some(&why)) call, a passing check would be settled as CheckEnd::Open (clearing own_check without recording check_passed = Some(true)) and rerun on retry. Trigger: A confirmation check passes with a valid readable run.json, load_trusted_run inside with_run_open hits a transient read error on <key>.json (e.g. an external file scanner briefly blocking read access), and the error clears microseconds later before record(Some(&why)) calls edit_ledger_row in the same settle_once attempt. Evidence: read-code: with_run_open reads run.json via read_record_for_root at line 522, then reads the private trusted ledger via load_trusted_run at line 524.; read-code: settle_once maps only ADMISSION_BUSY to Settled::NotNow and routes every other Err(why) from with_run_open to record(Some(&why)); when ran.passed is true and refused.is_some(), write_result clears r.own_check = None without setting check_passed = Some(true). Verify: In a unit test in crates/c3/src/work/isolate/tests_own.rs, inject a one-shot read failure on read_trusted_ledger during with_run_open in settle_once for a passing CheckRan with a valid run.json and observe whether settle_once returns Settled::Written(Err(...)) with check_passed still None instead of Settled::NotNow. Remedy: Treat trusted-ledger read errors from load_trusted_run inside with_run_open as Settled::NotNow in settle_once (or load the trusted row before entering the run.json fallback boundary) so only genuine public-record or containment errors discard a passing check.
+
+### Prior findings
+
+_(none)_
+
+## Verdict: ACCEPT
+
+All seven round-3 findings (F14-1, F14-2, F15-1..F15-5) are resolved without introducing a path to a duplicate check, lost result, unexpected hang, or unearned pass/apply.
+
+### Blockers
+
+_(none)_
+
+### Unproven scenarios
+
+- Full Linux and Windows CI completion on HEAD 4950d8f98c5d (e9a61a5 passed Linux CI and local Windows tests; HEAD adds one sentence in docs/work-mode.md).
+- Full confirm -> run_check_once -> settle -> hold.release() takeover over a read-only leftover .check.lock file on Unix (unit test exercises CheckHold::take + drop + discard_run).
+- settle retry recovery across a transient write_trusted_ledger I/O failure and the 60-second repeat interval of the waiting diagnostic line (integration test covers 14s repo-lock and admission-lock contention).
+
+### First-run checklist (observable)
+
+- [ ] Plain `c3 work --task <t> --id <run> --apply` on a confirmable tampered isolated run exits non-zero and prints every changed live path, the `--check` command to be executed, and the exact `--apply --own-changes <code>` command.
+- [ ] While `--apply --own-changes <code>` runs `--check` (or waits in `settle`), a concurrent `--discard` or overlapping worker invoked from a different working directory exits non-zero with `its check runs for --own-changes (pid <pid>, since <ts>; it holds <ledger-dir>/<key>.<generation>.check.lock)`.
+- [ ] If `.admission.lock` or `<key>.lock` is held >10s when `--check` finishes, stderr prints `c3 work: the check of work run <id> ended (passed|failed), and its result still has to be written down: <why>. Waiting for that; when this C3 is stopped, the result is lost.` and repeats only after 60s.
+- [ ] When `--apply --own-changes <code>` exits 0, stdout prints `c3 work: applied isolated work run <id> (<N> file(s))` and `c3 work: you confirmed the changes in the live checkout as your own: <paths>`, `<key>.<generation>.check.lock` is removed from `<codex_home>/c3/work-ledger/`, `run.json` has `status: "done"`, `apply_state: "applied"`, `check.passed: true`, and `own_changes.code == <code>`, and the private ledger row has `own_check` absent, `check_passed: true`, and `lifecycle: "applied"`.
+
+Panel 05146c97: 2 of 33 entries ran (asked 2, started 2, usable 2; wall clock 939.6 s; at once)
+  openai :: gpt-6.3-astra                        HOLD     1 blocker, 1 major, 0 minor          prior: none  185.8 s  handoffs/20-codex-acceptance-4-openai.md
+  openai :: gpt-6.2-sol                          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  zai :: GLM-5.3-Flash [zcode]                   skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  gemini :: gemini-4-carbon-high [agy]           ACCEPT   0 blocker, 0 major, 0 minor, 1 note  prior: none  841.7 s  handoffs/21-agy-acceptance-4-gemini.md
+  gemini :: gemini-4-hydrogen-high [agy]         skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  kimi :: kimi-code/k3.1-pro [kimi]              skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  kimi :: kimi-code/kimi-for-coding [kimi]       skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  meta :: muse-wonder-1.0 [muse]                 skipped  on request only
+  mistral :: deepseek-v4-1-flash-1017 [vibe]     skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  minimax :: MiniMax-M3.1-Flash [mcode]          skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  ZAI-claude :: glm-5.4 [claude]                 skipped  on request only
+  ZAI-claude :: glm-5.3-flash [claude]           skipped  on request only
+  kimi-claude :: k3.1-pro [claude]               skipped  monthly window 100 % used, resets 2026-12-26T01:00:00+01:00
+  minimax-claude :: MiniMax-M4 [claude]          skipped  on request only
+  minimax-claude :: MiniMax-M3.1-Flash [claude]  skipped  on request only
+  anthropic :: opus [claude]                     skipped  coordinator's lab (anthropic) - name it with --require
+  anthropic-agy :: claude-opus-5-5-high [agy]    skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  anthropic-agy :: claude-sonnet-5-5-high [agy]  skipped  weekly window 100 % used, resets 2026-12-21T00:33:49+01:00
+  alibaba-claude :: qwen3.8-flash [claude]       skipped  light reviewer; purpose acceptance is weighty - it stands in only when no entry of its label runs
+  alibaba-glm-claude :: glm-5.4 [claude]         skipped  on request only
+  mistral :: zai-glm-5-3 [vibe]                  skipped  stand-in for #4; it runs when #4 is out (name it to run it now)
+  mistral :: zai-glm-5-3-flash [vibe]            skipped  stand-in for #5; it runs when #5 is out (name it to run it now)
+  not picked (panel size 2): zai :: GLM-5.4 [zcode], meta :: muse-spark-1.3-contributor [muse], grok :: grok-4.7 [grok], mistral :: mistral-large-4 [vibe], minimax :: MiniMax-M4 [mcode], mimo-claude :: mimo-v2.6-pro [claude], alibaba-claude :: qwen4-max [claude], alibaba-claude :: deepseek-v4.1-flash-1017 [claude], mimo :: mimo-v2.6-pro [mimo], minimax-claude :: DeepSeek-Flash [claude]
+  not picked (one seat per lab): gemini :: gemini-4-neon-high [agy] (lab google already seated by #6)
