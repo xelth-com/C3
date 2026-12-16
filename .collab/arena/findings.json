@@ -208,7 +208,7 @@
                      },
                      {
                          "id":  "F02-4",
-                         "status":  "proposed",
+                         "status":  "verified",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -268,10 +268,34 @@
                                              "evidence":  "",
                                              "base_commit":  "84d8a6860078a6cbfa0f3d901cede7b360da4c19",
                                              "tree_sha256":  "fe756eb23a36a611bf7b0d4a86087794b25e9dc73c9c0d4333ca2e526e8f2b04"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:47:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "a judged severity is refused in plugin mode",
+                                             "evidence":  "findings_tool and mcp tests; c3 lib 1276 passed",
+                                             "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                             "tree_sha256":  "8a21ae16286de71b20ffd725a78a798a591f74cfa1b09b03d99feccc14302f30"
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  3,
+                                                     "when":  "2026-12-16T19:36:09+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The listed trigger no longer writes by_model as an empty string. validate_in and MCP findings_severity return SEVERITY_IN_PLUGIN_MODE before mode_status.",
+                                                     "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                                     "tree_sha256":  "b2e0a77b06cdf605eb56539f3f3190f9d2f1ea07ac69d65248960a6c5deba87f"
+                                                 },
+                                                 {
+                                                     "consult":  4,
+                                                     "when":  "2026-12-16T19:41:11+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "--severity is refused with C3_PLUGIN_COMPAT=1 at validate (SEVERITY_IN_PLUGIN_MODE) and in the MCP tool; judge_model returns None there, so no by_model:\"\" event or judged member is written in compat mode.",
+                                                     "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                                     "tree_sha256":  "b2e0a77b06cdf605eb56539f3f3190f9d2f1ea07ac69d65248960a6c5deba87f"
+                                                 }
                                              ]
                      },
                      {
@@ -705,6 +729,205 @@
 
                                              ],
                          "same_as":  "F02-4"
+                     },
+                     {
+                         "id":  "F05-1",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1714
+                                           }
+                                       ],
+                         "claim":  "With C3_PLUGIN_COMPAT=1, --same-as on a judged finding writes the link and leaves judged on that duplicate. apply_change skips the hand-over when c.plugin is true. The arena reads only the canonical finding, so the verdict sits on a finding the rating does not use.",
+                         "trigger":  "Judge F03-1 without the compat switch, then run C3_PLUGIN_COMPAT=1 c3 findings --id F03-1 --same-as F02-1 while F02-1 has no judged severity.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1714-1754",
+                                              "observation":  "The hand-over match requires c.plugin to be false. The same_as assignment after it still runs, so the link is stored and judged stays on the duplicate."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:283-291",
+                                              "observation":  "task_cases calls proven and refuted on canonical_of, so a judged field left on the duplicate is ignored."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "tests/shim/codex-findings.ps1:101-118",
+                                              "observation":  "The shim sets C3_PLUGIN_COMPAT and does not forward --same-as. The direct binary still accepts the flag."
+                                          }
+                                      ],
+                         "verification":  "Judge F03-1, link it to an unjudged F02-1 under C3_PLUGIN_COMPAT=1, and check that F03-1.judged is still set while F02-1.judged is absent.",
+                         "remedy":  "In the compat run, refuse --same-as when the finding has judged, with the same sentence the normal run uses for a duplicate, so the link is not written without the move.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-grok-delta-review-grok.md",
+                                        "thread":  "01a2801c-bd5c-7483-b585-77e40313ddb4",
+                                        "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                        "tree_sha256":  "b2e0a77b06cdf605eb56539f3f3190f9d2f1ea07ac69d65248960a6c5deba87f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:36:09+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                             "tree_sha256":  "b2e0a77b06cdf605eb56539f3f3190f9d2f1ea07ac69d65248960a6c5deba87f"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:47:20+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "C3_PLUGIN_COMPAT is the test switch for the retired plugin\u0027s byte format; same-as behaves there as the plugin\u0027s did",
+                                             "evidence":  "read apply_change",
+                                             "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                             "tree_sha256":  "8a21ae16286de71b20ffd725a78a798a591f74cfa1b09b03d99feccc14302f30"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F05-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1702
+                                           }
+                                       ],
+                         "claim":  "--status rejected together with --severity is refused before any write. rejected_after is true because the new status is rejected, and the error says the finding is already rejected and must be reopened. The rejection is not saved. --status rejected alone still clears judged.",
+                         "trigger":  "A proposed finding that already has judged, then c3 findings --id F --status rejected --note why --severity none --evidence ran it (the none form also needs the note).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1684-1706",
+                                              "observation":  "rejecting is folded into rejected_after, and any non-empty severity returns the reopen error before set_status."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/findings.rs:210-212",
+                                              "observation":  "set_status clears judged when the status becomes rejected, which is the path the combined command never reaches."
+                                          }
+                                      ],
+                         "verification":  "On a judged proposed finding, run the combined command and confirm the process errors, findings.json is unchanged, and the same command without --severity clears judged.",
+                         "remedy":  "Treat a rejection as the take-back: allow --status rejected with --severity none, or refuse it with a sentence that says the rejection itself clears the judgment, and do that check only when the finding is already rejected.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-grok-delta-review-grok.md",
+                                        "thread":  "01a2801c-bd5c-7483-b585-77e40313ddb4",
+                                        "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                        "tree_sha256":  "b2e0a77b06cdf605eb56539f3f3190f9d2f1ea07ac69d65248960a6c5deba87f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:36:09+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                             "tree_sha256":  "b2e0a77b06cdf605eb56539f3f3190f9d2f1ea07ac69d65248960a6c5deba87f"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:47:20+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the refusal says that the rejection itself takes the severity off",
+                                             "evidence":  "a_rejected_finding_is_not_judged",
+                                             "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                             "tree_sha256":  "8a21ae16286de71b20ffd725a78a798a591f74cfa1b09b03d99feccc14302f30"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/findings_tool/mod.rs",
+                                               "line":  1497
+                                           }
+                                       ],
+                         "claim":  "arena_hint\u0027s verified/wontfix arm names a --severity command at the canonical finding that the tool itself refuses while that canonical is rejected: a rejected canonical always has judged.is_none() (set_status(Rejected) clears it), so --status verified on a duplicate of a rejected canonical prints \u0027arena: F02-1 has no judged severity yet; record it: --severity ...\u0027, and running that command fails with \u0027is rejected, and a rejected finding has no judged severity: reopen it first\u0027 until the canonical is reopened. The operator is pointed at a command that cannot succeed; no rating or record is affected.",
+                         "trigger":  "A claimed blocker/major linked (or linkable) to a canonical finding that is rejected: c3 findings --task t --id F03-1 --status verified --note x --evidence y after F02-1 (the canonical) was rejected.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1494-1500",
+                                              "observation":  "The match arm \u0027\"verified\" | \"wontfix\" if canon.judged.is_none()\u0027 fires with no check of the canonical\u0027s status, and the suggested command is --severity at the canonical."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs apply_change (severity refusals)",
+                                              "observation":  "With the canonical currently rejected, rejected_after is true and --severity at the canonical is refused with \u0027reopen it first\u0027; judged.is_none() is guaranteed by set_status clearing it on rejection."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  ".collab/arena/handoffs/04-claude-delta-review.patch (e2e and hint tests)",
+                                              "observation":  "The tests cover verified against an unjudged, not-rejected canonical only; the rejected-canonical corner is untested."
+                                          }
+                                      ],
+                         "verification":  "In a scratch task: judge nothing, link F03-1 --same-as F02-1, reject F02-1 with --note/--evidence, then run c3 findings --task t --id F03-1 --status verified --note x --evidence y and rerun the printed hint command verbatim; the second run exits 1.",
+                         "remedy":  "In arena_hint, when the canonical is rejected, print the reopen line instead (reopen it first, then judge), or let the rejected arm take precedence; add the corner to arena_hint_names_what_is_missing.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-zcode-delta-review-zai.md",
+                                        "thread":  "sess_0aa8389b-4862-4899-acf4-78dc437ea014",
+                                        "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                        "tree_sha256":  "b2e0a77b06cdf605eb56539f3f3190f9d2f1ea07ac69d65248960a6c5deba87f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-16T19:41:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                             "tree_sha256":  "b2e0a77b06cdf605eb56539f3f3190f9d2f1ea07ac69d65248960a6c5deba87f"
+                                         },
+                                         {
+                                             "when":  "2026-12-16T19:47:21+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the hint says to reopen the rejected canonical finding first",
+                                             "evidence":  "arena_hint_names_what_is_missing",
+                                             "base_commit":  "0c351ea13a5c1b7da91bf003323de06ae5bb6d79",
+                                             "tree_sha256":  "8a21ae16286de71b20ffd725a78a798a591f74cfa1b09b03d99feccc14302f30"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -753,6 +976,52 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797444390
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "c1808fa1-ec4c-42fe-b19d-4ae78f645a30",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T19:28:15+01:00",
+                        "useful":  "yes",
+                        "note":  "closed ten findings, two wrong messages",
+                        "when":  "2026-12-16T19:47:21+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797446841
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "14ea79a3-f37d-4955-9fe4-be08643f06f0",
+                        "lineage":  "zai :: GLM-5.3-Flash [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.3-Flash",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-16T19:28:44+01:00",
+                        "useful":  "yes",
+                        "note":  "closed ten findings, found a hint that cannot work",
+                        "when":  "2026-12-16T19:47:21+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "anthropic",
+                                      "model":  "claude-fable-5-2",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797446841
                     }
                 ]
 }

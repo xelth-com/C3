@@ -1494,6 +1494,10 @@ fn arena_hint(
     let canon = c3_core::findings::canonical_of(findings, &f.id)?;
     let rejected = status == "rejected" || (linked && *f.status() == FindingStatus::Rejected);
     match status {
+        "verified" | "wontfix" if *canon.status() == FindingStatus::Rejected => Some(format!(
+            "arena: {} is the same problem as {}, which is rejected; if it is real, reopen that one first: c3 findings --task {task} --id {} --status proposed --note \"<why>\"",
+            f.id, canon.id, canon.id
+        )),
         "verified" | "wontfix" if canon.judged.is_none() => Some(format!(
             "arena: {} has no judged severity yet; record it: c3 findings --task {task} --id {} --severity blocker|major|minor|note --evidence \"<what was run>\"",
             canon.id, canon.id
@@ -1683,7 +1687,6 @@ fn apply_change(findings: &mut [Finding], idx: usize, c: &Change) -> Result<Vec<
     }
     let rejecting =
         !c.status.is_empty() && FindingStatus::from_token(c.status) == FindingStatus::Rejected;
-    let rejected_after = rejecting || (c.status.is_empty() && current == FindingStatus::Rejected);
     // the canonical finding after this change, when it is another one
     let canon_after = match &c.same_as {
         Some(Some(target)) => canonical_index(findings, target),
@@ -1699,7 +1702,13 @@ fn apply_change(findings: &mut [Finding], idx: usize, c: &Change) -> Result<Vec<
                 f.id, c.task
             ));
         }
-        if rejected_after {
+        if rejecting {
+            return Err(format!(
+                "a rejected finding has no judged severity, the rejection of {} takes it off by itself: leave --severity out.",
+                f.id
+            ));
+        }
+        if current == FindingStatus::Rejected && c.status.is_empty() {
             return Err(format!(
                 "{} is rejected, and a rejected finding has no judged severity: reopen it first (c3 findings --task {} --id {} --status proposed --note \"<why>\").",
                 f.id, c.task, f.id
@@ -2180,6 +2189,13 @@ mod tests {
             .unwrap();
         r[0].history.last_mut().unwrap().by_model = Some("m".into());
         assert!(arena_hint("t", &r, 0, "rejected", false).is_none());
+        // (F06-1) a duplicate found real while its canonical finding is rejected: reopen that one
+        let mut r = vec![r.remove(0), mk("F05-1", "major", Some("F04-1"))];
+        r[1].set_status(FindingStatus::Verified, "", "ran it", "t", "c")
+            .unwrap();
+        assert!(arena_hint("t", &r, 1, "verified", false)
+            .unwrap()
+            .ends_with("--id F04-1 --status proposed --note \"<why>\""));
         // a finding created before C3 wrote by_model: its case never counts, nothing to say
         let mut old: Finding = serde_json::from_value(json!({
             "id": "F05-1", "status": "proposed", "severity": "major",
@@ -2234,17 +2250,20 @@ mod tests {
             ["codex-findings: F02-1 judged severity blocker taken off by the rejection."]
         );
         let before = snapshot(&list);
-        for status in ["", "rejected"] {
+        for (status, says) in [
+            (
+                "",
+                "reopen it first (c3 findings --task t --id F02-1 --status proposed",
+            ),
+            ("rejected", "leave --severity out"),
+        ] {
             let err = apply_change(&mut list, 0, &change(status, "major")).unwrap_err();
-            assert!(
-                err.starts_with("F02-1 is rejected, and a rejected finding has no judged severity: reopen it first (c3 findings --task t --id F02-1 --status proposed"),
-                "{err}"
-            );
+            assert!(err.contains(says), "{err}");
             assert_eq!(snapshot(&list), before);
         }
         let mut fresh = vec![created("F03-1", "major")];
         let err = apply_change(&mut fresh, 0, &change("rejected", "major")).unwrap_err();
-        assert!(err.contains("reopen it first"), "{err}");
+        assert!(err.contains("leave --severity out"), "{err}");
         assert_eq!(fresh[0].history.len(), 1);
         // reopened and judged in one change
         apply_change(&mut list, 0, &change("proposed", "major")).unwrap();
