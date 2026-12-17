@@ -22,7 +22,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   case a random id, the newest outcome with the time of its decision and every revision with its answer. A case is
   looked at when `c3 findings --status/--severity` wrote a decision (also through the MCP tool) and by `c3 arena`; a
   new revision is made only when the outcome differs and its decision is newer, and is due at a random time within
-  24 hours; a case read without a duel any more is withdrawn; a case whose records are gone stays as it is. The
+  24 hours; a case read without a duel any more is withdrawn; a case whose records are gone stays as it is, and so does one of
+  which a folder (another worktree) lacks a reply. The
   detached sender sends the due votes after the events, one request each, inside its time; 429, 502, 503 and no
   answer leave them for the next flush, a 400/401/403/413 is kept with the hub's words and not sent again, a 409
   sends the case again as the next revision. A model outside the closed lists of the telemetry classes (or the

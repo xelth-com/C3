@@ -65,6 +65,15 @@ pub fn player_m(consult: &Value, model: &str) -> Result<String, String> {
     Ok(m)
 }
 
+/// What tells one reply from another in every copy of its records: the id of its consultation, else
+/// (an old or foreign entry) its number and time.
+fn reply_id(entry: &Value, r: &ReplyRecord) -> String {
+    match entry.get("consult_id").and_then(Value::as_str) {
+        Some(id) if !id.trim().is_empty() => id.trim().to_string(),
+        _ => format!("#{} {}", r.n, r.when),
+    }
+}
+
 /// The groups of one task folder, for the plan. A task without a findings file was not read for
 /// the votes: what was voted stays as it is.
 pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
@@ -73,7 +82,7 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
     }
     let mut by_n: BTreeMap<i64, (&Value, ReplyRecord)> = BTreeMap::new();
     let mut replies: Vec<ReplyRecord> = Vec::new();
-    let mut group: BTreeMap<String, usize> = BTreeMap::new();
+    let mut group: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for v in &t.consults {
         let r = ReplyRecord::from_value(v);
         if r.telemetry_off {
@@ -82,7 +91,7 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
         by_n.entry(r.n).or_insert((v, r.clone()));
         if r.eligible() {
             let digest = arena::content_digest(&t.name, &r.case_key());
-            *group.entry(digest).or_default() += 1;
+            group.entry(digest).or_default().insert(reply_id(v, &r));
         }
         replies.push(r);
     }
@@ -97,7 +106,7 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
             task: t.name.clone(),
             digest: case.digest.clone(),
             decided: case.decided.clone(),
-            replies: group.get(&case.digest).copied().unwrap_or(0),
+            replies: group.remove(&case.digest).unwrap_or_default(),
             kind,
         });
     }
@@ -106,7 +115,7 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
             task: t.name.clone(),
             digest: g.digest.clone(),
             decided: g.decided.clone(),
-            replies: group.get(&g.digest).copied().unwrap_or(0),
+            replies: group.remove(&g.digest).unwrap_or_default(),
             kind: Kind::NotCounted,
         });
     }

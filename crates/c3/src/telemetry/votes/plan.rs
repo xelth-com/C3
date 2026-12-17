@@ -4,14 +4,19 @@
 //! The rules (`.collab/arena/stage2-contract.md`, "C3"):
 //! - a case is voted only while it has a duel; a case read that has none any more is withdrawn (a
 //!   higher revision without players); a case not read (its records are gone) is left as it is;
-//! - a revision is made only when the outcome differs from the newest one recorded AND its decision
-//!   is newer: older records (another copy of the project, an edited file) change nothing;
+//! - a read is taken only when it holds every reply known of the case and its newest decision is not
+//!   older ([`behind`]): older records and a part of them (another worktree) change nothing at all,
+//!   neither the case nor its wait, and leave no trace in the state;
+//! - a revision is made only when a read taken has another outcome and a newer decision (or more
+//!   replies);
 //! - a revision not sent yet is replaced by a newer one under the same revision number; one that was
 //!   tried without an answer may have reached the hub, so the next number takes its place;
 //! - a new revision is due at a random time within 24 hours;
 //! - a case with a player the hub must not be told about waits, with the reason, and nothing of it
 //!   changes;
 //! - after a deletion (or a state that did not read) only cases decided after the floor are voted.
+
+use std::collections::BTreeSet;
 
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 
@@ -37,8 +42,8 @@ pub struct ReadCase {
     pub digest: String,
     /// The time of its newest decision ([`c3_core::arena::Case::decided`]).
     pub decided: String,
-    /// How many replies of the case the task folder holds.
-    pub replies: usize,
+    /// The replies of the case in the task folder, by the ids of their consultations.
+    pub replies: BTreeSet<String>,
     pub kind: Kind,
 }
 
@@ -121,6 +126,20 @@ fn revise(
     }
 }
 
+/// Whether a read stands behind what is known of its case (its newest decision and its replies): it
+/// lacks one of those replies, or its newest decision is older. The one comparison of two states of
+/// a case; a read that is behind changes nothing.
+fn behind(r: &ReadCase, decided: &str, replies: &BTreeSet<String>) -> bool {
+    !replies.is_subset(&r.replies) || newer(decided, &r.decided)
+}
+
+/// The read is what is known of the case from now on.
+fn take(c: &mut CaseState, r: &ReadCase) {
+    c.decided = r.decided.clone();
+    c.replies = r.replies.clone();
+    c.task = r.task.clone();
+}
+
 /// Plan the votes of what was read into `state`. `rnd` gives random numbers (a new case's id, a due
 /// time); `case_id` makes a new case's id.
 pub fn plan(
@@ -132,34 +151,22 @@ pub fn plan(
 ) -> Vec<Step> {
     let mut steps = Vec::new();
     for r in read {
-        let known = match state.cases.get_mut(&r.digest) {
-            // another worktree with its own records holds a part of the case: what is missing
-            // there takes nothing back
-            Some(c) if r.replies < c.replies => continue,
-            Some(c) => {
-                c.replies = r.replies;
-                true
-            }
-            None => false,
-        };
+        let case = state.cases.get(&r.digest);
         // after a deletion: only what is decided after it
-        let forgotten = (state.forgotten.get(&r.digest)).is_some_and(|t| !newer(&r.decided, t))
-            || (!state.floor.is_empty() && !newer(&r.decided, &state.floor));
-        if !known && forgotten {
-            state.waiting.remove(&r.digest);
+        if case.is_none()
+            && ((state.forgotten.get(&r.digest)).is_some_and(|t| !newer(&r.decided, t))
+                || (!state.floor.is_empty() && !newer(&r.decided, &state.floor)))
+        {
             continue;
         }
-        // an older state of the case (another worktree) changes nothing of a wait
-        if (state.waiting.get(&r.digest))
-            .is_some_and(|w| newer(&w.decided, &r.decided) && r.replies <= w.replies)
+        let wait = state.waiting.get(&r.digest);
+        if case.is_some_and(|c| behind(r, &c.decided, &c.replies))
+            || wait.is_some_and(|w| behind(r, &w.decided, &w.replies))
         {
             continue;
         }
         match &r.kind {
             Kind::Waits(reason) => {
-                if (state.cases.get(&r.digest)).is_some_and(|c| newer(&c.decided, &r.decided)) {
-                    continue;
-                }
                 // what is due of the case stays and is held back ([`super::state::due_votes`])
                 state.waiting.insert(
                     r.digest.clone(),
@@ -167,7 +174,7 @@ pub fn plan(
                         task: r.task.clone(),
                         reason: reason.clone(),
                         decided: r.decided.clone(),
-                        replies: r.replies,
+                        replies: r.replies.clone(),
                     },
                 );
                 steps.push(Step::Waits {
@@ -186,7 +193,7 @@ pub fn plan(
                             task: r.task.clone(),
                             decided: r.decided.clone(),
                             outcome: outcome.clone(),
-                            replies: r.replies,
+                            replies: r.replies.clone(),
                             votes: vec![Vote {
                                 rev: 1,
                                 payload: case_payload(&case, 1, outcome),
@@ -202,27 +209,35 @@ pub fn plan(
                     });
                     continue;
                 };
-                // of two states with the same newest decision the one that counts wins: a
-                // withdrawal came from records that were not all there. Never the other way round.
-                let back = c.outcome.is_withdrawal() && !newer(&c.decided, &r.decided);
-                if c.outcome == *outcome || !(newer(&r.decided, &c.decided) || back) {
+                // with the same newest decision only a fuller read, or one that counts where a
+                // withdrawal stands (its records were not all there), says something new
+                if !newer(&r.decided, &c.decided)
+                    && r.replies.len() == c.replies.len()
+                    && !c.outcome.is_withdrawal()
+                {
                     continue;
                 }
-                c.outcome = outcome.clone();
-                c.decided = r.decided.clone();
-                c.task = r.task.clone();
-                steps.push(revise(c, &r.digest, outcome, now, rnd));
+                take(c, r);
+                if c.outcome != *outcome {
+                    c.outcome = outcome.clone();
+                    steps.push(revise(c, &r.digest, outcome, now, rnd));
+                }
             }
             Kind::NotCounted => {
-                state.waiting.remove(&r.digest);
                 let Some(c) = state.cases.get_mut(&r.digest) else {
+                    state.waiting.remove(&r.digest);
                     continue;
                 };
-                if c.outcome.is_withdrawal() || !newer(&r.decided, &c.decided) {
+                // a withdrawal needs a newer decision; without one a wait stays, too
+                if !newer(&r.decided, &c.decided) {
+                    continue;
+                }
+                state.waiting.remove(&r.digest);
+                take(c, r);
+                if c.outcome.is_withdrawal() {
                     continue;
                 }
                 c.outcome = Outcome::withdrawn();
-                c.decided = r.decided.clone();
                 // never tried at all: the hub knows nothing of it, so nothing is withdrawn there
                 if c.votes.iter().all(|v| v.state == DUE && v.attempts == 0) {
                     c.votes.clear();
@@ -278,7 +293,7 @@ mod tests {
             task: "t".into(),
             digest: "d1".into(),
             decided: decided.into(),
-            replies: 2,
+            replies: ["x", "y"].map(String::from).into(),
             kind,
         }]
     }
@@ -359,10 +374,17 @@ mod tests {
             &mut rng
         )
         .is_empty());
+        // ... but it is known now: what was decided before it changes nothing any more
+        assert!(go(
+            &mut s,
+            &read("2026-12-16T12:00:00.000Z", Kind::Counted(outcome(&[]))),
+            &mut rng
+        )
+        .is_empty());
         // a newer decision and another outcome: revision 2
         let steps = go(
             &mut s,
-            &read("2026-12-17T09:00:00.000Z", Kind::Counted(outcome(&[]))),
+            &read("2026-12-17T09:30:00.000Z", Kind::Counted(outcome(&[]))),
             &mut rng,
         );
         assert_eq!(
@@ -373,7 +395,7 @@ mod tests {
             }]
         );
         let c = &s.cases["d1"];
-        assert_eq!(c.decided, "2026-12-17T09:00:00.000Z");
+        assert_eq!(c.decided, "2026-12-17T09:30:00.000Z");
         assert_eq!(payload(&c.votes[1]).rev, 2);
         assert_eq!(payload(&c.votes[1]).case, c.case);
     }

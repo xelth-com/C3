@@ -22,7 +22,7 @@ pub mod read;
 pub mod send;
 pub mod state;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -628,12 +628,13 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
     // only this key can delete it there. Asked again, the deletion ends.
     let sent = opened.as_ref().map_or(0, |(_, s)| state::sent_cases(s)) as u64;
     let opened = match opened {
-        Ok((_lock, mut s)) if cases < sent && s.forget.as_ref().is_some_and(|m| m.attempts < 2) => {
+        Ok((_lock, mut s)) if cases < sent && s.forget.as_ref().is_some_and(|m| !m.fewer_said) => {
             let why = format!(
                 "this hub had {cases} of the {sent} case(s) the records show as sent: if another intake took them (CODEX_CONSULT_TELEMETRY_URL), name it again and repeat c3 forget-me; if not, repeat it as it is, that ends the deletion"
             );
             if let Some(m) = s.forget.as_mut() {
                 m.last_error = why.clone();
+                m.fewer_said = true;
             }
             let _ = state::save(dir, &s);
             return ForgetVotes::NotDeleted(why);
@@ -681,15 +682,19 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
 }
 
 /// The state without its cases, for a deletion at `at`: what was decided up to then is not voted
-/// again, nor is a case of the records that bears a later time. The mark of the deletion stays.
+/// again, nor is a case of the records, sent or waiting, up to the newest time it ever bore. The mark
+/// of the deletion stays.
 fn emptied(s: &State, at: DateTime<Utc>) -> State {
     let floor = floor_text(at);
     let cases = s.cases.iter().map(|(d, c)| (d, &c.decided));
-    let forgotten = cases
-        .chain(s.forgotten.iter())
-        .filter(|(_, t)| c3_core::arena::newer(t, &floor))
-        .map(|(d, t)| (d.clone(), t.clone()))
-        .collect();
+    let waiting = s.waiting.iter().map(|(d, w)| (d, &w.decided));
+    let mut forgotten: BTreeMap<String, String> = BTreeMap::new();
+    for (d, t) in cases.chain(waiting).chain(s.forgotten.iter()) {
+        let known = forgotten.get(d).unwrap_or(&floor);
+        if c3_core::arena::newer(t, known) {
+            forgotten.insert(d.clone(), t.clone());
+        }
+    }
     State {
         floor,
         forgotten,
@@ -755,7 +760,9 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>) -> ForgetVotes {
 pub fn to_forget(dir: &Path) -> bool {
     key::key_present(dir)
         || match state::peek(dir) {
-            Ok(s) => s.is_some_and(|s| !s.cases.is_empty() || s.forget.is_some()),
+            Ok(s) => s.is_some_and(|s| {
+                !s.cases.is_empty() || !s.waiting.is_empty() || s.forget.is_some()
+            }),
             Err(_) => true,
         }
 }

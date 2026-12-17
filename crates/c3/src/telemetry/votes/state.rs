@@ -6,7 +6,7 @@
 //! never silently replaced: the state that follows it votes only cases decided after that moment
 //! (`floor`), so no case goes to the hub twice under two ids.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -120,13 +120,13 @@ pub struct CaseState {
     pub case: String,
     /// The task folder it was read from (local only, for the lines).
     pub task: String,
-    /// The time of the decision behind `outcome`.
+    /// The newest decision of the read last taken ([`super::plan`]).
     pub decided: String,
     /// The newest outcome recorded (a withdrawal: units 0, no players).
     pub outcome: Outcome,
-    /// The most replies of the case a task folder held: one with fewer is a part of it.
+    /// The replies of the case in that read: a folder without one of them holds a part of it.
     #[serde(default)]
-    pub replies: usize,
+    pub replies: BTreeSet<String>,
     /// Every revision made, oldest first.
     #[serde(default)]
     pub votes: Vec<Vote>,
@@ -137,12 +137,12 @@ pub struct CaseState {
 pub struct Waiting {
     pub task: String,
     pub reason: String,
-    /// The time of the decision the case waits with: an older state of it does not end the wait.
+    /// The newest decision the case waits with, and its replies: an older state of it, or a part,
+    /// does not end the wait.
     #[serde(default)]
     pub decided: String,
-    /// The replies of the case in the folder read.
     #[serde(default)]
-    pub replies: usize,
+    pub replies: BTreeSet<String>,
 }
 
 /// A deletion of the votes asked of the hub and not yet confirmed: nothing is planned or sent while
@@ -154,6 +154,9 @@ pub struct ForgetMark {
     pub attempts: u32,
     #[serde(default)]
     pub last_error: String,
+    /// The hub had fewer cases than it took, and that was said.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fewer_said: bool,
 }
 
 /// The whole state file.
@@ -416,7 +419,7 @@ mod tests {
                 task: "t".into(),
                 reason: "r".into(),
                 decided: String::new(),
-                replies: 2,
+                replies: ["x".to_string()].into(),
             },
         );
         save(&d, &s).unwrap();

@@ -69,7 +69,7 @@ unlisted models with their counts.
 - The case id belongs to the CONTENT, not to a folder: local key = SHA-256 of task, purpose, brief, tree, base commit and diff hashes. Two worktrees of
   one project are one case.
 - A state of a case has a time: the newest decision (history entry) of the findings it uses. A revision is made only when the outcome differs from the
-  one last recorded AND its time is newer. A case whose records are gone is left as it is; a case that is read and no longer gives a duel is withdrawn.
+  one last recorded AND its time is newer. A read that lacks a reply known of the case, or is older, changes nothing. A case whose records are gone is left as it is; a case that is read and no longer gives a duel is withdrawn.
 - Only a case with at least one duel is sent. A model outside the closed list: the whole case waits, with the reason; what was due of it is held back too.
 - Looked at after a decision was written (`c3 findings --status/--severity`) for that task, and by `c3 arena` for what it read. A new revision gets a
   random due time within 24 hours; a later change before it was sent replaces it. Sent by the background sender, apart from the other events.

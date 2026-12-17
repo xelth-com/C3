@@ -1007,6 +1007,14 @@
                                                      "note":  "Design (a signature proves no review); accepted in the brief; hub side.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -1101,6 +1109,14 @@
                                                      "note":  "Seen in this range: the payload carries no purpose, judge or day (votes/state.rs:73).",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -1191,6 +1207,14 @@
                                                      "note":  "Hub counting rule; not read.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -1273,6 +1297,14 @@
                                                      "note":  "Hub counting; not read.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -1359,6 +1391,14 @@
                                                      "note":  "Hub grouping; not read.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -1436,6 +1476,14 @@
                                                      "note":  "Hub bootstrap; not read.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -1531,6 +1579,14 @@
                                                      "note":  "A read case without a duel becomes a higher withdrawal revision (plan.rs:199-224); see finding #1 for a partial copy.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -1622,6 +1678,14 @@
                                                      "note":  "Design (the author as judge).",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -1850,6 +1914,14 @@
                                                      "note":  "Hub fit; accepted in the brief.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -1927,6 +1999,14 @@
                                                      "note":  "Hub confirmation; accepted in the brief.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2021,6 +2101,14 @@
                                                      "note":  "No purpose, judge or day in the payload; co-arrival is accepted.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2107,6 +2195,14 @@
                                                      "note":  "The mark blocks plans and sends; c3 forget-me repeats it; the key stays until the hub confirms.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2189,6 +2285,14 @@
                                                      "note":  "Hub counting.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2275,6 +2379,14 @@
                                                      "note":  "Hub grouping.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2365,6 +2477,14 @@
                                                      "note":  "Design (author judgments).",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2455,6 +2575,14 @@
                                                      "note":  "Same path as F08-7: a withdrawal revision is sent.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2617,6 +2745,14 @@
                                                      "note":  "The signature covers the payload bytes, which carry case and rev (votes/key.rs:77); a changed outcome makes a new revision.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2713,6 +2849,14 @@
                                                      "note":  "Accepted in the brief: flush_now sends the votes right after the events.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2800,6 +2944,14 @@
                                                      "note":  "The key is removed only after the hub confirmed (votes/mod.rs:621-629); --local keeps it.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2882,6 +3034,14 @@
                                                      "note":  "Hub weighting.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -2969,6 +3129,14 @@
                                                      "note":  "Hub fit and display.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3056,6 +3224,14 @@
                                                      "note":  "Hub rules; accepted in the brief.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3134,6 +3310,14 @@
                                                      "note":  "Hub voter rule.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3216,6 +3400,14 @@
                                                      "note":  "The payload has no judge.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3294,6 +3486,14 @@
                                                      "note":  "The payload has no purpose.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3381,6 +3581,14 @@
                                                      "note":  "A model outside the lists makes the whole case wait (votes/read.rs:39, :131).",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3608,6 +3816,14 @@
                                                      "note":  "Hub counting; page text.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3681,6 +3897,14 @@
                                                      "note":  "Accepted in the brief; hub.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3759,6 +3983,14 @@
                                                      "note":  "Client withholding; design.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3837,6 +4069,14 @@
                                                      "note":  "No key age in this range; hub rules not read.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3910,6 +4150,14 @@
                                                      "note":  "Accepted: the votes leave in the sender right after the events.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -3988,6 +4236,14 @@
                                                      "note":  "Hub weighting.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -4066,6 +4322,14 @@
                                                      "note":  "Hub counting; page text.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -4215,6 +4479,14 @@
                                                      "note":  "Hub fit; accepted.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -4292,6 +4564,14 @@
                                                      "note":  "Hub confirmation; accepted.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -4383,6 +4663,14 @@
                                                      "note":  "Hub fit and display.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -4474,6 +4762,14 @@
                                                      "note":  "Hub counting.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -4569,6 +4865,14 @@
                                                      "note":  "No purpose, judge or day in the payload; co-arrival is accepted.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -4728,6 +5032,14 @@
                                                      "note":  "Key and state live in the telemetry home; the digest is skipped in --json.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -4805,6 +5117,14 @@
                                                      "note":  "No key age anywhere in this range.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -4959,6 +5279,14 @@
                                                      "note":  "Hub voter rules; accepted.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -5122,6 +5450,14 @@
                                                      "note":  "Hub fit.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -5204,6 +5540,14 @@
                                                      "note":  "Hub counting; page text.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -5506,6 +5850,14 @@
                                                      "note":  "Hub weighting.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -5592,6 +5944,14 @@
                                                      "note":  "Hub counting.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -5755,6 +6115,14 @@
                                                      "note":  "Hub rules; accepted.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -5914,6 +6282,14 @@
                                                      "note":  "Accepted in the brief: a key is self-asserted.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -5992,6 +6368,14 @@
                                                      "note":  "Hub weighting.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -6078,6 +6462,14 @@
                                                      "note":  "Hub fit.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -6240,6 +6632,14 @@
                                                      "note":  "NOTICE names the votes and VOTES_NOTICE is shown once (telemetry/mod.rs:57).",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -6322,6 +6722,14 @@
                                                      "note":  "Hub counting; page text.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -6690,6 +7098,14 @@
                                                      "note":  "case_duels weighting not read; hub fit.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -6785,6 +7201,14 @@
                                                      "note":  "Hub counting; page text.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -6871,6 +7295,14 @@
                                                      "note":  "Same as F16-6; forget sends the signed forget first.",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -7092,6 +7524,14 @@
                                                      "note":  "Hub grouping (the contract says separate groups).",
                                                      "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
                                                      "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844"
+                                                 },
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T17:20:38+01:00",
+                                                     "status":  "not-checked",
+                                                     "note":  "Out of scope: the brief says not to go through F08-F17.",
+                                                     "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                                     "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
                                                  }
                                              ]
                      },
@@ -7980,6 +8420,329 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F25-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  140
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  138
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  154
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  217
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  119
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  876
+                                           }
+                                       ],
+                         "claim":  "F23-1 stores the reply count before the read is accepted, and only a smaller count is treated as a partial folder. An older read with more replies raises the stored count, is discarded, and is saved; the folder that voted then has fewer replies, so a newer decision there is ignored. That same older read fails the wait check (it requires replies \u003c= the stored wait) and NotCounted removes the wait before the time check, so a held due vote is sent. A different set of the same size is applied as the whole case.",
+                         "trigger":  "Folder A voted a case with 2 replies at T2. Folder B, same digest, has 3 replies whose newest decision is T1. After B is planned, A judges again at T3. Or B\u0027s read is NotCounted while A\u0027s due revision is held by a newer wait.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:135-141",
+                                              "observation":  "If replies is not strictly less, c.replies is set to the new count before forgotten, wait, or outcome checks."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:208-222",
+                                              "observation":  "An older Counted or NotCounted read then continues without changing the outcome, after the count was already raised. NotCounted calls waiting.remove before that time check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:153-156",
+                                              "observation":  "An older wait is kept only when the new read also has replies \u003c= the wait. A larger older read falls through."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:119-120",
+                                              "observation":  "plan_in saves whenever the state value changed, so the raised count is persisted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:865-880",
+                                              "observation":  "The test uses replies 1 against a stored 2, then treats replies 3 as the whole case and expects a withdrawal."
+                                          }
+                                      ],
+                         "verification":  "Plan Counted replies 2 at T2, then replies 3 at T1, and expect the outcome and replies unchanged; then replies 2 at T3 and expect a revision. Separately, hold a due vote with a wait of replies 2 at T2 and plan NotCounted replies 3 at T1; expect the wait to remain.",
+                         "remedy":  "Change replies only when the read is applied. Ignore a read unless its decision is newer, or it carries a strictly larger count and is not older. Remove a wait only in that same case. Compare reply identity, not only the count, before treating a folder as the whole case.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/25-grok-votes-answers.md",
+                                        "thread":  "01a284c3-a6e6-73e3-990b-cce6d4e9352b",
+                                        "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                        "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T17:20:38+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                             "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T17:53:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "one rule: plan.rs behind() - a read is taken only with every known reply and a decision not older; replies kept by consultation id",
+                                             "evidence":  "new tests fail on bb59f7c and pass now (crates/c3/src/telemetry/votes/tests.rs): a_read_that_is_not_taken_leaves_no_trace, a_folder_with_other_replies_is_not_the_whole_case",
+                                             "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                             "tree_sha256":  "1dfb38a77d1c8efb2e62ed1a0a81b80321370d1843529ce21e768db450424322",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-17T17:53:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "new tests fail on bb59f7c and pass now (crates/c3/src/telemetry/votes/tests.rs): a_read_that_is_not_taken_leaves_no_trace, a_folder_with_other_replies_is_not_the_whole_case",
+                                             "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                             "tree_sha256":  "1dfb38a77d1c8efb2e62ed1a0a81b80321370d1843529ce21e768db450424322",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "new tests fail on bb59f7c and pass now (crates/c3/src/telemetry/votes/tests.rs): a_read_that_is_not_taken_leaves_no_trace, a_folder_with_other_replies_is_not_the_whole_case",
+                                        "when":  "2026-12-17T17:53:05+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                        "tree_sha256":  "1dfb38a77d1c8efb2e62ed1a0a81b80321370d1843529ce21e768db450424322"
+                                    }
+                     },
+                     {
+                         "id":  "F25-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  688
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  687
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/read.rs",
+                                               "line":  136
+                                           }
+                                       ],
+                         "claim":  "F23-3\u0027s forgotten set drops a later stamp when the same digest is already in the old map, and it never records a case that is only waiting. A second deletion therefore sends again a clock-ahead case whose new stamp is still after the floor. A waiting case with a future stamp is planned again as soon as a later read counts it, including when the model enters the closed list and the decision time does not change.",
+                         "trigger":  "A counted case stamped now+2 days is forgotten, then planned again at now+2 days+1 hour, then forgotten again while that stamp is still ahead; the next plan sends it. Or a case only in waiting is stamped now+1 day, forgotten, and later read as Counted at that same time because its model is now on the list.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:685-698",
+                                              "observation":  "emptied sets the floor from the deletion instant, builds forgotten from s.cases and then s.forgotten, and State::default drops waiting. The later pair wins in the BTreeMap, so the old stamp replaces the case\u0027s later decided."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:146-150",
+                                              "observation":  "A digest is skipped only when it is unknown and its decided is not newer than the forgotten time or the floor. A stamp still ahead of both is planned."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/read.rs:132-170",
+                                              "observation":  "player_m failing the closed list returns Waits; the same ledger returns Counted once the model is accepted. decided comes from the case, not from the list."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "BTreeMap extend via collect at mod.rs:692",
+                                              "observation":  "Iterator collect inserts in order and replaces an existing key, so the forgotten chain\u0027s later old time overwrites the case time."
+                                          }
+                                      ],
+                         "verification":  "Plan a counted case at now+2 days, forget with deleted.cases 0, plan it at now+2 days+1 hour, forget again, and plan that later stamp: expect no case. Also forget a waiting-only case stamped now+1 day and plan it as Counted at that stamp: expect no case.",
+                         "remedy":  "When a digest is in both maps, keep the newer time. Copy waiting entries into forgotten the same way. Do not let an older stamp replace a later one.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/25-grok-votes-answers.md",
+                                        "thread":  "01a284c3-a6e6-73e3-990b-cce6d4e9352b",
+                                        "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                        "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T17:20:38+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                             "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T17:53:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "needs a decision time ahead of the clock; emptied() keeps the newest time of cases, waiting and forgotten",
+                                             "evidence":  "new tests fail on bb59f7c and pass now (crates/c3/src/telemetry/votes/tests.rs): a_forgotten_case_keeps_its_newest_time",
+                                             "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                             "tree_sha256":  "1dfb38a77d1c8efb2e62ed1a0a81b80321370d1843529ce21e768db450424322",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-17T17:53:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "new tests fail on bb59f7c and pass now (crates/c3/src/telemetry/votes/tests.rs): a_forgotten_case_keeps_its_newest_time",
+                                             "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                             "tree_sha256":  "1dfb38a77d1c8efb2e62ed1a0a81b80321370d1843529ce21e768db450424322",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "new tests fail on bb59f7c and pass now (crates/c3/src/telemetry/votes/tests.rs): a_forgotten_case_keeps_its_newest_time",
+                                        "when":  "2026-12-17T17:53:06+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                        "tree_sha256":  "1dfb38a77d1c8efb2e62ed1a0a81b80321370d1843529ce21e768db450424322"
+                                    }
+                     },
+                     {
+                         "id":  "F25-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  589
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  631
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  832
+                                           }
+                                       ],
+                         "claim":  "F23-4\u0027s one-time pause is the forget mark\u0027s attempt count, which increases on every ask before the hub answers. After any earlier failure (502, 404, a body that is not a deletion), the first short count is already attempt 2, so that call removes the key and the records. The user never gets the warning that says to name the other intake and repeat. F23-2 makes this ordinary: a 404 still deletes the events and leaves the mark at one attempt.",
+                         "trigger":  "c3 forget-me while POST /T/v2/arena returns 404 or 502 (events are still deleted). The next c3 forget-me gets {ok:true,deleted:{cases:0}} while the records show a sent case.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:585-619",
+                                              "observation":  "attempts is incremented and saved before the POST. A non-deletion answer stores last_error and returns NotDeleted, leaving the mark in place."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:627-646",
+                                              "observation":  "The key is kept only when cases \u003c sent and attempts \u003c 2. Otherwise a smaller count still empties the records and the success text says the others were not there."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:908-928",
+                                              "observation":  "The test calls forget_in twice with a short count and no earlier failure. The first stays NotDeleted; the second is Deleted and the key is gone."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:822-836",
+                                              "observation":  "NotDeleted, including a 404 from the arena endpoint, sets votes_left and continues into the events DELETE."
+                                          }
+                                      ],
+                         "verification":  "Send one vote, call forget_in against HTTP 502, then forget_in against deleted.cases 0. Expect NotDeleted and the key still present. Today the second call deletes the key.",
+                         "remedy":  "Count short-count warnings on their own. Keep the key until a short count has been reported once, however many earlier failures the mark has.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/25-grok-votes-answers.md",
+                                        "thread":  "01a284c3-a6e6-73e3-990b-cce6d4e9352b",
+                                        "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                        "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T17:20:38+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                             "tree_sha256":  "2885cc995aa098b34431dfc96b08316c39a69496b4b28077007311551fc28578",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T17:53:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "needs votes at two intakes; the mark records that the short count was said (fewer_said)",
+                                             "evidence":  "new tests fail on bb59f7c and pass now (crates/c3/src/telemetry/votes/tests.rs): a_short_count_is_said_once_whatever_failed_before",
+                                             "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                             "tree_sha256":  "1dfb38a77d1c8efb2e62ed1a0a81b80321370d1843529ce21e768db450424322",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-17T17:53:06+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "new tests fail on bb59f7c and pass now (crates/c3/src/telemetry/votes/tests.rs): a_short_count_is_said_once_whatever_failed_before",
+                                             "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                             "tree_sha256":  "1dfb38a77d1c8efb2e62ed1a0a81b80321370d1843529ce21e768db450424322",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "new tests fail on bb59f7c and pass now (crates/c3/src/telemetry/votes/tests.rs): a_short_count_is_said_once_whatever_failed_before",
+                                        "when":  "2026-12-17T17:53:06+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "bb59f7c23c7c315768193d13df4891ed4ec0f4ed",
+                                        "tree_sha256":  "1dfb38a77d1c8efb2e62ed1a0a81b80321370d1843529ce21e768db450424322"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -8327,6 +9090,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797522185
+                    },
+                    {
+                        "n":  19,
+                        "consult_id":  "fd24c91a-1eda-4440-bde8-d2203b5841da",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T17:09:02+01:00",
+                        "useful":  "yes",
+                        "note":  "three findings, all reproduced by failing tests",
+                        "when":  "2026-12-17T17:53:06+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797526386
                     }
                 ]
 }

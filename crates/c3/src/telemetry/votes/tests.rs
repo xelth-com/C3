@@ -42,8 +42,16 @@ fn read(digest: &str, decided: &str, kind: Kind) -> ReadCase {
         task: "t".into(),
         digest: digest.into(),
         decided: decided.into(),
-        replies: 2,
+        replies: ["x", "y"].map(String::from).into(),
         kind,
+    }
+}
+
+/// The same read of `d1` by a folder that holds the replies `ids`.
+fn held(ids: &[&str], decided: &str, kind: Kind) -> ReadCase {
+    ReadCase {
+        replies: ids.iter().map(|i| i.to_string()).collect(),
+        ..read("d1", decided, kind)
     }
 }
 
@@ -868,16 +876,107 @@ fn a_part_of_a_case_changes_nothing() {
         Kind::Counted(outcome(&[2])),
     ] {
         let mut part = read("d1", "2026-12-16T12:00:00.000Z", kind);
-        part.replies = 1;
+        part.replies.remove("y");
         plan_in(&d, &[part], now()).unwrap();
         assert_eq!(state::peek(&d).unwrap().unwrap(), before);
     }
     // the whole case with one reply more is read as ever
     let mut more = read("d1", "2026-12-16T13:00:00.000Z", Kind::NotCounted);
-    more.replies = 3;
+    more.replies.insert("z".into());
     plan_in(&d, &[more], now()).unwrap();
     let c = &state::peek(&d).unwrap().unwrap().cases["d1"];
-    assert!(c.outcome.is_withdrawal() && c.replies == 3);
+    assert!(c.outcome.is_withdrawal() && c.replies.len() == 3);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F25-1) A read that changes nothing leaves no trace: an older one with more replies does not shut
+// out the folder that voted, and does not end a wait.
+#[test]
+fn a_read_that_is_not_taken_leaves_no_trace() {
+    let d = temp("trace");
+    let plan = |r: ReadCase| plan_in(&d, &[r], now()).unwrap().steps;
+    let (two, three) = (&["x", "y"], &["x", "y", "z"]);
+    plan(held(
+        two,
+        "2026-12-16T10:00:00Z",
+        Kind::Counted(outcome(&[1])),
+    ));
+    let before = state::peek(&d).unwrap().unwrap();
+    plan(held(
+        three,
+        "2026-12-16T09:00:00Z",
+        Kind::Counted(outcome(&[2])),
+    ));
+    assert_eq!(state::peek(&d).unwrap().unwrap(), before);
+    // the folder that voted decides again
+    let steps = plan(held(
+        two,
+        "2026-12-16T11:00:00Z",
+        Kind::Counted(outcome(&[])),
+    ));
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    // the case waits; an older read that counts nothing does not let the due revision go out
+    plan(held(two, "2026-12-16T12:00:00Z", Kind::Waits("why".into())));
+    plan(held(three, "2026-12-16T09:00:00Z", Kind::NotCounted));
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(s.waiting.contains_key("d1") && state::due_votes(&s).count() == 0);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F25-1) Two folders that each hold a reply the other lacks: the one that voted leads until a
+// folder holds all of them; that one is taken also with the same newest decision.
+#[test]
+fn a_folder_with_other_replies_is_not_the_whole_case() {
+    let d = temp("other");
+    let plan = |r: ReadCase| plan_in(&d, &[r], now()).unwrap().steps;
+    plan(held(
+        &["x", "y"],
+        "2026-12-16T10:00:00Z",
+        Kind::Counted(outcome(&[1])),
+    ));
+    let steps = plan(held(
+        &["x", "z"],
+        "2026-12-16T11:00:00Z",
+        Kind::Counted(outcome(&[])),
+    ));
+    assert!(steps.is_empty(), "{steps:?}");
+    let all = held(
+        &["x", "y", "z"],
+        "2026-12-16T10:00:00Z",
+        Kind::Counted(outcome(&[])),
+    );
+    assert_eq!(plan(all).len(), 1);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F25-2) Deleted twice, or deleted while it only waited: a case whose decision is ahead of the
+// clock stays out up to the newest time it had.
+#[test]
+fn a_forgotten_case_keeps_its_newest_time() {
+    let d = temp("twice");
+    let at = |h: i64| (Utc::now() + chrono::Duration::hours(h)).to_rfc3339();
+    let cases = || state::peek(&d).unwrap().unwrap().cases.len();
+    let forget = || {
+        key::key_or_make(&d).unwrap();
+        let done = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
+        let r = forget_in(&d, &hub_at(BASE), &|b, t| done.post(b, t));
+        assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
+    };
+    let later = at(49);
+    plan_one(&d, &at(48), Kind::Counted(outcome(&[1])));
+    forget();
+    plan_one(&d, &later, Kind::Counted(outcome(&[1])));
+    assert_eq!(cases(), 1);
+    forget();
+    plan_one(&d, &later, Kind::Counted(outcome(&[1])));
+    assert_eq!(cases(), 0);
+    // a case that only waited
+    let waited = at(60);
+    plan_one(&d, &waited, Kind::Waits("why".into()));
+    assert!(to_forget(&d));
+    forget();
+    plan_one(&d, &waited, Kind::Counted(outcome(&[1])));
+    assert_eq!(cases(), 0);
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -926,6 +1025,30 @@ fn a_hub_with_fewer_cases_than_sent_is_said_before_the_key_goes() {
         "{r:?}"
     );
     assert!(!key::key_present(&d) && !to_forget(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F25-3) The first short count is said also when the hub could not be reached before.
+#[test]
+fn a_short_count_is_said_once_whatever_failed_before() {
+    let d = temp("short");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let hub = FakeHub::new(vec![answer(200, STORED)]);
+    send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
+    let none = r#"{"ok":true,"deleted":{"cases":0}}"#;
+    let hub = FakeHub::new(vec![
+        answer(502, ""),
+        answer(404, ""),
+        answer(200, none),
+        answer(502, ""),
+        answer(200, none),
+    ]);
+    for last in [false, false, false, false, true] {
+        let r = forget_in(&d, &hub_at(BASE), &|b, t| hub.post(b, t));
+        assert_eq!(matches!(r, ForgetVotes::Deleted(_)), last, "{r:?}");
+        assert_eq!(key::key_present(&d), !last);
+    }
     let _ = fs::remove_dir_all(&d);
 }
 
