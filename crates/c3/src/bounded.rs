@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 
-use crate::liveness::proc::{process_start_iso, PidIdentity, ScanProc};
+use crate::liveness::proc::{process_start_iso, started_held, PidIdentity, ScanProc};
 
 /// How long the caller of [`within`] waits, after the stop has run, for the worker thread to end.
 const WORKER_GRACE: Duration = Duration::from_millis(1500);
@@ -43,10 +43,11 @@ const SWEEP_ROUNDS: usize = 5;
 /// The pause between two sweep rounds.
 const SWEEP_PAUSE: Duration = Duration::from_millis(50);
 
-/// (F45-2) How many milliseconds before the spawn time the set recorded a descendant of a child whose
-/// own start time could not be read may seem to have started. Linux start times rest on `btime`, which
-/// `/proc/stat` gives in whole seconds; on Windows only the two clocks differ, by a timer tick or so
-/// (F03-3: there a longer slack could take an orphan of the pid's owner before).
+/// (F45-2) How many milliseconds before the spawn time the set recorded a child, or a descendant of one
+/// whose own start time could not be read, may seem to have started. Linux start times rest on `btime`,
+/// which `/proc/stat` gives in whole seconds; on Windows only the two clocks differ, by a timer tick or
+/// so, and what starts below a child without a start time is never taken there, only reported
+/// ([`tree_to_reap`]).
 const SPAWN_SLACK_MS: i64 = if cfg!(windows) { 100 } else { 2000 };
 
 /// One child a [`ScanChildren`] set started, as the stop sees it.
@@ -54,7 +55,7 @@ const SPAWN_SLACK_MS: i64 = if cfg!(windows) { 100 } else { 2000 };
 pub(crate) struct StartedChild {
     pub pid: u32,
     /// Its start time; `None` when it could not be read (already a zombie): its tree is then swept
-    /// from `spawned_at`.
+    /// from `spawned_at` (Linux) or only reported (Windows).
     pub start: Option<DateTime<Utc>>,
     /// (F46-1) When the set started it, by this process's clock - read just before the spawn, so
     /// never after the child's real start.
@@ -63,6 +64,19 @@ pub(crate) struct StartedChild {
     /// cannot be reused then: the handle - Windows, as long as the set lives - or the unreaped
     /// zombie - Unix - keeps it).
     pub reaped_at: Option<DateTime<Utc>>,
+}
+
+impl StartedChild {
+    /// The earliest time it can have started, by the clock its spawn was noted with.
+    fn no_earlier(&self) -> DateTime<Utc> {
+        self.spawned_at - chrono::Duration::milliseconds(SPAWN_SLACK_MS)
+    }
+
+    /// Its start time where it had none: `at`, unless that is from before the spawn. A start time once
+    /// known stays (F32-1 of release-0.2.23).
+    fn learn(&mut self, at: Option<DateTime<Utc>>) {
+        self.start = self.start.or(at.filter(|a| *a >= self.no_earlier()));
+    }
 }
 
 /// The child processes of ONE deadline-bound piece of work. While a thread is bound to a set
@@ -120,6 +134,7 @@ pub(crate) fn identity_at(now: Option<&str>, created: DateTime<Utc>) -> PidIdent
 /// Whether a process that names a parent with its very own start time may be another's child. Windows
 /// never clears the pid of a dead parent, so the one it names may have had that pid before (F22-1 of
 /// release-0.2.23); start times have 100 ns there, and a child starts milliseconds after its parent.
+/// For the same reason nothing is taken there below a process nobody knows the start of (F32-1).
 /// On Linux the parent a process names is its parent, and both often start in one clock tick.
 pub(crate) const TIES_IN_DOUBT: bool = cfg!(windows);
 
@@ -153,7 +168,8 @@ fn group_of(p: &ScanProc) -> Option<u32> {
 ///
 /// then, from every row taken, its own children started at or after it did, to the bottom of the
 /// tree; with `ties_in_doubt` ([`TIES_IN_DOUBT`]) not one that started at the very time its parent
-/// did. A row without a readable start time is never taken, nor a child the set started itself
+/// did, and nothing below a child whose start time nobody knows ([`doubtful_children`] names both).
+/// A row without a readable start time is never taken, nor a child the set started itself
 /// (the stop holds those by their handle), nor a pid of `never` (this process and its ancestors:
 /// [`crate::liveness::proc::own_line`]) or anything reached only through one.
 pub(crate) fn tree_to_reap(
@@ -168,9 +184,9 @@ pub(crate) fn tree_to_reap(
     let mut out: Vec<(u32, DateTime<Utc>)> = Vec::new();
     let mut frontier: Vec<(u32, DateTime<Utc>)> = Vec::new();
     for r in roots {
-        let start = r
-            .start
-            .unwrap_or(r.spawned_at - chrono::Duration::milliseconds(SPAWN_SLACK_MS));
+        let Some(start) = r.start.or((!ties_in_doubt).then(|| r.no_earlier())) else {
+            continue;
+        };
         let holder = table
             .iter()
             .find(|p| r.reaped_at.is_some() && p.pid == r.pid);
@@ -255,6 +271,29 @@ fn orphans_of(
 fn born_with(table: &[ScanProc], (pid, start): Started) -> impl Iterator<Item = u32> + '_ {
     let tied = move |p: &&ScanProc| p.ppid == pid && p.pid != pid && p.created == Some(start);
     table.iter().filter(tied).map(|p| p.pid)
+}
+
+/// The rows of `table` that name a process of a stopped tree as their parent and only may be its
+/// children ([`TIES_IN_DOUBT`]): those [`born_with`] one of `roots` or `taken`, and every one below a
+/// root whose start time nobody knows, from the time it was spawned on. They are not terminated.
+pub(crate) fn doubtful_children(
+    table: &[ScanProc],
+    roots: &[StartedChild],
+    taken: &[Started],
+    ties_in_doubt: bool,
+) -> Vec<u32> {
+    if !ties_in_doubt {
+        return Vec::new();
+    }
+    let known = roots.iter().filter_map(|r| Some((r.pid, r.start?)));
+    let mut out: Vec<u32> = known
+        .chain(taken.iter().copied())
+        .flat_map(|t| born_with(table, t))
+        .collect();
+    for r in roots.iter().filter(|r| r.start.is_none()) {
+        out.extend(orphans_of(table, r.pid, r.no_earlier(), None));
+    }
+    out
 }
 
 /// (F06-3) The rows of `table` that may belong to a tree but cannot be shown to: a row without a
@@ -380,8 +419,11 @@ impl Left {
         }
     }
 
-    /// Every pid in one list only, the one that says most.
+    /// Every pid in one list only, the one that says most; each list sorted.
     pub(crate) fn once(mut self) -> Left {
+        for list in [&mut self.alive, &mut self.unread, &mut self.unsure] {
+            list.sort_unstable();
+        }
         self.unsure.retain(|p| !self.alive.contains(p));
         self.unread
             .retain(|p| !self.alive.contains(p) && !self.unsure.contains(p));
@@ -390,14 +432,20 @@ impl Left {
 }
 
 /// One look after a stop at everything it met - the processes of the `tree` and those in doubt
-/// (`unknown`) -, `now` being [`process_start_iso`]. Every one is asked for once, with its own start
-/// time: only an answer that it is gone takes it off the list, and one that has ended never stands for
-/// another that has its pid now (F22-3, F27-2, F27-4 of release-0.2.23).
+/// (`unknown`) -, `now` being [`process_start_iso`]. Each pid is asked for once, and every process is
+/// compared with that answer by its own start time: only an answer that it is gone takes it off the list,
+/// and one that has ended never stands for another that has its pid now (F22-3, F27-2, F27-4, F32-2 of
+/// release-0.2.23).
 pub(crate) fn look(
     tree: &[InTree],
     unknown: &[Unchecked],
     now: impl Fn(u32) -> Option<String>,
 ) -> Left {
+    let answers = std::cell::RefCell::new(HashMap::new());
+    let now = |pid: u32| -> Option<String> {
+        let mut answers = answers.borrow_mut();
+        answers.entry(pid).or_insert_with(|| now(pid)).clone()
+    };
     let mut left = Left::default();
     for k in tree {
         // one that had ended and is there again with its very start time: nobody can tell
@@ -535,10 +583,7 @@ fn sweep_rounds<H>(
     // nothing of the tree is older than this
     let earliest = roots
         .iter()
-        .map(|r| {
-            r.start
-                .unwrap_or(r.spawned_at - chrono::Duration::milliseconds(SPAWN_SLACK_MS))
-        })
+        .map(|r| r.start.unwrap_or(r.no_earlier()))
         .chain(seen.iter().map(|s| s.1))
         .min()
         .unwrap_or(DateTime::<Utc>::MIN_UTC);
@@ -558,8 +603,7 @@ fn sweep_rounds<H>(
         out.read_any = true;
         // a held root whose start could not be read so far: the table knows it (F27-1 of release-0.2.23)
         for r in roots.iter_mut().filter(|r| r.reaped_at.is_none()) {
-            let listed = t.iter().find(|p| p.pid == r.pid).and_then(|p| p.created);
-            r.start = r.start.or(listed);
+            r.learn(t.iter().find(|p| p.pid == r.pid).and_then(|p| p.created));
         }
         let mut all: Vec<StartedChild> = roots.clone();
         let mut doubtful: Vec<u32> = Vec::new();
@@ -588,13 +632,7 @@ fn sweep_rounds<H>(
         let never = crate::liveness::proc::own_line(t, rules.me);
         let new = tree_to_reap(t, &all, &never, rules.ties_in_doubt, &group_of);
         let mut grew = !new.is_empty();
-        if rules.ties_in_doubt {
-            let known = all.iter().filter(|s| s.reaped_at.is_none());
-            let known = known.filter_map(|s| Some((s.pid, s.start?)));
-            for parent in known.chain(new.iter().copied()) {
-                doubtful.extend(born_with(t, parent));
-            }
-        }
+        doubtful.extend(doubtful_children(t, &all, &new, rules.ties_in_doubt));
         // the pids whose children are the tree's: not one that another process holds by now
         let parents: HashSet<u32> = all
             .iter()
@@ -716,7 +754,7 @@ impl ScanChildren {
     /// table cannot be read in any round: the registered children are killed, what they started is
     /// not (`table_read: false`).
     pub fn stop(&self) -> StopReport {
-        let (mut held, roots) = {
+        let (mut held, mut roots) = {
             let mut g = self.lock();
             g.stopped = true;
             let held: Vec<(u64, std::process::Child)> = g.running.drain(..).collect();
@@ -724,6 +762,12 @@ impl ScanChildren {
         };
         // the first read comes before the kills: the tree with its parent links intact
         let first = live_table();
+        // one whose start could not be read when it was started is asked once more, while it is held
+        for r in roots.iter_mut().filter(|r| r.reaped_at.is_none()) {
+            if r.start.is_none() {
+                r.learn(started_held(r.pid));
+            }
+        }
         for (_, child) in held.iter_mut() {
             // the pid is held (an unreaped zombie on Unix, the open handle on Windows), so the
             // group it leads and the tree below it are this child's
@@ -802,18 +846,18 @@ impl ScanChildren {
 /// back), it is stopped by its held pid.
 pub(crate) fn stop_held_tree(pid: u32, spawned_at: DateTime<Utc>) -> Stopped {
     let first = live_table();
-    let start = listed_start(&first, pid, spawned_at);
-    let _held = match start {
-        Ok(Some(at)) => crate::liveness::proc::terminate_started(pid, at),
+    let root = HeldRoot::find(&first, pid, spawned_at);
+    let _held = match root.child.start {
+        Some(at) if !root.foreign => crate::liveness::proc::terminate_started(pid, at),
         // (F03-4 of release-0.2.23) whatever its start time says: the caller holds the pid. What is
-        // below it is not touched then, and stop_descendants says so
-        Ok(None) | Err(()) => {
+        // below it is not touched when it is from before the spawn, and stop_descendants says so
+        _ => {
             crate::liveness::proc::terminate_pid(pid);
             None
         }
     };
-    let mut stopped = stop_descendants(pid, spawned_at, first, &[], KILL_ROUNDS, |_| false);
-    stopped.met_root(pid, start);
+    let mut stopped = stop_descendants(&root, first, &[], KILL_ROUNDS, |_| false);
+    stopped.met_root(&root);
     stopped.left = look_until(std::time::Instant::now() + LEAVE_WAIT, || {
         look(&stopped.tree, &stopped.unknown, process_start_iso)
     });
@@ -845,60 +889,87 @@ pub(crate) fn stop_seen_tree(pid: u32, started: DateTime<Utc>) {
     );
 }
 
-/// The start time of the child `pid`, held by the caller and spawned just after `spawned_at`: the one
-/// `table` gives, or, for one that has exited, what its handle says (`None`: nothing does). `Err` when
-/// the pid is another process's: one that started before (F02-2).
-fn listed_start(
-    table: &Result<Vec<ScanProc>, String>,
-    pid: u32,
-    spawned_at: DateTime<Utc>,
-) -> Result<Option<DateTime<Utc>>, ()> {
-    let at = match table {
-        Ok(t) => t.iter().find(|p| p.pid == pid).and_then(|p| p.created),
-        Err(_) => None,
+/// The child one stop is about; the caller holds its pid. What can be known of its start time is asked
+/// ONCE, before anything is ended, and this value goes through the whole stop - the enumeration, the
+/// termination and the report: a later read that fails cannot take it back (F32-1 of release-0.2.23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HeldRoot {
+    pub child: StartedChild,
+    /// It started before its spawn (F02-2): the pid is another process's, or the clock was set back.
+    pub foreign: bool,
+}
+
+impl HeldRoot {
+    /// The child `pid`, spawned just after `spawned_at`: its start is the one `table` gives, or, for one
+    /// that has exited, what its handle says.
+    pub(crate) fn find(
+        table: &Result<Vec<ScanProc>, String>,
+        pid: u32,
+        spawned_at: DateTime<Utc>,
+    ) -> HeldRoot {
+        HeldRoot::find_with(table, pid, spawned_at, started_held)
     }
-    .or_else(|| crate::liveness::proc::started_held(pid));
-    if at.is_some_and(|a| a < spawned_at - chrono::Duration::milliseconds(SPAWN_SLACK_MS)) {
-        return Err(());
+
+    fn find_with(
+        table: &Result<Vec<ScanProc>, String>,
+        pid: u32,
+        spawned_at: DateTime<Utc>,
+        held: impl FnOnce(u32) -> Option<DateTime<Utc>>,
+    ) -> HeldRoot {
+        let listed = match table {
+            Ok(t) => t.iter().find(|p| p.pid == pid).and_then(|p| p.created),
+            Err(_) => None,
+        };
+        let child = StartedChild {
+            pid,
+            start: listed.or_else(|| held(pid)),
+            spawned_at,
+            reaped_at: None,
+        };
+        HeldRoot {
+            child,
+            foreign: child.start.is_some_and(|s| s < child.no_earlier()),
+        }
     }
-    Ok(at)
 }
 
 impl Stopped {
-    /// The child itself is looked at like the rest, by the start [`listed_start`] gave.
-    fn met_root(&mut self, pid: u32, start: Result<Option<DateTime<Utc>>, ()>) {
-        match start {
-            Ok(Some(created)) => self.tree.push(InTree {
+    /// The child itself is looked at like the rest.
+    fn met_root(&mut self, root: &HeldRoot) {
+        let pid = root.child.pid;
+        match root.child.start {
+            Some(created) => self.tree.push(InTree {
                 pid,
                 created,
                 ended: false,
             }),
-            Ok(None) => self.unknown.push((pid, None)),
-            Err(()) => {}
+            None => self.unknown.push((pid, None)),
         }
     }
 
     /// Why this stop cannot say that nothing of the tree `pid` is left, `None` when it can (by the last
-    /// look of [`stop_held_tree`]).
+    /// look of [`stop_held_tree`]): every reason, with every pid (F32-4 of release-0.2.23).
     pub(crate) fn incomplete(&self, pid: u32) -> Option<String> {
         let list = |p: &[u32]| p.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+        let mut why = Vec::new();
         if self.foreign_root {
-            Some(format!(
+            why.push(format!(
                 "pid {pid} started before its time, as another process or a clock set back would; nothing below it was stopped"
-            ))
+            ));
         } else if !self.finished {
-            Some(
+            why.push(
                 "new processes of the tree kept turning up, or the process table could not be read"
                     .to_string(),
-            )
-        } else if !self.left.alive.is_empty() {
-            Some(format!("pid {} still runs", list(&self.left.alive)))
-        } else if !(self.left.unread.is_empty() && self.left.unsure.is_empty()) {
-            let pids = [self.left.unread.as_slice(), self.left.unsure.as_slice()].concat();
-            Some(format!("pid {} could not be checked", list(&pids)))
-        } else {
-            None
+            );
         }
+        if !self.left.alive.is_empty() {
+            why.push(format!("pid {} still runs", list(&self.left.alive)));
+        }
+        if !(self.left.unread.is_empty() && self.left.unsure.is_empty()) {
+            let pids = [self.left.unread.as_slice(), self.left.unsure.as_slice()].concat();
+            why.push(format!("pid {} could not be checked", list(&pids)));
+        }
+        (!why.is_empty()).then(|| why.join("; "))
     }
 }
 
@@ -920,7 +991,7 @@ pub(crate) struct Stopped {
     pub foreign_root: bool,
 }
 
-/// Stop everything below the child `pid`, spawned just after `spawned_at` (the caller has just stopped
+/// Stop everything below the child `root` (the caller has just stopped
 /// the child itself and still holds its pid), from the process table `first` read before that: round
 /// after round ([`sweep_rounds`], at most `rounds` of them) what started at or after its parent did and
 /// still is that process - except what `spare` names (a test's), which is reported as not checked, and
@@ -932,31 +1003,24 @@ pub(crate) struct Stopped {
 /// parent started it and ended between two looks. A job object (Windows) and a process group or
 /// subreaper (Linux) would.
 pub(crate) fn stop_descendants(
-    pid: u32,
-    spawned_at: DateTime<Utc>,
+    root: &HeldRoot,
     first: Result<Vec<ScanProc>, String>,
     gone: &[Started],
     rounds: usize,
     spare: impl Fn(u32) -> bool,
 ) -> Stopped {
-    let Ok(start) = listed_start(&first, pid, spawned_at) else {
+    if root.foreign {
         return Stopped {
             foreign_root: true,
             ..Stopped::default()
         };
-    };
-    let root = StartedChild {
-        pid,
-        start,
-        spawned_at,
-        reaped_at: None,
-    };
+    }
     let sweep = sweep_rounds(
         &SweepRules {
             gone: gone.to_vec(),
             ..SweepRules::new(rounds)
         },
-        &[root],
+        &[root.child],
         &[],
         first,
         live_table,
@@ -1098,7 +1162,7 @@ fn run_registered_with(
         let pid = child.id();
         g.started.push(StartedChild {
             pid,
-            start: crate::liveness::proc::started_held(pid),
+            start: started_held(pid),
             spawned_at,
             reaped_at: None,
         });
@@ -1502,13 +1566,17 @@ mod tests {
         };
         let group = |p: &ScanProc| (p.pid == 301).then_some(100);
         let got = tree_to_reap(&table, &[zombie], &HashSet::new(), TIES_IN_DOUBT, group);
-        // (F03-3) on Windows 103 is an orphan of the pid's owner before: there is no such slack
+        // (F32-1) on Windows 103 and 105 may be orphans of the pid's owner before: nothing is taken
         let want: &[u32] = if cfg!(windows) {
-            &[101, 102, 105, 301]
+            &[]
         } else {
             &[101, 102, 103, 105, 301]
         };
         assert_eq!(pids(&got), want);
+        let mut doubtful = doubtful_children(&table, &[zombie], &[], TIES_IN_DOUBT);
+        doubtful.sort_unstable();
+        let want: &[u32] = if cfg!(windows) { &[101, 105] } else { &[] };
+        assert_eq!(doubtful, want, "102 follows from 101");
     }
 
     /// A fake process table for [`sweep_rounds`]: what each read returns, in order (the last one
@@ -1695,10 +1763,13 @@ mod tests {
     fn a_root_older_than_its_spawn_is_not_the_child() {
         let table = Ok(vec![row(100, 1, 1000), row(101, 100, 1001)]);
         let at = |s: i64| DateTime::from_timestamp(s, 0).unwrap();
-        assert_eq!(listed_start(&table, 100, at(1000)), Ok(Some(at(1000))));
-        assert_eq!(listed_start(&table, 9_000_001, at(1000)), Ok(None));
-        assert_eq!(listed_start(&table, 100, at(1010)), Err(()));
-        let got = stop_descendants(100, at(1010), table, &[], 1, |_| false);
+        let find = |pid, spawned| HeldRoot::find(&table, pid, at(spawned));
+        let (ours, none) = (find(100, 1000), find(9_000_001, 1000));
+        assert_eq!((ours.child.start, ours.foreign), (Some(at(1000)), false));
+        assert_eq!((none.child.start, none.foreign), (None, false));
+        let foreign = find(100, 1010);
+        assert!(foreign.foreign);
+        let got = stop_descendants(&foreign, table, &[], 1, |_| false);
         assert!(got.foreign_root && !got.finished && got.terminated.is_empty());
     }
 
@@ -1997,6 +2068,79 @@ mod tests {
         assert_eq!(unchecked(&sweep), vec![108]);
     }
 
+    /// (F32-1 of release-0.2.23, its RC1) The table has no start time for the root; its handle tells one
+    /// (1000.010) and would not tell it again. An older process that names the same pid (104) is neither
+    /// enumerated nor stopped, the root's own child (108) is. Nothing tells the start at all: on Windows
+    /// both are only reported, and a later table that knows it helps.
+    #[test]
+    fn the_start_of_a_held_root_is_asked_once_and_kept() {
+        let at = |ms: i64| DateTime::from_timestamp_millis(ms);
+        let late = |pid, ppid, ms| ScanProc {
+            created: at(ms),
+            ..row(pid, ppid, 0)
+        };
+        let blank = ScanProc {
+            created: None,
+            ..row(100, 1, 0)
+        };
+        let below = vec![late(104, 100, 999_950), late(108, 100, 1_000_500)];
+        let table = [vec![blank.clone()], below.clone()].concat();
+        let asked = std::cell::Cell::new(0usize);
+        let find = |answer: Option<DateTime<Utc>>| {
+            HeldRoot::find_with(&Ok(table.clone()), 100, at(1_000_000).unwrap(), |_| {
+                asked.set(asked.get() + 1);
+                answer.filter(|_| asked.get() == 1)
+            })
+        };
+        let held = find(at(1_000_010));
+        assert_eq!((held.child.start, held.foreign), (at(1_000_010), false));
+        let run = |second: Vec<ScanProc>, root| {
+            run_tables_of(vec![table.clone(), second], true, &[root], &[], &[])
+        };
+        let listed = crate::liveness::proc::descendants_since(&table, &held.child);
+        assert_eq!(pids(&listed), vec![108]);
+        let sweep = run(below.clone(), held.child);
+        assert_eq!(pids(&sweep.terminated), vec![108]);
+        assert_eq!(asked.get(), 1);
+        let unknown = find(at(1_000_010));
+        assert_eq!(unknown.child.start, None);
+        let sweep = run(below.clone(), unknown.child);
+        assert!(sweep.terminated.is_empty() && sweep.finished);
+        assert_eq!(unchecked(&sweep), vec![104, 108]);
+        let told = [vec![late(100, 1, 1_000_010)], below].concat();
+        let sweep = run(told, unknown.child);
+        assert_eq!(pids(&sweep.terminated), vec![108]);
+        // a start from before the spawn is not the child's, and one that is known stays
+        let mut child = unknown.child;
+        child.learn(at(900_000));
+        assert_eq!(child.start, None);
+        child.learn(at(1_000_010));
+        child.learn(at(1_000_020));
+        assert_eq!(child.start, at(1_000_010));
+    }
+
+    /// (F32-4 of release-0.2.23) Every reason and every pid, whatever else there is to say.
+    #[test]
+    fn a_stop_names_all_it_could_not_do() {
+        let mut s = Stopped {
+            finished: true,
+            left: Left {
+                alive: vec![101],
+                unread: vec![104],
+                unsure: vec![108],
+            },
+            ..Stopped::default()
+        };
+        let all = "pid 101 still runs; pid 104, 108 could not be checked";
+        assert_eq!(s.incomplete(100).as_deref(), Some(all));
+        s.finished = false;
+        let why = s.incomplete(100).unwrap();
+        assert!(
+            why.contains("kept turning up") && why.contains(all),
+            "{why}"
+        );
+    }
+
     fn left(tree: &[InTree], unknown: &[Unchecked], now: Option<&str>) -> Left {
         look(tree, unknown, |_| now.map(str::to_string))
     }
@@ -2265,10 +2409,11 @@ mod tests {
         };
         let spawned = DateTime::from_timestamp(started.timestamp() - 5, 0).unwrap();
         let gone = [(pid, started)];
-        let got = stop_descendants(root, spawned, table(), &gone, 3, |_| false);
+        let root = HeldRoot::find(&table(), root, spawned);
+        let got = stop_descendants(&root, table(), &gone, 3, |_| false);
         assert!(got.terminated.is_empty() && got.unknown.is_empty() && got.finished);
         assert!(other.try_wait().unwrap().is_none(), "it still runs");
-        let got = stop_descendants(root, spawned, table(), &[], 3, |_| false);
+        let got = stop_descendants(&root, table(), &[], 3, |_| false);
         assert_eq!(got.terminated, gone);
         assert!(crate::engines::subprocess::root_exited_within(
             &mut other, 10_000
@@ -2378,7 +2523,13 @@ mod tests {
                 finished: true,
                 ..Stopped::default()
             };
-            s.met_root(100, Ok(given));
+            s.met_root(&HeldRoot {
+                child: StartedChild {
+                    start: given,
+                    ..root(100, 1000, None)
+                },
+                foreign: false,
+            });
             s.left = left(&s.tree, &s.unknown, Some(start));
             assert_eq!(s.incomplete(100).as_deref(), Some(says));
             s.left = left(&s.tree, &s.unknown, None);

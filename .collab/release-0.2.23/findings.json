@@ -4436,6 +4436,363 @@
                                                      "tree_sha256":  "08e68aff785c704842914724a120bea62e0ef265ebb19406672222a0aa066e91"
                                                  }
                                              ]
+                     },
+                     {
+                         "id":  "F32-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  805
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  815
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  860
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  942
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  173
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1258
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1281
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1045
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  75
+                                           }
+                                       ],
+                         "claim":  "A Windows held-tree stop can terminate a foreign process after discarding an exact root creation time already obtained during the same stop. The checked engine has the same independent root lookups across enumeration and termination.",
+                         "trigger":  "Root PID 100 was spawned at 1000.000 and created at 1000.010. An unrelated surviving process 104 names PID 100 as its former parent and was created at 999.950. The initial table lacks the root creation time, as can happen with a fallback snapshot or an exited root. The first started_held lookup succeeds, the second fails transiently, and 104 remains readable. This requires rapid historical PID reuse and inconsistent root queries, so it should be very rare on a real machine.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:803-819,851-864,934-954",
+                                              "observation":  "stop_held_tree saves the first listed_start answer for root termination and final reporting, but stop_descendants recomputes it independently from the original table and another started_held call."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1040-1070,1572-1589 and crates/c3/src/engines/subprocess.rs:1254-1283",
+                                              "observation":  "The checked engine likewise obtains a held start for the pre-kill lineage and does not pass that start into stop_descendants. OpenProcess and GetProcessTimes failures can independently return None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:170-193,559-563,646-669",
+                                              "observation":  "Without a root timestamp in the table or the second lookup, the sweep uses the spawn allowance and has no exact tie exclusion. It attempts termination of a selected child whose own identity still matches."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Windows timestamp example in trigger",
+                                              "observation":  "999.950 is later than the fallback floor of 999.900 but earlier than the known root creation time of 1000.010. The child passes the second traversal despite failing the first one."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with an injected root lookup and termination recorder, and repeat through the checked engine\u0027s enumeration-to-sweep handoff.",
+                         "remedy":  "Carry the resolved root identity through enumeration, termination and reporting. Allow subsequent reads to fill an absent timestamp, but never downgrade an established timestamp or discard an established foreign-root result.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  20,
+                                        "reply":  "handoffs/32-codex-acceptance-6.md",
+                                        "thread":  "01a28291-4a6f-7b53-ab01-2c0d122df2b9",
+                                        "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                        "tree_sha256":  "852b09e58d5a102b512c0db607101ba0290bd8d1c3759fe33648be4762b562b9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T07:01:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                             "tree_sha256":  "852b09e58d5a102b512c0db607101ba0290bd8d1c3759fe33648be4762b562b9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T08:18:34+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The root\u0027s start is asked once (HeldRoot::find) and handed through enumeration, termination and report; on Windows nothing is ended below a process whose start nobody knows, it is reported",
+                                             "evidence":  "the_start_of_a_held_root_is_asked_once_and_kept (RC1), a_recycled_parent_pid_makes_no_descendants; fail with the old rules",
+                                             "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                             "tree_sha256":  "346648bac937bbca0516a34b3a43bd2ba1a6b40a50a017b94c75757633958c44",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T08:18:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "shown by test; needs a table without the root\u0027s start, a first query that succeeds, a second that fails, and a pid given out again within 100 ms",
+                                             "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                             "tree_sha256":  "346648bac937bbca0516a34b3a43bd2ba1a6b40a50a017b94c75757633958c44",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "shown by test; needs a table without the root\u0027s start, a first query that succeeds, a second that fails, and a pid given out again within 100 ms",
+                                        "when":  "2026-12-17T08:18:36+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                        "tree_sha256":  "346648bac937bbca0516a34b3a43bd2ba1a6b40a50a017b94c75757633958c44"
+                                    }
+                     },
+                     {
+                         "id":  "F32-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1176
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1179
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  2380
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  2389
+                                           }
+                                       ],
+                         "claim":  "The checked engine still queries the same process twice in one final look when the pre-kill enumeration and sweep overlap. The claimed single-query rule therefore does not hold for every stop.",
+                         "trigger":  "A normal checked kill enumerates a live descendant and the sweep also takes that descendant. The existing test fixture already puts PID 112 with creation time 1012 in both collections.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1169-1188",
+                                              "observation":  "left_of calls now for every non-gone enumerated descendant and then passes now to bounded::look. Left::once deduplicates classifications after the queries."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:2377-2398",
+                                              "observation":  "The test includes identical identities in both inputs but returns a stable lookup result and does not count calls."
+                                          }
+                                      ],
+                         "verification":  "Add a per-PID counter to the existing left_of fixture and assert that PID 112 is read once per invocation.",
+                         "remedy":  "Cache each PID\u0027s current identity response for the duration of a look and compare all recorded identities against that response. Keep distinct recorded creation times separate.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  20,
+                                        "reply":  "handoffs/32-codex-acceptance-6.md",
+                                        "thread":  "01a28291-4a6f-7b53-ab01-2c0d122df2b9",
+                                        "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                        "tree_sha256":  "852b09e58d5a102b512c0db607101ba0290bd8d1c3759fe33648be4762b562b9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T07:01:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                             "tree_sha256":  "852b09e58d5a102b512c0db607101ba0290bd8d1c3759fe33648be4762b562b9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T08:18:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "look keeps each pid\u0027s answer for one look; left_of is one look over both lists",
+                                             "evidence":  "a_look_after_a_kill_asks_for_each_process_by_its_own_start_time counts the queries (RC2); fails with the old rule",
+                                             "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                             "tree_sha256":  "346648bac937bbca0516a34b3a43bd2ba1a6b40a50a017b94c75757633958c44",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F32-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1148
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1177
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1315
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  91
+                                           }
+                                       ],
+                         "claim":  "A checked kill can remain unnecessarily unconfirmed after a descendant with a known table creation time exits and its PID is reused by an unrelated process with a different creation time.",
+                         "trigger":  "The initial process table supplies a descendant\u0027s creation time, but the live query during descendant_tree returns unreadable. The descendant later exits and a different process obtains its PID before final polling. This is uncommon but possible under Windows PID churn.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1139-1155,1174-1188",
+                                              "observation":  "An unreadable live query replaces the known table creation time with an empty string in descendants. That entry remains independently classified even when the sweep knows the original timestamp."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:87-98 and crates/c3/src/bounded.rs:111-117,371-389",
+                                              "observation":  "identity_in returns Unknown for any present process when the recorded start is empty. The sweep\u0027s exact identity check correctly returns Gone for the replacement, but adding Gone does not remove the earlier unread classification."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with descendants containing the empty start for PID 112, a sweep entry created at 1012, and a current creation time of 2012. The current implementation retains PID 112 as unread.",
+                         "remedy":  "Preserve the table\u0027s exact creation time separately from the initial query\u0027s readability and use it in final confirmation whenever available. Retain the conservative empty-start behavior only for genuinely unknown identities.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  20,
+                                        "reply":  "handoffs/32-codex-acceptance-6.md",
+                                        "thread":  "01a28291-4a6f-7b53-ab01-2c0d122df2b9",
+                                        "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                        "tree_sha256":  "852b09e58d5a102b512c0db607101ba0290bd8d1c3759fe33648be4762b562b9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T07:01:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                             "tree_sha256":  "852b09e58d5a102b512c0db607101ba0290bd8d1c3759fe33648be4762b562b9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T08:18:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The looks after a kill go by the start time of the process table, also where it could not be read again (Found.tree)",
+                                             "evidence":  "the same test, pid 112 replaced by a process started at 2012 (RC2)",
+                                             "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                             "tree_sha256":  "346648bac937bbca0516a34b3a43bd2ba1a6b40a50a017b94c75757633958c44",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F32-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  889
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  894
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  2606
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  81
+                                           }
+                                       ],
+                         "claim":  "The held-stop diagnostic can omit known unchecked PIDs despite the release text promising that a process which cannot be checked is named.",
+                         "trigger":  "A held stop exhausts its sweep with an unreadable descendant, or finishes with both a confirmed live survivor and an unreadable or uncertain process.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:883-901",
+                                              "observation":  "Stopped::incomplete returns a generic unfinished-sweep explanation first, then an alive-only explanation, and only otherwise lists unreadable or uncertain PIDs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:2604-2609 and CHANGELOG.md:79-82",
+                                              "observation":  "The panel prints the single returned explanation. The release description promises identification of a process that could not be checked."
+                                          }
+                                      ],
+                         "verification":  "Construct a Stopped value with finished true, alive [101] and unread [104], then repeat with finished false. Assert that both diagnostics name 104.",
+                         "remedy":  "Accumulate all applicable diagnostic reasons and PID lists before returning the explanation, preserving the existing unconfirmed result.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  20,
+                                        "reply":  "handoffs/32-codex-acceptance-6.md",
+                                        "thread":  "01a28291-4a6f-7b53-ab01-2c0d122df2b9",
+                                        "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                        "tree_sha256":  "852b09e58d5a102b512c0db607101ba0290bd8d1c3759fe33648be4762b562b9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T07:01:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                             "tree_sha256":  "852b09e58d5a102b512c0db607101ba0290bd8d1c3759fe33648be4762b562b9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T08:18:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Stopped::incomplete and the checked kill give every reason with every pid",
+                                             "evidence":  "a_stop_names_all_it_could_not_do; fails with the old rule",
+                                             "base_commit":  "6f82753324c9abaae96bd08069e228ba9b62e8bd",
+                                             "tree_sha256":  "346648bac937bbca0516a34b3a43bd2ba1a6b40a50a017b94c75757633958c44",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [

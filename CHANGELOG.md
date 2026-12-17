@@ -72,23 +72,24 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   child of a run just started. On a timeout, a stall, a kick or a budget stop C3 then ended that process with
   everything below it: its own list went by parent ids alone, and so does `taskkill /T`, which ran as well. A process
   is now taken only when it started after its parent did (on Linux, where the parent it names is always its own, the
-  same clock tick counts too; where the start of the process C3 launched cannot be read at all, from 100 ms, on Linux
-  two seconds, before the launch), is checked once more right before it is ended (on Windows through the very handle
-  that ends it), and is never C3 itself or one of its ancestors. `taskkill /T` is not used any more: where the process
+  same clock tick counts too, and where the start of the process C3 launched cannot be read, everything from two
+  seconds before the launch), is checked once more right before it is ended (on Windows through the very handle that
+  ends it), and is never C3 itself or one of its ancestors. `taskkill /T` is not used any more: where the process
   table cannot be read, only the run's own process is stopped (by a scan's deadline on Linux also the process group it
   leads) and the stop is reported as not confirmed. A stop now looks again until nothing of the tree is left, for
   about three seconds (a scan at its deadline: five looks), and says so when it gives up; a process that may belong to
   it but cannot be checked is named, and the stop is not confirmed. Whatever the stop met stays on its list until a
   look at that very process says that it has ended; the attempt to end it, or a read that fails, does not count.
-  Reported too is one that started at the very time its parent did (Windows), and one that turns up below a parent
-  which had already ended without C3 holding it: the id may have been another process's before or in between. Where
-  the start times come from a second look (the fallback process table), one that is not clearly older than the first
-  look does not count. Known limits: when the clock is set during a run, a process started after that can look older
-  than its parent, and on Linux every process like another one than before: it is left running; a process that got the
-  id of one of the run's and started in the very same tick of the clock cannot be told from it, unless C3 had already
-  seen that one end; a helper whose own parent had already ended when C3 looked is not found, and on Linux neither is
-  one whose parent started it after C3's look and ended, by itself or stopped by C3, before the next one. The stop
-  then reads as confirmed although that helper still runs (as before).
+  Reported too, not ended, is one that started at the very time its parent did (Windows), whatever is below the
+  launched process when nothing says when that one started (Windows), and one that turns up below a parent which had
+  already ended without C3 holding it: the id may have been another process's before or in between. Where the start
+  times come from a second look (the fallback process table), one that is not clearly older than the first look does
+  not count. Known limits: when the clock is set during a run, a process started after that can look older than its
+  parent, and on Linux every process like another one than before: it is left running; a process that got the id of
+  one of the run's and started in the very same tick of the clock cannot be told from it, unless C3 had already seen
+  that one end; a helper whose own parent had already ended when C3 looked is not found, and on Linux neither is one
+  whose parent started it after C3's look and ended, by itself or stopped by C3, before the next one. The stop then
+  reads as confirmed although that helper still runs (as before).
 - **A stop no longer waits without a limit for a process to exit.** A panel member, a `claude` sign-in check, a probe
   of an engine's program and a command run for the MCP server that had been told to end were waited for until they
   did; a process that does not end held the whole panel. C3 waits ten seconds now; for a panel member and for the
