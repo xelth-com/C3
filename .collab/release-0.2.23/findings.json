@@ -4355,6 +4355,87 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F29-1",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1294
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1336
+                                           }
+                                       ],
+                         "claim":  "If NtQuerySystemInformation fails and Process32FirstW then returns 0, toolhelp_table still returns Ok(empty). A deadline sweep that sees only that empty table sets finished, look sees nobody, and StopReport::lines is empty while children of the killed root still run. Those children were never listed.",
+                         "trigger":  "The NT process query fails, CreateToolhelp32Snapshot succeeds, and Process32FirstW returns 0 for any error other than a truly empty snapshot.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1279-1336",
+                                              "observation":  "Process32NextW failure other than ERROR_NO_MORE_FILES returns Err, but Process32FirstW == 0 skips the loop, closes the snapshot, and returns Ok(out) with out still empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:552-557 and 672-675",
+                                              "observation":  "An Ok table is a successful read. On a later round, an empty table with nothing alive and nothing new sets finished. unknown.retain keeps nothing that the empty table does not list."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/bounded.rs:771-782 and 315-346",
+                                              "observation":  "tree and unknown are then empty, so look adds no survivors and lines() stays empty when table_read is true."
+                                          }
+                                      ],
+                         "verification":  "On Windows, force the NT query to fail and Process32FirstW to return 0, call the toolhelp reader, and assert it is Err rather than Ok(empty). A deadline stop fed only that result must not produce an empty StopReport::lines while a child of the root still exists.",
+                         "remedy":  "If Process32FirstW returns 0, read GetLastError and return Err for every code other than ERROR_NO_MORE_FILES, the same way Process32NextW already does. Do not return Ok with an empty vector.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/29-grok-delta-review-6.md",
+                                        "thread":  "01a28246-5a1f-7fa0-82fb-59cb907a4a10",
+                                        "base_commit":  "792fc9d68ab31ee7c3880bc7c18e227175b097d2",
+                                        "tree_sha256":  "08e68aff785c704842914724a120bea62e0ef265ebb19406672222a0aa066e91"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T05:51:47+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "792fc9d68ab31ee7c3880bc7c18e227175b097d2",
+                                             "tree_sha256":  "08e68aff785c704842914724a120bea62e0ef265ebb19406672222a0aa066e91",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T06:16:45+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "A stop reads the table through live_table -\u003e enumerate_processes_checked, which answers Err for an empty table (\u0027the process table came back empty\u0027); the Ok(empty) of toolhelp_table never reaches a sweep",
+                                             "evidence":  "read: bounded.rs live_table, proc.rs enumerate_processes_checked (the is_empty check); no other caller in a stop",
+                                             "base_commit":  "792fc9d68ab31ee7c3880bc7c18e227175b097d2",
+                                             "tree_sha256":  "8ffcc19fe8dc916fafdcc848c7c54b5da25f5d6ba371778575813bcd05905738",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  19,
+                                                     "when":  "2026-12-17T06:05:32+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "proc.rs:1294 and 1336: a failing Process32FirstW still yields Ok(empty); round 9 added the read-to-end error only for Process32NextW (1322-1329) and the Linux readdir loop (1647-1651), so the claim is unchanged in this diff.",
+                                                     "base_commit":  "792fc9d68ab31ee7c3880bc7c18e227175b097d2",
+                                                     "tree_sha256":  "08e68aff785c704842914724a120bea62e0ef265ebb19406672222a0aa066e91"
+                                                 }
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -4725,6 +4806,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797481963
+                    },
+                    {
+                        "n":  18,
+                        "consult_id":  "9ab4c8b9-ad25-449c-a5df-67b951245481",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T05:32:56+01:00",
+                        "useful":  "partly",
+                        "note":  "Answered all three questions by place; its one finding overlooks that an empty table is an error for a stop",
+                        "when":  "2026-12-17T06:44:23+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797486263
+                    },
+                    {
+                        "n":  19,
+                        "consult_id":  "10ab3432-803f-467c-8154-62f289701477",
+                        "lineage":  "zai :: GLM-5.3-Flash [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.3-Flash",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T05:52:15+01:00",
+                        "useful":  "partly",
+                        "note":  "Careful reading, confirmed the rule; repeated the refuted F29-1 unchecked",
+                        "when":  "2026-12-17T06:44:24+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797486264
                     }
                 ]
 }
