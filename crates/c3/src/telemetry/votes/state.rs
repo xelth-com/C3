@@ -134,6 +134,9 @@ pub struct CaseState {
 pub struct Waiting {
     pub task: String,
     pub reason: String,
+    /// The time of the decision the case waits with: an older state of it does not end the wait.
+    #[serde(default)]
+    pub decided: String,
 }
 
 /// A deletion of the votes asked of the hub and not yet confirmed: nothing is planned or sent while
@@ -175,10 +178,28 @@ impl Default for State {
     }
 }
 
+/// The votes to send, with their cases' digests. A case that waits sends nothing, also not what
+/// was due before it began to wait: that was decided before something the hub must not be told.
+pub fn due_votes(s: &State) -> impl Iterator<Item = (&String, &Vote)> {
+    s.cases
+        .iter()
+        .filter(|(d, _)| !s.waiting.contains_key(*d))
+        .flat_map(|(d, c)| c.votes.iter().map(move |v| (d, v)))
+        .filter(|(_, v)| v.state == DUE)
+}
+
+/// The cases of which the hub holds (or may hold) a revision: one that was tried.
+pub fn tried_cases(s: &State) -> usize {
+    s.cases
+        .values()
+        .filter(|c| c.votes.iter().any(|v| v.state != DUE || v.attempts > 0))
+        .count()
+}
+
 /// The counts of a state: `(sent, due, waiting, refused)`, and the earliest due time.
 pub fn counts(s: &State) -> (usize, usize, usize, usize, Option<String>) {
     let votes = || s.cases.values().flat_map(|c| c.votes.iter());
-    let due: Vec<&Vote> = votes().filter(|v| v.state == DUE).collect();
+    let due: Vec<&Vote> = due_votes(s).map(|(_, v)| v).collect();
     let next = due.iter().map(|v| v.due.clone()).min();
     (
         votes().filter(|v| v.state == SENT).count(),
@@ -372,6 +393,7 @@ mod tests {
             Waiting {
                 task: "t".into(),
                 reason: "r".into(),
+                decided: String::new(),
             },
         );
         save(&d, &s).unwrap();

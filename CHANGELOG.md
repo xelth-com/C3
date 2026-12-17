@@ -35,7 +35,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   and the records only after the hub confirmed; a deletion the hub did not confirm keeps both, says so, holds every
   vote back and is repeated by the next `c3 forget-me` (which needs no public reference for the votes); with
   `--local` the rest is removed and the key is kept, because without it the votes on the hub could no longer be
-  deleted. Contract and test vectors: `.collab/arena/stage2-contract.md`, `stage2-vectors.json`.
+  deleted. A lost key is said, with the number of cases that stay; their ids are kept for the hub's operator. A case that
+  begins to wait also holds back the vote that was due before. Findings that are missing or do not read take no vote back. Contract and test vectors: `.collab/arena/stage2-contract.md`, `stage2-vectors.json`.
 
 ### Changed
 

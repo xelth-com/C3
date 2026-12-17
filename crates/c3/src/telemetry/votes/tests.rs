@@ -686,3 +686,170 @@ fn forget_github_sends_a_signed_unlink() {
     );
     let _ = fs::remove_dir_all(&d);
 }
+
+fn plan_one(d: &Path, decided: &str, kind: Kind) {
+    plan_in(d, &[read("d1", decided, kind)], now()).unwrap();
+}
+
+const STORED: &str = r#"{"ok":true,"state":"stored","rev":1}"#;
+
+// (F20-1) A case that begins to wait sends nothing, also not the revision that was due before;
+// an older state of it does not end the wait; once it counts again the newer outcome goes.
+#[test]
+fn a_case_that_waits_holds_its_due_revision_back() {
+    let d = temp("held");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    plan_one(&d, "2026-12-16T10:00:00.000Z", Kind::Waits("why".into()));
+    let send = |hub: &FakeHub| {
+        send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
+        hub.payloads()
+    };
+    assert!(send(&FakeHub::new(vec![answer(200, STORED)])).is_empty());
+    assert!(!sender_due(&d, true, now()));
+    let line = status_line(&d, true, None);
+    assert!(line.contains("0 sent, 0 due, 1 waiting"), "{line}");
+    // another worktree still has the records of 09:00
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    assert!(send(&FakeHub::new(vec![answer(200, STORED)])).is_empty());
+    // the name may be told now
+    plan_one(
+        &d,
+        "2026-12-16T10:00:00.000Z",
+        Kind::Counted(outcome(&[1, 2])),
+    );
+    let went = send(&FakeHub::new(vec![answer(200, STORED)]));
+    assert_eq!(went.len(), 1);
+    assert!(
+        went[0].contains(r#""rev":1"#) && went[0].contains(r#""proven":[1,2]"#),
+        "{}",
+        went[0]
+    );
+    // an old state of a case that was voted does not make it wait
+    plan_one(&d, "2026-12-16T09:30:00.000Z", Kind::Waits("why".into()));
+    assert!(state::peek(&d).unwrap().unwrap().waiting.is_empty());
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-2) Votes were sent and the key is gone: nobody can delete them at the hub, and that is what
+// is said; the records with the case ids are set aside, the next deletion has nothing left to do.
+#[test]
+fn a_lost_key_is_said_and_never_a_deletion() {
+    let d = temp("lost");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let hub = FakeHub::new(vec![answer(200, STORED)]);
+    send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
+    let case = state::peek(&d).unwrap().unwrap().cases["d1"].case.clone();
+    fs::remove_file(key::key_path(&d)).unwrap();
+    assert!(to_forget(&d));
+    let silent = FakeHub::new(vec![]);
+    let r = forget_in(&d, &hub_at(BASE), &|b, t| silent.post(b, t));
+    let ForgetVotes::KeyLost(said) = &r else {
+        panic!("{r:?}")
+    };
+    assert!(said.contains("1 case stays at the hub"), "{said}");
+    assert!(silent.bodies.borrow().is_empty());
+    let aside: Vec<_> = fs::read_dir(&d)
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("arena-votes.left-at-hub-")
+        })
+        .collect();
+    assert_eq!(aside.len(), 1);
+    assert!(fs::read_to_string(aside[0].path()).unwrap().contains(&case));
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(s.cases.is_empty() && s.forget.is_none() && !s.floor.is_empty());
+    assert!(!to_forget(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-4) A decision made in the same second as a deletion, before it, is not voted again.
+#[test]
+fn the_second_of_a_deletion_is_forgotten_too() {
+    let d = temp("floor");
+    let decided = Utc::now();
+    let text = decided.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    key::key_or_make(&d).unwrap();
+    let done = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
+    let r = forget_in(&d, &hub_at(BASE), &|b, t| done.post(b, t));
+    assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
+    plan_one(&d, &text, Kind::Counted(outcome(&[1])));
+    assert!(state::peek(&d).unwrap().unwrap().cases.is_empty());
+    // what is decided later is
+    let later = (decided + chrono::Duration::minutes(1)).to_rfc3339();
+    plan_one(&d, &later, Kind::Counted(outcome(&[1])));
+    assert_eq!(state::peek(&d).unwrap().unwrap().cases.len(), 1);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-5) While the hub is asked to forget, another command is refused at once by the mark, not
+// held up by the state's lock.
+#[test]
+fn asking_the_hub_to_forget_holds_no_lock() {
+    let d = temp("nolock");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    key::key_or_make(&d).unwrap();
+    let r = forget_in(&d, &hub_at(BASE), &|_, _| {
+        assert!(state::lock(&d, Duration::ZERO).is_ok());
+        let e = plan_in(&d, &[], now()).unwrap_err();
+        assert!(e.contains("pending at the hub"), "{e}");
+        answer(200, r#"{"ok":true,"deleted":{"cases":1}}"#)
+    });
+    assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-3) A findings file that is missing or does not read is no reason to take a vote back; a
+// withdrawal that came from incomplete records goes when the same decision counts again.
+#[test]
+fn records_that_are_not_all_there_take_no_vote_back() {
+    let d = temp("records");
+    let task = d.join("collab").join("t");
+    fs::create_dir_all(&task).unwrap();
+    let ledger = r#"{"codex":{"consults":[{"n":1,"when":"2026-12-16T09:00:00.000Z"}]}}"#;
+    fs::write(task.join("sessions.json"), ledger).unwrap();
+    let tasks = || {
+        let mut notes = Vec::new();
+        let t = crate::arena::read_tasks(&d.join("collab"), "", &mut notes).unwrap();
+        (t, notes.join("; "))
+    };
+    // missing: read for the table, not for the votes
+    let (t, notes) = tasks();
+    assert!(t.len() == 1 && !t[0].findings_file && notes.is_empty());
+    assert!(read::read_task(&t[0]).is_empty());
+    // half written: the task is left out and said
+    fs::write(task.join("findings.json"), r#"{"findings":["#).unwrap();
+    let (t, notes) = tasks();
+    assert!(t.is_empty() && notes.contains("does not parse"), "{notes}");
+    // a folder in its place: cannot be read, the same
+    fs::remove_file(task.join("findings.json")).unwrap();
+    fs::create_dir(task.join("findings.json")).unwrap();
+    let (t, notes) = tasks();
+    assert!(t.is_empty() && notes.contains("cannot be read"), "{notes}");
+
+    // the same newest decision: counted wins over a withdrawal, never the other way round
+    let v = temp("back");
+    plan_one(&v, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&v);
+    let hub = FakeHub::new(vec![answer(200, STORED)]);
+    send_due_in(&v, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
+    plan_one(&v, "2026-12-16T10:00:00.000Z", Kind::NotCounted);
+    let outcome_now = || {
+        state::peek(&v).unwrap().unwrap().cases["d1"]
+            .outcome
+            .clone()
+    };
+    assert!(outcome_now().is_withdrawal());
+    plan_one(&v, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    assert!(outcome_now().is_withdrawal());
+    plan_one(&v, "2026-12-16T10:00:00.000Z", Kind::Counted(outcome(&[1])));
+    assert_eq!(outcome_now(), outcome(&[1]));
+    plan_one(&v, "2026-12-16T10:00:00.000Z", Kind::NotCounted);
+    assert_eq!(outcome_now(), outcome(&[1]));
+    let _ = fs::remove_dir_all(&d);
+    let _ = fs::remove_dir_all(&v);
+}

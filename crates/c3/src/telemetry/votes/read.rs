@@ -65,8 +65,12 @@ pub fn player_m(consult: &Value, model: &str) -> Result<String, String> {
     Ok(m)
 }
 
-/// The groups of one task folder, for the plan.
+/// The groups of one task folder, for the plan. A task without a findings file was not read for
+/// the votes: what was voted stays as it is.
 pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
+    if !t.findings_file {
+        return Vec::new();
+    }
     let mut by_n: BTreeMap<i64, (&Value, ReplyRecord)> = BTreeMap::new();
     let mut replies: Vec<ReplyRecord> = Vec::new();
     for v in &t.consults {
@@ -288,6 +292,7 @@ mod tests {
                 consult(2, "mcode", "MiniMax-M4", &["F03-1"]),
             ],
             findings: findings(),
+            findings_file: true,
         };
         let read = read_task(&t);
         assert_eq!(read.len(), 1);
@@ -346,6 +351,7 @@ mod tests {
                 consult(2, "mcode", "my-private-model", &["F03-1"]),
             ],
             findings: findings(),
+            findings_file: true,
         };
         let read = read_task(&t);
         assert_eq!(
@@ -437,6 +443,7 @@ mod tests {
                 consult(2, "mcode", "minimax-m4", &["F03-1"]),
             ],
             findings: findings(),
+            findings_file: true,
         };
         assert!(matches!(read_task(&t)[0].kind, Kind::Counted(_)));
         t.consults[1]["telemetry"] = json!("off");

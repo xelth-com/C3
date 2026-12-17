@@ -992,7 +992,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Still true and accepted: a signature does not prove a review happened.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1071,7 +1078,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The case payload has no purpose, judge, or day. Co-arrival is the accepted remainder.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1146,7 +1160,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The contract caps a voter on the whole table, b/(5+sum of b), not per pair.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1213,7 +1234,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Shared-draw weight 1/4, then 1/(k-1), then the voter divisor, are all specified.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1284,7 +1312,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The contract puts disconnected models in separate groups with no order between them.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1346,7 +1381,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Places now need 10 confirmed voters, but identical voter resamples can still have a zero-width range.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1426,7 +1468,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A read case with no duel is a higher rev with units 0. Finding #3 is a bad trigger for that path, not a missing message.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1502,7 +1551,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "The judge field is gone. Author-judge refutation still moves the table; the design says the page names it.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1715,7 +1771,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Fresh keys still count in the all-votes fit. The bounded fit is admin-only.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1777,7 +1840,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "GitHub confirmation still does not bind a payload to a review that happened.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1856,7 +1926,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "purpose, judge, and day are gone. Co-arrival and a GitHub link can still associate a vote with an installation. Accepted.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1927,7 +2004,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Votes are deleted first; an intake failure leaves a pending transaction the next forget retries. The key stays if the vote deletion is not confirmed.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -1994,7 +2078,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A shared-only draw keeps weight 1/4 before the voter divisor.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2065,7 +2156,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Same as F08-5: no cross-group order in the contract.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2140,7 +2238,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Author judgments still decide credit. The design names the lean; it does not remove it.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2215,7 +2320,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A case that loses its last duel emits a withdrawal rev instead of silence.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2362,7 +2474,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The signature covers the payload bytes, which include case and rev. A lower outcome emits a new rev. An edited rev would not verify.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2443,7 +2562,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Separate voter id only. Co-arrival of a vote and that day\u0027s events is still possible and is accepted.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2515,7 +2641,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The key is removed only after the hub confirms. --local cleanup does not delete arena.key. Finding #2 is the case where the key is already gone.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2582,7 +2715,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "The divisor is now global, but one heavy voter still approaches weight 1 and a one-duel voter stays at 1/6.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2654,7 +2794,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Places start at 10 confirmed voters and ratings are null before that. The virtual draw of weight 1 is still in the fit.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2726,7 +2873,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Key age was removed, so it no longer blanks the page. Fresh keys can still vote. Accepted.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2789,7 +2943,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "One GitHub account\u0027s keys are one voter in both views.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2856,7 +3017,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The vote has no judge field, so two judge families are not forced into one class.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2919,7 +3087,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "purpose is not in the payload and no counting rule uses it.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -2991,7 +3166,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A model outside the closed list and the published set makes the whole case wait instead of being sent as other.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3203,7 +3385,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "The counting rules still reward a refutation with losses for the finder. The design says the page names the judge\u0027s lean.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3261,7 +3450,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Three fresh keys can still meet the all-votes side. Accepted: a review cannot be proved.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3324,7 +3520,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "A client can still withhold a case. Nothing in this side detects a gap.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3387,7 +3590,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "There is no key age and no hardware binding. Accepted.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3445,7 +3655,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "The payload no longer carries the fingerprint fields. Joining by arrival batch is still possible and accepted.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3508,7 +3725,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Weight is no longer per pair toward 1. One voter\u0027s total is sum/(5+sum), and the range resamples voters.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3571,7 +3795,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Same author-judge direction as F10-13. The page text is the hub\u0027s, not this diff.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3705,7 +3936,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Three unconfirmed keys can still publish on the all-votes side. The bounded fit does not change that view.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3767,7 +4005,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "A confirmed key\u0027s signature still does not prove the consultation happened.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3843,7 +4088,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Display now waits for 10 confirmed voters. The fit still mixes voter weights with an anchor of weight 1.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3919,7 +4171,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "A refuted claim still scores against its claimant versus everyone who did not name it.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -3999,7 +4258,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "No shared id. purpose, judge, and day are gone; co-arrival remains and is accepted.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -4143,7 +4409,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The case id and the state file live under the telemetry home, not in the project tree.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -4205,7 +4478,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The seven-day age rule was removed, so forget-me cannot restart it.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -4344,7 +4624,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "All-votes still accepts a self-signed key per voter. GitHub collapses keys of one account.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -4492,7 +4779,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Each duel now weighs 1/(k-1) and the range resamples voters. Duels from one case are still one fit, not one observation.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -4559,7 +4853,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "The judge is still excluded as a player and still settles refutations. The design says to name that.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -4846,7 +5147,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "A voter\u0027s total weight is sum/(5+sum of every duel), so it no longer grows without limit across pairs.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -4917,7 +5225,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Unjudged findings still score nothing and refutations still count against the finder.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -5065,7 +5380,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "An unconfirmed key is a full voter in the all-votes fit. Confirmation does not prove the case.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -5209,7 +5531,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "The new key signs the vote. Nothing proves the binary is a real installation. Accepted.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -5272,7 +5601,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Under b/(5+sum b), fifty one-duel keys still outweigh one fifty-duel voter by several times.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -5343,7 +5679,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "1/(k-1) stops a ten-model case weighing 45. Those duels are still separate terms in one fit.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -5490,7 +5833,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The first-run notice and the one-time votes paragraph name arena votes, and forget-me sends the signed forget.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -5557,7 +5907,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "A coordinator\u0027s refutation still moves other models. Not re-filed.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -5910,7 +6267,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "case_duels multiplies each duel by 1/(k-1), so a four-player case is not six unweighted games.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -5990,7 +6354,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Same refutation rule as F13-4. The lab exclusion is only by family of the judge\u0027s own model.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -6061,7 +6432,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The notice names the votes. forget-me deletes them with the key only after the hub confirms, and blocks sends while a deletion is pending.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -6267,7 +6645,14 @@
                                          }
                                      ],
                          "reviewer_checks":  [
-
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T15:12:08+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "The contract states separate groups and no order between groups that never met.",
+                                                     "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                                     "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                                 }
                                              ]
                      },
                      {
@@ -6335,6 +6720,445 @@
                                              "evidence":  "",
                                              "base_commit":  "b70e9d465e2061606e7467bd63804d0f2d060741",
                                              "tree_sha256":  "f7fdd61039de59fa7aa85343588a49100e56715f6f215e45390c035d36f35af8"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F20-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  134
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  321
+                                           }
+                                       ],
+                         "claim":  "When a counted case starts waiting, the plan records the reason and leaves every already-due revision in place. The sender then posts that payload, so a case the client has classified as unsayable still leaves the machine, including after a newer decision that was not allowed to replace it.",
+                         "trigger":  "A case with a duel is planned (revision due, attempts 0). Before it is sent, another reply in the same case uses a model outside the closed list and the published set, or an unresolved Claude alias. The next plan sets waiting. At the due time the old payload is posted.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:133-146",
+                                              "observation":  "Kind::Waits only inserts state.waiting and does not touch state.cases or the due vote."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:321-329",
+                                              "observation":  "pick selects any vote with state due whose time has come. It does not consult waiting."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:480-508",
+                                              "observation":  "The wait test covers only a case that was never counted, then becomes counted."
+                                          }
+                                      ],
+                         "verification":  "Plan a counted case, plan the same digest as Waits while the revision is due with attempts 0, then run send_due and confirm the old payload is posted.",
+                         "remedy":  "While a case waits, drop every due revision with attempts 0 (nothing tried has reached the hub). Leave a revision already sent or already tried unchanged, and do not write a new one until the case counts again.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/20-grok-votes-review.md",
+                                        "thread":  "01a28449-c8eb-70b0-86ac-77836f76f8e9",
+                                        "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                        "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T15:12:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T15:30:20+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "test a_case_that_waits_holds_its_due_revision_back: fails with the old picking, passes now",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "318a889e384931b7b1194d69443e764b160b595db5b0b3df1dba0842bbd23853",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-17T15:30:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "traced to the line and the input; a vote leaves, is called deleted, or is taken back wrongly; test added",
+                                             "base_commit":  "71bfb3c4da924490f9b5a5f2638dc924aff08a29",
+                                             "tree_sha256":  "f391d87ab5e308c0c818bfd997f56c623dea7d3ca94f9956c05e3bf148711453",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "traced to the line and the input; a vote leaves, is called deleted, or is taken back wrongly; test added",
+                                        "when":  "2026-12-17T15:30:40+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "71bfb3c4da924490f9b5a5f2638dc924aff08a29",
+                                        "tree_sha256":  "f391d87ab5e308c0c818bfd997f56c623dea7d3ca94f9956c05e3bf148711453"
+                                    }
+                     },
+                     {
+                         "id":  "F20-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  561
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  645
+                                           }
+                                       ],
+                         "claim":  "If arena.key is already gone, forget_in treats any remaining state as \"no vote was ever sent\", asks nothing of the hub, and replaces the file. That is false when the file lists sent or tried revisions: those votes stay on the hub and the local record of them is destroyed. Separately, after the hub confirms, a failed rewrite of the state still returns Deleted, leaving the key gone and the old file (with its forget mark) on disk.",
+                         "trigger":  "Delete arena.key while arena-votes.json still has a vote in state sent or with attempts greater than 0, then run c3 forget-me. Or confirm forget, remove the key, and fail the following state save.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:560-574",
+                                              "observation":  "KeyState::Missing and a present state file saves an empty floor state and returns Deleted with the text that no vote was ever sent, without reading cases or vote states."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:627-648",
+                                              "observation":  "The key is removed only after a confirmed deletion, but a failed save of the fresh state still returns Deleted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:300-314",
+                                              "observation":  "The test encodes the missing-key path as success and does not cover a state that already shows sent votes."
+                                          }
+                                      ],
+                         "verification":  "Write a state with one sent vote, remove arena.key, call forget_in, and check that it returns NotDeleted, posts nothing, and leaves the file. Then repeat a confirmed forget whose state save fails and check the return is not success.",
+                         "remedy":  "If the key is missing and any revision is sent, refused, stale, or has attempts greater than 0, return NotDeleted and keep the file, naming that the hub copy cannot be deleted without the key. Return NotDeleted when the post-confirm rewrite fails, too. Treat missing key as never sent only when every recorded revision is still untried.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/20-grok-votes-review.md",
+                                        "thread":  "01a28449-c8eb-70b0-86ac-77836f76f8e9",
+                                        "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                        "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T15:12:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T15:30:21+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "test a_lost_key_is_said_and_never_a_deletion; the records go before the key, the mark last",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "318a889e384931b7b1194d69443e764b160b595db5b0b3df1dba0842bbd23853",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-17T15:30:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "traced to the line and the input; a vote leaves, is called deleted, or is taken back wrongly; test added",
+                                             "base_commit":  "71bfb3c4da924490f9b5a5f2638dc924aff08a29",
+                                             "tree_sha256":  "f391d87ab5e308c0c818bfd997f56c623dea7d3ca94f9956c05e3bf148711453",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "traced to the line and the input; a vote leaves, is called deleted, or is taken back wrongly; test added",
+                                        "when":  "2026-12-17T15:30:41+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "71bfb3c4da924490f9b5a5f2638dc924aff08a29",
+                                        "tree_sha256":  "f391d87ab5e308c0c818bfd997f56c623dea7d3ca94f9956c05e3bf148711453"
+                                    }
+                     },
+                     {
+                         "id":  "F20-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  144
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  211
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  173
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  186
+                                           }
+                                       ],
+                         "claim":  "A missing or unreadable findings.json is treated as a task that was read and has no findings. If a reply in that case is newer than the stored decision, the plan withdraws the sent vote. The next good read often has the same decided time (that reply is still the newest event), and a counted outcome replaces a withdrawal only when its time is strictly newer, so the withdrawal stays until some later decision.",
+                         "trigger":  "A sent case whose newest stored decision is a judgment. Add a consultation on the same content key with a later when. While findings.json is missing or the read fails, run c3 arena (or findings on that task). Then make the file readable again and plan once more without a newer decision.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/arena.rs:140-156",
+                                              "observation":  "read_json uses fs::read(path).ok(), so any IO error is indistinguishable from a missing file and produces no note."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/arena.rs:198-211",
+                                              "observation":  "None becomes an empty findings list and the task is still returned. A parse error skips the task instead."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:173-188",
+                                              "observation":  "NotCounted withdraws when decided is newer. Counted then continues when the time is not strictly newer, even if the stored outcome is a withdrawal and the new outcome is not."
+                                          }
+                                      ],
+                         "verification":  "Send one case, add a newer reply on the same digest, plan once with findings removed, restore the same findings bytes, plan again, and check the due vote is still a withdrawal.",
+                         "remedy":  "If findings.json is missing or unreadable, skip that task the way an unreadable ledger is skipped, so the case is not read and is left as it is. Do not turn an IO failure into an empty finding list.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/20-grok-votes-review.md",
+                                        "thread":  "01a28449-c8eb-70b0-86ac-77836f76f8e9",
+                                        "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                        "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T15:12:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T15:30:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "test records_that_are_not_all_there_take_no_vote_back: fails with the old reading and the old tie rule",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "318a889e384931b7b1194d69443e764b160b595db5b0b3df1dba0842bbd23853",
+                                             "by_model":  "claude-fable-5-2"
+                                         },
+                                         {
+                                             "when":  "2026-12-17T15:30:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: major",
+                                             "evidence":  "traced to the line and the input; a vote leaves, is called deleted, or is taken back wrongly; test added",
+                                             "base_commit":  "71bfb3c4da924490f9b5a5f2638dc924aff08a29",
+                                             "tree_sha256":  "f391d87ab5e308c0c818bfd997f56c623dea7d3ca94f9956c05e3bf148711453",
+                                             "by_model":  "claude-fable-5-2",
+                                             "severity":  "major"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "major",
+                                        "evidence":  "traced to the line and the input; a vote leaves, is called deleted, or is taken back wrongly; test added",
+                                        "when":  "2026-12-17T15:30:42+01:00",
+                                        "by_model":  "claude-fable-5-2",
+                                        "base_commit":  "71bfb3c4da924490f9b5a5f2638dc924aff08a29",
+                                        "tree_sha256":  "f391d87ab5e308c0c818bfd997f56c623dea7d3ca94f9956c05e3bf148711453"
+                                    }
+                     },
+                     {
+                         "id":  "F20-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  555
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  62
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  175
+                                           }
+                                       ],
+                         "claim":  "The post-forget floor is formatted with second precision, while decision times have milliseconds. newer is a strict instant comparison, so any case whose newest decision falls later in that same UTC second than the truncated floor is planned again, under a new case id, after the hub was asked to delete it.",
+                         "trigger":  "A counted case decided at 10:00:00.400Z and c3 forget-me at 10:00:00.800Z. The floor is 10:00:00Z. The next plan votes the case again.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:61-63",
+                                              "observation":  "time_text uses SecondsFormat::Secs. forget_in sets floor from that text."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:175-180",
+                                              "observation":  "newer parses both strings and uses a strict greater-than on the instants."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:128-131",
+                                              "observation":  "An unknown digest is voted when its decided time is newer than the floor. The floor test uses a decision a full second later, not one inside the truncated second."
+                                          }
+                                      ],
+                         "verification":  "Set floor to a whole-second timestamp and plan a counted case whose decided time is 500ms later in that second. Expect no new case; today plan emits one.",
+                         "remedy":  "Record the floor at millisecond precision, strictly after the forget instant (and after every decision already stored).",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/20-grok-votes-review.md",
+                                        "thread":  "01a28449-c8eb-70b0-86ac-77836f76f8e9",
+                                        "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                        "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T15:12:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T15:30:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "test the_second_of_a_deletion_is_forgotten_too: fails with the floor in seconds",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "318a889e384931b7b1194d69443e764b160b595db5b0b3df1dba0842bbd23853",
+                                             "by_model":  "claude-fable-5-2"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F20-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  589
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  608
+                                           }
+                                       ],
+                         "claim":  "forget_in holds the vote-state lock across the hub POST (up to 8s). plan_in waits at most 2s for that lock and then returns an error, which c3 findings and c3 arena log and ignore, so the command is delayed and that invocation does not record the decision.",
+                         "trigger":  "Run c3 forget-me against a slow or hung intake and, during the POST, run c3 findings --severity or c3 arena.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:589-608",
+                                              "observation":  "The state lock is taken before the forget POST and dropped only when forget_in returns."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:47-50",
+                                              "observation":  "STATE_WAIT is 2s. The request budget is 8s. send_due\u0027s pick saves and releases the lock before its POST."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1641",
+                                              "observation":  "after_decision runs in the findings command after the findings file is written and calls plan_in."
+                                          }
+                                      ],
+                         "verification":  "Hold the intake open during forget_in and time a concurrent plan_in. It should fail at about 2s with the lock-busy error, and the decision should be absent until a later plan.",
+                         "remedy":  "Record the pending forget mark, release the state lock, post, then take the lock again to apply the answer, as send_due does.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  16,
+                                        "reply":  "handoffs/20-grok-votes-review.md",
+                                        "thread":  "01a28449-c8eb-70b0-86ac-77836f76f8e9",
+                                        "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                        "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T15:12:08+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "0de2c5bde728058854f87260775a49641c5c26c6c082c5d00d383b9fe1ee09e0",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T15:30:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "",
+                                             "evidence":  "test asking_the_hub_to_forget_holds_no_lock: the state\u0027s lock is free while the hub is asked",
+                                             "base_commit":  "75deaac9edd32659dd42e687dab61c22bd90657a",
+                                             "tree_sha256":  "318a889e384931b7b1194d69443e764b160b595db5b0b3df1dba0842bbd23853",
+                                             "by_model":  "claude-fable-5-2"
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -6641,6 +7465,29 @@
                                       "source":  "consult_coordinator"
                                   },
                         "telemetry_sent":  1797449008
+                    },
+                    {
+                        "n":  16,
+                        "consult_id":  "e00ae1d0-c53a-416b-b5f5-5ec0ddb6e4e0",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T14:55:55+01:00",
+                        "useful":  "yes",
+                        "note":  "five precise findings, all real, three majors; traced every one to the line and the input",
+                        "when":  "2026-12-17T15:30:24+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "consult_coordinator"
+                                  },
+                        "telemetry_sent":  1797517824
                     }
                 ]
 }

@@ -245,6 +245,15 @@ pub struct ForgetOutcome {
     /// Whether a deletion transaction is recorded after this call - pending (the identity kept for
     /// a retry) or a cleanup that did not finish (it blocks spooling and sending until finished).
     pub pending: bool,
+    /// Arena votes stay at the hub although everything else is done (the arena key is gone): exit
+    /// 3 in place of 0.
+    pub votes_left: bool,
+}
+
+impl ForgetOutcome {
+    fn done(&mut self) {
+        self.exit = if self.votes_left { 3 } else { 0 };
+    }
 }
 
 /// A deletion transaction's phase (`forget-pending.json`, F09-3): asked for and not confirmed (the
@@ -753,8 +762,13 @@ pub fn forget_with(
                 out.lines.push(format!("{P}: {l}."));
                 false
             }
+            votes::ForgetVotes::KeyLost(l) => {
+                out.lines.push(format!("{P}: {l}."));
+                out.votes_left = true;
+                false
+            }
             votes::ForgetVotes::NotDeleted(why) => {
-                out.lines.push(format!("{P}: the hub did not confirm the deletion of this installation's arena votes ({why}); the arena key and the vote records are kept - without the key the votes could no longer be deleted there; c3 forget-me repeats it (until then no vote is sent)."));
+                out.lines.push(format!("{P}: the deletion of this installation's arena votes is not finished ({why}); the arena key and the vote records are kept - without the key the votes could no longer be deleted there; c3 forget-me repeats it (until then no vote is sent)."));
                 true
             }
         };
@@ -809,9 +823,13 @@ pub fn forget_with(
     match votes_part(hub, dir) {
         votes::ForgetVotes::Nothing => {}
         votes::ForgetVotes::Deleted(l) => out.lines.push(format!("{P}: {l}.")),
+        votes::ForgetVotes::KeyLost(l) => {
+            out.lines.push(format!("{P}: {l}."));
+            out.votes_left = true;
+        }
         votes::ForgetVotes::NotDeleted(why) => {
             out.exit = 3;
-            out.lines.push(format!("{P}: the hub did not confirm the deletion of this installation's arena votes ({why}); nothing else was asked and nothing deleted - the arena key and the vote records are kept (without the key the votes could no longer be deleted there); c3 forget-me repeats it (until then no vote is sent)."));
+            out.lines.push(format!("{P}: the deletion of this installation's arena votes is not finished ({why}); nothing else was asked and nothing deleted - the arena key and the vote records are kept (without the key the votes could no longer be deleted there); c3 forget-me repeats it (until then no vote is sent)."));
             return out;
         }
     }
@@ -886,7 +904,7 @@ pub fn forget_with(
                 return out;
             }
         }
-        out.exit = 0;
+        out.done();
         return out;
     }
     // confirmed: recorded so, then the local cleanup under the same locks
@@ -951,7 +969,7 @@ fn finish_cleanup(
         }
         return;
     }
-    out.exit = 0;
+    out.done();
     out.lines.push(format!(
         "{P}: removed locally - {}; the next event makes a new instance id.",
         if c.removed.is_empty() {

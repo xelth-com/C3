@@ -177,7 +177,7 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
     if reference.is_none() && !args.local {
         // (arena, stage 2) the arena votes need no reference (the arena key proves them): they
         // are deleted alone
-        if telemetry::votes::key_present(&dir) {
+        if telemetry::votes::to_forget(&dir) {
             if !args.yes {
                 println!(
                     "This asks {} to delete every arena vote of this installation, then - once the hub confirmed it - deletes the arena key and the vote records under {}.",

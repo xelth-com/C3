@@ -629,7 +629,8 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   signed `forget` first - alone when no reference is stored - and removes the key and the vote records only after the
   hub confirmed it; a deletion the hub did not confirm keeps both, holds every vote back and is repeated by the next
   `c3 forget-me`. `--local` removes the rest but keeps the key in that case: without it the votes on the hub could no
-  longer be deleted.
+  longer be deleted. If the key is already lost, the command says how many cases stay at the hub and sets the records aside: the case ids in
+  them are what the operator of the hub needs to remove them (exit code 3).
 * **`c3 telemetry`:** `--status` (the switch and its source, the intake, the outbox, the events
   not spooled since the last flush, the sender lock's owner, a pending deletion, the last flush,
   the instance id, the arena key and votes),

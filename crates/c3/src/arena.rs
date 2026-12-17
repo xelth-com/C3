@@ -135,23 +135,35 @@ pub struct TaskRecords {
     pub name: String,
     pub consults: Vec<Value>,
     pub findings: Vec<Finding>,
+    /// Whether there is a findings file at all. Without one the local table has nothing to count;
+    /// a vote already made is no reason to take back (the file may be missing only for now).
+    pub findings_file: bool,
 }
 
-fn read_json(path: &Path, notes: &mut Vec<String>) -> Option<Value> {
-    if !path.is_file() {
-        return None;
-    }
-    let bytes = std::fs::read(path).ok()?;
+/// A file of a task folder: `Ok(None)` when it is not there; one that cannot be read or does not
+/// parse is `Err`, said in `notes` - never taken for a missing or an empty one.
+fn read_json(path: &Path, notes: &mut Vec<String>) -> Result<Option<Value>, ()> {
+    let mut left_out = |what: &str, e: String| {
+        notes.push(format!(
+            "left out: {} {what} ({})",
+            path.display(),
+            c3_core::one_line(&e)
+        ));
+    };
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            left_out("cannot be read", e.to_string());
+            return Err(());
+        }
+    };
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
     match serde_json::from_slice::<Value>(bytes) {
-        Ok(v) => Some(v),
+        Ok(v) => Ok(Some(v)),
         Err(e) => {
-            notes.push(format!(
-                "left out: {} does not parse ({})",
-                path.display(),
-                c3_core::one_line(&e.to_string())
-            ));
-            None
+            left_out("does not parse", e.to_string());
+            Err(())
         }
     }
 }
@@ -188,15 +200,18 @@ pub fn read_tasks(
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_string();
-        let Some(ledger) = read_json(&dir.join("sessions.json"), notes) else {
+        let Ok(Some(ledger)) = read_json(&dir.join("sessions.json"), notes) else {
             continue;
         };
         let consults: Vec<Value> = match ledger.get("codex").and_then(|c| c.get("consults")) {
             Some(Value::Array(a)) => a.clone(),
             _ => continue,
         };
-        let findings = match read_json(&dir.join("findings.json"), notes) {
-            Some(v) => match serde_json::from_value::<FindingsFile>(v) {
+        let read = read_json(&dir.join("findings.json"), notes);
+        let findings_file = matches!(read, Ok(Some(_)));
+        let findings = match read {
+            Err(()) => continue,
+            Ok(Some(v)) => match serde_json::from_value::<FindingsFile>(v) {
                 Ok(f) => f.findings,
                 Err(e) => {
                     notes.push(format!(
@@ -207,12 +222,13 @@ pub fn read_tasks(
                     continue;
                 }
             },
-            None => Vec::new(),
+            Ok(None) => Vec::new(),
         };
         out.push(TaskRecords {
             name,
             consults,
             findings,
+            findings_file,
         });
     }
     Ok(out)

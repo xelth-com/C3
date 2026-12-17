@@ -62,6 +62,12 @@ pub fn time_text(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
+/// The time from which cases count again: to the millisecond, as decisions are written, and after
+/// every decision of `at`'s own millisecond.
+pub fn floor_text(at: DateTime<Utc>) -> String {
+    (at + Duration::milliseconds(1)).to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
 /// A due time within 24 hours of `now` from a random number.
 fn due_of(now: DateTime<Utc>, random: u64) -> String {
     time_text(now + Duration::seconds((random % 86_400) as i64))
@@ -130,13 +136,22 @@ pub fn plan(
             state.waiting.remove(&r.digest);
             continue;
         }
+        // an older state of the case (another worktree) changes nothing of a wait
+        if (state.waiting.get(&r.digest)).is_some_and(|w| newer(&w.decided, &r.decided)) {
+            continue;
+        }
         match &r.kind {
             Kind::Waits(reason) => {
+                if (state.cases.get(&r.digest)).is_some_and(|c| newer(&c.decided, &r.decided)) {
+                    continue;
+                }
+                // what is due of the case stays and is held back ([`super::state::due_votes`])
                 state.waiting.insert(
                     r.digest.clone(),
                     Waiting {
                         task: r.task.clone(),
                         reason: reason.clone(),
+                        decided: r.decided.clone(),
                     },
                 );
                 steps.push(Step::Waits {
@@ -170,7 +185,10 @@ pub fn plan(
                     });
                     continue;
                 };
-                if c.outcome == *outcome || !newer(&r.decided, &c.decided) {
+                // of two states with the same newest decision the one that counts wins: a
+                // withdrawal came from records that were not all there. Never the other way round.
+                let back = c.outcome.is_withdrawal() && !newer(&c.decided, &r.decided);
+                if c.outcome == *outcome || !(newer(&r.decided, &c.decided) || back) {
                     continue;
                 }
                 c.outcome = outcome.clone();

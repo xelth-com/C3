@@ -70,14 +70,14 @@ unlisted models with their counts.
   one project are one case.
 - A state of a case has a time: the newest decision (history entry) of the findings it uses. A revision is made only when the outcome differs from the
   one last recorded AND its time is newer. A case whose records are gone is left as it is; a case that is read and no longer gives a duel is withdrawn.
-- Only a case with at least one duel is sent. A model outside the closed list: the whole case waits, with the reason.
+- Only a case with at least one duel is sent. A model outside the closed list: the whole case waits, with the reason; what was due of it is held back too.
 - Looked at after a decision was written (`c3 findings --status/--severity`) for that task, and by `c3 arena` for what it read. A new revision gets a
   random due time within 24 hours; a later change before it was sent replaces it. Sent by the background sender, apart from the other events.
 - Files in the telemetry home (`~/.codex/c3/telemetry`): `arena.key` (made at the first vote), `arena-votes.json`. Nothing in the project.
 - `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent. The first-run notice names the votes; whoever saw the old one sees the new
   one once, and nothing of this kind is sent before it was shown.
 - `c3 arena --sent`: every vote word for word with its state. `c3 forget-me`: also the signed `forget`; the key is deleted only after the hub
-  confirmed; a half-done deletion says so and can be repeated. `c3 arena --confirm-github`, `--forget-github`.
+  confirmed; a half-done deletion says so and can be repeated; a lost key is said, with the cases that stay. `c3 arena --confirm-github`, `--forget-github`.
 
 ## Test vectors
 `stage2-vectors.json` beside this file: seed, public key, voter id, payload, signature; both sides test against it.
