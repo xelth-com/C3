@@ -4969,6 +4969,235 @@
                                                      "tree_sha256":  "2e17ba782ac4f0eaeea6a2cbaf3dc03316e43b986fe1b829a3ce322b7893c98b"
                                                  }
                                              ]
+                     },
+                     {
+                         "id":  "F37-1",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  774
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  825
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1264
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  4739
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  927
+                                           }
+                                       ],
+                         "claim":  "A checked engine stop or registration-failure stop can discard an exact root creation time already obtained at launch and unnecessarily leave genuine Windows descendants running.",
+                         "trigger":  "The on_running callback receives a valid creation timestamp. At stop time the table lacks the root timestamp and started_held fails. A genuine younger child remains visible. This combination should be rare on a normal Windows installation, but the root identity was established before the failed reads.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:772-775,818-825,1261-1267",
+                                              "observation":  "The launch timestamp is passed to the registration callback. The checked stop receives only the wall-clock launch boundary and obtains the root identity afresh."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:4723-4739",
+                                              "observation":  "Registration saves child_start_time before attempting the write, but its failure path passes only child_pid and launch into kill_tree_by_pid."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:187-189,913-933",
+                                              "observation":  "HeldRoot uses the current table or held lookup. Without either timestamp the Windows traversal takes no descendants."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with an exact launch timestamp and unavailable stop-time timestamp sources, recording the attempted descendant terminations.",
+                         "remedy":  "Retain the successfully parsed launch identity alongside the held child and pass it into both stop paths. Use the existing lookup when the launch identity is absent, and handle contradictory observations conservatively.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  23,
+                                        "reply":  "handoffs/37-codex-acceptance-7.md",
+                                        "thread":  "01a28302-00f8-7482-bbc7-415d4c78befc",
+                                        "base_commit":  "e69af000487fbee041731acd62a06b12a5353d94",
+                                        "tree_sha256":  "1135fb53b862e2aa05e573fdf6729ceebf4dbdc7249e9a9aa0e7b84bb9ff4e41"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T09:04:50+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e69af000487fbee041731acd62a06b12a5353d94",
+                                             "tree_sha256":  "1135fb53b862e2aa05e573fdf6729ceebf4dbdc7249e9a9aa0e7b84bb9ff4e41",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F37-2",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1171
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/kill.rs",
+                                               "line":  342
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/kill.rs",
+                                               "line":  354
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  5377
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/pending.rs",
+                                               "line":  686
+                                           }
+                                       ],
+                         "claim":  "The pre-kill recovery writer discards enumerated creation times and can record an unrelated replacement as a known survivor, unnecessarily refusing a subsequent consultation.",
+                         "trigger":  "A readable descendant exits and its PID is reused between the checked enumeration and survivor_entries. The bridge then exits before replacing the pre-kill record with its final result. This requires a narrow reuse window and interrupted cleanup, so it should be very rare.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1153-1172,1269-1273",
+                                              "observation":  "The checked enumeration supplies PID and observed start strings to the Before callback."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/kill.rs:339-358",
+                                              "observation":  "The callback reduces readable entries to bare PIDs and calls survivor_entries with that list."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:5377-5386",
+                                              "observation":  "survivor_entries takes the timestamp and name from a fresh process_info query without comparing them to the enumeration."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/pending.rs:683-695",
+                                              "observation":  "Recovery recognizes the process matching that freshly recorded timestamp and name as alive."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with different enumeration and recording timestamps for one PID, then assess the resulting pre-kill record while the replacement remains alive.",
+                         "remedy":  "Carry the enumerated identity into the recovery writer. Exclude a demonstrably different holder and preserve the original identity or uncertainty when the fresh read fails.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  23,
+                                        "reply":  "handoffs/37-codex-acceptance-7.md",
+                                        "thread":  "01a28302-00f8-7482-bbc7-415d4c78befc",
+                                        "base_commit":  "e69af000487fbee041731acd62a06b12a5353d94",
+                                        "tree_sha256":  "1135fb53b862e2aa05e573fdf6729ceebf4dbdc7249e9a9aa0e7b84bb9ff4e41"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T09:04:50+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e69af000487fbee041731acd62a06b12a5353d94",
+                                             "tree_sha256":  "1135fb53b862e2aa05e573fdf6729ceebf4dbdc7249e9a9aa0e7b84bb9ff4e41",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F37-3",
+                         "status":  "proposed",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1175
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1179
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/kill.rs",
+                                               "line":  345
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/kill.rs",
+                                               "line":  361
+                                           }
+                                       ],
+                         "claim":  "The pre-kill recovery record incorrectly attributes every doubtful descendant to an unreadable start time, including processes whose timestamps are known but whose ancestry is uncertain.",
+                         "trigger":  "A Windows child shares its parent\u0027s creation timestamp, or has a readable timestamp below a root whose own timestamp is unavailable. The Before callback records the child as unverified. If interrupted before the post-kill write, recovery retains the misleading explanation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1174-1181",
+                                              "observation":  "Found retains optional creation times in unknown but serializes every such entry into listed with an empty string."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/kill.rs:341-365",
+                                              "observation":  "An empty start string becomes an unverified entry whose explanation says the PID\u0027s start time was unreadable."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:2350-2373",
+                                              "observation":  "The new fixture explicitly expects a known child timestamp in unknown and an empty string for that child in listed."
+                                          }
+                                      ],
+                         "verification":  "Pass the existing unknown-root fixture through pre_kill_record and inspect the persisted reason for the child whose creation time is available.",
+                         "remedy":  "Represent uncertain ancestry separately from an unreadable start in the pre-kill event, or use a truthful generic uncertainty explanation when the event cannot distinguish them.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  23,
+                                        "reply":  "handoffs/37-codex-acceptance-7.md",
+                                        "thread":  "01a28302-00f8-7482-bbc7-415d4c78befc",
+                                        "base_commit":  "e69af000487fbee041731acd62a06b12a5353d94",
+                                        "tree_sha256":  "1135fb53b862e2aa05e573fdf6729ceebf4dbdc7249e9a9aa0e7b84bb9ff4e41"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T09:04:50+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "e69af000487fbee041731acd62a06b12a5353d94",
+                                             "tree_sha256":  "1135fb53b862e2aa05e573fdf6729ceebf4dbdc7249e9a9aa0e7b84bb9ff4e41",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -5454,6 +5683,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797494259
+                    },
+                    {
+                        "n":  23,
+                        "consult_id":  "01a6f1c5-b695-4b9a-9031-cde6aa17bfcb",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T08:57:55+01:00",
+                        "useful":  "yes",
+                        "note":  "Acceptance: checked every answer in the code, three minor points for the next release",
+                        "when":  "2026-12-17T09:05:10+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797494710
                     }
                 ]
 }
