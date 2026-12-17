@@ -41,7 +41,7 @@ Every Windows test body is unchanged; the gates add an attribute and a one-line 
 - **Tree kill**: descendants from the process table (a full walk, no cap — F09-4) plus `kill -9`,
   instead of `taskkill /F /T`. A grandchild that re-parents between the table read and the kill
   can escape. (Since 0.2.23 Windows does not use `taskkill /T` either, and a stop looks again until
-  nothing of the tree is left or its rounds run out; the window for a grandchild whose parent ends by itself remains here.)
+  nothing of the tree is left or its rounds run out; the window for a grandchild whose parent ends between two looks remains here.)
 - **Locks**: advisory `flock` instead of share modes. A process that does not take the lock can
   still read and write the file (the plugin's `FileShare.Read` would refuse a writer); every
   C3 and plugin path takes the lock first, so the discipline holds between cooperating tools.

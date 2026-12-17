@@ -570,8 +570,8 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   variable, and a panel passes it to its members. The first run after an install prints this
   notice once; the dry run says whether it is on.
 * **Give and take:** with `CODEX_CONSULT_TELEMETRY=off` C3 neither fetches nor uses what all
-  installations collect. Today the draw of reviewers uses no ratings at all, neither yours nor the
-  collected ones (86 % of the marks say "useful", so they hardly tell the models apart), and no
+  installations collect. Today the draw of reviewers uses no ratings at all (except with
+  `C3_PLUGIN_COMPAT=1`, which draws as the plugin does), neither yours nor the collected ones (86 % of the marks say "useful", so they hardly tell the models apart), and no
   consultation fetches the hub's signed file of ratings (`https://xelth.com/T/v2/priors.json`);
   `c3 router priors fetch|status|clear` still handle it by hand. The results of the arena are meant
   to take their place. A run's `--telemetry off` keeps only that run's event back. Not tied to the
@@ -1081,7 +1081,8 @@ does not decide who reviews.
   `docs/port/wave7-acceptance-fixes.md`, "7b".
 - **A helper whose parent has gone:** a stop follows parents and start times. A helper whose own parent had
   ended by itself before C3 looked is not found, and on Linux neither is one whose parent started it and
-  ended while C3 was stopping the run; the stop then reads as confirmed although that helper still runs.
+  ended, by itself or stopped by C3, between two of C3's looks; the stop then reads as confirmed although
+  that helper still runs.
 
 ### License
 

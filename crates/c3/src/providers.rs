@@ -3911,7 +3911,7 @@ pub(crate) fn run_with_timeout(
             Ok(None) => {
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
-                    let _ = child.wait();
+                    crate::engines::subprocess::root_exited_within(&mut child, 10_000);
                     return None;
                 }
                 std::thread::sleep(Duration::from_millis(50));

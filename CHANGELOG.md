@@ -51,7 +51,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   for it. The plugin's first-seats floor (a weight of at least 1.125) does not apply: without marks it would have shut
   out every plan a little ahead of its calendar. C3 no longer fetches the hub's `priors.json` by itself. New records
   carry `ext.c3.weighs: "budget"`; a record without it replays under the old rule, and an older C3 reports a
-  difference for a new one. `c3 findings --rate`, `c3 scoreboard` and the telemetry event are unchanged: a mark is a
+  difference for a new one. With `C3_PLUGIN_COMPAT=1` the marks still weigh, as in the plugin. `c3 findings --rate`, `c3 scoreboard` and the telemetry event are unchanged: a mark is a
   note on the reply. The arena's results are meant to take the place of the marks once it has enough cases.
 - **The entry that sits for a lab in a one-seat-per-lab panel is drawn, not always the best.** Until now, once a lab
   was picked, its seat went to its best-weighted entry for good: a model that led early kept the seat and the
@@ -75,16 +75,16 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   is never C3 itself or one of its ancestors. `taskkill /T` is not used any more: where the process table cannot be
   read, only the run's own process is stopped and the stop is reported as not confirmed. A stop now looks again
   until nothing of the tree is left, for about three seconds (a scan at its deadline: five looks), and says so when it
-  gives up; a process that may belong to it but cannot be checked is named, and the stop is not confirmed. So is, on
-  Windows, a process that turns up below a parent which had ended by itself before C3 could hold it: the id may have
-  been another process's in between. Where the start times come from a second look (the fallback process table),
+  gives up; a process that may belong to it but cannot be checked is named, and the stop is not confirmed. So is
+  a process that turns up below a parent which had already ended without C3 holding it: the id may have been another
+  process's in between. Where the start times come from a second look (the fallback process table),
   one that is not clearly older than the first look does not count. Known limits: when the clock is set back during a
   run, a process started after that can look older than its parent and is left running; a helper whose own parent had
-  already ended when C3 looked is not found, and on Linux neither is one whose parent started it and ended by itself
-  while C3 was stopping the run. The stop then reads as confirmed although that helper still runs (as before).
-- **Two stops no longer wait without a limit.** A panel member and a `claude` sign-in check that had been told to end
-  were waited for until they did; a process that does not end held the whole panel. C3 waits ten seconds now and says
-  that it still runs. A stop at a deadline also says when it could not read the process table or gave up.
+  already ended when C3 looked is not found, and on Linux neither is one whose parent started it after C3's look and
+  ended, by itself or stopped by C3, before the next one. The stop then reads as confirmed although that helper still runs (as before).
+- **Stops no longer wait without a limit.** A panel member, a `claude` sign-in check, a probe of an engine's program
+  and a command run for the MCP server that had been told to end were waited for until they did; a process that does not
+  end held the whole panel. C3 waits ten seconds now, and for the first two says that it still runs. A stop at a deadline also says when it could not read the process table or gave up.
 - **A sign-in check of the `claude` engine no longer waits for a pipe somebody else holds.** `claude auth status`
   could end while a helper it had started kept its output open; the check then waited without a limit. What was
   printed until then is the answer, five seconds after the exit at the latest.

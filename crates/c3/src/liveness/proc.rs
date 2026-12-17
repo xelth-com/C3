@@ -1590,6 +1590,7 @@ mod imp {
     /// run on Windows).
     pub fn enumerate_processes() -> Result<Vec<super::ScanProc>, String> {
         let mut out = Vec::new();
+        let btime = boot_time_secs();
         let rd = match std::fs::read_dir("/proc") {
             Ok(r) => r,
             Err(e) => return Err(format!("the process table could not be read (/proc: {e})")),
@@ -1600,28 +1601,43 @@ mod imp {
                 Ok(p) => p,
                 Err(_) => continue,
             };
-            let ppid = super::imp::parent_pid(pid).unwrap_or(0);
-            let comm = std::fs::read_to_string(format!("/proc/{pid}/comm"))
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default();
-            let created = process_start_iso(pid).and_then(|s| {
-                if s.is_empty() {
-                    None
-                } else {
-                    chrono::DateTime::parse_from_rfc3339(&s)
-                        .ok()
-                        .map(|d| d.with_timezone(&chrono::Utc))
-                }
-            });
-            out.push(super::ScanProc {
-                pid,
-                ppid,
-                name: comm,
-                created,
-                command_line: String::new(),
+            out.push(match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                Ok(stat) => row_from_stat(pid, &stat, btime),
+                Err(_) => super::ScanProc {
+                    pid,
+                    ppid: 0,
+                    name: std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                        .map(|s| s.trim().to_string())
+                        .unwrap_or_default(),
+                    created: None,
+                    command_line: String::new(),
+                },
             });
         }
         Ok(out)
+    }
+
+    /// One row of the table from ONE `/proc/<pid>/stat` line: the parent and the start time are the
+    /// same process's. Read one after the other, the pid could be another's by the second read (F11-2
+    /// of release-0.2.23).
+    fn row_from_stat(pid: u32, stat: &str, btime: Option<i64>) -> super::ScanProc {
+        let (head, rest) = stat.rsplit_once(')').unwrap_or(("", stat));
+        super::ScanProc {
+            pid,
+            ppid: rest
+                .split_whitespace()
+                .nth(1)
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(0),
+            name: head
+                .split_once('(')
+                .map(|(_, n)| n.trim().to_string())
+                .unwrap_or_default(),
+            created: start_iso_from_stat(stat, btime)
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(&s).ok())
+                .map(|d| d.with_timezone(&chrono::Utc)),
+            command_line: String::new(),
+        }
     }
 
     /// The name (`/proc/<pid>/comm`) and the parent pid of `pid`, `None` when it does not exist.
@@ -1840,6 +1856,27 @@ mod imp {
             assert_eq!(super::group_from_stat("7 (a b) S 1 99 7"), Some(99));
             assert!(super::stat_is_zombie(&zombie));
             assert!(!super::stat_is_zombie(stat));
+            // (F11-2 of release-0.2.23) a table row is made of one line: name, parent and start
+            let row = super::row_from_stat(4242, stat, Some(1_700_000_000));
+            assert_eq!((row.ppid, row.name.as_str()), (1, "my (odd) comm"));
+            assert_eq!(
+                row.created.unwrap().to_rfc3339(),
+                "2023-11-14T22:15:23.450+00:00"
+            );
+            assert!(super::row_from_stat(4242, &zombie, Some(1))
+                .created
+                .is_none());
+        }
+
+        // The table of this machine lists this very process as it is asked for alone.
+        #[test]
+        fn the_table_lists_this_process() {
+            let me = std::process::id();
+            let table = super::enumerate_processes().unwrap();
+            let row = table.iter().find(|p| p.pid == me).unwrap();
+            assert_eq!(Some(row.ppid), super::parent_pid(me));
+            assert_eq!(row.created, crate::liveness::proc::process_started(me));
+            assert!(row.created.is_some() && !row.name.is_empty());
         }
 
         // (0.2.5, F12-1) A `/proc/<pid>` that exists but cannot be read is "cannot tell", never

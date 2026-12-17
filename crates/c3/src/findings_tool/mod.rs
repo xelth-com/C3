@@ -1724,8 +1724,13 @@ fn apply_change(findings: &mut [Finding], idx: usize, c: &Change) -> Result<Vec<
     if let Some(link) = &c.same_as {
         let mut after = findings.to_vec();
         after[idx].same_as = link.clone();
-        // a refutation stays where it was written and no longer counts there: said, not moved
-        for (j, f) in findings.iter().enumerate().filter(|&(j, _)| j != idx) {
+        // a refutation stays where it was written and no longer counts there: said, not moved. For the
+        // finding linked now `arena_hint` says it, but not in the plugin-compat run (F11-4 of
+        // release-0.2.23; that run has no `by_model`)
+        for (j, f) in findings.iter().enumerate() {
+            if j == idx && (c.by_model.is_some() || !(c.status.is_empty() || rejecting)) {
+                continue;
+            }
             if f.refutation().is_none() || canonical_index(findings, &f.id) != Some(j) {
                 continue;
             }
@@ -2418,6 +2423,22 @@ mod tests {
             notices,
             ["codex-findings: F02-1 is now the same problem as F03-1; the rejection of F02-1 counts for the arena only there."]
         );
+        // a refuted finding linked in the plugin-compat run: said too, the hint is silent there
+        let mut list = vec![created("F02-1", "major"), created("F03-1", "major")];
+        apply_change(&mut list, 0, &change("rejected", "")).unwrap();
+        let link = |by_model: Option<String>| Change {
+            same_as: Some(Some("F03-1".into())),
+            by_model,
+            ..change("", "")
+        };
+        let notices = apply_change(&mut list.clone(), 0, &link(None)).unwrap();
+        assert_eq!(
+            notices,
+            ["codex-findings: F02-1 is now the same problem as F03-1; the rejection of F02-1 counts for the arena only there."]
+        );
+        assert!(apply_change(&mut list, 0, &link(Some("m".into())))
+            .unwrap()
+            .is_empty());
         // the cut at the canonical finding itself changes nothing
         let mut list = cycle();
         assert!(apply_change(&mut list, 0, &cut()).unwrap().is_empty());

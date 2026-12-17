@@ -1358,7 +1358,7 @@ fn run_cli(argv: &[String], timeout: Duration) -> Result<CliResult, String> {
             Ok(None) => {
                 if start.elapsed() >= timeout {
                     let _ = child.kill();
-                    let _ = child.wait();
+                    crate::engines::subprocess::root_exited_within(&mut child, 10_000);
                     timed_out = true;
                     break None;
                 }
