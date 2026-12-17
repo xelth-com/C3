@@ -37,6 +37,8 @@ pub struct ReadCase {
     pub digest: String,
     /// The time of its newest decision ([`c3_core::arena::Case::decided`]).
     pub decided: String,
+    /// How many replies of the case the task folder holds.
+    pub replies: usize,
     pub kind: Kind,
 }
 
@@ -130,14 +132,27 @@ pub fn plan(
 ) -> Vec<Step> {
     let mut steps = Vec::new();
     for r in read {
-        let known = state.cases.contains_key(&r.digest);
+        let known = match state.cases.get_mut(&r.digest) {
+            // another worktree with its own records holds a part of the case: what is missing
+            // there takes nothing back
+            Some(c) if r.replies < c.replies => continue,
+            Some(c) => {
+                c.replies = r.replies;
+                true
+            }
+            None => false,
+        };
         // after a deletion: only what is decided after it
-        if !known && !state.floor.is_empty() && !newer(&r.decided, &state.floor) {
+        let forgotten = (state.forgotten.get(&r.digest)).is_some_and(|t| !newer(&r.decided, t))
+            || (!state.floor.is_empty() && !newer(&r.decided, &state.floor));
+        if !known && forgotten {
             state.waiting.remove(&r.digest);
             continue;
         }
         // an older state of the case (another worktree) changes nothing of a wait
-        if (state.waiting.get(&r.digest)).is_some_and(|w| newer(&w.decided, &r.decided)) {
+        if (state.waiting.get(&r.digest))
+            .is_some_and(|w| newer(&w.decided, &r.decided) && r.replies <= w.replies)
+        {
             continue;
         }
         match &r.kind {
@@ -152,6 +167,7 @@ pub fn plan(
                         task: r.task.clone(),
                         reason: reason.clone(),
                         decided: r.decided.clone(),
+                        replies: r.replies,
                     },
                 );
                 steps.push(Step::Waits {
@@ -170,6 +186,7 @@ pub fn plan(
                             task: r.task.clone(),
                             decided: r.decided.clone(),
                             outcome: outcome.clone(),
+                            replies: r.replies,
                             votes: vec![Vote {
                                 rev: 1,
                                 payload: case_payload(&case, 1, outcome),
@@ -261,6 +278,7 @@ mod tests {
             task: "t".into(),
             digest: "d1".into(),
             decided: decided.into(),
+            replies: 2,
             kind,
         }]
     }

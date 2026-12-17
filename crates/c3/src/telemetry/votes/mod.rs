@@ -426,6 +426,7 @@ pub fn send_due_in(
         return r;
     }
     let mut tried: BTreeSet<(String, u64)> = BTreeSet::new();
+    let mut renumbered: BTreeSet<String> = BTreeSet::new();
     let mut key: Option<ArenaKey> = None;
     for _ in 0..MAX_REQUESTS {
         let left = budget.saturating_sub(started.elapsed());
@@ -462,7 +463,14 @@ pub fn send_due_in(
         match verdict {
             Verdict::Sent(_) => r.sent += 1,
             Verdict::Refused(_) => r.refused += 1,
-            Verdict::Stale(_) => r.stale += 1,
+            Verdict::Stale(_) => {
+                r.stale += 1;
+                // the next number was above the one it named: asking on would never end
+                if !renumbered.insert(picked.digest.clone()) {
+                    r.stopped = "the hub refused a revision above its own as old".into();
+                    break;
+                }
+            }
             Verdict::Later { why, stop } => {
                 r.stopped = why;
                 if stop {
@@ -616,6 +624,27 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
             "the hub deleted the votes ({cases} case(s)), but {what}"
         ))
     };
+    // fewer than it took: said once, with the key still here - if another intake holds the rest,
+    // only this key can delete it there. Asked again, the deletion ends.
+    let sent = opened.as_ref().map_or(0, |(_, s)| state::sent_cases(s)) as u64;
+    let opened = match opened {
+        Ok((_lock, mut s)) if cases < sent && s.forget.as_ref().is_some_and(|m| m.attempts < 2) => {
+            let why = format!(
+                "this hub had {cases} of the {sent} case(s) the records show as sent: if another intake took them (CODEX_CONSULT_TELEMETRY_URL), name it again and repeat c3 forget-me; if not, repeat it as it is, that ends the deletion"
+            );
+            if let Some(m) = s.forget.as_mut() {
+                m.last_error = why.clone();
+            }
+            let _ = state::save(dir, &s);
+            return ForgetVotes::NotDeleted(why);
+        }
+        other => other,
+    };
+    let counted = if cases < sent {
+        format!("{cases} case(s); the records showed {sent} as sent, the others were not there any more")
+    } else {
+        format!("{cases} case(s)")
+    };
     // confirmed: the records first, the mark still on them - without the key nothing can be asked
     // again, so no record of a vote may outlive it
     let (_lock, mut s) = match opened {
@@ -643,25 +672,27 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
     s.forget = None;
     ForgetVotes::Deleted(match state::save(dir, &s) {
         Ok(()) => format!(
-            "the hub deleted this installation's arena votes ({cases} case(s)); the arena key and the vote records are removed"
+            "the hub deleted this installation's arena votes ({counted}); the arena key and the vote records are removed"
         ),
         Err(why) => format!(
-            "the hub deleted this installation's arena votes ({cases} case(s)); the arena key and the vote records are removed, but the mark of the deletion could not be ({why}) - no vote is made until the next c3 forget-me removes it"
+            "the hub deleted this installation's arena votes ({counted}); the arena key and the vote records are removed, but the mark of the deletion could not be ({why}) - no vote is made until the next c3 forget-me removes it"
         ),
     })
 }
 
-/// The state without its cases, for a deletion at `at`: what was decided up to then (or is in the
-/// records with a later time) is not voted again. The mark of the deletion stays.
+/// The state without its cases, for a deletion at `at`: what was decided up to then is not voted
+/// again, nor is a case of the records that bears a later time. The mark of the deletion stays.
 fn emptied(s: &State, at: DateTime<Utc>) -> State {
-    let mut floor = floor_text(at);
-    for c in s.cases.values() {
-        if c3_core::arena::newer(&c.decided, &floor) {
-            floor = c.decided.clone();
-        }
-    }
+    let floor = floor_text(at);
+    let cases = s.cases.iter().map(|(d, c)| (d, &c.decided));
+    let forgotten = cases
+        .chain(s.forgotten.iter())
+        .filter(|(_, t)| c3_core::arena::newer(t, &floor))
+        .map(|(d, t)| (d.clone(), t.clone()))
+        .collect();
     State {
         floor,
+        forgotten,
         forget: s.forget.clone(),
         ..State::default()
     }
@@ -702,18 +733,15 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>) -> ForgetVotes {
         .filter(char::is_ascii_alphanumeric)
         .collect();
     let aside = dir.join(format!("arena-votes.left-at-hub-{stamp}.json"));
-    if let Err(e) = fs::rename(state::state_path(dir), &aside) {
-        return ForgetVotes::NotDeleted(format!(
-            "the vote records could not be set aside ({})",
-            c3_core::one_line(&e.to_string())
-        ));
+    // the copy first, then the fresh state over the old one: never a moment without a floor
+    if let Err(why) = fs::copy(state::state_path(dir), &aside)
+        .map_err(|e| c3_core::one_line(&e.to_string()))
+        .and_then(|_| state::save(dir, &fresh))
+    {
+        return ForgetVotes::NotDeleted(format!("the vote records could not be set aside ({why})"));
     }
-    let after = match state::save(dir, &fresh) {
-        Ok(()) => String::new(),
-        Err(why) => format!("; the time from which cases count again could not be written ({why})"),
-    };
     ForgetVotes::KeyLost(format!(
-        "the arena key is gone, and only it could delete what was sent: {} at the hub (model names and numbers of problems, nothing else). The case ids are in {} - with them the operator of xelth.com can remove the votes{after}",
+        "the arena key is gone, and only it could delete what was sent: {} at the hub (model names and numbers of problems, nothing else). The case ids are in {} - with them the operator of xelth.com can remove the votes",
         match sent {
             Some(1) => "1 case stays".to_string(),
             Some(n) => format!("{n} cases stay"),

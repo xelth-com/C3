@@ -13602,6 +13602,607 @@
                                                     "bytes":  218622,
                                                     "redactions":  0
                                                 }
+                                   },
+                                   {
+                                       "n":  17,
+                                       "when":  "2026-12-17T15:31:54+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "f8dd5ba7-fcb8-4511-8f9e-ed612b9259fb",
+                                       "consult_ref":  "aa830d6c-5c6b-4811-93d1-9aa4921fd164",
+                                       "reviewer":  {
+                                                        "provider":  "minimax",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "MiniMax-M4",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "mcode",
+                                                        "harness":  "mcode 0.8.8",
+                                                        "provider_fingerprint":  "7ea2d561f63701fa771d717ad920a6f9ee655923110e237be9a237f408770ac2",
+                                                        "provider_config":  {
+                                                                                "engine":  "mcode",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\AppData\\Roaming\\npm\\mcode.cmd",
+                                                                                "credential_mechanism":  "apikey"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "minimax :: MiniMax-M4",
+                                       "coordinator":  {
+                                                           "provider":  "claude-fable-5-2",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (env MINIMAX_API_KEY set)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  15,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "",
+                                       "thread_source":  "unknown",
+                                       "thread_candidate":  "mvs_ab8da1b6c2604af89cd0a61b5efcb8e3",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "mcode exec --model minimax/MiniMax-M4 --effort high --permission smart --no-ptc --output-format stream-json --input -",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/arena/handoffs/21-claude-votes-delta.md",
+                                       "range":  null,
+                                       "prompt_chars":  42547,
+                                       "reply":  "handoffs/22-mcode-votes-second.md",
+                                       "reply_json":  "",
+                                       "events":  "handoffs/22-mcode-votes-second.events.jsonl",
+                                       "partial_reply":  "handoffs/22-mcode-votes-second.partial.md",
+                                       "model":  "MiniMax-M4",
+                                       "effort":  "high",
+                                       "effort_requested":  "high",
+                                       "effort_sent":  "high",
+                                       "effort_mapping":  "mcode-v1",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-17T15:31:11+01:00",
+                                       "structured":  false,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  {
+                                                                "thread":  "",
+                                                                "wall_seconds":  0,
+                                                                "outcome":  "not attempted: the thread of the killed turn is not known",
+                                                                "events":  null,
+                                                                "usage":  null
+                                                            },
+                                       "stall":  {
+                                                     "seconds":  900,
+                                                     "last_event":  "2026-12-17T15:40:19+01:00"
+                                                 },
+                                       "kill_confirmed":  true,
+                                       "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
+                                       "reviewed_revision":  "7e83007",
+                                       "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844",
+                                       "tree_sha256_after":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "cbbdee100d0b26af38d8fc696258efc8dec6b55edfba7a04de2017a40851e57e",
+                                       "brief_sha256_after":  "cbbdee100d0b26af38d8fc696258efc8dec6b55edfba7a04de2017a40851e57e",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (6 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "failed: stalled after 900 s without an event (process tree killed)",
+                                       "provider_failure":  {
+                                                                "class":  "unknown",
+                                                                "kind":  "",
+                                                                "code":  "",
+                                                                "message":  "stalled after 900 s without an event (process tree killed)",
+                                                                "when":  "2026-12-17T15:56:46+01:00",
+                                                                "retry_after":  null,
+                                                                "hint":  ""
+                                                            },
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "",
+                                       "verdict_reason":  "",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  "unknown",
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  1488.1,
+                                       "finished_at":  "2026-12-17T15:56:46+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-3a17ff8d4b5840419e518a8e543c4d14"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "main...feat/arena-votes",
+                                                    "patch":  ".collab/arena/handoffs/21-claude-votes-delta.7f5317137b931b4af757da25b034327e1492c1e99c82657e2cdb7e24eef2fc26.patch",
+                                                    "sha256":  "7f5317137b931b4af757da25b034327e1492c1e99c82657e2cdb7e24eef2fc26",
+                                                    "files":  23,
+                                                    "bytes":  235880,
+                                                    "redactions":  0
+                                                },
+                                       "reply_kept":  "partial"
+                                   },
+                                   {
+                                       "n":  18,
+                                       "when":  "2026-12-17T15:59:29+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "287af456-390a-4bec-9b1f-b5e41595c716",
+                                       "consult_ref":  "324378e4-aa40-4508-afae-8ffe1875fb87",
+                                       "reviewer":  {
+                                                        "provider":  "zai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "GLM-5.4",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "zcode",
+                                                        "harness":  "zcode 0.18.4",
+                                                        "provider_fingerprint":  "2f5210acc5f3747092b11098513548c5ff20c34bb7ad20940da8a82136c10a7b",
+                                                        "provider_config":  {
+                                                                                "engine":  "zcode",
+                                                                                "launcher":  "C:\\Program Files\\ZCode\\resources\\glm\\zcode.cjs",
+                                                                                "credential_mechanism":  "apikey"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "zai :: GLM-5.4",
+                                       "coordinator":  {
+                                                           "provider":  "claude-fable-5-2",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (env ZAI_API_KEY set)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  4,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "sess_12c45ef4-476d-43a5-9238-8e58a89ce8d9",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --no-color --no-browser --output-format stream-json -p Your brief is the file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-fe47bcda29b24e76b90b0247e63326d5.txt. Read it completely first, then follow it; answer in the format it requires.",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/arena/handoffs/21-claude-votes-delta.md",
+                                       "range":  null,
+                                       "prompt_chars":  42547,
+                                       "reply":  "handoffs/23-zcode-votes-second-glm.md",
+                                       "reply_json":  "handoffs/23-zcode-votes-second-glm.reply.json",
+                                       "events":  "handoffs/23-zcode-votes-second-glm.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "GLM-5.4",
+                                       "effort":  "high",
+                                       "effort_requested":  "high",
+                                       "effort_sent":  "high",
+                                       "effort_mapping":  "zcode-v1",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-17T15:58:55+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
+                                       "reviewed_revision":  "7e83007",
+                                       "tree_sha256":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844",
+                                       "tree_sha256_after":  "cb9938b314e83827b291d2ffa59170ab66cb9edd27a6572c3a26090331f95844",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "cbbdee100d0b26af38d8fc696258efc8dec6b55edfba7a04de2017a40851e57e",
+                                       "brief_sha256_after":  "cbbdee100d0b26af38d8fc696258efc8dec6b55edfba7a04de2017a40851e57e",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (13 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+                                                        "ACCEPT with 1 unchecked prior blocker(s) (F12-1)."
+                                                    ],
+                                       "verdict":  "ACCEPT",
+                                       "verdict_reason":  "The payload, the gates, the send path and the forget transaction match the contract and the five answers hold; I found one minor gap (a partial copy of a task in a second worktree can withdraw a voted case) and four notes, none of which must block acceptance.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  1,
+                                                        "note":  4
+                                                    },
+                                       "finding_ids":  [
+                                                           "F23-1",
+                                                           "F23-2",
+                                                           "F23-3",
+                                                           "F23-4",
+                                                           "F23-5"
+                                                       ],
+                                       "prior_findings":  [
+                                                              {
+                                                                  "id":  "F08-1",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-2",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-3",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-4",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-5",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-6",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-7",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F08-8",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F09-1",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F09-2",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F09-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F09-4",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F09-5",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F09-6",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F09-7",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F09-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-1",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-2",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-3",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-4",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-5",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-6",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-7",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-9",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-10",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F10-13",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F12-1",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F12-2",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F12-3",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F12-4",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F12-5",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F12-6",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F13-1",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F13-2",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F13-3",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F13-4",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F13-5",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F13-7",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F13-8",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F14-2",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F14-4",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F14-5",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F15-3",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F15-4",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F15-6",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F16-2",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F16-3",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F16-4",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F16-6",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F16-7",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F17-2",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F17-3",
+                                                                  "status":  "not-checked"
+                                                              },
+                                                              {
+                                                                  "id":  "F17-4",
+                                                                  "status":  "fixed"
+                                                              },
+                                                              {
+                                                                  "id":  "F17-7",
+                                                                  "status":  "not-checked"
+                                                              }
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+                                                                        "F12-1"
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  7361652,
+                                                     "cached_input_tokens":  7043392,
+                                                     "output_tokens":  98911,
+                                                     "reasoning_output_tokens":  0,
+                                                     "total_tokens":  7460563
+                                                 },
+                                       "compactions":  "unknown",
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  1665.7,
+                                       "finished_at":  "2026-12-17T16:27:18+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "7e8300750cbbfcba3948797cb773f2a17ba5bfc1",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-108675d3e7744ac2ba813d2a5150aea4"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "main...feat/arena-votes",
+                                                    "patch":  ".collab/arena/handoffs/21-claude-votes-delta.7f5317137b931b4af757da25b034327e1492c1e99c82657e2cdb7e24eef2fc26.patch",
+                                                    "sha256":  "7f5317137b931b4af757da25b034327e1492c1e99c82657e2cdb7e24eef2fc26",
+                                                    "files":  23,
+                                                    "bytes":  235880,
+                                                    "redactions":  0
+                                                }
                                    }
                                ]
               }

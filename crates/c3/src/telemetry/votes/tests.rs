@@ -42,6 +42,7 @@ fn read(digest: &str, decided: &str, kind: Kind) -> ReadCase {
         task: "t".into(),
         digest: digest.into(),
         decided: decided.into(),
+        replies: 2,
         kind,
     }
 }
@@ -852,4 +853,135 @@ fn records_that_are_not_all_there_take_no_vote_back() {
     assert_eq!(outcome_now(), outcome(&[1]));
     let _ = fs::remove_dir_all(&d);
     let _ = fs::remove_dir_all(&v);
+}
+
+// (F23-1) A second worktree with its own records holds one reply of a case the first one voted on:
+// what is missing there takes nothing back and holds nothing up.
+#[test]
+fn a_part_of_a_case_changes_nothing() {
+    let d = temp("part");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    let before = state::peek(&d).unwrap().unwrap();
+    for kind in [
+        Kind::NotCounted,
+        Kind::Waits("why".into()),
+        Kind::Counted(outcome(&[2])),
+    ] {
+        let mut part = read("d1", "2026-12-16T12:00:00.000Z", kind);
+        part.replies = 1;
+        plan_in(&d, &[part], now()).unwrap();
+        assert_eq!(state::peek(&d).unwrap().unwrap(), before);
+    }
+    // the whole case with one reply more is read as ever
+    let mut more = read("d1", "2026-12-16T13:00:00.000Z", Kind::NotCounted);
+    more.replies = 3;
+    plan_in(&d, &[more], now()).unwrap();
+    let c = &state::peek(&d).unwrap().unwrap().cases["d1"];
+    assert!(c.outcome.is_withdrawal() && c.replies == 3);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F23-3) A forgotten case that bears a time ahead of the clock is not voted again, and it does not
+// keep out what is decided after the deletion.
+#[test]
+fn a_decision_ahead_of_the_clock_does_not_move_the_floor() {
+    let d = temp("ahead");
+    let at = |m: i64| (Utc::now() + chrono::Duration::minutes(m)).to_rfc3339();
+    let ahead = at(24 * 60);
+    plan_one(&d, &ahead, Kind::Counted(outcome(&[1])));
+    key::key_or_make(&d).unwrap();
+    let done = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
+    let r = forget_in(&d, &hub_at(BASE), &|b, t| done.post(b, t));
+    assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
+    plan_one(&d, &ahead, Kind::Counted(outcome(&[1])));
+    assert!(state::peek(&d).unwrap().unwrap().cases.is_empty());
+    let new = read("d2", &at(5), Kind::Counted(outcome(&[1])));
+    plan_in(&d, &[new], now()).unwrap();
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(s.cases.len() == 1 && s.cases.contains_key("d2"));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F23-4) The hub had fewer cases than it took: said once with the key kept (another intake may hold
+// them), and the next time the deletion ends.
+#[test]
+fn a_hub_with_fewer_cases_than_sent_is_said_before_the_key_goes() {
+    let d = temp("fewer");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let hub = FakeHub::new(vec![answer(200, STORED)]);
+    send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
+    let none = || FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
+    let other = none();
+    let r = forget_in(&d, &hub_at(BASE), &|b, t| other.post(b, t));
+    assert!(
+        matches!(&r, ForgetVotes::NotDeleted(w) if w.contains("0 of the 1 case(s)")),
+        "{r:?}"
+    );
+    assert!(key::key_present(&d) && state::peek(&d).unwrap().unwrap().cases.len() == 1);
+    let again = none();
+    let r = forget_in(&d, &hub_at(BASE), &|b, t| again.post(b, t));
+    assert!(
+        matches!(&r, ForgetVotes::Deleted(l) if l.contains("showed 1 as sent")),
+        "{r:?}"
+    );
+    assert!(!key::key_present(&d) && !to_forget(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F23-5) A state that does not read is replaced by one with a floor in the same step: after any
+// read of it, old cases are not voted anew.
+#[test]
+fn an_unreadable_state_leaves_a_floor_on_disk() {
+    let d = temp("floor-first");
+    fs::write(state::state_path(&d), "{").unwrap();
+    let _ = state::load(&d, "2026-12-17T10:00:00.000Z").unwrap();
+    let s = state::peek(&d).unwrap().unwrap();
+    assert_eq!(s.floor, "2026-12-17T10:00:00.000Z");
+    assert_eq!(state::aside_files(&d).len(), 1);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// A hub that answers every revision with `stale` is asked twice, not until the time is up.
+#[test]
+fn a_hub_that_always_says_stale_is_not_asked_on() {
+    let d = temp("stale");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let asked = std::cell::Cell::new(0u64);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &|_, _| {
+        asked.set(asked.get() + 1);
+        answer(
+            409,
+            &format!(
+                r#"{{"ok":false,"error":"stale","rev":{}}}"#,
+                asked.get() * 100
+            ),
+        )
+    });
+    assert_eq!(asked.get(), 2);
+    assert!(r.stopped.contains("as old"), "{}", r.stopped);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F23-2) The hub does not confirm the votes' deletion: the events and complaints are deleted all the
+// same, the key stays, the exit code says that something is left.
+#[test]
+fn votes_not_deleted_do_not_hold_up_the_events() {
+    let d = temp("events");
+    key::key_or_make(&d).unwrap();
+    fs::write(d.join("salt"), "s").unwrap();
+    let (base, bodies) = loopback_hub(200, r#"{"ok":true}"#);
+    let req = crate::telemetry::ForgetRequest {
+        public_ref: Some("T-7KQ4-M2XZ".into()),
+        local: true,
+        yes: true,
+    };
+    let out = crate::telemetry::forget_at(&hub_at(&base), &d, &req, |_| true);
+    let text = out.lines.join("\n");
+    assert!(bodies.try_recv().unwrap().contains("forget"));
+    assert!(out.server_deleted && !d.join("salt").exists(), "{text}");
+    assert_eq!(out.exit, 3, "{text}");
+    assert!(key::key_present(&d));
+    let _ = fs::remove_dir_all(&d);
 }

@@ -124,6 +124,9 @@ pub struct CaseState {
     pub decided: String,
     /// The newest outcome recorded (a withdrawal: units 0, no players).
     pub outcome: Outcome,
+    /// The most replies of the case a task folder held: one with fewer is a part of it.
+    #[serde(default)]
+    pub replies: usize,
     /// Every revision made, oldest first.
     #[serde(default)]
     pub votes: Vec<Vote>,
@@ -137,6 +140,9 @@ pub struct Waiting {
     /// The time of the decision the case waits with: an older state of it does not end the wait.
     #[serde(default)]
     pub decided: String,
+    /// The replies of the case in the folder read.
+    #[serde(default)]
+    pub replies: usize,
 }
 
 /// A deletion of the votes asked of the hub and not yet confirmed: nothing is planned or sent while
@@ -158,6 +164,10 @@ pub struct State {
     /// read); empty: every case.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub floor: String,
+    /// Deleted cases whose decision bears a time after the floor (a clock that was ahead), with
+    /// that time: not voted again before a newer decision.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub forgotten: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forget: Option<ForgetMark>,
     #[serde(default)]
@@ -171,6 +181,7 @@ impl Default for State {
         State {
             v: 1,
             floor: String::new(),
+            forgotten: BTreeMap::new(),
             forget: None,
             cases: BTreeMap::new(),
             waiting: BTreeMap::new(),
@@ -193,6 +204,14 @@ pub fn tried_cases(s: &State) -> usize {
     s.cases
         .values()
         .filter(|c| c.votes.iter().any(|v| v.state != DUE || v.attempts > 0))
+        .count()
+}
+
+/// The cases of which the hub took a revision.
+pub fn sent_cases(s: &State) -> usize {
+    s.cases
+        .values()
+        .filter(|c| c.votes.iter().any(|v| v.state == SENT))
         .count()
 }
 
@@ -238,9 +257,9 @@ pub fn present(dir: &Path) -> bool {
 }
 
 /// Read the state (the caller holds the lock). No file: an empty state. A file that cannot be
-/// read: `Err` (nothing is planned or sent until it can). A file that does not parse: moved aside
-/// to `arena-votes.unreadable-<time>.json`, and an empty state with the floor `now` in its place;
-/// the second member says so.
+/// read: `Err` (nothing is planned or sent until it can). A file that does not parse: copied aside
+/// to `arena-votes.unreadable-<time>.json`, then an empty state with the floor `now` written in its
+/// place (in this order: at no moment there is a state without a floor); the second member says so.
 pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
     let path = state_path(dir);
     let text = match fs::read_to_string(&path) {
@@ -259,18 +278,21 @@ pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
         Err(e) => {
             let stamp: String = now.chars().filter(char::is_ascii_alphanumeric).collect();
             let aside = dir.join(format!("arena-votes.unreadable-{stamp}.json"));
-            fs::rename(&path, &aside).map_err(|re| {
-                format!(
-                    "the vote state {} does not read ({}) and could not be moved aside ({}): no vote is made or sent until it is",
-                    path.display(),
-                    c3_core::one_line(&e.to_string()),
-                    c3_core::one_line(&re.to_string())
-                )
-            })?;
             let state = State {
                 floor: now.to_string(),
                 ..State::default()
             };
+            fs::copy(&path, &aside)
+                .map_err(|re| re.to_string())
+                .and_then(|_| save(dir, &state))
+                .map_err(|why| {
+                    format!(
+                        "the vote state {} does not read ({}) and could not be set aside ({}): no vote is made or sent until it is",
+                        path.display(),
+                        c3_core::one_line(&e.to_string()),
+                        c3_core::one_line(&why)
+                    )
+                })?;
             Ok((
                 state,
                 Some(format!(
@@ -394,6 +416,7 @@ mod tests {
                 task: "t".into(),
                 reason: "r".into(),
                 decided: String::new(),
+                replies: 2,
             },
         );
         save(&d, &s).unwrap();
@@ -406,7 +429,7 @@ mod tests {
         assert!(note.contains("did not read"), "{note}");
         let aside = d.join("arena-votes.unreadable-20261217T100000Z.json");
         assert_eq!(fs::read_to_string(&aside).unwrap(), "{ not json");
-        assert!(!state_path(&d).exists());
+        assert_eq!(peek(&d).unwrap().unwrap(), s);
         let _ = fs::remove_dir_all(&d);
     }
 }

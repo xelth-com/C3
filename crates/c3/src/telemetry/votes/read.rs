@@ -73,12 +73,17 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
     }
     let mut by_n: BTreeMap<i64, (&Value, ReplyRecord)> = BTreeMap::new();
     let mut replies: Vec<ReplyRecord> = Vec::new();
+    let mut group: BTreeMap<String, usize> = BTreeMap::new();
     for v in &t.consults {
         let r = ReplyRecord::from_value(v);
         if r.telemetry_off {
             continue;
         }
         by_n.entry(r.n).or_insert((v, r.clone()));
+        if r.eligible() {
+            let digest = arena::content_digest(&t.name, &r.case_key());
+            *group.entry(digest).or_default() += 1;
+        }
         replies.push(r);
     }
     let tc = arena::task_cases(&t.name, &replies, &t.findings, &LocalIdentity);
@@ -92,6 +97,7 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
             task: t.name.clone(),
             digest: case.digest.clone(),
             decided: case.decided.clone(),
+            replies: group.get(&case.digest).copied().unwrap_or(0),
             kind,
         });
     }
@@ -100,6 +106,7 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
             task: t.name.clone(),
             digest: g.digest.clone(),
             decided: g.decided.clone(),
+            replies: group.get(&g.digest).copied().unwrap_or(0),
             kind: Kind::NotCounted,
         });
     }

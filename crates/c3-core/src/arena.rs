@@ -128,7 +128,7 @@ impl ReplyRecord {
     }
 
     /// The case this reply belongs to within its task: purpose, brief, tree, base commit, diff.
-    fn case_key(&self) -> (String, String, String, String, String) {
+    pub fn case_key(&self) -> (String, String, String, String, String) {
         (
             self.purpose.clone(),
             self.brief_sha256.clone(),

@@ -245,7 +245,8 @@ pub struct ForgetOutcome {
     /// Whether a deletion transaction is recorded after this call - pending (the identity kept for
     /// a retry) or a cleanup that did not finish (it blocks spooling and sending until finished).
     pub pending: bool,
-    /// Arena votes stay at the hub although everything else is done (the arena key is gone): exit
+    /// Arena votes stay at the hub although everything else is done (not confirmed, or the arena key
+    /// is gone): exit
     /// 3 in place of 0.
     pub votes_left: bool,
 }
@@ -818,8 +819,9 @@ pub fn forget_with(
         ));
         return out;
     }
-    // (arena, stage 2) the votes first, inside this deletion: a hub that does not confirm their
-    // deletion stops it here - nothing more is asked, nothing deleted, and it can be repeated
+    // (arena, stage 2) the votes first, inside this deletion. A hub that does not confirm their
+    // deletion does not hold up the events and complaints: those need only the reference. The key
+    // and the records stay, the exit code says that something is left, and it can be repeated
     match votes_part(hub, dir) {
         votes::ForgetVotes::Nothing => {}
         votes::ForgetVotes::Deleted(l) => out.lines.push(format!("{P}: {l}.")),
@@ -828,9 +830,8 @@ pub fn forget_with(
             out.votes_left = true;
         }
         votes::ForgetVotes::NotDeleted(why) => {
-            out.exit = 3;
-            out.lines.push(format!("{P}: the deletion of this installation's arena votes is not finished ({why}); nothing else was asked and nothing deleted - the arena key and the vote records are kept (without the key the votes could no longer be deleted there); c3 forget-me repeats it (until then no vote is sent)."));
-            return out;
+            out.votes_left = true;
+            out.lines.push(format!("{P}: the deletion of this installation's arena votes is not finished ({why}); the arena key and the vote records are kept - without the key the votes could no longer be deleted there; c3 forget-me repeats it (until then no vote is sent)."));
         }
     }
     // (F09-3) the transaction BEFORE the remote call: a process that dies during or after the DELETE
