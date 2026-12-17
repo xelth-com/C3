@@ -60,7 +60,8 @@ pub(crate) struct StartedChild {
     /// never after the child's real start.
     pub spawned_at: DateTime<Utc>,
     /// When its exit was confirmed and it was reaped; `None` while the set still holds it (its pid
-    /// cannot be reused then: the handle - Windows - or the unreaped zombie - Unix - keeps it).
+    /// cannot be reused then: the handle - Windows, as long as the set lives - or the unreaped
+    /// zombie - Unix - keeps it).
     pub reaped_at: Option<DateTime<Utc>>,
 }
 
@@ -82,6 +83,10 @@ struct ScanChildrenInner {
     running: Vec<(u64, std::process::Child)>,
     /// Every child ever started through this set.
     started: Vec<StartedChild>,
+    /// Windows: the children that have exited. Their handles keep the pids from being given out again
+    /// while the set lives, so whatever names one of them as its parent was started by it.
+    #[cfg(windows)]
+    exited: Vec<std::process::Child>,
 }
 
 impl ScanChildrenInner {
@@ -303,8 +308,6 @@ struct Taken<H> {
     held: Option<H>,
     /// When a read first no longer listed it.
     left_at: Option<DateTime<Utc>>,
-    /// A moment just before the last read that listed it: up to then the pid was its own.
-    listed_at: Option<DateTime<Utc>>,
 }
 
 /// How [`sweep_rounds`] goes about it.
@@ -346,10 +349,12 @@ impl SweepRules {
 /// listed or its pid is held (`terminate` returned what holds it). Once it has left the table without
 /// having been held (it ended by itself before it could be stopped):
 ///
-/// * where an orphan keeps the pid of its ended parent (`stale_parents`, Windows), only those started
-///   while the pid certainly was its own (`listed_at`). Another process may have had the pid since, for
-///   a moment between two reads, and started what names it now (F02-1 of release-0.2.23): that is not
-///   terminated but reported, with everything below it, unless the pid's present holder started first;
+/// * where an orphan keeps the pid of its ended parent (`stale_parents`, Windows), none that was not
+///   taken while that parent was listed: one snapshot shows a parent with all the children it has, and
+///   what turns up later may be the child of another process that had the pid for a moment between two
+///   reads (F02-1 of release-0.2.23). It is not terminated but reported, with everything below it -
+///   unless it is older than that parent, or not older than the pid's present holder, whose child it
+///   then is;
 /// * on Linux an orphan gets a new parent as soon as its own ends, so what still names it is its own.
 ///   One forked between two reads by a process that ended in between is not found (F03-1; a process
 ///   group or a subreaper would find it).
@@ -370,17 +375,13 @@ fn sweep_rounds<H>(
         created,
         held: None,
         left_at: None,
-        listed_at: None,
     };
     let mut taken: Vec<Taken<H>> = seen.iter().copied().map(take).collect();
     let mut unknown: Vec<Unchecked> = Vec::new();
     let mut table = first;
     for round in 0..rules.rounds {
-        // when `first` was read is not known here
-        let mut before = None;
         if round > 0 {
             std::thread::sleep(rules.pause);
-            before = Some(Utc::now());
             table = read();
         }
         let Ok(t) = &table else { continue };
@@ -391,30 +392,23 @@ fn sweep_rounds<H>(
         for k in taken.iter_mut() {
             let holder = t.iter().find(|p| p.pid == k.pid);
             let listed = holder.is_some_and(|p| p.created == Some(k.created));
-            if listed && k.left_at.is_none() {
-                k.listed_at = before.or(k.listed_at);
-            } else if k.left_at.is_none() {
+            if !listed && k.left_at.is_none() {
                 k.left_at = Some(read_at);
             }
-            let reaped_at = match (&k.held, k.left_at) {
-                (Some(_), _) | (_, None) => None,
-                (None, left) if !rules.stale_parents => left,
-                (None, _) => {
-                    let own_until = k.listed_at.unwrap_or(k.created);
-                    let next_start = holder.and_then(|p| p.created);
-                    doubtful.extend(
-                        t.iter()
-                            .filter(|p| p.ppid == k.pid && p.pid != k.pid)
-                            .filter(|p| {
-                                p.created.is_some_and(|c| {
-                                    c > own_until && next_start.is_none_or(|n| c < n)
-                                })
-                            })
-                            .map(|p| p.pid),
-                    );
-                    Some(own_until)
-                }
-            };
+            let reaped_at = if k.held.is_some() { None } else { k.left_at };
+            if reaped_at.is_some() && rules.stale_parents {
+                let next_start = holder.and_then(|p| p.created);
+                doubtful.extend(
+                    t.iter()
+                        .filter(|p| p.ppid == k.pid && p.pid != k.pid)
+                        .filter(|p| {
+                            p.created
+                                .is_none_or(|c| c >= k.created && next_start.is_none_or(|n| c < n))
+                        })
+                        .map(|p| p.pid),
+                );
+                continue;
+            }
             all.push(StartedChild {
                 pid: k.pid,
                 start: Some(k.created),
@@ -432,10 +426,7 @@ fn sweep_rounds<H>(
             .map(|s| s.pid)
             .chain(new.iter().map(|n| n.0))
             .collect();
-        taken.extend(new.into_iter().map(|n| Taken {
-            listed_at: before,
-            ..take(n)
-        }));
+        taken.extend(new.into_iter().map(take));
         // what is below a process that could not be checked stays in doubt when that one has ended
         doubtful.extend(unknown.iter().map(|u| u.0).filter(|&u| {
             t.iter()
@@ -898,6 +889,9 @@ fn wait_registered(set: &ScanChildren, id: u64) -> std::io::Result<ExitStatus> {
             match g.running[pos].1.try_wait() {
                 Ok(Some(status)) => {
                     let (_, child) = g.running.swap_remove(pos);
+                    #[cfg(windows)]
+                    g.exited.push(child);
+                    #[cfg(not(windows))]
                     g.mark_reaped(child.id());
                     return Ok(status);
                 }
@@ -1579,9 +1573,56 @@ mod tests {
         assert!(got.terminated.is_empty());
         assert_eq!(unchecked(&got), vec![104]);
         // 101 was held while it was stopped: the pid was nobody else's, so its child is ours
-        let got = sweep(vec![ours, below, vec![]], &[]);
+        let got = sweep(vec![ours.clone(), below, vec![]], &[]);
         assert_eq!(pids(&got.terminated), vec![101, 102, 103]);
         assert!(got.unknown.is_empty());
+        // (F06-1) 101 is still listed in the second read; a start time older than that read proves
+        // nothing, the kernel stamps it with its last clock tick
+        let stamped_early = vec![row(102, 101, 1002)];
+        let got = sweep(
+            vec![more(&ours), more(&ours), stamped_early.clone()],
+            &[101],
+        );
+        assert_eq!(pids(&got.terminated), vec![105]);
+        assert_eq!(unchecked(&got), vec![102]);
+        // (F06-2) the pid has a holder, and what names it has no start time: nobody knows whose it is
+        let no_start = ScanProc {
+            created: None,
+            ..row(102, 101, 0)
+        };
+        let got = sweep(
+            vec![ours.clone(), vec![row(101, 7, now - 10), no_start]],
+            &[101],
+        );
+        assert!(got.terminated.is_empty());
+        assert_eq!(unchecked(&got), vec![102]);
+        // (F05-1) a child listed together with 101 is ours and is stopped, although 101 ends by itself
+        let got = sweep(
+            vec![
+                [ours, stamped_early.clone()].concat(),
+                stamped_early,
+                vec![],
+            ],
+            &[101],
+        );
+        assert_eq!(pids(&got.terminated), vec![102]);
+        assert!(got.unknown.is_empty() && got.finished);
+    }
+
+    /// Windows: the pid of a child that has exited is not given out again while the set lives.
+    #[test]
+    fn a_set_keeps_the_pids_of_its_exited_children() {
+        let set = Arc::new(ScanChildren::default());
+        let mut cmd = Command::new(if cfg!(windows) { "cmd" } else { "true" });
+        if cfg!(windows) {
+            cmd.args(["/c", "exit 0"]);
+        }
+        with_scan_children(Arc::clone(&set), || run_registered(cmd)).unwrap();
+        let g = set.lock();
+        assert!(g.running.is_empty());
+        assert_eq!(g.started[0].reaped_at.is_none(), cfg!(windows));
+        #[cfg(windows)]
+        assert_eq!(g.exited[0].id(), g.started[0].pid);
     }
 
     /// (F02-9 of release-0.2.23) A deadline stop says when it could not look.

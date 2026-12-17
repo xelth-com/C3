@@ -1336,6 +1336,448 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F05-1",
+                         "status":  "rejected",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  395
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  403
+                                           }
+                                       ],
+                         "claim":  "Ordinary Windows stop can leave our own child running and report not-confirmed: a parent listed only in round 0 gets own_until = its start time, so a genuine child started before that first read is classed doubtful, never terminated, and reported unknown.",
+                         "trigger":  "Windows stop where a parent and its already-running child are both listed in the pre-kill read, and the parent ends by itself before the next sweep round.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:378-416",
+                                              "observation":  "sweep_rounds sets listed_at = before.or(listed_at); before is None in round 0, so anything listed in round 0 keeps listed_at None; reaped_at fallback is listed_at.unwrap_or(created)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:399-434",
+                                              "observation":  "Doubtful filter is c \u003e own_until, and tree_to_reap keeps only children with created \u003c= reaped_at, so every child (which always starts after its parent) is excluded once the parent disappears when own_until fell back to created."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:345-355",
+                                              "observation":  "The doc promise is only children started while the pid was certainly its own (listed_at); round-0 code cannot know that time and silently substitutes the parent start."
+                                          }
+                                      ],
+                         "verification":  "Run the new round-0-listed regression test plus the existing sweep tests with --cfg windows logic forced stale_parents=true.",
+                         "remedy":  "Stamp the time of the first table read and thread it into sweep_rounds (or treat listed-in-round-0 as listed_at = first-read time) so own_until is the last listing time, not the parent start; add a test where parent and pre-existing child are both listed in round 0 and the parent is gone in round 1, asserting the child is terminated.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/05-muse-delta-review-meta.md",
+                                        "thread":  "01a28130-d7f2-7633-a6ec-64845667315e",
+                                        "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                        "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T00:33:58+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:57:06+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "A child that was running at the first read is in the same snapshot as its parent and is taken in round 0 with it; nothing older than that read can turn up later.",
+                                             "evidence":  "bounded::tests::nothing_started_under_a_pid_that_was_free_is_terminated, last case: 101 and its child 102 in round 0, 101 ends by itself: terminated is [102], unknown empty",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "f080c1dee2b04bb268de232afd0e25469c64a9da52ec212ebf6c69e010e15400",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  172
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  403
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  409
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  46
+                                           }
+                                       ],
+                         "claim":  "On Windows, after a taken process is seen on a round after the first and exits without a held handle, sweep_rounds kills a child whose stamped start is at or before listed_at even when that child actually started after the last read that still showed the parent. If the pid was reused and the new owner has already exited, there is no next_start, so the holder exclusion does not save it.",
+                         "trigger":  "stale_parents is true; process P is listed on a round greater than 0 so listed_at is Utc::now() just before that read; P is not held and is absent on the next read; no process currently holds P\u0027s pid; child C has ppid P, a start at or after P\u0027s start, and a stamp at or before listed_at (a creation time up to about 16 ms earlier than the real start, or exactly listed_at).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:399-415",
+                                              "observation":  "When held is None, left_at is Some, and stale_parents is true, reaped_at becomes listed_at (or the process start if listed_at was never set) and only children with created \u003e own_until are pushed to doubtful."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:171-173",
+                                              "observation":  "tree_to_reap takes a child when created \u003c= reaped_at and, if a new holder is visible, created \u003c that holder\u0027s start. Equality with listed_at is taken. A missing holder skips the next_start test."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:41-46",
+                                              "observation":  "The same change rejects a fallback start time that is not at least 50 ms older than the list because the kernel may stamp a start at its last clock tick, about 16 ms. sweep_rounds does not apply that margin to listed_at."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/bounded.rs:394-395 and 381-383",
+                                              "observation":  "listed_at is a precise Utc::now() captured immediately before the read that still listed the parent, so a stamp a few milliseconds early can fall on or before it even though the parent was alive at that read."
+                                          }
+                                      ],
+                         "verification":  "Add a sweep_rounds case with stale_parents true: round 1 lists P, round 2 does not and has no holder, and child C has ppid P and created equal to that round-1 before-time minus 1 ms. Assert C is absent from terminated and present in unknown. The current comparison puts C in terminated.",
+                         "remedy":  "Kill only a child whose start is older than listed_at by the same 50 ms margin start_of_listed uses; treat created \u003e= listed_at - 50 ms as doubtful and do not terminate it. Keep the existing next_start exclusion.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-grok-delta-review-grok.md",
+                                        "thread":  "01a28130-db42-7192-90b8-ae906c587e06",
+                                        "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                        "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T00:45:50+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:57:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Right, within one clock tick (about 16 ms). The time comparison is gone altogether: what was not listed together with such a parent is reported, whatever its start time. On Windows a scan set now also keeps the handles of its exited children, so their pids cannot be reused.",
+                                             "evidence":  "same test, case F06-1: 102 stamped before the read that still listed 101 is reported, not terminated; a_set_keeps_the_pids_of_its_exited_children passes",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "f080c1dee2b04bb268de232afd0e25469c64a9da52ec212ebf6c69e010e15400",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:57:07+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "same test, case F06-1: 102 stamped before the read that still listed 101 is reported, not terminated; a_set_keeps_the_pids_of_its_exited_children passes",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "f080c1dee2b04bb268de232afd0e25469c64a9da52ec212ebf6c69e010e15400",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "same test, case F06-1: 102 stamped before the read that still listed 101 is reported, not terminated; a_set_keeps_the_pids_of_its_exited_children passes",
+                                        "when":  "2026-12-17T00:57:07+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                        "tree_sha256":  "f080c1dee2b04bb268de232afd0e25469c64a9da52ec212ebf6c69e010e15400"
+                                    }
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  409
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  431
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  217
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1297
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1337
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  78
+                                           }
+                                       ],
+                         "claim":  "On Windows, a still-running process with no readable start time that names a taken pid is neither killed nor reported once that pid has a new holder, so the sweep can finish with unknown empty and the stop reads as confirmed. CHANGELOG says this namesake makes the stop not confirmed.",
+                         "trigger":  "A taken process exits without a held handle; the next table lists a different process under the same pid; another live row has that ppid and created None (toolhelp start_of_listed rejected a young or unreadable GetProcessTimes value, or the primary table had no creation time).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:405-415",
+                                              "observation":  "doubtful is filled only from rows whose created is Some and lies strictly after own_until and before the new holder\u0027s start. A row with created None is skipped."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:429-434",
+                                              "observation":  "A taken pid with reaped_at set is left out of parents when any row still has that pid, including the new holder. unreadable_below then does not walk children of that pid."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:216-220",
+                                              "observation":  "Even from a parent that is in the set, a child with a start time is not copied as unreadable; only a missing start time is. A start-less child of a pid excluded from parents is copied nowhere."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1257-1297",
+                                              "observation":  "The fallback table passes every GetProcessTimes value through start_of_listed, so a process younger than about 50 ms, or one whose start cannot be read, is stored with created None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1300-1339",
+                                              "observation":  "confirmed stays true when stopped.unknown is empty, the sweep finished, and the table was read. A child that never entered unknown does not clear it."
+                                          }
+                                      ],
+                         "verification":  "Drive sweep_rounds with stale_parents true: round 0 lists P as a child of the root; round 1 replaces P with a holder of a different start and adds child C with ppid P and created None. Assert C is in unknown. Today the doubtful filter and the parents filter both skip C.",
+                         "remedy":  "If a taken pid is listed but is not the taken process, add every row with that ppid and no start time to unknown and do not terminate it, including the rows below it. Then the stop cannot finish confirmed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-grok-delta-review-grok.md",
+                                        "thread":  "01a28130-db42-7192-90b8-ae906c587e06",
+                                        "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                        "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T00:45:50+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:57:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Right: a row without a start time below a pid with a new holder is reported now.",
+                                             "evidence":  "same test, case F06-2: terminated empty, unknown [102]",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "f080c1dee2b04bb268de232afd0e25469c64a9da52ec212ebf6c69e010e15400",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:57:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "same test, case F06-2: terminated empty, unknown [102]",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "f080c1dee2b04bb268de232afd0e25469c64a9da52ec212ebf6c69e010e15400",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "same test, case F06-2: terminated empty, unknown [102]",
+                                        "when":  "2026-12-17T00:57:09+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                        "tree_sha256":  "f080c1dee2b04bb268de232afd0e25469c64a9da52ec212ebf6c69e010e15400"
+                                    }
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  1063
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  115
+                                           }
+                                       ],
+                         "claim":  "The new README arena paragraph says c3 arena compares every two models that answered the same brief on the same tree. Pairing also requires the same purpose, base commit and diff, so two such models are not compared when those differ.",
+                         "trigger":  "Two structured replies share brief_sha256 and tree_sha256 but differ in purpose, base_commit or diff_sha256.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:1060-1064",
+                                              "observation":  "The new section says c3 arena compares every two models that answered the same brief on the same tree."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:115-124",
+                                              "observation":  "case_key is the tuple of purpose, brief_sha256, tree_sha256, base_commit and diff_sha256. Replies are eligible only when structured, with a verdict, and with brief and tree unchanged during the review."
+                                          }
+                                      ],
+                         "verification":  "Build two ledger replies with the same brief_sha256 and tree_sha256 and different base_commit values, run c3 arena --cases, and observe they are not one case.",
+                         "remedy":  "Say a case is the same purpose, brief, tree, base commit and diff, and that only structured replies whose brief and tree did not change take part.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-grok-delta-review-grok.md",
+                                        "thread":  "01a28130-db42-7192-90b8-ae906c587e06",
+                                        "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                        "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T00:45:50+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:57:09+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "README names the five parts of a case.",
+                                             "evidence":  "README.md, section The arena",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "f080c1dee2b04bb268de232afd0e25469c64a9da52ec212ebf6c69e010e15400",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "docs/DESIGN.md",
+                                               "line":  23
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/plan.rs",
+                                               "line":  1222
+                                           }
+                                       ],
+                         "claim":  "DESIGN now says that until the arena has enough cases every reviewer weighs the same, changed only by the plan remainder. On a standing purpose an acceptor is drawn by leaderboard rank times the plan multiplier, not by the plan remainder alone.",
+                         "trigger":  "A standing purpose, at least one eligible roster entry with acceptor set, and a fresh arena.json ranking table.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "docs/DESIGN.md:22-24",
+                                              "observation":  "The edited sentence says every reviewer weighs the same, changed only by what is left of its plan, since 0.2.23."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/plan.rs:1222-1253",
+                                              "observation":  "When lab_rule and the purpose is standing, eligible acceptors become the upper tier and acceptor_weights combines arena_rating with budget_mult. The ordinary neutral score is not what seats them."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/router/mod.rs:62-74",
+                                              "observation":  "The usefulness marks are ignored outside plugin compat, and the comment defers the local findings arena. That does not remove the acceptor leaderboard tier."
+                                          }
+                                      ],
+                         "verification":  "With a two-acceptor roster, a standing purpose and a ranking file, run the panel draw and compare seat weights with the ranking removed. They change when the table is present.",
+                         "remedy":  "Say ordinary seats weigh only the plan remainder, and that acceptor seats on a standing purpose also weigh the leaderboard rank when a fresh table is present.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/06-grok-delta-review-grok.md",
+                                        "thread":  "01a28130-db42-7192-90b8-ae906c587e06",
+                                        "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                        "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T00:45:50+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "e2a3cbfe53166e70c70c192e931a13d7d28adc7ea346a99750344ac4eb24abba",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T00:57:10+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "DESIGN names the acceptors\u0027 ranking.",
+                                             "evidence":  "docs/DESIGN.md, Fixed vision",
+                                             "base_commit":  "87cb31cc950f6300cf5656c279096f0308f29224",
+                                             "tree_sha256":  "f080c1dee2b04bb268de232afd0e25469c64a9da52ec212ebf6c69e010e15400",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -1384,6 +1826,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797462655
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "0d387c9f-cf33-4f1d-89e8-4c6c9f0358a3",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T00:29:50+01:00",
+                        "useful":  "partly",
+                        "note":  "Questions 1, 3 and 4 read well; the one finding is wrong: parent and child are in the same snapshot",
+                        "when":  "2026-12-17T00:57:35+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797465455
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "90f26e8d-c6a5-4bed-8a46-5b50a8e4a115",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T00:29:50+01:00",
+                        "useful":  "yes",
+                        "note":  "Two exact gaps in the new rule, which led to a simpler one; two inexact sentences",
+                        "when":  "2026-12-17T00:57:36+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797465456
                     }
                 ]
 }

@@ -1060,8 +1060,9 @@ runtime modules) and `crates/c3-cli` (the binary).
 A local rating of the reviewers by the problems the judge proved. After checking a finding, record its
 severity and what you ran: `c3 findings --task <task> --id F02-1 --severity blocker|major|minor|note
 --evidence "<what was run>"`; a false claim is `--status rejected --note "<why>" --evidence "<what was
-run>"`. `c3 arena` then compares every two models that answered the same brief on the same tree (`--cases`
-lists the cases, `--json` for a program). Nothing is sent, and it does not decide who reviews.
+run>"`. `c3 arena` then compares every two models that answered the same question: the same purpose, brief,
+tree, base commit and diff (`--cases` lists the cases, `--json` for a program). Nothing is sent, and it
+does not decide who reviews.
 
 #### Known limits
 
