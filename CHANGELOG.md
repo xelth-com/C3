@@ -86,10 +86,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   helper still runs (as before).
 - **A stop no longer waits without a limit for a process to exit.** A panel member, a `claude` sign-in check, a probe
   of an engine's program and a command run for the MCP server that had been told to end were waited for until they
-  did; a process that does not end held the whole panel. C3 waits ten seconds now, and for the first two says that it
-  still runs. What a command run for the MCP server had started can still hold its answer back: C3 reads its output
-  until the last process that holds it closes it. A stop at a deadline also says when it could not read the process
-  table or gave up.
+  did; a process that does not end held the whole panel. C3 waits ten seconds now; for a panel member and for the
+  version probe of the `claude` engine it says when the process still runs. What a command run for the MCP server had
+  started can still hold its answer back: C3 reads its output until the last process that holds it closes it. A stop
+  at a deadline also says when it could not read the process table or gave up.
 - **A sign-in check of the `claude` engine no longer waits for a pipe somebody else holds.** `claude auth status`
   could end while a helper it had started kept its output open; the check then waited without a limit. What was
   printed until then is the answer, five seconds after the exit at the latest.

@@ -3300,6 +3300,102 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F20-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  89
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  2615
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/claude_auth.rs",
+                                               "line":  373
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/claude_auth.rs",
+                                               "line":  817
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  1371
+                                           }
+                                       ],
+                         "claim":  "The Fixed bullet says that, of the four stops that now wait ten seconds, C3 says the process still runs for the first two. The sign-in check (second) returns a fixed timeout sentence and drops Probe::hung, so it never says that. The engine --version probe (third) does include the hung note, which can contain \"the process itself still runs\". The MCP run_cli path prints no such sentence.",
+                         "trigger":  "A claude auth status probe is killed after its timeout and the process is still alive ten seconds later; the recorded reason is the fixed sentence only.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:89",
+                                              "observation":  "The bullet says C3 waits ten seconds and for the first two says that it still runs, after listing a panel member, a claude sign-in check, an engine probe, and an MCP command."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:2613-2616",
+                                              "observation":  "After root_exited_within(child, 10_000) fails, the panel prints that the member was told to stop and still runs."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/claude_auth.rs:369-375",
+                                              "observation":  "On cap.timed_out the sign-in check returns a fixed \"did not finish\" sentence and does not include Probe::hung."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/claude_auth.rs:228-230 and 814-817",
+                                              "observation":  "probe appends \"the process itself still runs\" to hung, and launcher_verdict puts hung into the --version result."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:1359-1372",
+                                              "observation":  "run_cli kills the child, waits 10 s for exit, then joins the output readers, with no still-runs message."
+                                          }
+                                      ],
+                         "verification":  "Read the sign-in timeout return in claude_auth.rs and the version-probe verdict side by side: the sign-in format string has no hung note; launcher_verdict interpolates v.hung.",
+                         "remedy":  "Say the panel member prints \"still runs\" after the full ten seconds, the engine probe includes the hung note, and the sign-in check keeps a fixed sentence.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  13,
+                                        "reply":  "handoffs/20-grok-delta-review-4-grok.md",
+                                        "thread":  "01a281d4-a07a-7aa0-8070-f579fc05fb86",
+                                        "base_commit":  "43ae219b5af03eea2098cf922124951281d1919d",
+                                        "tree_sha256":  "043ec8ba1d46d76e8355db4e2c220659a00210982a56bbf7d692248db7a49744"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T03:46:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "43ae219b5af03eea2098cf922124951281d1919d",
+                                             "tree_sha256":  "043ec8ba1d46d76e8355db4e2c220659a00210982a56bbf7d692248db7a49744",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T03:47:11+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The sentence names the two places that say it: the panel member and the version probe of the claude engine",
+                                             "evidence":  "panel/run.rs:2615, claude_auth.rs:230 and :817 read",
+                                             "base_commit":  "43ae219b5af03eea2098cf922124951281d1919d",
+                                             "tree_sha256":  "19cbddeba626dd353c75131d6efd95d7535f5b07ba6ecfd253982104e56aedb7",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -3532,6 +3628,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797474044
+                    },
+                    {
+                        "n":  12,
+                        "consult_id":  "d110b6a0-6c09-43bf-b47e-901b73f76a09",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T03:28:42+01:00",
+                        "useful":  "yes",
+                        "note":  "Read all four answers against the code, named the round-0 guard as the place to look",
+                        "when":  "2026-12-17T03:47:12+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797475632
+                    },
+                    {
+                        "n":  13,
+                        "consult_id":  "f205dbc0-b7a5-4580-93a0-7d62d15bc069",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T03:28:42+01:00",
+                        "useful":  "yes",
+                        "note":  "Followed every call; found the one untrue sentence of the CHANGELOG",
+                        "when":  "2026-12-17T03:47:12+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797475632
                     }
                 ]
 }
