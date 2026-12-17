@@ -38,6 +38,7 @@ use crate::telemetry::notspooled::{self, ForgettingMarker};
 use crate::telemetry::spool::{
     lock_within, replace_atomic, FLUSH_LOCK, FORGET_PENDING, LAST_FLUSH, SPOOL_FILE, SPOOL_LOCK,
 };
+use crate::telemetry::votes;
 use crate::telemetry::{
     default_hub, instance_id_in, salt_identity_in, telemetry_dir, Error, Result, SaltIdentity,
 };
@@ -643,6 +644,11 @@ pub fn forget_with(
                 "{P}: -Local removes the LOCAL data only - the intake still holds what this machine sent{}; to remove it there, run -Forget -PublicRef <ref> BEFORE -Local (c3 telemetry --forget --public-ref <ref>) - the instance id dies with the salt.",
                 if id.is_empty() { String::new() } else { format!(" (instance {id})") }
             ));
+            // (arena, stage 2) the votes need no reference: they are deleted at the hub first; the
+            // key stays unless the hub confirmed, since without it they could no longer be deleted
+            if votes::key_present(dir) {
+                out.lines.push(format!("{P}: the arena votes this installation sent are deleted at the hub first (the arena key proves them); if the hub does not confirm it, the arena key and the vote records are kept - without the key the votes could no longer be deleted there."));
+            }
             if !req.yes && !confirm("remove locally? [y/N] ") {
                 out.exit = 1;
                 out.lines.push(format!(
@@ -740,6 +746,18 @@ pub fn forget_with(
     out.instance_id = instance_id.clone();
     out.public_ref = reference.clone();
     let Some(r) = reference else {
+        // (arena, stage 2) the votes first: deleted at the hub, or kept (key and records) and said
+        let votes_kept = match votes_part(hub, dir) {
+            votes::ForgetVotes::Nothing => false,
+            votes::ForgetVotes::Deleted(l) => {
+                out.lines.push(format!("{P}: {l}."));
+                false
+            }
+            votes::ForgetVotes::NotDeleted(why) => {
+                out.lines.push(format!("{P}: the hub did not confirm the deletion of this installation's arena votes ({why}); the arena key and the vote records are kept - without the key the votes could no longer be deleted there; c3 forget-me repeats it (until then no vote is sent)."));
+                true
+            }
+        };
         // -Local alone: a pending deletion keeps its record (the retry's identity); otherwise the
         // cleanup is its own local-only transaction
         match current {
@@ -772,6 +790,9 @@ pub fn forget_with(
                 finish_cleanup(&mut out, dir, &txn, true, remove);
             }
         }
+        if votes_kept && out.exit == 0 {
+            out.exit = 3;
+        }
         return out;
     };
     if instance_id.is_empty() {
@@ -782,6 +803,17 @@ pub fn forget_with(
             if req.local { " (-Forget -Local alone removes the local files)" } else { "" }
         ));
         return out;
+    }
+    // (arena, stage 2) the votes first, inside this deletion: a hub that does not confirm their
+    // deletion stops it here - nothing more is asked, nothing deleted, and it can be repeated
+    match votes_part(hub, dir) {
+        votes::ForgetVotes::Nothing => {}
+        votes::ForgetVotes::Deleted(l) => out.lines.push(format!("{P}: {l}.")),
+        votes::ForgetVotes::NotDeleted(why) => {
+            out.exit = 3;
+            out.lines.push(format!("{P}: the hub did not confirm the deletion of this installation's arena votes ({why}); nothing else was asked and nothing deleted - the arena key and the vote records are kept (without the key the votes could no longer be deleted there); c3 forget-me repeats it (until then no vote is sent)."));
+            return out;
+        }
     }
     // (F09-3) the transaction BEFORE the remote call: a process that dies during or after the DELETE
     // leaves a pending deletion that blocks spooling and sending until a retry is confirmed
@@ -866,6 +898,13 @@ pub fn forget_with(
     }
     finish_cleanup(&mut out, dir, &txn, true, remove);
     out
+}
+
+/// (arena, stage 2) The votes' part of a forget ([`votes::forget_in`]) at the forget's hub; the
+/// caller holds the sender lock.
+fn votes_part(hub: &crate::telemetry::Hub, dir: &Path) -> votes::ForgetVotes {
+    let base = hub.base.clone();
+    votes::forget_in(dir, hub, &|b, t| votes::send::post(&base, b, t))
 }
 
 /// Run [`run_local_cleanup`] for a forget and report it in `out` (exit 0 when it finished, else 1

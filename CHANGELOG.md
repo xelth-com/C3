@@ -9,6 +9,34 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Added
+
+- **The arena, stage 2: the local arena's results become signed votes for the hub.** A group of replies to the same
+  question (task, purpose, brief, tree, base commit, diff) with at least one duel becomes one case of this
+  installation: its decided problems numbered 1..N and, per model, which of them it proved, lost or rated lower -
+  model names and numbers only, word for word as `c3 arena --sent` shows them. Each message is signed with an
+  Ed25519 key made at the first vote (`arena.key` in the telemetry home, owner-only on Unix, never printed); the hub
+  sees the public key and keeps only a voter id derived from it. The state (`arena-votes.json`, beside it) keeps per
+  case a random id, the newest outcome with the time of its decision and every revision with its answer. A case is
+  looked at when `c3 findings --status/--severity` wrote a decision (also through the MCP tool) and by `c3 arena`; a
+  new revision is made only when the outcome differs and its decision is newer, and is due at a random time within
+  24 hours; a case read without a duel any more is withdrawn; a case whose records are gone stays as it is. The
+  detached sender sends the due votes after the events, one request each, inside its time; 429, 502, 503 and no
+  answer leave them for the next flush, a 400/401/403/413 is kept with the hub's words and not sent again, a 409
+  sends the case again as the next revision. A model outside the closed lists of the telemetry classes (or the
+  published set) is never sent: the whole case waits, with the reason, and so does a case whose Claude reviewer is
+  recorded only as an alias (`opus`) - the arena now prefers the model the claude engine's stream named
+  (`engine_run.model_resolved`). `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent; a consultation run
+  with `--telemetry off` records `"telemetry": "off"` in its ledger entry and never enters a vote. No vote is sent
+  before the notice that names the votes was shown: the first-run notice has one sentence more, and whoever saw the
+  old one sees a short paragraph once. `c3 arena` ends with one line about the votes (sent, due, waiting and why,
+  off); `c3 arena --confirm-github` / `--forget-github` confirm the votes with a GitHub account at the hub or take it
+  back; `c3 telemetry --status` names both files. `c3 forget-me` sends the signed `forget` first and removes the key
+  and the records only after the hub confirmed; a deletion the hub did not confirm keeps both, says so, holds every
+  vote back and is repeated by the next `c3 forget-me` (which needs no public reference for the votes); with
+  `--local` the rest is removed and the key is kept, because without it the votes on the hub could no longer be
+  deleted. Contract and test vectors: `.collab/arena/stage2-contract.md`, `stage2-vectors.json`.
+
 ### Changed
 
 - **The MiniMax CLI no longer uploads the steps of a session when C3 starts it.** `mcode` sends messages and tool calls
@@ -18,6 +46,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Fixed
 
+- **`mistral-medium` and `devstral-medium` keep their names.** The model key took the `-medium` of Mistral's names for
+  a reasoning level and made `mistral` and `devstral` of them (one player in the arena, one model in the "same model
+  as the coordinator" check). Their `-medium` is part of the name now; every other id still loses one trailing level.
 - **A vendor CLI's own log lines in the event stream no longer throw away a whole reply.** A CLI that loses its network
   may print its own log lines (with colour codes) to STDOUT after it has answered completely (measured: mcode 0.8.8,
   line 10800 of a stream that had ended with `exec.completed`), and C3 failed the stream as `malformed` and dropped

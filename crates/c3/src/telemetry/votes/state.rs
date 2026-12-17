@@ -1,0 +1,390 @@
+//! The vote state (`arena-votes.json` in the telemetry home): per case its random id, the newest
+//! outcome recorded and the time of its decision, and every revision made with its payload word for
+//! word and what became of it; the cases that wait, with the reason; a deletion of the votes under
+//! way. Written whole (a temporary file renamed into place) under its own OS lock
+//! (`arena-votes.lock`, the spool's kind of lock). A file that does not read is moved aside and said,
+//! never silently replaced: the state that follows it votes only cases decided after that moment
+//! (`floor`), so no case goes to the hub twice under two ids.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::telemetry::spool::{lock_within, replace_atomic, FileLock};
+
+/// The state file and its lock in the telemetry home.
+pub const STATE_FILE: &str = "arena-votes.json";
+pub const STATE_LOCK: &str = "arena-votes.lock";
+
+/// A vote waiting for its due time (or for an answer).
+pub const DUE: &str = "due";
+/// The hub took it (`stored`, `duplicate` or `withdrawn` is in `answer`).
+pub const SENT: &str = "sent";
+/// The hub refused it (400, 401, 403, 413): its words are in `answer`; never sent again.
+pub const REFUSED: &str = "refused";
+/// The hub holds a newer or another revision (409): sent again as the next one.
+pub const STALE: &str = "stale";
+/// It was tried without an answer and a newer revision took its place.
+pub const REPLACED: &str = "replaced";
+
+/// One player of an outcome, as the payload names it (the contract's order of members).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Player {
+    pub m: String,
+    pub proven: Vec<u32>,
+    pub lost: Vec<u32>,
+    pub lower: Vec<u32>,
+}
+
+/// What a case says: its units and players. A withdrawal is `units` 0 and no players.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outcome {
+    pub units: u32,
+    pub players: Vec<Player>,
+}
+
+impl Outcome {
+    pub fn withdrawn() -> Outcome {
+        Outcome::default()
+    }
+
+    pub fn is_withdrawal(&self) -> bool {
+        self.units == 0 && self.players.is_empty()
+    }
+}
+
+/// The case message exactly as it is sent (the contract's members in its order).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CasePayload {
+    pub v: u32,
+    pub kind: String,
+    pub case: String,
+    pub rev: u64,
+    pub rules: u32,
+    pub units: u32,
+    pub players: Vec<Player>,
+}
+
+/// The payload text of a case's revision.
+pub fn case_payload(case: &str, rev: u64, outcome: &Outcome) -> String {
+    serde_json::to_string(&CasePayload {
+        v: 1,
+        kind: "case".into(),
+        case: case.to_string(),
+        rev,
+        rules: 1,
+        units: outcome.units,
+        players: outcome.players.clone(),
+    })
+    .unwrap_or_default()
+}
+
+/// A payload of ours with another revision number (the same content otherwise); `None` when it does
+/// not read as a case payload.
+pub fn with_rev(payload: &str, rev: u64) -> Option<String> {
+    let mut p: CasePayload = serde_json::from_str(payload).ok()?;
+    p.rev = rev;
+    serde_json::to_string(&p).ok()
+}
+
+/// One revision of a case.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Vote {
+    pub rev: u64,
+    /// The payload exactly as it is (or was) sent.
+    pub payload: String,
+    /// When the revision was made, and when it may be sent (RFC 3339, UTC).
+    pub made: String,
+    pub due: String,
+    /// [`DUE`], [`SENT`], [`REFUSED`], [`STALE`] or [`REPLACED`].
+    pub state: String,
+    /// Requests that got no final answer.
+    #[serde(default)]
+    pub attempts: u32,
+    /// The hub's answer (`stored`, its refusal) or why it was not delivered.
+    #[serde(default)]
+    pub answer: String,
+    /// When the hub took it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sent: String,
+}
+
+/// One case the installation votes on, under the digest of its content.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaseState {
+    /// The case id the hub sees: 16 random hex digits, made once.
+    pub case: String,
+    /// The task folder it was read from (local only, for the lines).
+    pub task: String,
+    /// The time of the decision behind `outcome`.
+    pub decided: String,
+    /// The newest outcome recorded (a withdrawal: units 0, no players).
+    pub outcome: Outcome,
+    /// Every revision made, oldest first.
+    #[serde(default)]
+    pub votes: Vec<Vote>,
+}
+
+/// A case that waits, and why.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Waiting {
+    pub task: String,
+    pub reason: String,
+}
+
+/// A deletion of the votes asked of the hub and not yet confirmed: nothing is planned or sent while
+/// it is there; `c3 forget-me` repeats it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgetMark {
+    pub since: String,
+    #[serde(default)]
+    pub attempts: u32,
+    #[serde(default)]
+    pub last_error: String,
+}
+
+/// The whole state file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+    pub v: u32,
+    /// Only cases decided after this time are voted (after a deletion, or a state that did not
+    /// read); empty: every case.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub floor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forget: Option<ForgetMark>,
+    #[serde(default)]
+    pub cases: BTreeMap<String, CaseState>,
+    #[serde(default)]
+    pub waiting: BTreeMap<String, Waiting>,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State {
+            v: 1,
+            floor: String::new(),
+            forget: None,
+            cases: BTreeMap::new(),
+            waiting: BTreeMap::new(),
+        }
+    }
+}
+
+/// The counts of a state: `(sent, due, waiting, refused)`, and the earliest due time.
+pub fn counts(s: &State) -> (usize, usize, usize, usize, Option<String>) {
+    let votes = || s.cases.values().flat_map(|c| c.votes.iter());
+    let due: Vec<&Vote> = votes().filter(|v| v.state == DUE).collect();
+    let next = due.iter().map(|v| v.due.clone()).min();
+    (
+        votes().filter(|v| v.state == SENT).count(),
+        due.len(),
+        s.waiting.len(),
+        votes().filter(|v| v.state == REFUSED).count(),
+        next,
+    )
+}
+
+pub fn state_path(dir: &Path) -> PathBuf {
+    dir.join(STATE_FILE)
+}
+
+/// Take the state's lock, waiting at most `wait`.
+pub(crate) fn lock(dir: &Path, wait: Duration) -> Result<FileLock, String> {
+    let path = dir.join(STATE_LOCK);
+    match lock_within(&path, wait) {
+        Ok(Some(l)) => Ok(l),
+        Ok(None) => Err(format!(
+            "the vote state's lock {} stayed busy for {:.1} s",
+            path.display(),
+            wait.as_secs_f64()
+        )),
+        Err(e) => Err(format!(
+            "the vote state's lock {} cannot be taken ({})",
+            path.display(),
+            c3_core::one_line(&e.to_string())
+        )),
+    }
+}
+
+/// Whether a state file is there.
+pub fn present(dir: &Path) -> bool {
+    state_path(dir).exists()
+}
+
+/// Read the state (the caller holds the lock). No file: an empty state. A file that cannot be
+/// read: `Err` (nothing is planned or sent until it can). A file that does not parse: moved aside
+/// to `arena-votes.unreadable-<time>.json`, and an empty state with the floor `now` in its place;
+/// the second member says so.
+pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
+    let path = state_path(dir);
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((State::default(), None)),
+        Err(e) => {
+            return Err(format!(
+                "the vote state {} cannot be read ({}): no vote is made or sent until it can",
+                path.display(),
+                c3_core::one_line(&e.to_string())
+            ))
+        }
+    };
+    match serde_json::from_str::<State>(text.trim_start_matches('\u{feff}')) {
+        Ok(s) => Ok((s, None)),
+        Err(e) => {
+            let stamp: String = now.chars().filter(char::is_ascii_alphanumeric).collect();
+            let aside = dir.join(format!("arena-votes.unreadable-{stamp}.json"));
+            fs::rename(&path, &aside).map_err(|re| {
+                format!(
+                    "the vote state {} does not read ({}) and could not be moved aside ({}): no vote is made or sent until it is",
+                    path.display(),
+                    c3_core::one_line(&e.to_string()),
+                    c3_core::one_line(&re.to_string())
+                )
+            })?;
+            let state = State {
+                floor: now.to_string(),
+                ..State::default()
+            };
+            Ok((
+                state,
+                Some(format!(
+                    "the vote state did not read ({}); it is kept as {} and only cases decided from now on are voted",
+                    c3_core::one_line(&e.to_string()),
+                    aside.display()
+                )),
+            ))
+        }
+    }
+}
+
+/// Read the state without the lock and without moving anything (the lines of `c3 arena`, `--sent`,
+/// `--status`): `Ok(None)` without a file, `Err` when it does not read.
+pub fn peek(dir: &Path) -> Result<Option<State>, String> {
+    let path = state_path(dir);
+    match fs::read_to_string(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!(
+            "{} cannot be read ({})",
+            path.display(),
+            c3_core::one_line(&e.to_string())
+        )),
+        Ok(t) => serde_json::from_str::<State>(t.trim_start_matches('\u{feff}'))
+            .map(Some)
+            .map_err(|e| {
+                format!(
+                    "{} does not read ({}); the next vote moves it aside",
+                    path.display(),
+                    c3_core::one_line(&e.to_string())
+                )
+            }),
+    }
+}
+
+/// The state files that did not read, kept aside.
+pub fn aside_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with("arena-votes.unreadable-"))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out
+}
+
+/// Write the state whole (the caller holds the lock).
+pub fn save(dir: &Path, s: &State) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| c3_core::one_line(&e.to_string()))?;
+    let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    replace_atomic(&state_path(dir), format!("{text}\n").as_bytes()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "c3-arena-state-{tag}-{}-{}",
+            std::process::id(),
+            super::super::key::random_hex8()
+        ));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    // The payload is the contract's text: members in its order, no spaces; a new revision keeps
+    // every other byte.
+    #[test]
+    fn the_payload_is_the_contracts() {
+        let o = Outcome {
+            units: 1,
+            players: vec![
+                Player {
+                    m: "a-1".into(),
+                    proven: vec![1],
+                    ..Default::default()
+                },
+                Player {
+                    m: "b-2".into(),
+                    ..Default::default()
+                },
+            ],
+        };
+        let p = case_payload("0123456789abcdef", 1, &o);
+        assert_eq!(
+            p,
+            r#"{"v":1,"kind":"case","case":"0123456789abcdef","rev":1,"rules":1,"units":1,"players":[{"m":"a-1","proven":[1],"lost":[],"lower":[]},{"m":"b-2","proven":[],"lost":[],"lower":[]}]}"#
+        );
+        assert_eq!(
+            with_rev(&p, 2).unwrap(),
+            p.replace("\"rev\":1", "\"rev\":2")
+        );
+        assert_eq!(
+            case_payload("0123456789abcdef", 2, &Outcome::withdrawn()),
+            r#"{"v":1,"kind":"case","case":"0123456789abcdef","rev":2,"rules":1,"units":0,"players":[]}"#
+        );
+        assert!(with_rev(r#"{"v":1,"kind":"forget"}"#, 2).is_none());
+    }
+
+    // A state that does not read is moved aside and said; the new one votes only what is decided
+    // from now on. One that reads round-trips.
+    #[test]
+    fn an_unreadable_state_is_kept_aside_and_said() {
+        let d = temp("aside");
+        let (s, note) = load(&d, "2026-12-17T10:00:00Z").unwrap();
+        assert_eq!((s, note), (State::default(), None));
+        let mut s = State::default();
+        s.waiting.insert(
+            "d".into(),
+            Waiting {
+                task: "t".into(),
+                reason: "r".into(),
+            },
+        );
+        save(&d, &s).unwrap();
+        assert_eq!(load(&d, "x").unwrap().0, s);
+        fs::write(state_path(&d), "{ not json").unwrap();
+        let (s, note) = load(&d, "2026-12-17T10:00:00Z").unwrap();
+        assert_eq!(s.floor, "2026-12-17T10:00:00Z");
+        assert!(s.cases.is_empty());
+        let note = note.unwrap();
+        assert!(note.contains("did not read"), "{note}");
+        let aside = d.join("arena-votes.unreadable-20261217T100000Z.json");
+        assert_eq!(fs::read_to_string(&aside).unwrap(), "{ not json");
+        assert!(!state_path(&d).exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+}

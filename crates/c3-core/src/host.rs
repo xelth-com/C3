@@ -1007,12 +1007,20 @@ fn coordinator_origin(c: &Coordinator) -> &'static str {
     }
 }
 
+/// Model names whose `-medium` is a part of the name, not an effort word (Mistral's).
+const MEDIUM_NAMES: [&str; 2] = ["mistral-medium", "devstral-medium"];
+
 /// (coordinator model, B7) A model id as [`same_model`] compares it: case-folded, a trailing `[1m]`
 /// dropped, then one trailing effort word (`-low|-medium|-high|-xhigh`, of a Claude id also
-/// `-max`). The arena keys its players by it too.
+/// `-max`). The arena keys its players by it too. `mistral-medium` and `devstral-medium` keep their
+/// `-medium`: there it is a part of the name.
 pub fn model_key(m: &str) -> String {
     let lower = m.trim().to_ascii_lowercase();
     let base = lower.strip_suffix("[1m]").unwrap_or(&lower);
+    let last = base.rsplit_once('/').map_or(base, |(_, l)| l);
+    if MEDIUM_NAMES.contains(&last) {
+        return base.to_string();
+    }
     ["-low", "-medium", "-high", "-xhigh"]
         .iter()
         .find_map(|e| base.strip_suffix(e))
@@ -2848,6 +2856,30 @@ mod tests {
         assert!(!same_model("qwen3.8-max", "qwen3.8"));
         assert!(same_model("Qwen4-Max", "qwen4-max"));
         assert!(!same_model("", ""));
+    }
+
+    /// Mistral's `-medium` is a part of the name: `mistral-medium` and `devstral-medium` stay
+    /// whole; every other id still loses a trailing effort word, `-medium` included.
+    #[test]
+    fn mistral_medium_is_a_name_not_an_effort_word() {
+        assert_eq!(model_key("mistral-medium"), "mistral-medium");
+        assert_eq!(model_key("Devstral-Medium"), "devstral-medium");
+        assert_eq!(model_key("devstral-medium[1m]"), "devstral-medium");
+        assert_eq!(
+            model_key("mistral/mistral-medium"),
+            "mistral/mistral-medium"
+        );
+        // an effort word after the name still goes
+        assert_eq!(model_key("mistral-medium-high"), "mistral-medium");
+        assert_eq!(model_key("devstral-medium-medium"), "devstral-medium");
+        // the rule for every other id
+        assert_eq!(model_key("gemini-4-neon-medium"), "gemini-4-neon");
+        assert_eq!(model_key("mistral-large-4-medium"), "mistral-large-4");
+        assert_eq!(model_key("mistral-medium-3.5"), "mistral-medium-3.5");
+        assert!(!same_model("mistral-medium", "mistral"));
+        assert!(!same_model("devstral-medium", "devstral"));
+        assert!(same_model("devstral-medium", "devstral-medium-high"));
+        assert!(same_model("gemini-4-neon-medium", "gemini-4-neon"));
     }
 
     /// (coordinator model, B7) A reviewer that runs the coordinator's own model is warned about

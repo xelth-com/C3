@@ -175,6 +175,27 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
             .or_else(|| telemetry::newest_ref(&dir))
     };
     if reference.is_none() && !args.local {
+        // (arena, stage 2) the arena votes need no reference (the arena key proves them): they
+        // are deleted alone
+        if telemetry::votes::key_present(&dir) {
+            if !args.yes {
+                println!(
+                    "This asks {} to delete every arena vote of this installation, then - once the hub confirmed it - deletes the arena key and the vote records under {}.",
+                    telemetry::hub().base,
+                    dir.display()
+                );
+                if !prompt_yes_no("Delete now? [y/N] ") {
+                    println!("Cancelled. Nothing was deleted.");
+                    return 0;
+                }
+            }
+            let (code, lines) = telemetry::votes::forget_alone(&telemetry::hub(), &dir);
+            for l in &lines {
+                println!("{l}");
+            }
+            println!("c3 forget-me: no public reference is stored, so the events and complaints at the intake are not touched; --public-ref <ref> names one; --local removes the LOCAL data only.");
+            return code;
+        }
         println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the LOCAL data only (the intake keeps what was sent).");
         return 1;
     }
@@ -184,8 +205,18 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
             .or_else(telemetry::instance_id_if_exists)
             .unwrap_or_else(|| "(none)".into());
         println!(
-            "This asks {} to erase every event and complaint of instance {id}, then - once the intake confirmed it - deletes the local telemetry salt, spool and references under {}.",
+            "This asks {} to erase every event and complaint of instance {id}{}, then - once the intake confirmed it - deletes the local telemetry salt, spool and references{} under {}.",
             telemetry::hub().base,
+            if telemetry::votes::key_present(&dir) {
+                " and every arena vote of this installation"
+            } else {
+                ""
+            },
+            if telemetry::votes::key_present(&dir) {
+                ", the arena key and the vote records"
+            } else {
+                ""
+            },
             dir.display()
         );
         if !prompt_yes_no("Delete now? [y/N] ") {
@@ -488,11 +519,17 @@ fn print_status() {
         ),
         None => println!("instance id: (none yet - the first event creates the salt)"),
     }
+    // (arena, stage 2) the two files of the arena votes
+    for l in telemetry::votes::status_lines(&dir) {
+        println!("{l}");
+    }
     let notice = telemetry::notice_marker();
-    if notice.exists() {
+    if telemetry::votes_notice_shown() {
         println!("notice     : shown ({})", notice.display());
+    } else if notice.exists() {
+        println!("notice     : shown before the arena votes ({}) - the next consultation with telemetry on shows what changed; no vote is sent before", notice.display());
     } else {
-        println!("notice     : not shown yet - the next consultation with telemetry on prints it");
+        println!("notice     : not shown yet - the next consultation with telemetry on prints it; no vote is sent before");
     }
 }
 

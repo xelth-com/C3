@@ -1636,6 +1636,9 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     if let Some(hint) = arena_hint(&ctx.args.task, &findings.findings, idx, &ctx.status, linked) {
         println!("{hint}");
     }
+    // (arena, stage 2) a decision was written: the votes of this task are looked at (silent; never
+    // fails the command - the MCP tool runs this command, so it is covered too)
+    crate::telemetry::votes::after_decision(&ctx.collab_root, &ctx.args.task, ctx.telemetry);
     Ok(0)
 }
 

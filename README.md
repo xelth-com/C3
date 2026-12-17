@@ -593,6 +593,26 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   sender say "sender busy since <t>", and after 30 minutes "sender stuck since <t> (pid <n>)". An event that cannot be
   spooled is said and counted (`c3 telemetry --status`); a rating's event is retried and else
   left for `c3 telemetry --backfill-ratings`.
+* **Arena votes** (stage 2 of the arena, below): once you decided on the reviewers' findings, each group of replies
+  to the same question with at least one duel becomes one case, sent to `POST https://xelth.com/T/v2/arena` as a
+  signed vote - its decided problems numbered 1..N and, per model, which it proved, lost or rated lower. Word for word
+  (`c3 arena --sent` shows yours):
+
+  ```
+  {"v":1,"kind":"case","case":"0123456789abcdef","rev":1,"rules":1,"units":3,"players":[{"m":"gpt-6-3-astra","proven":[1,2],"lost":[],"lower":[]},{"m":"grok-4-7","proven":[1],"lost":[3],"lower":[]},{"m":"minimax-m4","proven":[],"lost":[],"lower":[3]}]}
+  ```
+
+  The request is `{"key": <public key>, "payload": <that text>, "sig": <Ed25519 signature>}`. The case id is random,
+  made once per case; the key (`<codex home>/c3/telemetry/arena.key`, made at the first vote, owner-only on Unix) never
+  leaves the machine, the hub keeps only a voter id derived from its public key. A model is named only as the
+  telemetry classes allow (the closed lists or the published set): with any other model, or a Claude reviewer
+  recorded only as an alias (`opus`), the whole case waits and `c3 arena` says why. Nothing else of the case goes:
+  no task, finding, text, path or time. A revision is made only when the outcome changed and the decision is newer;
+  it is sent at a random time within 24 hours, after the events, one request each; a case read without a duel any
+  more is withdrawn (a revision without players). The state is `arena-votes.json` beside the key. Nothing of this
+  while `CODEX_CONSULT_TELEMETRY=off` (no key, no record); a consultation run with `--telemetry off` never enters a
+  vote; none is sent before the notice that names the votes was shown. `c3 arena --confirm-github` shows an address
+  and a code, so the hub can count your votes as those of a GitHub account (`--forget-github` takes it back).
 * **Complaints:** `c3 --complain "<text>"` prints the exact payload (your text plus the last
   ledger entry's summary - classes only), asks before sending, and prints a public reference
   like `T-7KQ4-M2XZ` to quote on the forum section <https://xelth.com/F/p/c3> or in a mail.
@@ -605,10 +625,14 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   spooled or sent until `c3 forget-me` retries it with the same identity and the intake
   confirms. Without any public reference the intake cannot verify ownership:
   `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data only, and
-  says that the intake keeps what was sent.
+  says that the intake keeps what was sent. The arena votes need no reference (the key proves them): `c3 forget-me` sends the
+  signed `forget` first - alone when no reference is stored - and removes the key and the vote records only after the
+  hub confirmed it; a deletion the hub did not confirm keeps both, holds every vote back and is repeated by the next
+  `c3 forget-me`. `--local` removes the rest but keeps the key in that case: without it the votes on the hub could no
+  longer be deleted.
 * **`c3 telemetry`:** `--status` (the switch and its source, the intake, the outbox, the events
   not spooled since the last flush, the sender lock's owner, a pending deletion, the last flush,
-  the instance id),
+  the instance id, the arena key and votes),
   `--flush`, `--forget`, `--backfill-ratings [--dry-run]`. The intake is
   `CODEX_CONSULT_TELEMETRY_URL` when set (https only; plain http only to a loopback host in test
   mode), else `https://xelth.com/T`.
@@ -1061,8 +1085,12 @@ A local rating of the reviewers by the problems the judge proved. After checking
 severity and what you ran: `c3 findings --task <task> --id F02-1 --severity blocker|major|minor|note
 --evidence "<what was run>"`; a false claim is `--status rejected --note "<why>" --evidence "<what was
 run>"`. `c3 arena` then compares every two models that answered the same question: the same purpose, brief,
-tree, base commit and diff (`--cases` lists the cases, `--json` for a program). Nothing is sent, and it
-does not decide who reviews.
+tree, base commit and diff (`--cases` lists the cases, `--json` for a program). It does not decide who reviews.
+
+Stage 2: with telemetry on, each such case with a duel also becomes a signed vote for the hub (Telemetry, "Arena
+votes", above). `c3 arena` ends with one line about them - sent, due, waiting and why, or off -, `c3 arena --sent`
+shows every vote word for word with its state, `c3 arena --confirm-github` / `--forget-github` confirm them with a
+GitHub account at the hub or take that back, and `c3 forget-me` deletes them.
 
 #### Known limits
 

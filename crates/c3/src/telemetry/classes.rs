@@ -65,6 +65,8 @@ pub(crate) static VENDORS: [Vendor; 12] = [
             "gpt-6.2-astra",
             "gpt-6.2-sol",
             "o4-mini",
+            // (C3) the models C3's own roster runs under a public name
+            "gpt-6.3-astra",
         ],
     },
     Vendor {
@@ -119,6 +121,10 @@ pub(crate) static VENDORS: [Vendor; 12] = [
             "deepseek-v4.1-flash",
             "deepseek-v4-flash",
             "deepseek-v4-pro",
+            // (C3) the plan's own spellings of the models C3's roster runs
+            "deepseek-v4-1-flash",
+            "deepseek-v4-1-flash-261017",
+            "dola-seed-2-0-pro",
         ],
     },
     Vendor {
@@ -134,6 +140,8 @@ pub(crate) static VENDORS: [Vendor; 12] = [
             "kimi-for-coding-highspeed",
             "kimi-k2.5",
             "kimi-k3",
+            // (C3) the bare id of the model C3's roster runs
+            "k3.1-pro",
             // The ids the kimi engine sends (`-m <provider>/<model>`, as kimi's config.toml spells
             // them): kept verbatim so a kimi reviewer's model is reported precisely, not `other`.
             "kimi-code/k3",
@@ -161,6 +169,9 @@ pub(crate) static VENDORS: [Vendor; 12] = [
             "deepseek-v4-flash-0731",
             "glm-5.3",
             "glm-5.2",
+            // (C3) the models C3's own roster runs under a public name
+            "qwen4-max",
+            "deepseek-v4.1-flash-1017",
         ],
     },
     Vendor {
@@ -175,6 +186,8 @@ pub(crate) static VENDORS: [Vendor; 12] = [
             "minimax/minimax-m4",
             "minimax/minimax-m3.1-flash",
             "minimax/minimax-m3",
+            // (C3) the plan's DeepSeek model C3's roster runs
+            "deepseek-flash",
         ],
     },
     Vendor {
@@ -250,6 +263,10 @@ pub(crate) static VENDORS: [Vendor; 12] = [
             "devstral-2",
             "devstral-medium",
             "devstral-small",
+            // (C3) other labs' models the Vibe catalog serves and C3's roster runs
+            "deepseek-v4-1-flash-1017",
+            "zai-glm-5-3",
+            "zai-glm-5-3-flash",
         ],
     },
 ];
@@ -1203,6 +1220,44 @@ fn close_event(v: &Value) -> Option<Value> {
 mod tests {
     use super::*;
 
+    /// (arena, stage 2) The models C3's own roster runs under public names are in the closed lists,
+    /// spelled as each plan serves them, so their arena votes need no published set.
+    #[test]
+    fn the_rosters_public_models_are_named() {
+        let empty = crate::maintain::models::published_from(
+            &crate::maintain::models::ModelsState::default(),
+            &crate::maintain::web::trusted_sources(None),
+        );
+        for (class, id) in [
+            ("openai", "gpt-6.3-astra"),
+            ("alibaba", "qwen4-max"),
+            ("alibaba", "deepseek-v4.1-flash-1017"),
+            ("google", "gemini-4-hydrogen-low"),
+            ("google", "gemini-4-hydrogen-medium"),
+            ("google", "gemini-4-hydrogen-high"),
+            ("google", "gemini-4-hydrogen-xhigh"),
+            ("byteplus", "deepseek-v4-1-flash"),
+            ("byteplus", "deepseek-v4-1-flash-261017"),
+            ("byteplus", "dola-seed-2-0-pro"),
+            ("mistral", "deepseek-v4-1-flash-1017"),
+            ("mistral", "zai-glm-5-3"),
+            ("mistral", "zai-glm-5-3-flash"),
+            ("moonshot", "k3.1-pro"),
+            ("minimax", "deepseek-flash"),
+        ] {
+            assert_eq!(
+                model_token_with(vendor_of_class(class), id, &empty),
+                id,
+                "{class} {id}"
+            );
+        }
+        // bound to the class: another class's name stays withheld
+        assert_eq!(
+            model_token_with(vendor_of_class("zai"), "qwen4-max", &empty),
+            "other"
+        );
+    }
+
     #[test]
     fn host_table_and_closed_models() {
         assert_eq!(
@@ -1277,12 +1332,13 @@ mod tests {
         use crate::c3config::{C3Config, ModelCatalogConfig, ModelPageConfig};
         use crate::maintain::models::{published_from, ModelsState};
         use crate::maintain::web::trusted_sources;
-        // the maintain state: the built-in catalog lists qwen4-max, gemini-4-hydrogen and a Claude
+        // (qwen4-max is in the closed list now; the not-yet-listed qwen5-max stands in for a new name)
+        // the maintain state: the built-in catalog lists qwen5-max, gemini-4-hydrogen and a Claude
         // id; a configured catalog lists glm-9-cfg; an endpoint's OWN list (possibly private)
         // holds glm-9-secret; a configured page lists glm-6
         let state: ModelsState = serde_json::from_str(
             r#"{"sources":[
-                {"source":"web:https://openrouter.ai:443/api/v1/models","url":"https://openrouter.ai:443/api/v1/models","public":true,"ids":["qwen/qwen4-max","google/gemini-4-hydrogen","anthropic/claude-opus-6-1","mistralai/mistral-9"]},
+                {"source":"web:https://openrouter.ai:443/api/v1/models","url":"https://openrouter.ai:443/api/v1/models","public":true,"ids":["qwen/qwen5-max","google/gemini-4-hydrogen","anthropic/claude-opus-6-1","mistralai/mistral-9"]},
                 {"source":"web:https://models.example.com:443/v1/models","url":"https://models.example.com:443/v1/models","public":true,"ids":["z-ai/glm-9-cfg","glm-9-plain"]},
                 {"source":"endpoint:https://api.z.ai:443/api/v1|ZAI_API_KEY|zai","ids":["glm-9-secret"]},
                 {"source":"page:zai-docs","url":"https://docs.z.ai:443/models","public":true,"ids":["glm-6"]}
@@ -1301,20 +1357,20 @@ mod tests {
         let openrouter = vendor_of_class("openrouter");
         // in the built-in catalog, for its own vendor -> sent as itself
         assert_eq!(
-            model_token_with(alibaba, "qwen4-max", &published),
-            "qwen4-max"
+            model_token_with(alibaba, "qwen5-max", &published),
+            "qwen5-max"
         );
         assert_eq!(
-            model_token_with(alibaba, "QWEN4-MAX[1M]", &published),
-            "qwen4-max"
+            model_token_with(alibaba, "QWEN5-MAX[1M]", &published),
+            "qwen5-max"
         );
         assert_eq!(
             model_token_with(vendor_of_class("google"), "gemini-4-hydrogen", &published),
             "gemini-4-hydrogen"
         );
         assert_eq!(
-            model_token_with(openrouter, "qwen/qwen4-max", &published),
-            "qwen/qwen4-max"
+            model_token_with(openrouter, "qwen/qwen5-max", &published),
+            "qwen/qwen5-max"
         );
         // (F02-20) a Claude id the built-in catalog attributes to anthropic is sent; another
         // Claude-shaped id is not
@@ -1327,8 +1383,8 @@ mod tests {
             "other"
         );
         // bound to the vendor: another class, no vendor, an unknown OpenRouter slug -> withheld
-        assert_eq!(model_token_with(zai, "qwen4-max", &published), "other");
-        assert_eq!(model_token_with(None, "qwen4-max", &published), "other");
+        assert_eq!(model_token_with(zai, "qwen5-max", &published), "other");
+        assert_eq!(model_token_with(None, "qwen5-max", &published), "other");
         assert_eq!(
             model_token_with(openrouter, "mistralai/mistral-9", &published),
             "other"
@@ -1341,7 +1397,7 @@ mod tests {
         // the closed lists still answer first, and no state means the closed lists alone
         assert_eq!(model_token_with(zai, "glm-5.3", &published), "glm-5.3");
         let empty = published_from(&ModelsState::default(), &trusted_sources(None));
-        assert_eq!(model_token_with(alibaba, "qwen4-max", &empty), "other");
+        assert_eq!(model_token_with(alibaba, "qwen5-max", &empty), "other");
         assert_eq!(model_token_with(zai, "  ", &published), "unknown");
         // declared `"public": true`: the catalog's vendor-prefixed ids count for their vendor (a
         // plain id of a host that is no vendor's counts for nobody); the page's plain ids for its
@@ -1370,13 +1426,13 @@ mod tests {
         let other_url: ModelsState = serde_json::from_str(
             r#"{"sources":[
                 {"source":"web:https://models.example.com:443/private/v1/models","ids":["z-ai/glm-9-private"]},
-                {"source":"web:openrouter.ai","ids":["qwen/qwen4-max"]}
+                {"source":"web:openrouter.ai","ids":["qwen/qwen5-max"]}
             ]}"#,
         )
         .unwrap();
         let p = published_from(&other_url, &trusted_sources(Some(&cfg)));
         assert_eq!(model_token_with(zai, "glm-9-private", &p), "other");
-        assert_eq!(model_token_with(alibaba, "qwen4-max", &p), "other");
+        assert_eq!(model_token_with(alibaba, "qwen5-max", &p), "other");
         // (F62-3) the declared catalog's record read while it was NOT public: withheld, although
         // the URL is declared public now
         let read_private: ModelsState = serde_json::from_str(

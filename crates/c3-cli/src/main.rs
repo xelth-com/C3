@@ -132,7 +132,7 @@ fn child_gate(command: &Commands) -> ChildGate {
         Commands::Panel => ChildGate::Refused("c3 panel"),
         Commands::Findings(a) => a.child_gate(),
         Commands::Scoreboard(_) => ChildGate::Mcp("c3_scoreboard"),
-        Commands::Arena(_) => ChildGate::LocalRead,
+        Commands::Arena(a) => a.child_gate(),
         Commands::Hook(_) => ChildGate::SelfHandled,
         Commands::Complain(_) => ChildGate::Refused("c3 complain"),
         Commands::ForgetMe(_) => ChildGate::Refused("c3 forget-me"),
@@ -271,6 +271,7 @@ mod child_gate_tests {
         (&["branches"], LocalRead),
         (&["arena"], LocalRead),
         (&["arena", "--task", "t", "--json", "--cases"], LocalRead),
+        (&["arena", "--sent"], LocalRead),
         // the commands that keep their own hands off
         (&["hook"], SelfHandled),
         (&["hook", "--host", "codex"], SelfHandled),
@@ -319,6 +320,8 @@ mod child_gate_tests {
         ),
         (&["complain", "x"], Refused("c3 complain")),
         (&["forget-me"], Refused("c3 forget-me")),
+        (&["arena", "--confirm-github"], Refused("c3 arena")),
+        (&["arena", "--forget-github"], Refused("c3 arena")),
         (
             &["telemetry", "--backfill-ratings"],
             Refused("codex-telemetry"),
@@ -531,6 +534,7 @@ mod child_gate_tests {
                 "branches",
                 "arena",
                 "arena --task t --json --cases",
+                "arena --sent",
             ]
         );
         let self_handled: Vec<&str> = FORMS

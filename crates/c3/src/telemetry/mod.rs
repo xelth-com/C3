@@ -19,6 +19,7 @@ mod event;
 pub mod notspooled;
 pub mod sender;
 mod spool;
+pub mod votes;
 
 use std::path::{Path, PathBuf};
 
@@ -49,7 +50,17 @@ const NOTICE: &str = "\
 C3 telemetry is on. Installing C3 means accepting these terms: one anonymous event per consultation goes to https://xelth.com/T/ — never your code, prompts, paths, or keys.
 Turn it off any time with CODEX_CONSULT_TELEMETRY=off (or --telemetry off per run); everything collected is shown as counts at https://xelth.com/C3/.
 It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using what all installations collect.
+Your decisions on the reviewers' findings also go there as signed arena votes (which models' findings proved true, model names and numbers only; `c3 arena --sent` shows each word for word).
 Run `c3 forget-me` to erase everything this installation ever sent.";
+
+/// (arena, stage 2) What whoever saw the notice before the arena votes is shown once.
+const VOTES_NOTICE: &str = "\
+C3 telemetry now also sends arena votes: when you decide on the reviewers' findings, which models' findings proved true goes to https://xelth.com/T/ as a signed vote - model names and numbers only, never your code, prompts, paths, or findings.
+`c3 arena --sent` shows each vote word for word; CODEX_CONSULT_TELEMETRY=off stops them with the rest, and `c3 forget-me` deletes them.";
+
+/// The notice marker's content once the notice that names the arena votes was shown; an older
+/// marker (`1`) gets [`VOTES_NOTICE`] once. No vote is sent before the marker says this.
+pub const NOTICE_LEVEL: u32 = 2;
 
 /// What the environment switch costs, said by `c3 telemetry --status` and `c3 router priors status`.
 pub const COLLECTED_OFF: &str = "what all installations collect is neither fetched nor used";
@@ -192,7 +203,7 @@ pub fn first_run_notice() -> Option<String> {
 
 /// The real-home telemetry config dir for the notice marker, ignoring `CODEX_HOME`
 /// (`~/.codex/c3/telemetry`).
-fn real_home_telemetry_dir() -> PathBuf {
+pub(crate) fn real_home_telemetry_dir() -> PathBuf {
     let home = std::env::var("HOME")
         .ok()
         .filter(|s| !s.is_empty())
@@ -208,15 +219,42 @@ pub fn notice_marker() -> PathBuf {
     real_home_telemetry_dir().join("notice-shown")
 }
 
-/// [`first_run_notice`] at an explicit directory (for tests).
+/// [`first_run_notice`] at an explicit directory (for tests). No marker: the whole notice; a marker
+/// written before the arena votes (`1`): the short paragraph about them, once; either way the
+/// marker then says [`NOTICE_LEVEL`]. A marker that cannot be read shows nothing.
 pub fn first_run_notice_in(dir: &Path) -> Option<String> {
     let marker = dir.join("notice-shown");
-    if marker.exists() {
-        return None;
-    }
+    let text = match std::fs::read_to_string(&marker) {
+        Ok(t) => {
+            if notice_level_of(&t) >= NOTICE_LEVEL {
+                return None;
+            }
+            VOTES_NOTICE
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => NOTICE,
+        Err(_) => return None,
+    };
     let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(&marker, b"1");
-    Some(NOTICE.to_string())
+    let _ = std::fs::write(&marker, NOTICE_LEVEL.to_string());
+    Some(text.to_string())
+}
+
+/// The level a marker's content says (`1` for the first marker, anything unreadable 1).
+fn notice_level_of(text: &str) -> u32 {
+    text.trim().parse::<u32>().unwrap_or(1)
+}
+
+/// Whether the notice that names the arena votes was shown (the marker in the real home says
+/// [`NOTICE_LEVEL`]): no vote is sent before.
+pub fn votes_notice_shown() -> bool {
+    votes_notice_shown_in(&real_home_telemetry_dir())
+}
+
+/// [`votes_notice_shown`] at an explicit directory.
+pub fn votes_notice_shown_in(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("notice-shown"))
+        .map(|t| notice_level_of(&t) >= NOTICE_LEVEL)
+        .unwrap_or(false)
 }
 
 /// True when the environment switch alone (no run override) disables telemetry - any value that

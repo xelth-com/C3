@@ -6839,6 +6839,13 @@ fn finish(args: Finish) -> i32 {
         entry.validation_error = semantics.validation_error();
     }
 
+    // (arena, stage 2) a run with telemetry off says so in its entry: it never enters a vote (an
+    // entry without the member ran with telemetry on, so a run with it on adds nothing)
+    if !ctx.telemetry_enabled && !c3_core::spelling::plugin() {
+        entry
+            .extra
+            .insert("telemetry".into(), serde_json::Value::String("off".into()));
+    }
     // Keep a copy for telemetry (the entry is moved into the commit below).
     let entry_for_telemetry = if ctx.telemetry_enabled {
         Some(entry.clone())

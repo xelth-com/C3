@@ -16,9 +16,13 @@
 //! - a model is not scored in the runs it judges or coordinates; everyone starts equal;
 //! - records made before this version never count: a case counts only when one of its findings
 //!   was created by a consultation that writes `by_model`; a rejection counts only with `by_model`.
+//!
+//! Stage 2 (`.collab/arena/stage2-contract.md`): a case names its content ([`Case::digest`]) and
+//! the time of its newest decision ([`Case::decided`]); [`case_vote`] is what a vote says of it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -54,10 +58,16 @@ pub struct ReplyRecord {
     pub tree_changed: bool,
     pub finding_ids: Vec<String>,
     pub coordinator: Option<Coordinator>,
+    /// When the consultation ended (`finished_at`, else `when`): the newest of its times.
+    pub when: String,
+    /// The run's telemetry switch was off (`"telemetry": "off"` in the entry; an entry without it
+    /// ran with telemetry on): it never enters a vote.
+    pub telemetry_off: bool,
 }
 
 impl ReplyRecord {
-    /// Read one ledger entry. A member that is missing or of another type reads as empty.
+    /// Read one ledger entry. A member that is missing or of another type reads as empty. The
+    /// model is the one that ran ([`reply_model`]).
     pub fn from_value(v: &Value) -> ReplyRecord {
         let s = |v: Option<&Value>| match v {
             Some(Value::String(s)) => s.trim().to_string(),
@@ -66,10 +76,13 @@ impl ReplyRecord {
         };
         let b = |v: Option<&Value>| v.and_then(Value::as_bool).unwrap_or(false);
         let reviewer = v.get("reviewer");
-        let mut model = s(reviewer.and_then(|r| r.get("model")));
-        if model.is_empty() {
-            model = s(v.get("model"));
-        }
+        let model = reply_model(v);
+        let when = [s(v.get("finished_at")), s(v.get("when"))]
+            .into_iter()
+            .filter_map(|t| instant(&t))
+            .max()
+            .map(time_text)
+            .unwrap_or_default();
         ReplyRecord {
             n: v.get("n").and_then(Value::as_i64).unwrap_or(0),
             purpose: s(v.get("purpose")),
@@ -96,6 +109,8 @@ impl ReplyRecord {
                 .get("coordinator")
                 .filter(|c| c.is_object())
                 .and_then(|c| serde_json::from_value(c.clone()).ok()),
+            when,
+            telemetry_off: v.get("telemetry").and_then(Value::as_str) == Some("off"),
         }
     }
 
@@ -122,6 +137,80 @@ impl ReplyRecord {
             self.diff_sha256.clone(),
         )
     }
+}
+
+/// The model that ran a consultation: the id the engine's stream named (`engine_run.model_resolved`,
+/// the claude engine's: an alias such as `opus` floats, the id it resolved to does not), else the
+/// reviewer's model, else the entry's.
+pub fn reply_model(v: &Value) -> String {
+    let s = |v: Option<&Value>| match v {
+        Some(Value::String(s)) => s.trim().to_string(),
+        _ => String::new(),
+    };
+    let ran = s(v.get("engine_run").and_then(|e| e.get("model_resolved")));
+    if !ran.is_empty() {
+        return ran;
+    }
+    let model = s(v.get("reviewer").and_then(|r| r.get("model")));
+    if !model.is_empty() {
+        return model;
+    }
+    s(v.get("model"))
+}
+
+/// A time C3 writes (RFC 3339) as an instant; `None` when it does not parse.
+fn instant(t: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(t.trim())
+        .ok()
+        .map(|d| d.with_timezone(&Utc))
+}
+
+/// An instant as the arena keeps it: UTC, milliseconds, `Z` (the texts sort as the times do).
+fn time_text(t: DateTime<Utc>) -> String {
+    t.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+/// Whether time `a` is newer than time `b` (both as [`Case::decided`] spells them): a time is newer
+/// than no time; no time (or one that does not parse) is newer than nothing.
+pub fn newer(a: &str, b: &str) -> bool {
+    match (instant(a), instant(b)) {
+        (Some(x), Some(y)) => x > y,
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
+
+/// The content key of a case as one digest (lowercase hex SHA-256): the task and the case key
+/// (purpose, brief, tree, base commit, diff), each with its length before it. It names the content,
+/// not a folder: two worktrees of one project give one digest.
+pub fn content_digest(task: &str, key: &(String, String, String, String, String)) -> String {
+    let mut h = Sha256::new();
+    h.update(b"c3-arena-case-v1\n");
+    for f in [task, &key.0, &key.1, &key.2, &key.3, &key.4] {
+        h.update((f.len() as u64).to_be_bytes());
+        h.update(f.as_bytes());
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The newest decision of a group of replies: the newest of their own times and of every history
+/// event and judgment of the findings they name (and of those findings' canonical ones). Empty when
+/// none of them has a time that parses.
+fn decided_of(group: &[&ReplyRecord], findings: &[Finding]) -> String {
+    let mut times: Vec<DateTime<Utc>> = Vec::new();
+    for r in group {
+        times.extend(instant(&r.when));
+        for fid in &r.finding_ids {
+            for f in [find(findings, fid), canonical_of(findings, fid)]
+                .into_iter()
+                .flatten()
+            {
+                times.extend(f.history.iter().filter_map(|e| instant(&e.when)));
+                times.extend(f.judged.as_ref().and_then(|j| instant(&j.when)));
+            }
+        }
+    }
+    times.into_iter().max().map(time_text).unwrap_or_default()
 }
 
 /// The identity of models, answered by the caller (the `c3` crate knows the labs and families).
@@ -170,6 +259,20 @@ pub struct Case {
     pub players: Vec<CasePlayer>,
     /// The models left out (the coordinator's or the judge's), sorted.
     pub left_out: Vec<String>,
+    /// The digest of the case's content key ([`content_digest`]); local only.
+    #[serde(skip)]
+    pub digest: String,
+    /// The time of its newest decision (see `decided_of`); empty when none is known.
+    #[serde(skip)]
+    pub decided: String,
+}
+
+/// A group of replies read that makes no counted case (no case at all, or a case without a duel):
+/// what a withdrawal is told from "not read" by.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GroupSeen {
+    pub digest: String,
+    pub decided: String,
 }
 
 impl Case {
@@ -193,6 +296,8 @@ pub struct TaskCases {
     /// Groups of two players or more left out as older cases: they have findings, but none was
     /// created by a consultation that writes `by_model`.
     pub older: usize,
+    /// Every group read that is no counted case: no case at all, or a case without a duel.
+    pub not_counted: Vec<GroupSeen>,
 }
 
 /// The finding `id` names: exact, else any case.
@@ -232,6 +337,10 @@ pub fn task_cases(
     let mut waiting: BTreeSet<String> = BTreeSet::new();
     for (key, mut group) in groups {
         group.sort_by_key(|r| r.n);
+        let seen = GroupSeen {
+            digest: content_digest(task, &key),
+            decided: decided_of(&group, findings),
+        };
         // the coordinators of the case and the judges of every finding used in it
         let mut coordinators: Vec<Coordinator> = Vec::new();
         let mut judges: BTreeSet<String> = BTreeSet::new();
@@ -300,6 +409,7 @@ pub fn task_cases(
             used.push(r);
         }
         if players.len() < 2 {
+            out.not_counted.push(seen);
             continue;
         }
         // the clean sheet: one finding of the players created by a consultation that writes
@@ -311,10 +421,12 @@ pub fn task_cases(
             .filter_map(|fid| find(findings, fid))
             .peekable();
         if own_findings.peek().is_none() {
+            out.not_counted.push(seen);
             continue;
         }
         if !own_findings.any(Finding::created_with_by_model) {
             out.older += 1;
+            out.not_counted.push(seen);
             continue;
         }
         // a claimed blocker/major whose canonical finding nobody judged (nor rejected) waits
@@ -331,13 +443,19 @@ pub fn task_cases(
             }
         }
         players.sort_by(|a, b| a.model.cmp(&b.model).then(a.n.cmp(&b.n)));
-        out.cases.push(Case {
+        let case = Case {
             task: task.to_string(),
             purpose: key.0.clone(),
             replies: group.iter().map(|r| r.n).collect(),
             players,
             left_out: left_out.into_iter().collect(),
-        });
+            digest: seen.digest.clone(),
+            decided: seen.decided.clone(),
+        };
+        if case_duels(&case).is_empty() {
+            out.not_counted.push(seen);
+        }
+        out.cases.push(case);
     }
     out.cases.sort_by_key(Case::order);
     out.waiting = waiting.into_iter().collect();
@@ -422,6 +540,68 @@ pub fn case_duels(case: &Case) -> Vec<Duel> {
         }
     }
     out
+}
+
+/// One player of a case as a vote names it: the numbers of the units it proved, lost, named lower.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VotePlayer {
+    /// The reply number that counts for it ([`CasePlayer::n`]).
+    pub n: i64,
+    /// How it is shown ([`CasePlayer::model`]).
+    pub model: String,
+    pub proven: Vec<u32>,
+    pub lost: Vec<u32>,
+    pub lower: Vec<u32>,
+}
+
+/// What a vote says of a case (the payload's `units` and `players`, before the caller names each
+/// player by the hub's key).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CaseVote {
+    pub units: u32,
+    /// In the case's order of players.
+    pub players: Vec<VotePlayer>,
+}
+
+/// The vote of a case, only when it has a duel: its units are the problems a player claimed (proven
+/// or refuted claims; a refuted finding nobody claimed blocker or major is no unit), numbered from 1
+/// in the sorted order of their canonical ids; each player's lists name those numbers, sorted.
+pub fn case_vote(case: &Case) -> Option<CaseVote> {
+    if case_duels(case).is_empty() {
+        return None;
+    }
+    let units: BTreeSet<&String> = case
+        .players
+        .iter()
+        .flat_map(|p| p.proven.iter().chain(p.refuted.iter()))
+        .collect();
+    let number: BTreeMap<&str, u32> = units
+        .iter()
+        .enumerate()
+        .map(|(i, u)| (u.as_str(), i as u32 + 1))
+        .collect();
+    let numbers = |ids: &BTreeSet<String>| -> Vec<u32> {
+        let mut v: Vec<u32> = ids
+            .iter()
+            .filter_map(|id| number.get(id.as_str()).copied())
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    Some(CaseVote {
+        units: units.len() as u32,
+        players: case
+            .players
+            .iter()
+            .map(|p| VotePlayer {
+                n: p.n,
+                model: p.model.clone(),
+                proven: numbers(&p.proven),
+                lost: numbers(&p.refuted),
+                lower: numbers(&p.named_lower),
+            })
+            .collect(),
+    })
 }
 
 /// Bradley-Terry with fractional results, fitted by the MM iteration, plus one virtual draw of
@@ -1156,6 +1336,7 @@ mod tests {
                     player("z", &["2"], if i % 4 == 0 { &["9"] } else { &[] }),
                 ],
                 left_out: vec![],
+                ..Default::default()
             })
             .collect();
         let one = standings(&cases, SEED);
@@ -1187,6 +1368,7 @@ mod tests {
                 player("other", &[], &[]),
             ],
             left_out: vec![],
+            ..Default::default()
         };
         let cases = vec![mk("a", "deepseek-v4.1"), mk("b", "deepseek-v4-1")];
         let table = standings(&cases, SEED);
@@ -1246,5 +1428,246 @@ mod tests {
             r.coordinator.unwrap().model.as_deref(),
             Some("claude-fable-5-2")
         );
+    }
+
+    // ------------------------------------------------------------------ stage 2
+
+    /// A finding created at `when` by a consultation that writes `by_model`.
+    fn finding_at(id: &str, severity: &str, when: &str) -> Finding {
+        serde_json::from_value(json!({
+            "id": id, "status": "proposed", "severity": severity,
+            "history": [{"when": when, "status": "proposed", "by": "codex-consult", "by_model": ""}]
+        }))
+        .unwrap()
+    }
+
+    fn judge_at(f: &mut Finding, severity: &str, when: &str) {
+        f.judge_severity(
+            Judged {
+                severity: severity.into(),
+                evidence: "ran the test".into(),
+                when: when.into(),
+                by_model: "claude-fable-5-2".into(),
+                ..Default::default()
+            },
+            "",
+            "coordinator",
+        );
+    }
+
+    // The content key is the task and the five hashes, each with its length: moving a byte from
+    // one field to the next is another case; the same content in another folder is the same.
+    #[test]
+    fn the_digest_names_the_content() {
+        let k = |a: &str, b: &str| {
+            (
+                "acceptance".to_string(),
+                a.to_string(),
+                b.to_string(),
+                "c".to_string(),
+                String::new(),
+            )
+        };
+        let d = content_digest("t", &k("ab", "c"));
+        assert_eq!(d.len(), 64);
+        assert_eq!(d, content_digest("t", &k("ab", "c")));
+        assert_ne!(d, content_digest("t", &k("a", "bc")));
+        assert_ne!(d, content_digest("u", &k("ab", "c")));
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &[], "ACCEPT"),
+        ];
+        let mut fs = vec![finding("F02-1", "major")];
+        judge(&mut fs[0], "major");
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(
+            t.cases[0].digest,
+            content_digest(
+                "t",
+                &(
+                    "acceptance".into(),
+                    "b".into(),
+                    "t".into(),
+                    "c".into(),
+                    String::new()
+                )
+            )
+        );
+        // not in --json
+        let v = serde_json::to_value(&t.cases[0]).unwrap();
+        assert!(v.get("digest").is_none() && v.get("decided").is_none());
+    }
+
+    // The time of a case is its newest decision: a history event, a judgment, a reply's own time.
+    #[test]
+    fn the_time_of_a_case_is_its_newest_decision() {
+        let mut fs = vec![
+            finding_at("F02-1", "major", "2026-12-01T10:00:00+01:00"),
+            finding_at("F03-1", "note", "2026-12-01T10:00:00+01:00"),
+        ];
+        let mut replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "ACCEPT"),
+        ];
+        replies[1].when = "2026-12-02T08:00:00.000Z".into();
+        judge_at(&mut fs[0], "major", "2026-12-03T12:30:00+01:00");
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(t.cases[0].decided, "2026-12-03T11:30:00.000Z");
+        // a later decision on the canonical finding of a linked one counts too
+        fs[1].same_as = Some("F02-1".into());
+        fs[0]
+            .set_status(
+                FindingStatus::Verified,
+                "",
+                "ran it",
+                "2026-12-04T00:00:00Z",
+                "me",
+            )
+            .unwrap();
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(t.cases[0].decided, "2026-12-04T00:00:00.000Z");
+        // no time that parses: empty
+        let fs = vec![finding("F02-1", "major")];
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &[], "ACCEPT"),
+        ];
+        assert_eq!(task_cases("t", &replies, &fs, &Plain).cases[0].decided, "");
+        assert!(newer(
+            "2026-12-04T00:00:00.000Z",
+            "2026-12-03T23:59:59.999Z"
+        ));
+        assert!(!newer(
+            "2026-12-04T00:00:00.000Z",
+            "2026-12-04T01:00:00+01:00"
+        ));
+        assert!(newer("2026-12-04T00:00:00.000Z", ""));
+        assert!(!newer("", "2026-12-04T00:00:00.000Z"));
+        assert!(!newer("", ""));
+    }
+
+    // Every group read that is no counted case is named: a silent case, an older case, a group of
+    // one player; a counted case is not.
+    #[test]
+    fn the_groups_that_count_nothing_are_named() {
+        let mut fs = vec![
+            finding("F02-1", "major"),
+            finding("F03-1", "note"),
+            old_finding("F05-1", "major"),
+        ];
+        judge(&mut fs[0], "minor");
+        let mut replies = vec![
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &["F03-1"], "ACCEPT"),
+        ];
+        // a lone reply on another brief
+        let mut lone = reply(3, "c-model", &[], "ACCEPT");
+        lone.brief_sha256 = "other".into();
+        replies.push(lone);
+        // an older case on a third brief
+        let mut o1 = reply(4, "a-model", &["F05-1"], "HOLD");
+        let mut o2 = reply(5, "b-model", &[], "ACCEPT");
+        o1.brief_sha256 = "old".into();
+        o2.brief_sha256 = "old".into();
+        replies.extend([o1, o2]);
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(t.cases.len(), 1);
+        assert!(case_duels(&t.cases[0]).is_empty());
+        assert_eq!(t.not_counted.len(), 3);
+        assert!(t.not_counted.iter().any(|g| g.digest == t.cases[0].digest));
+        // judged major: the case counts and is no longer named
+        judge(&mut fs[0], "major");
+        let t = task_cases("t", &replies, &fs, &Plain);
+        assert_eq!(t.not_counted.len(), 2);
+        assert!(t.not_counted.iter().all(|g| g.digest != t.cases[0].digest));
+    }
+
+    // The vote of a case: units are the claimed problems numbered in the order of their ids; a
+    // refuted finding nobody claimed is no unit; lower names only units; no duel, no vote.
+    #[test]
+    fn the_vote_of_a_case() {
+        let mut fs = vec![
+            finding("F02-1", "major"),
+            finding("F02-2", "blocker"),
+            finding("F03-1", "major"),
+            finding("F03-2", "blocker"),
+            finding("F04-1", "minor"),
+            finding("F04-2", "note"),
+        ];
+        judge(&mut fs[0], "major");
+        judge(&mut fs[1], "blocker");
+        fs[2].same_as = Some("F02-1".into());
+        reject(&mut fs[3], "ran it: no crash", Some("m"));
+        fs[4].same_as = Some("F03-2".into());
+        reject(&mut fs[5], "not real", Some("m"));
+        let replies = [
+            reply(1, "astra", &["F02-1", "F02-2"], "HOLD"),
+            reply(2, "grok", &["F03-1", "F03-2"], "HOLD"),
+            reply(3, "minimax", &["F04-1", "F04-2"], "ACCEPT"),
+        ];
+        let t = task_cases("t", &replies, &fs, &Plain);
+        let v = case_vote(&t.cases[0]).unwrap();
+        assert_eq!(v.units, 3);
+        // (model, proven, lost, lower)
+        type Row<'a> = (&'a str, &'a [u32], &'a [u32], &'a [u32]);
+        let got: Vec<Row> = v
+            .players
+            .iter()
+            .map(|p| {
+                (
+                    p.model.as_str(),
+                    p.proven.as_slice(),
+                    p.lost.as_slice(),
+                    p.lower.as_slice(),
+                )
+            })
+            .collect();
+        // F02-1 = 1, F02-2 = 2, F03-2 = 3; F04-2 (a refuted note nobody claimed) is no unit
+        assert_eq!(
+            got,
+            vec![
+                ("astra", &[1u32, 2][..], &[][..], &[][..]),
+                ("grok", &[1u32][..], &[3u32][..], &[][..]),
+                ("minimax", &[][..], &[][..], &[3u32][..]),
+            ]
+        );
+        // these duels are the vectors' (stage2-vectors.json, duels_of_case)
+        let d = case_duels(&t.cases[0]);
+        let want = [
+            ("astra", "grok", 0.5, 0.9444444444444444),
+            ("astra", "minimax", 0.5, 1.0),
+            ("grok", "minimax", 0.5, 1.0),
+        ];
+        for (d, (a, b, w, s)) in d.iter().zip(want) {
+            assert_eq!((d.a.as_str(), d.b.as_str()), (a, b));
+            assert!((d.weight - w).abs() < 1e-12 && (d.score_a - s).abs() < 1e-12);
+        }
+        // a case without a duel has no vote
+        let mut fs = vec![finding("F02-1", "major")];
+        judge(&mut fs[0], "minor");
+        let replies = [
+            reply(1, "a-model", &["F02-1"], "HOLD"),
+            reply(2, "b-model", &[], "ACCEPT"),
+        ];
+        assert!(case_vote(&task_cases("t", &replies, &fs, &Plain).cases[0]).is_none());
+    }
+
+    // The model that ran is the one the engine's stream named; the switch of the run is read.
+    #[test]
+    fn the_model_that_ran_and_the_switch() {
+        let mut v = json!({
+            "n": 1, "reviewer": {"provider": "anthropic", "model": "opus", "engine": "claude"},
+            "when": "2026-12-01T10:00:00+01:00", "finished_at": "2026-12-01T10:05:00+01:00"
+        });
+        assert_eq!(ReplyRecord::from_value(&v).model, "opus");
+        v["engine_run"] = json!({"model_resolved": "claude-opus-5-5"});
+        let r = ReplyRecord::from_value(&v);
+        assert_eq!(r.model, "claude-opus-5-5");
+        assert_eq!(r.when, "2026-12-01T09:05:00.000Z");
+        assert!(!r.telemetry_off);
+        v["engine_run"] = json!({"model_resolved": null});
+        assert_eq!(ReplyRecord::from_value(&v).model, "opus");
+        v["telemetry"] = json!("off");
+        assert!(ReplyRecord::from_value(&v).telemetry_off);
     }
 }

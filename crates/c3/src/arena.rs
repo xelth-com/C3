@@ -6,6 +6,9 @@
 //! player a model is (one model on two plans is one player) and which models a case leaves out
 //! (the coordinator's and the judge's, by family as the coordinator-lab rule compares them).
 //! Workers have their own arena (`c3 work --arena`).
+//!
+//! (stage 2) What it read also becomes the installation's votes for the hub
+//! ([`crate::telemetry::votes`]); the one line about them follows the table.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +16,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use c3_core::arena::{self, Case, Duel, Identity, ReplyRecord, Standing};
-use c3_core::findings::FindingsFile;
+use c3_core::findings::{Finding, FindingsFile};
 use c3_core::ledger::Coordinator;
 use c3_core::task_slug;
 
@@ -122,6 +125,16 @@ pub struct Records {
     /// `by_model`.
     pub older: usize,
     pub notes: Vec<String>,
+    /// The task folders as read (the votes are planned from them).
+    pub tasks: Vec<TaskRecords>,
+}
+
+/// One task folder as read: its name, its ledger entries as written and its findings.
+#[derive(Debug, Default, Clone)]
+pub struct TaskRecords {
+    pub name: String,
+    pub consults: Vec<Value>,
+    pub findings: Vec<Finding>,
 }
 
 fn read_json(path: &Path, notes: &mut Vec<String>) -> Option<Value> {
@@ -143,8 +156,13 @@ fn read_json(path: &Path, notes: &mut Vec<String>) -> Option<Value> {
     }
 }
 
-/// Read the cases of the task folders under `collab_root` (`task` empty: every one).
-pub fn read_records(collab_root: &Path, task: &str) -> Result<Records, String> {
+/// Read the task folders under `collab_root` (`task` empty: every one): those with a ledger whose
+/// findings (if any) read. What is left out is said in `notes`.
+pub fn read_tasks(
+    collab_root: &Path,
+    task: &str,
+    notes: &mut Vec<String>,
+) -> Result<Vec<TaskRecords>, String> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if !task.is_empty() {
         let one = collab_root.join(task);
@@ -163,25 +181,25 @@ pub fn read_records(collab_root: &Path, task: &str) -> Result<Records, String> {
             .unwrap_or_default();
         dirs.sort();
     }
-    let mut out = Records::default();
+    let mut out = Vec::new();
     for dir in &dirs {
         let name = dir
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_string();
-        let Some(ledger) = read_json(&dir.join("sessions.json"), &mut out.notes) else {
+        let Some(ledger) = read_json(&dir.join("sessions.json"), notes) else {
             continue;
         };
-        let replies: Vec<ReplyRecord> = match ledger.get("codex").and_then(|c| c.get("consults")) {
-            Some(Value::Array(a)) => a.iter().map(ReplyRecord::from_value).collect(),
+        let consults: Vec<Value> = match ledger.get("codex").and_then(|c| c.get("consults")) {
+            Some(Value::Array(a)) => a.clone(),
             _ => continue,
         };
-        let findings = match read_json(&dir.join("findings.json"), &mut out.notes) {
+        let findings = match read_json(&dir.join("findings.json"), notes) {
             Some(v) => match serde_json::from_value::<FindingsFile>(v) {
                 Ok(f) => f.findings,
                 Err(e) => {
-                    out.notes.push(format!(
+                    notes.push(format!(
                         "left out: {} does not read as findings ({})",
                         dir.join("findings.json").display(),
                         c3_core::one_line(&e.to_string())
@@ -191,11 +209,31 @@ pub fn read_records(collab_root: &Path, task: &str) -> Result<Records, String> {
             },
             None => Vec::new(),
         };
-        let t = arena::task_cases(&name, &replies, &findings, &LocalIdentity);
-        out.cases.extend(t.cases);
-        out.older += t.older;
+        out.push(TaskRecords {
+            name,
+            consults,
+            findings,
+        });
+    }
+    Ok(out)
+}
+
+/// Read the cases of the task folders under `collab_root` (`task` empty: every one).
+pub fn read_records(collab_root: &Path, task: &str) -> Result<Records, String> {
+    let mut notes = Vec::new();
+    let tasks = read_tasks(collab_root, task, &mut notes)?;
+    let mut out = Records {
+        notes,
+        tasks,
+        ..Default::default()
+    };
+    for t in &out.tasks {
+        let replies: Vec<ReplyRecord> = t.consults.iter().map(ReplyRecord::from_value).collect();
+        let tc = arena::task_cases(&t.name, &replies, &t.findings, &LocalIdentity);
+        out.cases.extend(tc.cases);
+        out.older += tc.older;
         out.waiting
-            .extend(t.waiting.into_iter().map(|id| (name.clone(), id)));
+            .extend(tc.waiting.into_iter().map(|id| (t.name.clone(), id)));
     }
     // one name per player across tasks
     arena::unify_names(&mut out.cases);
@@ -246,6 +284,8 @@ fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Resu
     let repo_root = resolve_repo_root(&cwd);
     let collab_root = resolve_collab_root(&repo_root, collab_dir);
     let records = read_records(&collab_root, task)?;
+    // (stage 2) what was read becomes votes; never fails this command
+    let votes = crate::telemetry::votes::after_arena(&records.tasks);
     let table = arena::standings(&records.cases, arena::SEED);
     let duels: Vec<Vec<Duel>> = records.cases.iter().map(arena::case_duels).collect();
     let counted = duels.iter().filter(|d| !d.is_empty()).count();
@@ -294,6 +334,9 @@ fn run_inner(collab_dir: &str, task: &str, json: bool, show_cases: bool) -> Resu
     }
     println!("{}", summary_line(counted, silent, &records.waiting));
     if let Some(line) = older_line(records.older) {
+        println!("{line}");
+    }
+    if let Some(line) = votes {
         println!("{line}");
     }
     if show_cases {
