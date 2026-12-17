@@ -18,7 +18,7 @@
 //! when it started at or after the registered child did, and still is that process when it is
 //! terminated - never a pid that was reused by something older or unrelated.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::{Arc, Mutex};
@@ -195,23 +195,45 @@ pub(crate) fn tree_to_reap(
     out
 }
 
+/// A process: its pid and its start time.
+pub(crate) type Started = (u32, DateTime<Utc>);
+
 /// A process that may belong to a stopped tree but could not be shown to, with the start time the
 /// process table gave for it (`None`: none).
 pub(crate) type Unchecked = (u32, Option<DateTime<Utc>>);
 
+/// The start of the first other process seen with the pid of `who`, a process that has ended: the one
+/// `table` lists, or an earlier one of `later`, which remembers it for the next reads (F17-3 of
+/// release-0.2.23). One with the very same start time cannot be told from `who` and does not count.
+fn next_holder(
+    table: &[ScanProc],
+    who: Unchecked,
+    later: &mut HashMap<Unchecked, DateTime<Utc>>,
+) -> Option<DateTime<Utc>> {
+    let listed = table.iter().find(|p| p.pid == who.0).map(|p| p.created);
+    if let Some(n) = listed.flatten().filter(|n| Some(*n) != who.1) {
+        let first = later.entry(who).or_insert(n);
+        *first = n.min(*first);
+    }
+    later.get(&who).copied()
+}
+
 /// The rows of `table` that may be children of the process that had `pid` from `since` on and has
-/// ended: they name it and did not start before it, nor after another process got the pid (then they
-/// are that one's). A row without a start time may be anyone's, and a holder with the very same start
-/// time cannot be told from the process that ended (F11-1 of release-0.2.23): its children count.
-fn orphans_of(table: &[ScanProc], pid: u32, since: DateTime<Utc>) -> Vec<u32> {
-    let holder = table.iter().find(|p| p.pid == pid).and_then(|p| p.created);
-    let next_start = holder.filter(|n| *n != since);
+/// ended: they name it and did not start before it, nor after `next`, the start of the process that
+/// got the pid then (those are that one's; at the very same time nobody can tell, F17-2 of
+/// release-0.2.23). A row without a start time may be anyone's.
+fn orphans_of(
+    table: &[ScanProc],
+    pid: u32,
+    since: DateTime<Utc>,
+    next: Option<DateTime<Utc>>,
+) -> Vec<u32> {
     table
         .iter()
         .filter(|p| p.ppid == pid && p.pid != pid)
         .filter(|p| {
             p.created
-                .is_none_or(|c| c >= since && next_start.is_none_or(|n| c < n))
+                .is_none_or(|c| c >= since && next.is_none_or(|n| c <= n))
         })
         .map(|p| p.pid)
         .collect()
@@ -341,6 +363,10 @@ struct SweepRules {
     me: u32,
     rounds: usize,
     pause: Duration,
+    /// Processes the first table lists that were found ended before the sweep began: they are never
+    /// terminated, whoever has their pid by now; what that table lists below them is the tree's
+    /// (F17-1 of release-0.2.23).
+    gone: Vec<Started>,
 }
 
 impl SweepRules {
@@ -349,6 +375,7 @@ impl SweepRules {
             me: std::process::id(),
             rounds,
             pause: SWEEP_PAUSE,
+            gone: Vec::new(),
         }
     }
 }
@@ -408,6 +435,7 @@ fn sweep_rounds<H>(
         .unwrap_or(DateTime::<Utc>::MIN_UTC);
     let mut taken: Vec<Taken<H>> = seen.iter().copied().map(take).collect();
     let mut unknown: Vec<Unchecked> = Vec::new();
+    let mut later: HashMap<Unchecked, DateTime<Utc>> = HashMap::new();
     let mut table = first;
     for round in 0..rules.rounds {
         if round > 0 {
@@ -426,7 +454,8 @@ fn sweep_rounds<H>(
             k.ended |= k.held.is_none() && !listed && !blank;
             let parent = k.held.is_some() || (listed && !k.ended);
             if !parent {
-                doubtful.extend(orphans_of(t, k.pid, k.created));
+                let next = next_holder(t, (k.pid, Some(k.created)), &mut later);
+                doubtful.extend(orphans_of(t, k.pid, k.created, next));
                 if row.is_some() {
                     continue;
                 }
@@ -449,7 +478,10 @@ fn sweep_rounds<H>(
             .map(|s| s.pid)
             .chain(new.iter().map(|n| n.0))
             .collect();
-        taken.extend(new.into_iter().map(take));
+        taken.extend(new.into_iter().map(|n| Taken {
+            ended: round == 0 && rules.gone.contains(&n),
+            ..take(n)
+        }));
         // what is below a process that could not be checked stays in doubt when that one has ended,
         // also when another process has its pid by now (F11-3 of release-0.2.23)
         for &(pid, created) in &unknown {
@@ -461,7 +493,8 @@ fn sweep_rounds<H>(
                     .iter()
                     .any(|k| k.pid == pid && Some(k.created) == p.created)
             }) {
-                doubtful.extend(orphans_of(t, pid, created.unwrap_or(earliest)));
+                let next = next_holder(t, (pid, created), &mut later);
+                doubtful.extend(orphans_of(t, pid, created.unwrap_or(earliest), next));
             }
         }
         for u in unreadable_below(t, &parents, &doubtful, &never) {
@@ -643,7 +676,7 @@ pub(crate) fn stop_held_tree(pid: u32, spawned_at: DateTime<Utc>) -> Stopped {
             None
         }
     };
-    stop_descendants(pid, spawned_at, first, KILL_ROUNDS, |_| false)
+    stop_descendants(pid, spawned_at, first, &[], KILL_ROUNDS, |_| false)
 }
 
 /// Stop the tree of the process that started at exactly `started` and ran as `pid` when it was last
@@ -725,8 +758,9 @@ pub(crate) struct Stopped {
 /// Stop everything below the child `pid`, spawned just after `spawned_at` (the caller has just stopped
 /// the child itself and still holds its pid), from the process table `first` read before that: round
 /// after round ([`sweep_rounds`], at most `rounds` of them) what started at or after its parent did and
-/// still is that process - except what `spare` names (a test's), which is reported as not checked. Never `taskkill /T`: it walks parent pids alone, so once a pid was
-/// given out again it reaches processes nobody here started.
+/// still is that process - except what `spare` names (a test's), which is reported as not checked, and
+/// what the caller found ended since `first` was read (`gone`). Never `taskkill /T`: it walks parent
+/// pids alone, so once a pid was given out again it reaches processes nobody here started.
 ///
 /// Not found, as with `taskkill /T` before (F03-1, F06-2): a helper whose own parent had already ended
 /// when the tree was first looked at - nothing links it to the root any more; on Linux also one whose
@@ -736,6 +770,7 @@ pub(crate) fn stop_descendants(
     pid: u32,
     spawned_at: DateTime<Utc>,
     first: Result<Vec<ScanProc>, String>,
+    gone: &[Started],
     rounds: usize,
     spare: impl Fn(u32) -> bool,
 ) -> Stopped {
@@ -752,7 +787,10 @@ pub(crate) fn stop_descendants(
         reaped_at: None,
     };
     let sweep = sweep_rounds(
-        &SweepRules::new(rounds),
+        &SweepRules {
+            gone: gone.to_vec(),
+            ..SweepRules::new(rounds)
+        },
         &[root],
         &[],
         first,
@@ -1367,6 +1405,7 @@ mod tests {
             me: u32::MAX,
             rounds: SWEEP_ROUNDS,
             pause: Duration::from_millis(1),
+            gone: Vec::new(),
         }
     }
 
@@ -1489,7 +1528,7 @@ mod tests {
         assert_eq!(listed_start(&table, 100, at(1000)), Ok(Some(at(1000))));
         assert_eq!(listed_start(&table, 999, at(1000)), Ok(None));
         assert_eq!(listed_start(&table, 100, at(1010)), Err(()));
-        let got = stop_descendants(100, at(1010), table, 1, |_| false);
+        let got = stop_descendants(100, at(1010), table, &[], 1, |_| false);
         assert!(got.foreign_root && !got.finished && got.terminated.is_empty());
     }
 
@@ -1567,12 +1606,17 @@ mod tests {
                     row(104, 102, 1999),
                     row(105, 104, 2002),
                     row(106, 102, 900),
+                    row(107, 102, 2000),
                 ],
             ],
             false,
         );
         assert_eq!(pids(&sweep.terminated), vec![101]);
-        assert_eq!(unchecked(&sweep), vec![104, 105]);
+        assert_eq!(
+            unchecked(&sweep),
+            vec![104, 105, 107],
+            "(F17-2) 107 started in the same clock tick as the new holder: nobody knows whose it is"
+        );
         assert!(sweep.finished);
         // (F09-2) without a start time at first, with one at the next look: stopped after all
         let sweep = run_tables(
@@ -1702,6 +1746,95 @@ mod tests {
         assert!(sweep.terminated.is_empty(), "{:?}", sweep.terminated);
         assert_eq!(unchecked(&sweep), vec![102]);
         assert!(sweep.finished);
+    }
+
+    /// (F17-3 of release-0.2.23) Another process had the pid of 101 and has ended as well: what it
+    /// started stays its own, also when only that is left.
+    #[test]
+    fn the_child_of_a_later_holder_is_not_reported_when_that_one_has_ended() {
+        let no_start = |pid, ppid| ScanProc {
+            created: None,
+            ..row(pid, ppid, 0)
+        };
+        for first_look in [row(101, 100, 1001), no_start(101, 100)] {
+            let sweep = run_tables(
+                vec![
+                    vec![first_look, row(105, 100, 1002)],
+                    vec![row(101, 7, 2000), row(102, 101, 2001), row(105, 100, 1002)],
+                    vec![row(102, 101, 2001)],
+                ],
+                false,
+            );
+            assert_eq!(sweep.terminated.last().map(|t| t.0), Some(105));
+            assert!(sweep.unknown.is_empty(), "{:?}", sweep.unknown);
+            assert!(sweep.finished);
+        }
+    }
+
+    /// (F17-1 of release-0.2.23) 101 was found ended after the first table was read and before the
+    /// sweep: a process with its pid and start time is not terminated; what the first table lists
+    /// below 101 is, and what names the pid later is in doubt.
+    #[test]
+    fn a_process_found_ended_before_the_sweep_is_never_terminated() {
+        let tables = [
+            vec![row(101, 100, 1001), row(102, 101, 1002)],
+            vec![row(101, 7, 1001), row(103, 101, 1003)],
+        ];
+        let next = std::cell::Cell::new(0usize);
+        let sweep = sweep_rounds(
+            &SweepRules {
+                gone: vec![(101, tables[0][0].created.unwrap())],
+                ..fake_rules()
+            },
+            &[root(100, 1000, None)],
+            &[],
+            Ok(tables[0].clone()),
+            || {
+                next.set(1);
+                Ok(tables[1].clone())
+            },
+            |_| None,
+            |p, _| alive_if(p != 102 || next.get() == 0),
+            |_, _| Some(()),
+        );
+        assert_eq!(pids(&sweep.terminated), vec![102]);
+        assert_eq!(unchecked(&sweep), vec![103]);
+        assert!(sweep.finished);
+    }
+
+    /// (F17-1 of release-0.2.23) The same with a process of this machine in the place of the one that
+    /// got the pid: it goes on running; without the caller's word that its predecessor ended it would
+    /// have been stopped.
+    #[test]
+    fn a_stop_leaves_alone_what_its_caller_found_ended() {
+        let mut cmd = Command::new(if cfg!(windows) { "ping" } else { "sleep" });
+        cmd.args(if cfg!(windows) {
+            vec!["-n", "60", "127.0.0.1"]
+        } else {
+            vec!["60"]
+        });
+        let mut other = cmd.stdout(Stdio::null()).spawn().unwrap();
+        let started = process_started(other.id()).unwrap();
+        // a root no system gives out, the process below it
+        let root = 9_000_001;
+        let pid = other.id();
+        let table = || {
+            let below = ScanProc {
+                created: Some(started),
+                ..row(pid, root, 0)
+            };
+            Ok(vec![row(root, 1, started.timestamp() - 5), below])
+        };
+        let spawned = DateTime::from_timestamp(started.timestamp() - 5, 0).unwrap();
+        let gone = [(pid, started)];
+        let got = stop_descendants(root, spawned, table(), &gone, 3, |_| false);
+        assert!(got.terminated.is_empty() && got.unknown.is_empty() && got.finished);
+        assert!(other.try_wait().unwrap().is_none(), "it still runs");
+        let got = stop_descendants(root, spawned, table(), &[], 3, |_| false);
+        assert_eq!(got.terminated, gone);
+        assert!(crate::engines::subprocess::root_exited_within(
+            &mut other, 10_000
+        ));
     }
 
     /// Unix, a scan's deadline: 101 has ended unheld, what it left in the group it led is stopped, as

@@ -67,24 +67,29 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Fixed
 
-- **Stopping a run can no longer stop a process C3 did not start (Windows).** Windows gives process ids out again
-  and never clears a dead parent's id from its children, so an old process of the machine could look like a child of
-  a run just started. On a timeout, a stall, a kick or a budget stop C3 then ended that process with everything
-  below it: its own list went by parent ids alone, and so does `taskkill /T`, which ran as well. A process is now
-  taken only when it started at or after its parent did, is checked once more through the handle that ends it, and
-  is never C3 itself or one of its ancestors. `taskkill /T` is not used any more: where the process table cannot be
-  read, only the run's own process is stopped and the stop is reported as not confirmed. A stop now looks again
-  until nothing of the tree is left, for about three seconds (a scan at its deadline: five looks), and says so when it
-  gives up; a process that may belong to it but cannot be checked is named, and the stop is not confirmed. So is
-  a process that turns up below a parent which had already ended without C3 holding it: the id may have been another
-  process's in between. Where the start times come from a second look (the fallback process table),
-  one that is not clearly older than the first look does not count. Known limits: when the clock is set back during a
-  run, a process started after that can look older than its parent and is left running; a helper whose own parent had
-  already ended when C3 looked is not found, and on Linux neither is one whose parent started it after C3's look and
-  ended, by itself or stopped by C3, before the next one. The stop then reads as confirmed although that helper still runs (as before).
-- **Stops no longer wait without a limit.** A panel member, a `claude` sign-in check, a probe of an engine's program
-  and a command run for the MCP server that had been told to end were waited for until they did; a process that does not
-  end held the whole panel. C3 waits ten seconds now, and for the first two says that it still runs. A stop at a deadline also says when it could not read the process table or gave up.
+- **Stopping a run can no longer stop a process C3 did not start (Windows).** Windows gives process ids out again and
+  never clears a dead parent's id from its children, so an old process of the machine could look like a child of a run
+  just started. On a timeout, a stall, a kick or a budget stop C3 then ended that process with everything below it:
+  its own list went by parent ids alone, and so does `taskkill /T`, which ran as well. A process is now taken only
+  when it started at or after its parent did, is checked once more through the handle that ends it, and is never C3
+  itself or one of its ancestors. `taskkill /T` is not used any more: where the process table cannot be read, only the
+  run's own process is stopped and the stop is reported as not confirmed. A stop now looks again until nothing of the
+  tree is left, for about three seconds (a scan at its deadline: five looks), and says so when it gives up; a process
+  that may belong to it but cannot be checked is named, and the stop is not confirmed. So is a process that turns up
+  below a parent which had already ended without C3 holding it: the id may have been another process's in between.
+  Where the start times come from a second look (the fallback process table), one that is not clearly older than the
+  first look does not count. Known limits: when the clock is set back during a run, a process started after that can
+  look older than its parent and is left running; a process that got the id of one of the run's and started in the
+  very same tick of the clock cannot be told from it, unless C3 had already seen that one end; a helper whose own
+  parent had already ended when C3 looked is not found, and on Linux neither is one whose parent started it after C3's
+  look and ended, by itself or stopped by C3, before the next one. The stop then reads as confirmed although that
+  helper still runs (as before).
+- **A stop no longer waits without a limit for a process to exit.** A panel member, a `claude` sign-in check, a probe
+  of an engine's program and a command run for the MCP server that had been told to end were waited for until they
+  did; a process that does not end held the whole panel. C3 waits ten seconds now, and for the first two says that it
+  still runs. What a command run for the MCP server had started can still hold its answer back: C3 reads its output
+  until the last process that holds it closes it. A stop at a deadline also says when it could not read the process
+  table or gave up.
 - **A sign-in check of the `claude` engine no longer waits for a pipe somebody else holds.** `claude auth status`
   could end while a helper it had started kept its output open; the check then waited without a limit. What was
   printed until then is the answer, five seconds after the exit at the latest.

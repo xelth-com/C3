@@ -2912,6 +2912,394 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F17-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1144
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1223
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1244
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  443
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  486
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1387
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  70
+                                           }
+                                       ],
+                         "claim":  "The checked engine kill discards a positive observation that a descendant ended before the sweep. The original snapshot can consequently authorize termination of a foreign replacement with the same PID and creation timestamp.",
+                         "trigger":  "The Windows snapshot contains child 101 of root 100, created at 1001. Child 101 exits before descendant_tree checks it, which returns \u003cgone\u003e. Before the first sweep identity check, a foreign child of 7 receives PID 101 and the same creation timestamp. The replacement remains alive. The original snapshot still identifies 101 as a child of 100.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1138-1147,1221-1245",
+                                              "observation":  "descendant_tree records \u003cgone\u003e for a departed descendant. kill_tree_checked retains that result for reporting but passes the original table to stop_descendants without its retirement evidence."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:390-410,443-452,482-503",
+                                              "observation":  "The first sweep reconstructs the descendant from the original table with ended false. An Alive identity result proceeds to termination."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1365-1391",
+                                              "observation":  "The Windows termination handle checks the creation timestamp. A replacement with an identical timestamp passes."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/kill.rs:341-347",
+                                              "observation":  "The pre-kill recovery record excludes descendants already marked \u003cgone\u003e."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Checked-kill control flow",
+                                              "observation":  "The replacement can be terminated despite a prior positive observation of departure, independently of the repaired subsequent-round behavior."
+                                          }
+                                      ],
+                         "verification":  "Use RC1 with an injected identity sequence of Gone during descendant_tree and Alive for the replacement during the first sweep. Assert the replacement is never passed to terminate.",
+                         "remedy":  "Carry positively retired identities from the pre-kill inspection into the sweep. Prevent their re-admission and use the doubtful-parent rules for subsequently discovered children. Preserve independently established descendants from the original snapshot. Qualify the CHANGELOG guarantee until covered.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/17-codex-acceptance-3.md",
+                                        "thread":  "01a281ac-4a12-7fe1-a37b-35a421f03918",
+                                        "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                        "tree_sha256":  "55e4a3306acfd5b98ec52f9845006afb9d22a486e90d9911db6f41999cd07d10"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T02:50:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "55e4a3306acfd5b98ec52f9845006afb9d22a486e90d9911db6f41999cd07d10",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T03:20:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "What the checked kill found ended before the sweep is handed to it (SweepRules.gone): never terminated; what the first table lists below it is the tree\u0027s, later children are in doubt",
+                                             "evidence":  "tests a_process_found_ended_before_the_sweep_is_never_terminated and a_stop_leaves_alone_what_its_caller_found_ended (a live process) pass, fail with the hand-over taken out",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "3a4b6e54cc54c385369d074f09a620204749a5c88e634e167805388fe54bd46c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T03:27:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "shown by test; it needs the snapshot, the first process\u0027s end and its pid\u0027s reuse within one clock tick of that process\u0027s own start",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "3a4b6e54cc54c385369d074f09a620204749a5c88e634e167805388fe54bd46c",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "shown by test; it needs the snapshot, the first process\u0027s end and its pid\u0027s reuse within one clock tick of that process\u0027s own start",
+                                        "when":  "2026-12-17T03:27:35+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                        "tree_sha256":  "3a4b6e54cc54c385369d074f09a620204749a5c88e634e167805388fe54bd46c"
+                                    }
+                     },
+                     {
+                         "id":  "F17-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  206
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  214
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  429
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  464
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  1558
+                                           }
+                                       ],
+                         "claim":  "The orphan filter treats a child stamped at exactly the replacement holder\u0027s start time as definitively belonging to that replacement. A genuine surviving helper can therefore disappear from the stop report.",
+                         "trigger":  "An unheld descendant 102 started at 1001. After the snapshot it starts helper 103 at timestamp 2000 and exits. A foreign process receives PID 102 within that same clock tick and also has timestamp 2000. The next table contains (102,7,2000) and (103,102,2000). The replacement remains listed. The same ambiguity applies to a previously unreadable parent.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:206-217",
+                                              "observation":  "orphans_of requires c \u003c n for a different holder. Equality is excluded even when the previous parent\u0027s timestamp differs from the new holder\u0027s."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:41-46",
+                                              "observation":  "The implementation explicitly accounts for creation times stamped with the last kernel clock tick."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:1558-1578",
+                                              "observation":  "The regression tests cover timestamps immediately before and after the replacement and before the tree, but omit equality."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Read-only JavaScript evaluation of the orphans_of predicate",
+                                              "observation":  "For holder start 2000, the reproduced predicate returned the child at 1999 and excluded it at both 2000 and 2001."
+                                          }
+                                      ],
+                         "verification":  "Add the equal-timestamp helper to RC2 and require it in unknown with no termination attempt.",
+                         "remedy":  "Treat equality at the replacement boundary as ambiguous. Retain the helper and its plausible descendants for reporting unless independent evidence establishes their ownership.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/17-codex-acceptance-3.md",
+                                        "thread":  "01a281ac-4a12-7fe1-a37b-35a421f03918",
+                                        "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                        "tree_sha256":  "55e4a3306acfd5b98ec52f9845006afb9d22a486e90d9911db6f41999cd07d10"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T02:50:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "55e4a3306acfd5b98ec52f9845006afb9d22a486e90d9911db6f41999cd07d10",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T03:20:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A child with the very start time of the pid\u0027s next holder is in doubt and reported",
+                                             "evidence":  "row 107 in processes_without_a_start_time_are_reported_in_every_round; fails with \u003c instead of \u003c=",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "3a4b6e54cc54c385369d074f09a620204749a5c88e634e167805388fe54bd46c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T03:27:36+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "shown by test; it needs a helper and the next holder of its parent\u0027s pid started in the same clock tick, and only the report is missing",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "3a4b6e54cc54c385369d074f09a620204749a5c88e634e167805388fe54bd46c",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "shown by test; it needs a helper and the next holder of its parent\u0027s pid started in the same clock tick, and only the report is missing",
+                                        "when":  "2026-12-17T03:27:36+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                        "tree_sha256":  "3a4b6e54cc54c385369d074f09a620204749a5c88e634e167805388fe54bd46c"
+                                    }
+                     },
+                     {
+                         "id":  "F17-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  207
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  429
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  455
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  514
+                                           }
+                                       ],
+                         "claim":  "The sweep forgets a replacement holder\u0027s observed creation boundary after that holder exits. A child already shown to belong to the replacement can subsequently make an otherwise complete stop unconfirmed.",
+                         "trigger":  "Round zero takes 102 at 1001 and observes it Gone. Round one lists replacement (102,7,2000) and its child (103,102,2001). Another live tree member keeps the sweep running. Round two and subsequent reads list only 103 because the replacement has exited. Windows retains the historical parent PID.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:206-217,421-439",
+                                              "observation":  "Each call to orphans_of derives the upper creation boundary exclusively from the current table. Taken retains the original creation time and ended flag, but no observed replacement boundary."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:467-473,508-519",
+                                              "observation":  "A newly doubtful child enters unknown and remains there while its row persists."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Read-only JavaScript evaluation of the orphans_of predicate",
+                                              "observation":  "For child start 2001, the predicate excluded the child while holder 2000 was listed and included it after the holder disappeared."
+                                          }
+                                      ],
+                         "verification":  "Use RC2 with the three snapshots in the trigger, keeping another tree member alive through round one. Require 103 to remain absent from unknown.",
+                         "remedy":  "Remember the earliest established replacement boundary for each retired identity throughout the sweep, including previously unchecked identities. Apply it on subsequent reads even after the replacement leaves.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/17-codex-acceptance-3.md",
+                                        "thread":  "01a281ac-4a12-7fe1-a37b-35a421f03918",
+                                        "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                        "tree_sha256":  "55e4a3306acfd5b98ec52f9845006afb9d22a486e90d9911db6f41999cd07d10"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T02:50:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "55e4a3306acfd5b98ec52f9845006afb9d22a486e90d9911db6f41999cd07d10",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T03:20:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The first later holder\u0027s start time is remembered for the whole sweep, for ended and for unchecked processes (next_holder)",
+                                             "evidence":  "test the_child_of_a_later_holder_is_not_reported_when_that_one_has_ended, both kinds; fails without the memory",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "3a4b6e54cc54c385369d074f09a620204749a5c88e634e167805388fe54bd46c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F17-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  85
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  1361
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/mcp/mod.rs",
+                                               "line":  1371
+                                           }
+                                       ],
+                         "claim":  "The CHANGELOG headline promises bounded stops generally, although the MCP timeout path still waits indefinitely for its output readers under the explicitly accepted inherited-pipe condition.",
+                         "trigger":  "An MCP command times out while a descendant retains an inherited stdout or stderr writer after the command root exits.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/mcp/mod.rs:1355-1373",
+                                              "observation":  "The root wait is bounded to ten seconds, followed by two unconditional thread joins."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:85-87",
+                                              "observation":  "The headline states that stops no longer wait without a limit and names the MCP command in the accompanying explanation."
+                                          }
+                                      ],
+                         "verification":  "Compare the release wording with the timeout path and an MCP fixture whose descendant holds an output writer open beyond ten seconds.",
+                         "remedy":  "Narrow the headline to waits for process exit and state that inherited MCP output pipes can still delay completion. The accepted reader-join implementation can remain deferred.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  11,
+                                        "reply":  "handoffs/17-codex-acceptance-3.md",
+                                        "thread":  "01a281ac-4a12-7fe1-a37b-35a421f03918",
+                                        "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                        "tree_sha256":  "55e4a3306acfd5b98ec52f9845006afb9d22a486e90d9911db6f41999cd07d10"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T02:50:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "55e4a3306acfd5b98ec52f9845006afb9d22a486e90d9911db6f41999cd07d10",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T03:20:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Headline is about waits for a process to exit; the entry says that an MCP command\u0027s answer still waits for whoever holds its output",
+                                             "evidence":  "CHANGELOG 0.2.23, Fixed",
+                                             "base_commit":  "724607437252af4c6f99e3cbe219b34fdbd657bf",
+                                             "tree_sha256":  "3a4b6e54cc54c385369d074f09a620204749a5c88e634e167805388fe54bd46c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -3121,6 +3509,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797471871
+                    },
+                    {
+                        "n":  11,
+                        "consult_id":  "d62473a7-9f38-455c-b88c-7801d5c93c65",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T02:44:40+01:00",
+                        "useful":  "yes",
+                        "note":  "Four real gaps in the answers to the second pass, each with the input that shows it",
+                        "when":  "2026-12-17T03:20:44+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797474044
                     }
                 ]
 }
