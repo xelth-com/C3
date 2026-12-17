@@ -3707,6 +3707,168 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F24-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  75
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1695
+                                           }
+                                       ],
+                         "claim":  "The Fixed entry says a taken process is checked again through the handle that ends it. On Linux terminate_started only re-reads process_started and then signals the pid; the pid is not held between the read and the signal.",
+                         "trigger":  "On Linux, the process exits and its pid is reused after process_started matches and before kill -9 runs.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1695-1702",
+                                              "observation":  "Linux terminate_started returns None after process_started(pid) == Some(created) and terminate_pid; there is no HeldProcess."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1384-1412",
+                                              "observation":  "The Windows path reads GetProcessTimes on the same handle it passes to TerminateProcess and returns that handle."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:74-76",
+                                              "observation":  "The sentence is not limited to Windows, in a paragraph that also describes Linux."
+                                          }
+                                      ],
+                         "verification":  "On Linux, read terminate_started and confirm it calls kill by pid with no intervening hold; the Windows function in the same file returns HeldProcess.",
+                         "remedy":  "Say the second check is on the terminating handle on Windows, and a fresh start-time read immediately before the signal on Linux.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/24-grok-delta-review-5.md",
+                                        "thread":  "01a2821c-bd67-7913-9e4e-ef435a21a6fb",
+                                        "base_commit":  "a7000786dd1afa4dafa4cc6a7a3d7d1975dbd95a",
+                                        "tree_sha256":  "f9d22771d1f01ff6e004f6095aa5c34e00b0aa518a2f3477d47aa6e0a7d6752d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T05:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a7000786dd1afa4dafa4cc6a7a3d7d1975dbd95a",
+                                             "tree_sha256":  "f9d22771d1f01ff6e004f6095aa5c34e00b0aa518a2f3477d47aa6e0a7d6752d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:06:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The sentence says what each system does: right before it is ended, on Windows through the handle",
+                                             "evidence":  "proc.rs terminate_started of both systems read against CHANGELOG 0.2.23",
+                                             "base_commit":  "a7000786dd1afa4dafa4cc6a7a3d7d1975dbd95a",
+                                             "tree_sha256":  "af96a267bf409c6082a1a5fd7beb9df54d2b7e0cc2c3c452f70f912f83505049",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T05:06:17+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Linux terminate_started still re-reads then kills by pid with no hold; CHANGELOG \u0027through the handle\u0027 remains untrue on Linux.",
+                                                     "base_commit":  "a7000786dd1afa4dafa4cc6a7a3d7d1975dbd95a",
+                                                     "tree_sha256":  "f9d22771d1f01ff6e004f6095aa5c34e00b0aa518a2f3477d47aa6e0a7d6752d"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F24-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  76
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  615
+                                           }
+                                       ],
+                         "claim":  "The Fixed entry says that when the process table cannot be read, only the run\u0027s own process is stopped. A deadline stop on Unix still signals the child\u0027s process group before the sweep, including when every table read fails.",
+                         "trigger":  "ScanChildren::stop on Unix with live_table returning Err, and a descendant still in the child\u0027s process group.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:614-629",
+                                              "observation":  "kill_group(child.id()) and child.kill() run for every held child before the sweep; the first.is_err branch calls kill_group again for reaped roots."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:846-858",
+                                              "observation":  "kill_group is kill -9 of the process group on Unix and a no-op on Windows."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:462-467",
+                                              "observation":  "A failed table read continues the sweep without taking rows, so finished stays false, but the group signal has already been sent."
+                                          }
+                                      ],
+                         "verification":  "On Linux, run a registered child that forks a same-group grandchild, force enumerate_processes_checked to fail, and see whether the grandchild dies while the stop reports the table unread.",
+                         "remedy":  "Say that on Unix the child\u0027s process group is still signalled when the table cannot be read, and that the stop is not confirmed.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  15,
+                                        "reply":  "handoffs/24-grok-delta-review-5.md",
+                                        "thread":  "01a2821c-bd67-7913-9e4e-ef435a21a6fb",
+                                        "base_commit":  "a7000786dd1afa4dafa4cc6a7a3d7d1975dbd95a",
+                                        "tree_sha256":  "f9d22771d1f01ff6e004f6095aa5c34e00b0aa518a2f3477d47aa6e0a7d6752d"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T05:03:07+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a7000786dd1afa4dafa4cc6a7a3d7d1975dbd95a",
+                                             "tree_sha256":  "f9d22771d1f01ff6e004f6095aa5c34e00b0aa518a2f3477d47aa6e0a7d6752d",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:06:53+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The sentence names the process group of a scan\u0027s deadline stop on Linux",
+                                             "evidence":  "bounded.rs ScanChildren::stop read against CHANGELOG 0.2.23",
+                                             "base_commit":  "a7000786dd1afa4dafa4cc6a7a3d7d1975dbd95a",
+                                             "tree_sha256":  "af96a267bf409c6082a1a5fd7beb9df54d2b7e0cc2c3c452f70f912f83505049",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  16,
+                                                     "when":  "2026-12-17T05:06:17+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "ScanChildren::stop still kill_group + child.kill before checking first table read; Unix group kill reaches descendants when table unread, contradicting \u0027only the run\u0027s own process\u0027.",
+                                                     "base_commit":  "a7000786dd1afa4dafa4cc6a7a3d7d1975dbd95a",
+                                                     "tree_sha256":  "f9d22771d1f01ff6e004f6095aa5c34e00b0aa518a2f3477d47aa6e0a7d6752d"
+                                                 }
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -4008,6 +4170,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797476566
+                    },
+                    {
+                        "n":  15,
+                        "consult_id":  "e152b100-77c2-4bfe-a754-1620a81b3008",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T04:47:30+01:00",
+                        "useful":  "yes",
+                        "note":  "Read the three answers against the code of both systems; found two sentences untrue for Linux",
+                        "when":  "2026-12-17T05:06:53+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797480413
+                    },
+                    {
+                        "n":  16,
+                        "consult_id":  "932fd0be-1457-4615-8360-7a46ee746f51",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T05:03:16+01:00",
+                        "useful":  "partly",
+                        "note":  "Confirmed the code; its HOLD repeats Grok\u0027s two wording findings as blockers",
+                        "when":  "2026-12-17T05:06:53+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797480413
                     }
                 ]
 }
