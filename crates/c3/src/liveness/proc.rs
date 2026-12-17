@@ -2164,6 +2164,8 @@ mod tests {
         // (wave 3e, F30-1) the scan's table: NtQuerySystemInformation, one read, every start time
         // (as Win32_Process.CreationDate); the Toolhelp + GetProcessTimes table it replaces cannot
         // read a protected or another user's process's start time
+        // run alone this process is younger than `start_of_listed` accepts: let it get older
+        std::thread::sleep(std::time::Duration::from_millis(100));
         let (nt, toolhelp) = imp::tables_for_test();
         let nt = nt.expect("NtQuerySystemInformation reads the table");
         let toolhelp = toolhelp.expect("the Toolhelp snapshot reads the table");

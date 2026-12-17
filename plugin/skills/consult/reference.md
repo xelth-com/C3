@@ -98,6 +98,13 @@ per case. A case counts only when one of its findings was created with `by_model
 history event; older cases are left out (one line, `cases_older` in `--json`), their claims never
 wait for the judge. Workers have their own statistics: `c3 work --arena`.
 
+The counted cases become signed votes for the public table (xelth.com/C3/ARENA): model names and the
+numbers of the problems, nothing else, with the telemetry switch. `c3 arena --sent` shows each one
+word for word. A vote is planned when a finding is judged, so judge with `--severity` as soon as the
+check is done, and link the same problem with `--same-as`. `c3 arena --confirm-github` (the user's
+choice, never yours) counts them as votes of a GitHub account; `--forget-github` takes it back;
+`c3 forget-me` deletes them.
+
 ## Engines (`--engine`)
 
 The per-engine contracts (`codex`, `agy`, `muse`, `grok`, `kimi`, `vibe`, `mcode`, `zcode`, `mimo`, `http`) are in

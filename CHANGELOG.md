@@ -9,6 +9,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+## [0.2.24] - 2026-12-17
+
 ### Added
 
 - **The arena, stage 2: the local arena's results become signed votes for the hub.** A group of replies to the same
