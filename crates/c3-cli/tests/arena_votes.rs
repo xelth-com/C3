@@ -354,7 +354,8 @@ fn test_mode_sends_votes_only_to_a_loopback_hub() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o));
     assert!(e.tel().join("arena-votes.json").exists());
     e.make_due();
-    let _ = e.c3("on", &["telemetry", "--flush"]);
+    let o = e.c3("on", &["telemetry", "--flush"]);
+    assert!(text(&o).contains("arena votes: skipped - "), "{}", text(&o));
     assert!(log.lock().unwrap().is_empty());
     assert!(!e.tel().join("arena.key").exists());
     let _ = std::fs::remove_dir_all(&e.work);

@@ -319,7 +319,8 @@ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
             println!("{TOOL}: not delivered: {}", hub.error);
             return 1;
         }
-        return match telemetry::flush_now() {
+        let (events, votes) = telemetry::flush_now();
+        let code = match events {
             Ok(r) if !r.skipped.is_empty() => {
                 // (wave 3d, F24-6) the record's warning is said on a skipped flush too
                 println!(
@@ -360,6 +361,11 @@ pub fn run_telemetry(args: TelemetryArgs) -> i32 {
                 1
             }
         };
+        // (arena, stage 2) the votes are not events: what this flush did with them, in its own line
+        if votes != Default::default() {
+            println!("{TOOL}: {}", votes.line());
+        }
+        return code;
     }
     if args.forget {
         let req = telemetry::ForgetRequest {

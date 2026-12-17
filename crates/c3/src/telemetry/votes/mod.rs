@@ -486,9 +486,9 @@ pub fn send_due_in(
 /// The flush's part (after the events): the due votes, within what is left of the flush's time.
 /// Nothing while telemetry is off, before the notice that names the votes was shown, with an intake
 /// URL that is refused.
-pub fn send_due(budget: Duration) {
+pub fn send_due(budget: Duration) -> SendReport {
     if kept_out() || !switch(None).on {
-        return;
+        return SendReport::default();
     }
     let hub = crate::telemetry::hub();
     let base = hub.base.clone();
@@ -502,6 +502,7 @@ pub fn send_due(budget: Duration) {
     if r != SendReport::default() {
         debug_log(&r.line());
     }
+    r
 }
 
 /// [`send_due`] at `dir`, with the notice's marker under `marker_dir`: nothing without a state,
