@@ -74,9 +74,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   taken only when it started at or after its parent did, is checked once more through the handle that ends it, and
   is never C3 itself or one of its ancestors. `taskkill /T` is not used any more: where the process table cannot be
   read, only the run's own process is stopped and the stop is reported as not confirmed. A stop now looks again
-  until nothing of the tree is left; a process that may belong to it but cannot be checked is named, and the stop is
-  not confirmed. So is a process that names a parent which had ended by itself before C3 could hold it: the id may
-  have been another process's in between. Where the start times come from a second look (the fallback process table),
+  until nothing of the tree is left, for about three seconds (a scan at its deadline: five looks), and says so when it
+  gives up; a process that may belong to it but cannot be checked is named, and the stop is not confirmed. So is, on
+  Windows, a process that turns up below a parent which had ended by itself before C3 could hold it: the id may have
+  been another process's in between. Where the start times come from a second look (the fallback process table),
   one that is not clearly older than the first look does not count. Known limits: when the clock is set back during a
   run, a process started after that can look older than its parent and is left running; a helper whose own parent had
   already ended when C3 looked is not found, and on Linux neither is one whose parent started it and ended by itself

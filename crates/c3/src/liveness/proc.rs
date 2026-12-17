@@ -150,7 +150,8 @@ pub fn process_info(pid: u32) -> Option<ProcessInfo> {
 }
 
 /// Terminate one process by its pid (best effort). Callers check its identity first
-/// ([`pid_identity`]): a pid is never killed on a guess.
+/// ([`pid_identity`]) or hold the process, so that its pid cannot be another's: a pid is never killed
+/// on a guess.
 pub fn terminate_pid(pid: u32) {
     if pid == 0 || pid == std::process::id() {
         return;

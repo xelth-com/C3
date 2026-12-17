@@ -275,7 +275,7 @@ impl StopReport {
             );
         } else if !self.finished {
             out.push(
-                "c3: the deadline stop gave up while new processes of the stopped work kept turning up"
+                "c3: the deadline stop gave up while processes of the stopped work still ran or turned up"
                     .to_string(),
             );
         }
@@ -340,7 +340,7 @@ impl SweepRules {
 /// what still is the process the table showed (`same`), with every process taken before that still
 /// is, and terminates it. `seen` are processes to stop with their trees that the caller does not hold:
 /// they count as taken from the start (F08-1). The sweep ends at the first round after round 0 that takes nothing new and
-/// finds nothing alive - a root that the caller has just stopped but that still runs counts as alive
+/// finds nothing alive - nor a process that could not be checked and was not seen before - a root that the caller has just stopped but that still runs counts as alive
 /// (F05-1: it may start something in its last moment) - so at least one read follows the kills, and a
 /// grandchild forked after one read is caught by the next - or after the rounds of `rules`. A round whose
 /// read fails finds nothing and does not end the sweep. This process and its ancestors are never taken.
@@ -418,7 +418,7 @@ fn sweep_rounds<H>(
         }
         let never = crate::liveness::proc::own_line(t, rules.me);
         let new = tree_to_reap(t, &all, &never, &group_of);
-        let grew = !new.is_empty();
+        let mut grew = !new.is_empty();
         // the pids whose children are the tree's: not one that another process holds by now
         let parents: HashSet<u32> = all
             .iter()
@@ -436,6 +436,8 @@ fn sweep_rounds<H>(
         for u in unreadable_below(t, &parents, &doubtful, &never) {
             let ours = taken.iter().any(|k| k.pid == u.0 && Some(k.created) == u.1);
             if !unknown.contains(&u) && !ours {
+                // (F09-2) one more look: it may have ended by then, or have a start time that counts
+                grew = true;
                 unknown.push(u);
             }
         }
@@ -447,6 +449,12 @@ fn sweep_rounds<H>(
                 })
         });
         for k in taken.iter_mut() {
+            // (F09-6) a read without it: it has ended. Whoever has the pid now is not asked, its start
+            // may carry the same clock tick. A row without a start time may still be it
+            let blank = |p: &ScanProc| p.pid == k.pid && p.created.is_none();
+            if k.left_at.is_some() && k.held.is_none() && !t.iter().any(blank) {
+                continue;
+            }
             match same(k.pid, k.created) {
                 PidIdentity::Alive => alive = true,
                 PidIdentity::Gone => continue,
@@ -1519,6 +1527,29 @@ mod tests {
             vec![103, 104],
             "900 is nobody of ours, 102 has ended, what it started has not"
         );
+        // (F09-3) 102 has ended and its pid is another process's: what that one started is not reported
+        let sweep = run_tables(
+            vec![
+                vec![row(101, 100, 1001)],
+                vec![row(101, 100, 1001), no_start(102, 101)],
+                vec![row(102, 7, 2000), row(103, 102, 2001)],
+            ],
+            false,
+        );
+        assert_eq!(pids(&sweep.terminated), vec![101]);
+        assert!(sweep.unknown.is_empty() && sweep.finished);
+        // (F09-2) without a start time at first, with one at the next look: stopped after all
+        let sweep = run_tables(
+            vec![
+                vec![row(101, 100, 1001)],
+                vec![no_start(102, 100)],
+                vec![row(102, 100, 1003)],
+                vec![],
+            ],
+            false,
+        );
+        assert_eq!(pids(&sweep.terminated), vec![101, 102]);
+        assert!(sweep.unknown.is_empty() && sweep.finished);
     }
 
     fn unchecked(s: &Sweep) -> Vec<u32> {
@@ -1646,7 +1677,7 @@ mod tests {
         .lines();
         assert_eq!(more.len(), 3);
         assert!(more[0].ends_with("pid 6, 7") && more[1].ends_with("pid 5"));
-        assert!(more[2].contains("kept turning up"));
+        assert!(more[2].contains("gave up"));
     }
 
     /// (F03-4 of release-0.2.23) A child the caller holds, whose start time lies before its spawn (the
