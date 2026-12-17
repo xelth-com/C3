@@ -72,6 +72,7 @@ pub(super) fn build_finding(
         by_model: (!c3_core::spelling::plugin())
             .then(|| ctx.coordinator.model.clone().unwrap_or_default()),
         severity: None,
+        same_as: None,
         extra: Default::default(),
     });
     f

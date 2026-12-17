@@ -62,8 +62,9 @@ pub enum Verdict {
     Later { why: String, stop: bool },
 }
 
-/// The decision for one answer to a case message.
-pub fn verdict(a: &Answer) -> Verdict {
+/// The decision for one answer to the case message with revision `rev`. Taken is only what the hub
+/// says it took: a 200 that names this revision.
+pub fn verdict(a: &Answer, rev: u64) -> Verdict {
     let Some(status) = a.status else {
         return Verdict::Later {
             why: a.why.clone(),
@@ -73,14 +74,15 @@ pub fn verdict(a: &Answer) -> Verdict {
     let json = a.json();
     let get = |k: &str| json.as_ref().and_then(|j| j.get(k));
     match status {
-        200..=299 => {
-            let ok = get("ok").and_then(Value::as_bool) == Some(true);
+        200 => {
+            let ok = get("ok").and_then(Value::as_bool) == Some(true)
+                && get("rev").and_then(Value::as_u64) == Some(rev);
             match get("state").and_then(Value::as_str) {
                 Some(s) if ok && ["stored", "duplicate", "withdrawn"].contains(&s) => {
                     Verdict::Sent(s.to_string())
                 }
                 _ => Verdict::Later {
-                    why: format!("HTTP {status} is not the hub's answer to a case"),
+                    why: format!("HTTP {status}, but not the hub's answer to revision {rev}"),
                     stop: true,
                 },
             }
@@ -184,15 +186,15 @@ mod tests {
     fn each_answer_has_one_decision() {
         for s in ["stored", "duplicate", "withdrawn"] {
             assert_eq!(
-                verdict(&answer(
-                    200,
-                    &format!(r#"{{"ok":true,"state":"{s}","rev":1}}"#)
-                )),
+                verdict(
+                    &answer(200, &format!(r#"{{"ok":true,"state":"{s}","rev":1}}"#)),
+                    1
+                ),
                 Verdict::Sent(s.into())
             );
         }
         assert_eq!(
-            verdict(&answer(409, r#"{"ok":false,"error":"stale","rev":4}"#)),
+            verdict(&answer(409, r#"{"ok":false,"error":"stale","rev":4}"#), 1),
             Verdict::Stale(4)
         );
         for (s, body, words) in [
@@ -213,7 +215,7 @@ mod tests {
             ),
             (413, "", "HTTP 413"),
         ] {
-            assert_eq!(verdict(&answer(s, body)), Verdict::Refused(words.into()));
+            assert_eq!(verdict(&answer(s, body), 1), Verdict::Refused(words.into()));
         }
         let mut limited = answer(
             429,
@@ -221,7 +223,7 @@ mod tests {
         );
         limited.retry_after = Some(30);
         assert_eq!(
-            verdict(&limited),
+            verdict(&limited, 1),
             Verdict::Later {
                 why: "HTTP 429: rate limited (Retry-After 30 s)".into(),
                 stop: true
@@ -229,16 +231,16 @@ mod tests {
         );
         for s in [502, 503, 500, 404] {
             assert!(matches!(
-                verdict(&answer(s, r#"{"ok":false,"error":"database"}"#)),
+                verdict(&answer(s, r#"{"ok":false,"error":"database"}"#), 1),
                 Verdict::Later { stop: true, .. }
             ));
         }
         assert!(matches!(
-            verdict(&answer(200, "<html>")),
+            verdict(&answer(200, "<html>"), 1),
             Verdict::Later { .. }
         ));
         assert!(matches!(
-            verdict(&answer(409, r#"{"ok":false}"#)),
+            verdict(&answer(409, r#"{"ok":false}"#), 1),
             Verdict::Later { .. }
         ));
         let none = Answer {
@@ -246,7 +248,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            verdict(&none),
+            verdict(&none, 1),
             Verdict::Later {
                 why: "no answer (connection refused)".into(),
                 stop: true

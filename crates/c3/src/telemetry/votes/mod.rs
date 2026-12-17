@@ -24,7 +24,7 @@ pub mod state;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -33,7 +33,7 @@ use serde_json::Value;
 use crate::arena::TaskRecords;
 use crate::telemetry::complaint::{deletion_state, DeletionState};
 use crate::telemetry::notspooled;
-use crate::telemetry::spool::{lock_within, FLUSH_LOCK};
+use crate::telemetry::spool::lock_within;
 use crate::telemetry::{debug_log, switch, telemetry_dir, Hub};
 
 use key::ArenaKey;
@@ -43,8 +43,13 @@ use state::{State, Vote, DUE, REFUSED, SENT, STALE};
 
 /// The `forget` message (the contract's, byte for byte).
 pub const FORGET_PAYLOAD: &str = r#"{"v":1,"kind":"forget"}"#;
-/// How long a planner or the sender waits for the state's lock.
+/// Held by the sender of votes and by a deletion of them, never with the events' sender lock: votes
+/// and events do not wait for each other.
+pub const SEND_LOCK: &str = "arena-send.lock";
+/// How long the sender waits for the state's lock, and a plan: it runs inside `c3 findings`, so it
+/// gives way at once - the next decision or `c3 arena` reads the same records again.
 const STATE_WAIT: Duration = Duration::from_secs(2);
+const PLAN_WAIT: Duration = Duration::from_millis(200);
 /// One request's bound, and the least time a request is started with.
 const REQUEST_BUDGET: Duration = Duration::from_secs(8);
 const REQUEST_FLOOR: Duration = Duration::from_millis(500);
@@ -79,6 +84,42 @@ fn test_mode_refuses(base: &str) -> Option<String> {
         .then(|| format!("test mode sends arena messages only to a loopback hub, not {base}"))
 }
 
+/// Why nothing may be sent with the key and to the hub at hand: the votes of a state belong to the
+/// voter and the hub of its first request. Another key would make a second voter whose deletion
+/// leaves the first one's votes behind; another hub would keep what it got. `base` `None`: the key
+/// alone is looked at.
+fn not_ours(s: &State, k: &key::KeyState, base: Option<&str>) -> Option<String> {
+    if s.voter.is_empty() {
+        return None;
+    }
+    let lost = "c3 forget-me sets the records of the votes aside and says what stays at the hub, after that votes start anew";
+    match k {
+        key::KeyState::Missing => Some(format!("the arena key of this installation is gone: {lost}")),
+        key::KeyState::Unreadable(why) => Some(why.clone()),
+        key::KeyState::Key(k) if k.voter() != s.voter => Some(format!(
+            "the arena key is not the one the votes were sent with: {lost}"
+        )),
+        key::KeyState::Key(_) => base.filter(|b| *b != s.hub).map(|b| {
+            format!(
+                "the votes of this installation are at {}, not at {b}: one installation votes at one hub, until c3 forget-me deleted them there",
+                s.hub
+            )
+        }),
+    }
+}
+
+/// The key for a request to `base`, with the state bound to both (the caller holds the state's lock
+/// and saves it before the request); made when the state has none yet.
+fn bind(dir: &Path, s: &mut State, base: &str) -> Result<ArenaKey, String> {
+    if let Some(why) = not_ours(s, &key::read_key(dir), Some(base)) {
+        return Err(why);
+    }
+    let k = key::key_or_make(dir)?;
+    s.voter = k.voter();
+    s.hub = base.to_string();
+    Ok(k)
+}
+
 fn read_all(tasks: &[TaskRecords]) -> Vec<ReadCase> {
     tasks.iter().flat_map(read::read_task).collect()
 }
@@ -100,7 +141,7 @@ pub fn plan_in(dir: &Path, read: &[ReadCase], now: DateTime<Utc>) -> Result<Plan
     if !state::present(dir) && read.iter().all(|r| r.kind == Kind::NotCounted) {
         return Ok(Planned::default());
     }
-    let _lock = state::lock(dir, STATE_WAIT)?;
+    let _lock = state::lock(dir, PLAN_WAIT)?;
     let (mut s, note) = state::load(dir, &floor_text(now))?;
     if s.forget.is_some() {
         return Err(
@@ -161,7 +202,9 @@ pub fn sender_due(dir: &Path, notice_shown: bool, now: DateTime<Utc>) -> bool {
         return false;
     }
     state::peek(dir).ok().flatten().is_some_and(|s| {
-        s.forget.is_none() && state::due_votes(&s).any(|(_, v)| due_now(&v.due, now))
+        s.forget.is_none()
+            && state::due_votes(&s).any(|(_, v)| due_now(&v.due, now))
+            && not_ours(&s, &key::read_key(dir), None).is_none()
     })
 }
 
@@ -243,6 +286,8 @@ pub fn status_line(dir: &Path, notice_shown: bool, note: Option<String>) -> Stri
         ));
     } else if let Some(why) = deletion_blocks(dir) {
         line.push_str(&format!(" - none is planned or sent: {why}"));
+    } else if let Some(why) = not_ours(&s, &key::read_key(dir), None) {
+        line.push_str(&format!(" - none is sent: {why}"));
     } else if !notice_shown && due > 0 {
         line.push_str(" - none is sent before the telemetry notice that names them was shown (the next consultation shows it)");
     }
@@ -293,20 +338,22 @@ fn due_now(due: &str, now: DateTime<Utc>) -> bool {
         .unwrap_or(true)
 }
 
-/// The vote a request goes out with.
+/// The vote a request goes out with, and the key that signs it.
 struct Picked {
+    key: ArenaKey,
     digest: String,
     rev: u64,
     payload: String,
 }
 
 /// Under the state's lock: the next due vote not tried in this run, its attempt counted before it
-/// goes out (a revision tried is never replaced in place); the key, made at the first vote.
+/// goes out (a revision tried is never replaced in place); the state bound to its key, made at the
+/// first vote, and to the hub `base`.
 fn pick(
     dir: &Path,
+    base: &str,
     now: DateTime<Utc>,
     tried: &BTreeSet<(String, u64)>,
-    key: &mut Option<ArenaKey>,
     wait: Duration,
 ) -> Result<Option<Picked>, String> {
     let _lock = state::lock(dir, wait)?;
@@ -321,9 +368,7 @@ fn pick(
     let Some((digest, rev)) = next else {
         return Ok(None);
     };
-    if key.is_none() {
-        *key = Some(key::key_or_make(dir)?);
-    }
+    let key = bind(dir, &mut s, base)?;
     let Some(v) = s
         .cases
         .get_mut(&digest)
@@ -335,6 +380,7 @@ fn pick(
     let payload = v.payload.clone();
     state::save(dir, &s)?;
     Ok(Some(Picked {
+        key,
         digest,
         rev,
         payload,
@@ -397,8 +443,8 @@ fn apply(s: &mut State, p: &Picked, verdict: &Verdict, now: DateTime<Utc>) {
     }
 }
 
-/// Send the due votes under `dir` to `base`, within `budget`: the sender lock (none waits for
-/// another flush), no deletion under way, then one request per vote, each answer applied at once.
+/// Send the due votes under `dir` to `base`, within `budget`: the votes' sender lock (none waits for
+/// another one), no deletion under way, then one request per vote, each answer applied at once.
 pub fn send_due_in(
     dir: &Path,
     base: &str,
@@ -407,18 +453,18 @@ pub fn send_due_in(
 ) -> SendReport {
     let started = Instant::now();
     let mut r = SendReport::default();
-    let _sender = match lock_within(&dir.join(FLUSH_LOCK), Duration::ZERO) {
+    if !state::present(dir) {
+        return r;
+    }
+    let _sender = match lock_within(&dir.join(SEND_LOCK), Duration::ZERO) {
         Ok(Some(l)) => l,
         _ => {
-            r.skipped = "another flush is running".into();
+            r.skipped = "votes are being sent already".into();
             return r;
         }
     };
     if let Some(why) = deletion_blocks(dir) {
         r.skipped = why;
-        return r;
-    }
-    if !state::present(dir) {
         return r;
     }
     if let Some(why) = test_mode_refuses(base) {
@@ -427,14 +473,13 @@ pub fn send_due_in(
     }
     let mut tried: BTreeSet<(String, u64)> = BTreeSet::new();
     let mut renumbered: BTreeSet<String> = BTreeSet::new();
-    let mut key: Option<ArenaKey> = None;
     for _ in 0..MAX_REQUESTS {
         let left = budget.saturating_sub(started.elapsed());
         if left < REQUEST_FLOOR {
             r.stopped = "the flush's deadline was reached".into();
             break;
         }
-        let picked = match pick(dir, Utc::now(), &tried, &mut key, STATE_WAIT.min(left)) {
+        let picked = match pick(dir, base, Utc::now(), &tried, STATE_WAIT.min(left)) {
             Ok(Some(p)) => p,
             Ok(None) => break,
             Err(why) => {
@@ -443,10 +488,12 @@ pub fn send_due_in(
             }
         };
         tried.insert((picked.digest.clone(), picked.rev));
-        let Some(k) = key.as_ref() else { break };
         let left = budget.saturating_sub(started.elapsed());
-        let answer = post(&k.envelope(&picked.payload), REQUEST_BUDGET.min(left));
-        let verdict = send::verdict(&answer);
+        let answer = post(
+            &picked.key.envelope(&picked.payload),
+            REQUEST_BUDGET.min(left),
+        );
+        let verdict = send::verdict(&answer, picked.rev);
         // the answer into the CURRENT state (a plan may have run meanwhile)
         let applied = (|| -> Result<(), String> {
             let _lock = state::lock(dir, STATE_WAIT)?;
@@ -544,55 +591,101 @@ pub enum ForgetVotes {
     /// The hub did not confirm (or could not be asked): why. The key and the records are kept, the
     /// state says a deletion is pending (no vote is planned or sent until it is repeated).
     NotDeleted(String),
+    /// Not even that could be recorded: why. Nothing was asked, and votes may still be sent.
+    NotBegun(String),
     /// The arena key is gone, so nobody can ask the hub to delete what was sent: what to say. The
     /// records are set aside (the case ids are in them), the rest of a deletion goes on.
     KeyLost(String),
 }
 
-/// The votes' part of a deletion, run while the caller holds the sender lock: the signed `forget`
-/// to the hub FIRST (the state records the deletion before it is asked), then - only once the hub
-/// confirmed - the records, the key, and last the mark of the deletion (the state keeps only the
-/// time from which cases count again, so nothing forgotten is voted anew). The state's lock is not
-/// held while the hub is asked: the mark keeps every plan and every send out. Without a key see
-/// [`forget_without_key`].
+impl ForgetVotes {
+    /// The line for the user (`None`: nothing to say), and whether votes stay at the hub.
+    pub fn line(&self) -> (Option<String>, bool) {
+        match self {
+            ForgetVotes::Nothing => (None, false),
+            ForgetVotes::Deleted(l) => (Some(format!("{l}.")), false),
+            ForgetVotes::KeyLost(l) => (Some(format!("{l}.")), true),
+            ForgetVotes::NotDeleted(why) => (Some(format!("the deletion of this installation's arena votes is not finished ({why}); the arena key and the vote records are kept - without the key the votes could no longer be deleted there; c3 forget-me repeats it (until then no vote is sent).")), true),
+            ForgetVotes::NotBegun(why) => (Some(format!("the deletion of this installation's arena votes did not begin ({why}): nothing was asked of the hub and votes may still be sent - run c3 forget-me again.")), true),
+        }
+    }
+}
+
+/// The votes' part of a deletion. The state records it FIRST, before anything can refuse it, so from
+/// then on no vote is planned or sent; then the sender lock of the votes (one on its way ends), the
+/// signed `forget` to the hub the votes are at, and only once the hub confirmed the records, the key,
+/// and last the mark of the deletion (the state keeps the time from which cases count again, so
+/// nothing forgotten is voted anew). The state's lock is not held while the hub is asked. Without a
+/// key see [`forget_without_key`].
 pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer) -> ForgetVotes {
     const WAIT: Duration = Duration::from_secs(5);
     let at = Utc::now();
-    let k = match key::read_key(dir) {
-        key::KeyState::Missing => return forget_without_key(dir, at),
-        key::KeyState::Unreadable(why) => {
-            return ForgetVotes::NotDeleted(format!(
-                "{why}: the votes cannot be deleted at the hub without it"
-            ))
-        }
-        key::KeyState::Key(k) => k,
-    };
-    if !hub.error.is_empty() {
-        return ForgetVotes::NotDeleted(hub.error.clone());
-    }
-    if let Some(why) = test_mode_refuses(&hub.base) {
-        return ForgetVotes::NotDeleted(why);
+    if !state::present(dir) && !key::key_present(dir) {
+        return ForgetVotes::Nothing;
     }
     let open = || -> Result<(crate::telemetry::spool::FileLock, State), String> {
         let l = state::lock(dir, WAIT)?;
         Ok((l, state::load(dir, &floor_text(at))?.0))
     };
-    {
-        let (_lock, mut s) = match open() {
-            Ok(x) => x,
-            Err(why) => return ForgetVotes::NotDeleted(why),
-        };
+    // the key is read under the state's lock, under which the sender makes it
+    let held = match state::lock(dir, WAIT) {
+        Ok(l) => l,
+        Err(why) => return ForgetVotes::NotBegun(why),
+    };
+    let key = key::read_key(dir);
+    if matches!(key, key::KeyState::Missing) {
+        return forget_without_key(dir, at);
+    }
+    let begun = state::load(dir, &floor_text(at)).and_then(|(mut s, _)| {
         let mark = s.forget.get_or_insert_with(|| state::ForgetMark {
             since: time_text(at),
             ..Default::default()
         });
         mark.attempts += 1;
-        if let Err(why) = state::save(dir, &s) {
-            return ForgetVotes::NotDeleted(format!(
-                "the deletion could not be recorded before asking the hub ({why})"
-            ));
+        state::save(dir, &s)?;
+        Ok(s)
+    });
+    drop(held);
+    let begun = match begun {
+        Ok(s) => s,
+        Err(why) => return ForgetVotes::NotBegun(why),
+    };
+    let not_deleted = |why: String| {
+        if let Ok((_lock, mut s)) = open() {
+            if let Some(m) = s.forget.as_mut() {
+                m.last_error = why.clone();
+            }
+            let _ = state::save(dir, &s);
         }
+        ForgetVotes::NotDeleted(why)
+    };
+    let k = match key {
+        key::KeyState::Key(k) => k,
+        key::KeyState::Unreadable(why) => {
+            return not_deleted(format!(
+                "{why}: the votes cannot be deleted at the hub without it"
+            ))
+        }
+        key::KeyState::Missing => unreachable!("handled above"),
+    };
+    if !hub.error.is_empty() {
+        return not_deleted(hub.error.clone());
     }
+    if let Some(why) = test_mode_refuses(&hub.base) {
+        return not_deleted(why);
+    }
+    // another key in the place of the votes' own: it deletes what it may have sent itself, and what
+    // the records name stays at the hub
+    let foreign = !begun.voter.is_empty() && begun.voter != k.voter();
+    if !foreign && !begun.hub.is_empty() && begun.hub != hub.base {
+        return not_deleted(format!(
+            "the votes are at {}, not at {}: name that hub (CODEX_CONSULT_TELEMETRY_URL) and repeat it",
+            begun.hub, hub.base
+        ));
+    }
+    let Ok(Some(_sender)) = lock_within(&dir.join(SEND_LOCK), Duration::from_secs(10)) else {
+        return not_deleted("a vote is being sent at this moment".into());
+    };
     let a = post(&k.envelope(FORGET_PAYLOAD), REQUEST_BUDGET);
     let deleted = a
         .json()
@@ -606,84 +699,76 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
             Some(200) => "the hub's answer is not a deletion".to_string(),
             _ => a.words(),
         });
-    let opened = open();
     let cases = match deleted {
         Ok(n) => n,
-        Err(why) => {
-            if let Ok((_lock, mut s)) = opened {
-                if let Some(m) = s.forget.as_mut() {
-                    m.last_error = why.clone();
-                }
-                let _ = state::save(dir, &s);
-            }
-            return ForgetVotes::NotDeleted(why);
-        }
+        Err(why) => return not_deleted(why),
     };
-    let unfinished = |what: &str| {
-        ForgetVotes::NotDeleted(format!(
+    let unfinished = |what: String| {
+        not_deleted(format!(
             "the hub deleted the votes ({cases} case(s)), but {what}"
         ))
     };
-    // fewer than it took: said once, with the key still here - if another intake holds the rest,
-    // only this key can delete it there. Asked again, the deletion ends.
-    let sent = opened.as_ref().map_or(0, |(_, s)| state::sent_cases(s)) as u64;
-    let opened = match opened {
-        Ok((_lock, mut s)) if cases < sent && s.forget.as_ref().is_some_and(|m| !m.fewer_said) => {
-            let why = format!(
-                "this hub had {cases} of the {sent} case(s) the records show as sent: if another intake took them (CODEX_CONSULT_TELEMETRY_URL), name it again and repeat c3 forget-me; if not, repeat it as it is, that ends the deletion"
-            );
-            if let Some(m) = s.forget.as_mut() {
-                m.last_error = why.clone();
-                m.fewer_said = true;
-            }
-            let _ = state::save(dir, &s);
-            return ForgetVotes::NotDeleted(why);
-        }
-        other => other,
+    // confirmed: the records first, the mark still on them - without the key nothing can be asked
+    // again, so no record of a vote may outlive it
+    let emptied = open().and_then(|(_lock, s)| {
+        let aside = match foreign {
+            true => Some(set_aside(dir, at)?),
+            false => None,
+        };
+        let fresh = emptied(&s, at);
+        state::save(dir, &fresh)?;
+        Ok((s, fresh, aside))
+    });
+    let (old, mut s, aside) = match emptied {
+        Ok(x) => x,
+        Err(why) => return unfinished(format!("the vote records could not be removed ({why})")),
     };
+    if let Err(e) = fs::remove_file(key::key_path(dir)) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return unfinished(format!(
+                "the arena key {} could not be removed ({})",
+                key::key_path(dir).display(),
+                c3_core::one_line(&e.to_string())
+            ));
+        }
+    }
+    s.forget = None;
+    let mark = match state::lock(dir, WAIT).and_then(|_lock| state::save(dir, &s)) {
+        Ok(()) => String::new(),
+        Err(why) => format!(", but the mark of the deletion could not be ({why}) - no vote is made until the next c3 forget-me removes it"),
+    };
+    if let Some(aside) = aside {
+        return ForgetVotes::KeyLost(format!(
+            "the arena key here was not the one the votes were sent with; it is removed{mark}. {}",
+            left_at_hub(Some(state::tried_cases(&old)), &[aside])
+        ));
+    }
+    // fewer than it took: a deletion whose answer was lost had been there before
+    let sent = state::sent_cases(&old) as u64;
     let counted = if cases < sent {
         format!("{cases} case(s); the records showed {sent} as sent, the others were not there any more")
     } else {
         format!("{cases} case(s)")
     };
-    // confirmed: the records first, the mark still on them - without the key nothing can be asked
-    // again, so no record of a vote may outlive it
-    let (_lock, mut s) = match opened {
-        Ok(x) => x,
-        Err(why) => return unfinished(&format!("the vote records could not be removed ({why})")),
+    let unread = match state::aside_files(dir).as_slice() {
+        [] => String::new(),
+        files => format!(
+            "; what earlier did not read is still here and may be removed by hand: {}",
+            files
+                .iter()
+                .map(|f| f.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     };
-    s = emptied(&s, at);
-    if let Err(why) = state::save(dir, &s) {
-        return unfinished(&format!("the vote records could not be removed ({why})"));
-    }
-    if let Err(e) = fs::remove_file(key::key_path(dir)) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            let what = format!(
-                "the arena key {} could not be removed ({})",
-                key::key_path(dir).display(),
-                c3_core::one_line(&e.to_string())
-            );
-            if let Some(m) = s.forget.as_mut() {
-                m.last_error = what.clone();
-            }
-            let _ = state::save(dir, &s);
-            return unfinished(&what);
-        }
-    }
-    s.forget = None;
-    ForgetVotes::Deleted(match state::save(dir, &s) {
-        Ok(()) => format!(
-            "the hub deleted this installation's arena votes ({counted}); the arena key and the vote records are removed"
-        ),
-        Err(why) => format!(
-            "the hub deleted this installation's arena votes ({counted}); the arena key and the vote records are removed, but the mark of the deletion could not be ({why}) - no vote is made until the next c3 forget-me removes it"
-        ),
-    })
+    ForgetVotes::Deleted(format!(
+        "the hub deleted this installation's arena votes ({counted}); the arena key and the vote records are removed{mark}{unread}"
+    ))
 }
 
 /// The state without its cases, for a deletion at `at`: what was decided up to then is not voted
 /// again, nor is a case of the records, sent or waiting, up to the newest time it ever bore. The mark
-/// of the deletion stays.
+/// of the deletion stays; the next votes are another voter's.
 fn emptied(s: &State, at: DateTime<Utc>) -> State {
     let floor = floor_text(at);
     let cases = s.cases.iter().map(|(d, c)| (d, &c.decided));
@@ -703,18 +788,36 @@ fn emptied(s: &State, at: DateTime<Utc>) -> State {
     }
 }
 
-/// [`forget_in`] without an arena key. No record was ever tried: nothing reached the hub, the
-/// records go. Something was sent: it stays there, because only the key could delete it - said
-/// plainly, and the records are set aside, since the case ids in them are what its operator needs
-/// to remove them.
+/// A copy of the vote records beside them, for a deletion at `at` that leaves votes at the hub.
+fn set_aside(dir: &Path, at: DateTime<Utc>) -> Result<PathBuf, String> {
+    let stamp: String = floor_text(at)
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    let aside = dir.join(format!("arena-votes.left-at-hub-{stamp}.json"));
+    fs::copy(state::state_path(dir), &aside)
+        .map(|_| aside)
+        .map_err(|e| c3_core::one_line(&e.to_string()))
+}
+
+/// What stays at the hub without the key that sent it; `files` hold the records of it.
+fn left_at_hub(cases: Option<usize>, files: &[PathBuf]) -> String {
+    let files: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+    format!(
+        "Only the key could delete what was sent: {} at the hub (model names and numbers of problems, nothing else). The case ids are in {} - with them the operator of xelth.com can remove the votes",
+        match cases {
+            Some(1) => "1 case stays".to_string(),
+            Some(n) => format!("{n} cases stay"),
+            None => "the records do not read, so any case sent earlier stays".to_string(),
+        },
+        files.join(", ")
+    )
+}
+
+/// [`forget_in`] without an arena key; the caller holds the state's lock. Nothing was ever asked of the hub: the records go. Something
+/// was: it stays there, because only the key could delete it - said plainly, and the records are set
+/// aside, since the case ids in them are what its operator needs to remove them.
 fn forget_without_key(dir: &Path, at: DateTime<Utc>) -> ForgetVotes {
-    if !state::present(dir) {
-        return ForgetVotes::Nothing;
-    }
-    let _lock = match state::lock(dir, Duration::from_secs(5)) {
-        Ok(l) => l,
-        Err(why) => return ForgetVotes::NotDeleted(why),
-    };
     let known = match state::peek(dir) {
         Ok(Some(s)) => Some(s),
         Ok(None) => return ForgetVotes::Nothing,
@@ -722,80 +825,57 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>) -> ForgetVotes {
     };
     let mut fresh = emptied(&known.clone().unwrap_or_default(), at);
     fresh.forget = None;
-    let sent = known.as_ref().map(state::tried_cases);
-    if sent == Some(0) {
+    let removed = |why: String| format!("the vote records could not be removed ({why})");
+    if (known.as_ref()).is_some_and(|s| s.voter.is_empty() && state::tried_cases(s) == 0) {
         return match state::save(dir, &fresh) {
             Ok(()) => ForgetVotes::Deleted(
                 "the hub holds no arena vote of this installation; the vote records here are removed".into(),
             ),
-            Err(why) => ForgetVotes::NotDeleted(format!(
-                "the vote records could not be removed ({why})"
-            )),
+            Err(why) => ForgetVotes::NotBegun(removed(why)),
         };
     }
-    let stamp: String = floor_text(at)
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect();
-    let aside = dir.join(format!("arena-votes.left-at-hub-{stamp}.json"));
     // the copy first, then the fresh state over the old one: never a moment without a floor
-    if let Err(why) = fs::copy(state::state_path(dir), &aside)
-        .map_err(|e| c3_core::one_line(&e.to_string()))
-        .and_then(|_| state::save(dir, &fresh))
-    {
-        return ForgetVotes::NotDeleted(format!("the vote records could not be set aside ({why})"));
+    let aside = match set_aside(dir, at).and_then(|p| state::save(dir, &fresh).map(|()| p)) {
+        Ok(p) => p,
+        Err(why) => return ForgetVotes::NotBegun(removed(why)),
+    };
+    let cases = (known.as_ref())
+        .filter(|s| s.voter != state::LOST_VOTER)
+        .map(state::tried_cases);
+    let mut files = vec![aside];
+    if cases.is_none() {
+        files.extend(state::aside_files(dir)); // the ids are in the state that did not read
     }
     ForgetVotes::KeyLost(format!(
-        "the arena key is gone, and only it could delete what was sent: {} at the hub (model names and numbers of problems, nothing else). The case ids are in {} - with them the operator of xelth.com can remove the votes",
-        match sent {
-            Some(1) => "1 case stays".to_string(),
-            Some(n) => format!("{n} cases stay"),
-            None => "the records do not read, so any case sent earlier stays".to_string(),
-        },
-        aside.display()
+        "the arena key is gone. {}",
+        left_at_hub(cases, &files)
     ))
 }
 
-/// Whether there is anything of the votes to forget: a key, or records of cases.
+/// Whether there is anything of the votes to forget: a key, records of cases, a request once made.
 pub fn to_forget(dir: &Path) -> bool {
     key::key_present(dir)
         || match state::peek(dir) {
             Ok(s) => s.is_some_and(|s| {
-                !s.cases.is_empty() || !s.waiting.is_empty() || s.forget.is_some()
+                !(s.cases.is_empty() && s.waiting.is_empty() && s.voter.is_empty())
+                    || s.forget.is_some()
             }),
             Err(_) => true,
         }
 }
 
-/// Whether a key file is in the telemetry home (a forget has votes to delete).
-pub fn key_present(dir: &Path) -> bool {
-    key::key_present(dir)
+/// Whether a deletion of the votes was begun and is not finished (or its record does not read).
+pub fn forget_pending(dir: &Path) -> bool {
+    state::peek(dir).map_or(true, |s| s.is_some_and(|s| s.forget.is_some()))
 }
 
 /// `c3 forget-me` without a public reference: the votes alone (they need none - the key proves
-/// them), under the sender lock. `(exit, lines)`.
+/// them). `(exit, lines)`.
 pub fn forget_alone(hub: &Hub, dir: &Path) -> (i32, Vec<String>) {
-    const F: &str = "codex-telemetry";
-    let Ok(Some(_sender)) = lock_within(&dir.join(FLUSH_LOCK), Duration::from_secs(10)) else {
-        return (
-            1,
-            vec![format!(
-                "{F}: the arena votes were not deleted - another flush is running (its lock is held); try again when it is done."
-            )],
-        );
-    };
     let base = hub.base.clone();
-    match forget_in(dir, hub, &|b, t| send::post(&base, b, t)) {
-        ForgetVotes::Nothing => (0, vec![]),
-        ForgetVotes::Deleted(l) => (0, vec![format!("{F}: {l}.")]),
-        ForgetVotes::KeyLost(l) => (3, vec![format!("{F}: {l}.")]),
-        ForgetVotes::NotDeleted(why) => (
-            3,
-            vec![format!(
-                "{F}: the deletion of this installation's arena votes is not finished ({why}); the arena key and the vote records are kept - without the key the votes could no longer be deleted there; c3 forget-me repeats it (until then no vote is sent)."
-            )],
-        ),
-    }
+    let (line, left) = forget_in(dir, hub, &|b, t| send::post(&base, b, t)).line();
+    let lines = line.map(|l| format!("codex-telemetry: {l}"));
+    (if left { 3 } else { 0 }, lines.into_iter().collect())
 }
 
 // --------------------------------------------------------------------------- the lines
@@ -825,12 +905,23 @@ pub fn print_sent() -> i32 {
             return 1;
         }
     };
-    let voter = match key::read_key(&dir) {
+    let key = key::read_key(&dir);
+    let not_sent = not_ours(&s, &key, None);
+    let voter = match key {
         key::KeyState::Key(k) => format!("voter {}", k.voter()),
-        key::KeyState::Missing => "no arena key yet (made at the first vote sent)".into(),
+        key::KeyState::Missing if s.voter.is_empty() => {
+            "no arena key yet (made at the first vote sent)".into()
+        }
+        key::KeyState::Missing => "the arena key is gone".into(),
         key::KeyState::Unreadable(why) => why,
     };
     println!("arena votes ({}), {voter}:", path.display());
+    if !s.hub.is_empty() {
+        println!("they are at {}", s.hub);
+    }
+    if let Some(why) = not_sent {
+        println!("none is sent: {why}");
+    }
     if !s.floor.is_empty() {
         println!("only cases decided after {} are voted", s.floor);
     }
@@ -875,7 +966,9 @@ pub fn print_sent() -> i32 {
 pub fn status_lines(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let kp = key::key_path(dir);
+    let bound = state::peek(dir).is_ok_and(|s| s.is_some_and(|s| !s.voter.is_empty()));
     out.push(match key::read_key(dir) {
+        key::KeyState::Missing if bound => format!("arena key  : gone ({})", kp.display()),
         key::KeyState::Missing => format!(
             "arena key  : none yet ({} is made at the first vote sent)",
             kp.display()
@@ -953,24 +1046,45 @@ pub fn confirm_github() -> i32 {
         .unwrap_or(POLL);
     link_and_wait(
         &telemetry_dir(),
+        &base,
         &|b, t| send::post(&base, b, t),
         poll,
         &mut |l| println!("{l}"),
     )
 }
 
-/// Start a GitHub confirmation of the key under `dir` (made when there is none) and wait for the
-/// hub to see it confirmed: `link` with a fresh nonce, the address and the code said, then
+/// Start a GitHub confirmation of the key under `dir` (made when there is none) at the hub `base` and
+/// wait for the hub to see it confirmed: `link` with a fresh nonce, the address and the code said, then
 /// `link_status` every `poll` until confirmed, no longer pending, or the code's life (at most 10
 /// minutes) is over. Nothing is written while it waits, so Ctrl-C is harmless.
 pub fn link_and_wait(
     dir: &Path,
+    base: &str,
     post: &dyn Fn(&str, Duration) -> Answer,
     poll: Duration,
     say: &mut dyn FnMut(String),
 ) -> i32 {
-    let k = match state::lock(dir, Duration::from_secs(5)).and_then(|_l| key::key_or_make(dir)) {
-        Ok(k) => k,
+    let bound = || -> Result<(ArenaKey, crate::telemetry::spool::FileLock), String> {
+        if let Some(why) = deletion_blocks(dir) {
+            return Err(why);
+        }
+        // a deletion waits for this lock, so its message comes after the link's and ends it
+        let Ok(Some(sender)) = lock_within(&dir.join(SEND_LOCK), Duration::from_secs(10)) else {
+            return Err("votes are being sent or deleted at this moment".into());
+        };
+        let _lock = state::lock(dir, Duration::from_secs(5))?;
+        let (mut s, _) = state::load(dir, &floor_text(Utc::now()))?;
+        if s.forget.is_some() {
+            return Err(
+                "a deletion of the votes is pending at the hub (c3 forget-me repeats it)".into(),
+            );
+        }
+        let k = bind(dir, &mut s, base)?;
+        state::save(dir, &s)?;
+        Ok((k, sender))
+    };
+    let (k, sender) = match bound() {
+        Ok(x) => x,
         Err(why) => {
             say(format!("{P}: {why}; nothing was sent."));
             return 1;
@@ -979,6 +1093,7 @@ pub fn link_and_wait(
     let nonce = key::random_hex8();
     let link = format!(r#"{{"v":1,"kind":"link","nonce":"{nonce}"}}"#);
     let a = post(&k.envelope(&link), REQUEST_BUDGET);
+    drop(sender);
     if a.status == Some(404) {
         say(format!(
             "{P}: the hub offers no GitHub confirmation now ({}).",
@@ -1053,7 +1168,13 @@ pub fn forget_github() -> i32 {
 /// Take the GitHub confirmation of the key under `dir` back at the hub `base` (`Err`: why there is
 /// no hub). No key: nothing was ever confirmed.
 pub fn unlink_in(dir: &Path, base: Result<String, String>, say: &mut dyn FnMut(String)) -> i32 {
-    let k = match key::read_key(dir) {
+    let key = key::read_key(dir);
+    let s = state::peek(dir).ok().flatten().unwrap_or_default();
+    if let Some(why) = not_ours(&s, &key, base.as_deref().ok()) {
+        say(format!("{P}: {why}; nothing was sent."));
+        return 1;
+    }
+    let k = match key {
         key::KeyState::Missing => {
             say(format!(
                 "{P}: there is no arena key: this installation never voted or confirmed anything."

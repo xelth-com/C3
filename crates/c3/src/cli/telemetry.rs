@@ -38,7 +38,8 @@ pub struct ForgetMeArgs {
     #[arg(long, default_value = "")]
     pub public_ref: String,
 
-    /// Without any public reference: remove the LOCAL data only (the intake keeps what was sent).
+    /// Without any public reference: remove the local data; the intake keeps the events and
+    /// complaints. The arena votes need no reference: they are deleted at the hub all the same.
     #[arg(long)]
     pub local: bool,
 }
@@ -93,7 +94,8 @@ pub struct TelemetryArgs {
     #[arg(long, default_value = "")]
     pub public_ref: String,
 
-    /// With `--forget`: remove the local spool, the salt, the references and the counters.
+    /// With `--forget`: remove the local spool, the salt, the references and the counters (and the
+    /// arena votes, at the hub too).
     #[arg(long)]
     pub local: bool,
 
@@ -193,7 +195,7 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
             for l in &lines {
                 println!("{l}");
             }
-            println!("c3 forget-me: no public reference is stored, so the events and complaints at the intake are not touched; --public-ref <ref> names one; --local removes the LOCAL data only.");
+            println!("c3 forget-me: no public reference is stored, so the events and complaints at the intake are not touched; --public-ref <ref> names one; --local removes the other local data, too.");
             return code;
         }
         println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the LOCAL data only (the intake keeps what was sent).");
@@ -207,12 +209,12 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
         println!(
             "This asks {} to erase every event and complaint of instance {id}{}, then - once the intake confirmed it - deletes the local telemetry salt, spool and references{} under {}.",
             telemetry::hub().base,
-            if telemetry::votes::key_present(&dir) {
+            if telemetry::votes::to_forget(&dir) {
                 " and every arena vote of this installation"
             } else {
                 ""
             },
-            if telemetry::votes::key_present(&dir) {
+            if telemetry::votes::to_forget(&dir) {
                 ", the arena key and the vote records"
             } else {
                 ""

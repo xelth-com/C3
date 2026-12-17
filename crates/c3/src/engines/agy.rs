@@ -25,7 +25,7 @@ use c3_core::ledger::{ProviderFailure, Usage};
 use serde_json::Value;
 
 use super::codex::TurnFiles;
-use super::stream::{last_record_line, skipped_warning, stream_line, StreamLine};
+use super::stream::{last_record_line, skipped_warning, stream_line, stream_lines, StreamLine};
 use super::subprocess::{run_turn, SpawnRequest, ToolFlight};
 
 /// The runtime `agy` engine: the resolved launcher, the working directory (repo root) and the
@@ -427,7 +427,7 @@ struct AgyToolStep {
 /// truncated NDJSON line (a killed or non-zero-exit turn) without marking the stream malformed.
 pub fn read_agy_events(events_text: &str, allow_partial_last: bool) -> AgyEvents {
     let mut r = AgyEvents::default();
-    let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
+    let lines = stream_lines(events_text);
     let last_idx = last_record_line(&lines);
     let mut result: Option<Value> = None;
     // (A1) the tool steps (merged by step index) and the index of every `finish` step.

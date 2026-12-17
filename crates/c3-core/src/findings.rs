@@ -205,6 +205,7 @@ impl Finding {
             tree_sha256: String::new(),
             by_model: None,
             severity: None,
+            same_as: None,
             extra: Map::new(),
         });
         if to == FindingStatus::Rejected {
@@ -233,6 +234,7 @@ impl Finding {
             tree_sha256: j.tree_sha256.clone(),
             by_model: Some(j.by_model.clone()),
             severity: Some(j.severity.clone()),
+            same_as: None,
             extra: Map::new(),
         });
         self.judged = Some(j);
@@ -253,6 +255,7 @@ impl Finding {
             tree_sha256: event.tree_sha256,
             by_model: Some(event.by_model),
             severity: Some("none".to_string()),
+            same_as: None,
             extra: Map::new(),
         });
         self.judged = None;
@@ -272,6 +275,7 @@ impl Finding {
             tree_sha256: j.tree_sha256.clone(),
             by_model: Some(j.by_model.clone()),
             severity: Some(j.severity.clone()),
+            same_as: None,
             extra: Map::new(),
         });
         self.judged = Some(j);
@@ -305,9 +309,40 @@ impl Finding {
             tree_sha256: String::new(),
             by_model,
             severity: Some("none".to_string()),
+            same_as: None,
             extra: Map::new(),
         });
         Some(j)
+    }
+
+    /// (arena) Link this finding to `to`, or cut its link (`None`): one [`HistoryEvent`] with the
+    /// unchanged status and `same_as`, since a link changes whose problem is whose. `event` gives its
+    /// time, revision and `by_model`.
+    pub fn link(&mut self, to: Option<String>, why: &str, by: &str, event: Judged) {
+        let mut note = match &to {
+            Some(t) => format!("same problem as {t}"),
+            None => format!(
+                "no longer the same problem as {}",
+                self.same_as.as_deref().unwrap_or("another")
+            ),
+        };
+        if !why.trim().is_empty() {
+            note = format!("{note} - {}", why.trim());
+        }
+        self.history.push(HistoryEvent {
+            when: event.when,
+            status: self.status.clone(),
+            by: by.to_string(),
+            note,
+            evidence: String::new(),
+            base_commit: event.base_commit,
+            tree_sha256: event.tree_sha256,
+            by_model: Some(event.by_model),
+            severity: None,
+            same_as: Some(to.clone().unwrap_or_else(|| "none".into())),
+            extra: Map::new(),
+        });
+        self.same_as = to;
     }
 
     /// Whether the reviewer claimed a blocker or a major problem (its own `severity`).
@@ -330,18 +365,19 @@ impl Finding {
     }
 
     /// The `rejected` events since the finding last had another status (proposed again, or verified:
-    /// either takes the rejection back), latest first, severity judgments left out (they keep the
-    /// status they found). None when the finding is not rejected now.
+    /// either takes the rejection back), latest first, severity judgments and links left out (they
+    /// keep the status they found). None when the finding is not rejected now.
     pub fn rejections(&self) -> impl Iterator<Item = &HistoryEvent> {
         let rejected = self.status == FindingStatus::Rejected;
         let since = self
             .history
             .iter()
-            .rposition(|e| e.status != FindingStatus::Rejected && !e.is_severity_judgment())
+            .rposition(|e| e.status != FindingStatus::Rejected && !e.keeps_status())
             .map_or(0, |i| i + 1);
-        self.history[since..].iter().rev().filter(move |e| {
-            rejected && e.status == FindingStatus::Rejected && !e.is_severity_judgment()
-        })
+        self.history[since..]
+            .iter()
+            .rev()
+            .filter(move |e| rejected && e.status == FindingStatus::Rejected && !e.keeps_status())
     }
 
     /// The rejection the arena counts (a refuted claim): the latest of [`Finding::rejections`]
@@ -479,11 +515,20 @@ pub struct HistoryEvent {
     /// absent on every other event.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub severity: Option<String>,
+    /// (arena) The finding this one was linked to by this event (`none`: the link was cut); absent on
+    /// every other event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
 
 impl HistoryEvent {
+    /// Whether this event leaves the status as it found it: a severity judgment or a link.
+    pub fn keeps_status(&self) -> bool {
+        self.is_severity_judgment() || self.same_as.is_some()
+    }
+
     /// Whether this event records a severity judgment (it has `severity`); such an event keeps
     /// the status it found.
     pub fn is_severity_judgment(&self) -> bool {

@@ -11,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use c3_core::arena::Marks;
 use serde::{Deserialize, Serialize};
 
 use crate::telemetry::spool::{lock_within, replace_atomic, FileLock};
@@ -113,6 +114,17 @@ pub struct Vote {
     pub sent: String,
 }
 
+/// What the outcome of a case rests on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Known {
+    /// Its replies, by the ids of their consultations.
+    #[serde(default)]
+    pub replies: BTreeSet<String>,
+    /// How far the decisions on each finding it uses go.
+    #[serde(default)]
+    pub marks: Marks,
+}
+
 /// One case the installation votes on, under the digest of its content.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaseState {
@@ -120,13 +132,13 @@ pub struct CaseState {
     pub case: String,
     /// The task folder it was read from (local only, for the lines).
     pub task: String,
-    /// The newest decision of the read last taken ([`super::plan`]).
+    /// The newest decision of the reads taken ([`super::plan`]).
     pub decided: String,
     /// The newest outcome recorded (a withdrawal: units 0, no players).
     pub outcome: Outcome,
-    /// The replies of the case in that read: a folder without one of them holds a part of it.
+    /// What the read last taken rests on: a read that knows less changes nothing.
     #[serde(default)]
-    pub replies: BTreeSet<String>,
+    pub known: Known,
     /// Every revision made, oldest first.
     #[serde(default)]
     pub votes: Vec<Vote>,
@@ -137,12 +149,12 @@ pub struct CaseState {
 pub struct Waiting {
     pub task: String,
     pub reason: String,
-    /// The newest decision the case waits with, and its replies: an older state of it, or a part,
-    /// does not end the wait.
+    /// The newest decision the case waits with, and what it rests on: a read that knows less does not
+    /// end the wait.
     #[serde(default)]
     pub decided: String,
     #[serde(default)]
-    pub replies: BTreeSet<String>,
+    pub known: Known,
 }
 
 /// A deletion of the votes asked of the hub and not yet confirmed: nothing is planned or sent while
@@ -154,15 +166,19 @@ pub struct ForgetMark {
     pub attempts: u32,
     #[serde(default)]
     pub last_error: String,
-    /// The hub had fewer cases than it took, and that was said.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub fewer_said: bool,
 }
 
 /// The whole state file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub v: u32,
+    /// The voter (the key) and the hub of the first request, for every later one: the votes of a state
+    /// belong to one voter at one hub, until `c3 forget-me` ends it. Empty: nothing was asked yet.
+    /// [`LOST_VOTER`]: an earlier state did not read, and its key is gone.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub voter: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hub: String,
     /// Only cases decided after this time are voted (after a deletion, or a state that did not
     /// read); empty: every case.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -179,10 +195,15 @@ pub struct State {
     pub waiting: BTreeMap<String, Waiting>,
 }
 
+/// The voter of a state that did not read and whose key is gone: no key is this one's.
+pub const LOST_VOTER: &str = "?";
+
 impl Default for State {
     fn default() -> State {
         State {
             v: 1,
+            voter: String::new(),
+            hub: String::new(),
             floor: String::new(),
             forgotten: BTreeMap::new(),
             forget: None,
@@ -281,8 +302,11 @@ pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
         Err(e) => {
             let stamp: String = now.chars().filter(char::is_ascii_alphanumeric).collect();
             let aside = dir.join(format!("arena-votes.unreadable-{stamp}.json"));
+            // with a key there the votes sent before are its own; without one nobody knows whose
+            let lost = !super::key::key_present(dir);
             let state = State {
                 floor: now.to_string(),
+                voter: if lost { LOST_VOTER } else { "" }.into(),
                 ..State::default()
             };
             fs::copy(&path, &aside)
@@ -419,7 +443,7 @@ mod tests {
                 task: "t".into(),
                 reason: "r".into(),
                 decided: String::new(),
-                replies: ["x".to_string()].into(),
+                known: Known::default(),
             },
         );
         save(&d, &s).unwrap();

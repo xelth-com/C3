@@ -19,30 +19,35 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   model names and numbers only, word for word as `c3 arena --sent` shows them. Each message is signed with an
   Ed25519 key made at the first vote (`arena.key` in the telemetry home, owner-only on Unix, never printed); the hub
   sees the public key and keeps only a voter id derived from it. The state (`arena-votes.json`, beside it) keeps per
-  case a random id, the newest outcome with the time of its decision and every revision with its answer. A case is
-  looked at when `c3 findings --status/--severity` wrote a decision (also through the MCP tool) and by `c3 arena`; a
-  new revision is made only when the outcome differs and its decision is newer, and is due at a random time within
-  24 hours; a case read without a duel any more is withdrawn; a case whose records are gone stays as it is, and so does one of
-  which a folder (another worktree) lacks a reply. The
+  case a random id, the newest outcome, what it rests on and every revision with its answer. A case is
+  looked at when `c3 findings --status/--severity/--same-as` wrote a decision (also through the MCP tool) and by
+  `c3 arena`; a new revision is made only when the outcome differs, and is due at a random time within 24 hours; a
+  case read without a duel any more is withdrawn; a case whose records are gone stays as it is. Records that know less
+  of a case than is known already (another worktree: a reply is missing, or the decision on one finding is older)
+  change nothing. The votes of one state belong to one key and one hub: with another key, without the key, or with
+  another intake address none is sent, and `c3 arena` says why. The
   detached sender sends the due votes after the events, one request each, inside its time; 429, 502, 503 and no
   answer leave them for the next flush, a 400/401/403/413 is kept with the hub's words and not sent again, a 409
   sends the case again as the next revision. A model outside the closed lists of the telemetry classes (or the
   published set) is never sent: the whole case waits, with the reason, and so does a case whose Claude reviewer is
   recorded only as an alias (`opus`) - the arena now prefers the model the claude engine's stream named
-  (`engine_run.model_resolved`). `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent; a consultation run
-  with `--telemetry off` records `"telemetry": "off"` in its ledger entry and never enters a vote. No vote is sent
+  (`engine_run.model_resolved`). `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent. Every ledger
+  entry now says whether its run had telemetry on (`"telemetry": "on"` or `"off"`), and only one that says `on` enters a
+  vote: nothing recorded before this version votes. No vote is sent
   before the notice that names the votes was shown: the first-run notice has one sentence more, and whoever saw the
   old one sees a short paragraph once. `c3 arena` ends with one line about the votes (sent, due, waiting and why,
   off); `c3 arena --confirm-github` / `--forget-github` confirm the votes with a GitHub account at the hub or take it
-  back; `c3 telemetry --status` names both files. `c3 forget-me` sends the signed `forget` first and removes the key
-  and the records only after the hub confirmed; a deletion the hub did not confirm keeps both, says so, holds every
-  vote back and is repeated by the next `c3 forget-me` (which needs no public reference for the votes); with
-  `--local` the rest is removed and the key is kept, because without it the votes on the hub could no longer be
-  deleted. A lost key is said, with the number of cases that stay; their ids are kept for the hub's operator. A case that
+  back; `c3 telemetry --status` names both files. `c3 forget-me` deletes the votes at the hub too, with `--local` as
+  well, and its question says so: the deletion is recorded first (from then on no vote is made or sent), then the
+  signed `forget` goes out, and the key and the records are removed only after the hub confirmed; one the hub did not
+  confirm keeps both, says so and is repeated by the next `c3 forget-me` (which needs no public reference for the
+  votes). A lost or foreign key is said, with the number of cases that stay; their ids are kept for the hub's operator. A case that
   begins to wait also holds back the vote that was due before. Findings that are missing or do not read take no vote back. Contract and test vectors: `.collab/arena/stage2-contract.md`, `stage2-vectors.json`.
 
 ### Changed
 
+- **A link between findings is an event of its own.** `c3 findings --id F02-1 --same-as F01-1` (and `none`) writes a
+  history event with its time and the coordinator's model; the status stays. Before, a link left no trace of when it was made.
 - **The MiniMax CLI no longer uploads the steps of a session when C3 starts it.** `mcode` sends messages and tool calls
   to its maker on its own ("eval capture", seen in 0.8.8). Every `mcode` started by C3, as a reviewer or as a worker,
   now gets `MCODE_DISABLE_EVAL_CAPTURE=1`; a value you have set yourself stays. The requests to the model itself still
@@ -50,6 +55,12 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ### Fixed
 
+- **The telemetry notice counts as shown only when it was printed.** C3 wrote the mark first; a notice that could not
+  be printed (a closed pipe) was never shown again.
+- **Line numbers of a vendor's event stream are right with Windows line ends.** A CRLF counted as two lines in eight
+  engines, so a warning named the wrong line.
+- **The consult skill no longer says that grok, kimi, vibe, mcode, zcode and mimo cannot work.** They are workers with
+  `c3 work --isolate`, as the README says.
 - **`mistral-medium` and `devstral-medium` keep their names.** The model key took the `-medium` of Mistral's names for
   a reasoning level and made `mistral` and `devstral` of them (one player in the arena, one model in the "same model
   as the coordinator" check). Their `-medium` is part of the name now; every other id still loses one trailing level.

@@ -64,6 +64,14 @@ fn strip_leading_noise(raw: &str) -> &str {
     }
 }
 
+/// The physical lines of a stream: `\n`, `\r\n` or a lone `\r` ends one, so the number of a line is the
+/// one an editor shows (F02-13 of release-0.2.24).
+pub(crate) fn stream_lines(text: &str) -> Vec<&str> {
+    text.split('\n')
+        .flat_map(|l| l.strip_suffix('\r').unwrap_or(l).split('\r'))
+        .collect()
+}
+
 /// The index of the last line that is not blank and not [`StreamLine::Foreign`]: the line that may
 /// be a cut last record (`allow_partial_last`) even when log lines follow it.
 pub(crate) fn last_record_line(lines: &[&str]) -> Option<usize> {
@@ -86,6 +94,18 @@ pub(crate) fn skipped_warning(engine: &str, count: usize, first: usize) -> Optio
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    // (F02-13) A CRLF ends one line, not two.
+    #[test]
+    fn a_line_is_counted_as_an_editor_does() {
+        assert_eq!(stream_lines("a\r\nb\nc\rd\r\n"), ["a", "b", "c", "d", ""]);
+        assert_eq!(stream_lines("a\r\n\r\nb"), ["a", "", "b"]);
+        let events = format!("{{\"type\":\"x\"}}\r\n{}\r\n", log_line());
+        let foreign = |l: &&str| stream_line(l) == StreamLine::Foreign;
+        assert_eq!(stream_lines(&events).iter().position(foreign), Some(1));
+        let read = crate::engines::mcode::read_mcode_events(&events, true);
+        assert_eq!((read.skipped, read.first_skipped), (1, 2));
+    }
 
     /// The real log lines mcode 0.8.8 printed into its event stream (real ESC bytes).
     pub(crate) const LOG_LINES: &str = "[02:31:20.162] \x1b[33mWARN\x1b[39m: \x1b[36m[] [eval-capture] local eval_steps upload failed {\"sessionId\":\"mvs_x\",\"error\":\"The operation was aborted due to timeout\"}\n\x1b[39m[02:31:20.164] \x1b[33mWARN\x1b[39m: \x1b[36m[] [eval-capture] local eval_steps upload failed {\"sessionId\":\"mvs_x\"}\n\x1b[39m\n";

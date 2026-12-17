@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use super::codex::TurnFiles;
 use super::kimi::is_throwaway_worktree;
-use super::stream::{last_record_line, skipped_warning, stream_line, StreamLine};
+use super::stream::{last_record_line, skipped_warning, stream_line, stream_lines, StreamLine};
 use super::subprocess::{run_turn, SpawnRequest, ToolFlight};
 
 /// The runtime `mcode` engine: the resolved launcher, the throwaway working directory, and the
@@ -491,7 +491,7 @@ pub fn read_mcode_events(events_text: &str, allow_partial_last: bool) -> McodeEv
     let mut r = McodeEvents::default();
     let mut seen_tools: HashSet<String> = HashSet::new();
     let mut open_anon: usize = 0;
-    let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
+    let lines = stream_lines(events_text);
     let last_idx = last_record_line(&lines);
 
     for (i, raw) in lines.iter().enumerate() {

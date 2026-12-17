@@ -1527,7 +1527,7 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     }
     // (arena) resolved before any lock, as a rating's actor is
     let by_model = judge_model();
-    let _guard = TaskLockGuard::acquire(ctx)?;
+    let task_guard = TaskLockGuard::acquire(ctx)?;
 
     let pending = pending::read_task_pending_records(&ctx.task_dir);
     if let Some(err) = pending.error {
@@ -1636,8 +1636,10 @@ fn mode_status(ctx: &Ctx) -> Result<i32, String> {
     if let Some(hint) = arena_hint(&ctx.args.task, &findings.findings, idx, &ctx.status, linked) {
         println!("{hint}");
     }
-    // (arena, stage 2) a decision was written: the votes of this task are looked at (silent; never
-    // fails the command - the MCP tool runs this command, so it is covered too)
+    drop(task_guard);
+    // (arena, stage 2) a decision was written: the votes of this task are looked at, with no lock of
+    // the task held (silent; never fails the command - the MCP tool runs this command, so it is
+    // covered too)
     crate::telemetry::votes::after_decision(&ctx.collab_root, &ctx.args.task, ctx.telemetry);
     Ok(0)
 }
@@ -1797,8 +1799,27 @@ fn apply_change(findings: &mut [Finding], idx: usize, c: &Change) -> Result<Vec<
             ));
         }
     }
-    if let Some(sa) = &c.same_as {
-        target.same_as = sa.clone();
+    match &c.same_as {
+        // (F02-4 of release-0.2.24) a link changes whose problem is whose: it is an event of its own
+        Some(sa) if *sa != target.same_as && c.by_model.is_some() => {
+            // the note of a status change or a judgment belongs to its own event
+            let alone = c.status.is_empty() && c.severity.is_empty();
+            let event = c3_core::findings::Judged {
+                when: c.when.to_string(),
+                by_model: c.by_model.clone().unwrap_or_default(),
+                base_commit: c.base_commit.to_string(),
+                tree_sha256: c.tree_sha256.to_string(),
+                ..Default::default()
+            };
+            target.link(
+                sa.clone(),
+                if alone { c.note } else { "" },
+                "coordinator",
+                event,
+            );
+        }
+        Some(sa) => target.same_as = sa.clone(),
+        None => {}
     }
     if let Some(odc) = &c.odc {
         target.odc = odc.clone();
@@ -2473,6 +2494,53 @@ mod tests {
         // the canonical finding refuted with evidence: nothing missing
         apply_change(&mut list, 0, &change("rejected", "")).unwrap();
         assert!(arena_hint("t", &list, 1, "", true).is_none());
+    }
+
+    // (F02-4 of release-0.2.24) A link alone, and its cut, are events: the case's marks move with them, so
+    // a vote sent before is revised. The same link again, and the plugin-compat run, write none. A link
+    // of a rejected finding does not hide its rejection.
+    #[test]
+    fn a_link_is_an_event_of_its_own() {
+        use c3_core::arena::Mark;
+        let mut list = vec![created("F02-1", "major"), created("F03-1", "major")];
+        let link = |to: Option<&str>| Change {
+            same_as: Some(to.map(str::to_string)),
+            ..change("", "")
+        };
+        let before = Mark::of(&list[1]);
+        apply_change(&mut list, 1, &link(Some("F02-1"))).unwrap();
+        let linked = Mark::of(&list[1]);
+        assert!(before.older_than(&linked) && !linked.older_than(&before));
+        let e = list[1].history.last().unwrap();
+        assert_eq!(e.same_as.as_deref(), Some("F02-1"));
+        assert!(e.note.starts_with("same problem as F02-1"), "{}", e.note);
+        assert_eq!(
+            (e.status.as_str(), e.by.as_str()),
+            ("proposed", "coordinator")
+        );
+        assert!(e.by_model.is_some());
+        apply_change(&mut list, 1, &link(Some("F02-1"))).unwrap();
+        assert_eq!(Mark::of(&list[1]), linked);
+        apply_change(&mut list, 1, &link(None)).unwrap();
+        assert!(linked.older_than(&Mark::of(&list[1])));
+        let e = list[1].history.last().unwrap();
+        assert_eq!(e.same_as.as_deref(), Some("none"));
+        assert!(e.note.starts_with("no longer the same problem as F02-1"));
+        assert!(list[1].same_as.is_none());
+        let n = list[1].history.len();
+        let compat = Change {
+            by_model: None,
+            ..link(Some("F02-1"))
+        };
+        apply_change(&mut list, 1, &compat).unwrap();
+        assert_eq!(list[1].history.len(), n);
+        assert_eq!(list[1].same_as.as_deref(), Some("F02-1"));
+        apply_change(&mut list, 0, &change("rejected", "")).unwrap();
+        let refuted = list[0].refutation().map(|e| e.when.clone());
+        assert!(refuted.is_some());
+        apply_change(&mut list, 0, &link(None)).unwrap();
+        list[0].link(Some("F09-9".into()), "", "coordinator", Default::default());
+        assert_eq!(list[0].refutation().map(|e| e.when.clone()), refuted);
     }
 
     #[test]

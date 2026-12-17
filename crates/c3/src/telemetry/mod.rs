@@ -193,12 +193,11 @@ pub fn status(config: &Config) -> String {
     }
 }
 
-/// The first-run notice, returned once for the caller to print, then never again (a marker
-/// file records that it was shown). The marker lives under the REAL home config dir
-/// (`~/.codex/c3/telemetry/notice-shown`), ignoring `CODEX_HOME`, so scratch homes used by
-/// the harnesses never mark it shown nor trigger it.
-pub fn first_run_notice() -> Option<String> {
-    first_run_notice_in(&real_home_telemetry_dir())
+/// Show the first-run notice on `out`, once (a marker file records that it was shown). The marker
+/// lives under the REAL home config dir (`~/.codex/c3/telemetry/notice-shown`), ignoring
+/// `CODEX_HOME`, so scratch homes used by the harnesses never mark it shown nor trigger it.
+pub fn show_first_run_notice(out: &mut dyn std::io::Write) {
+    show_first_run_notice_in(&real_home_telemetry_dir(), out)
 }
 
 /// The real-home telemetry config dir for the notice marker, ignoring `CODEX_HOME`
@@ -219,24 +218,28 @@ pub fn notice_marker() -> PathBuf {
     real_home_telemetry_dir().join("notice-shown")
 }
 
-/// [`first_run_notice`] at an explicit directory (for tests). No marker: the whole notice; a marker
-/// written before the arena votes (`1`): the short paragraph about them, once; either way the
-/// marker then says [`NOTICE_LEVEL`]. A marker that cannot be read shows nothing.
-pub fn first_run_notice_in(dir: &Path) -> Option<String> {
+/// [`show_first_run_notice`] at an explicit directory. No marker: the whole notice; a marker written
+/// before the arena votes (`1`): the short paragraph about them, once; either way the marker then
+/// says [`NOTICE_LEVEL`]. A marker that cannot be read shows nothing. The marker is written only
+/// after the text went out: what could not be printed was not shown, and the votes wait for it
+/// (F02-9 of release-0.2.24).
+pub fn show_first_run_notice_in(dir: &Path, out: &mut dyn std::io::Write) {
     let marker = dir.join("notice-shown");
     let text = match std::fs::read_to_string(&marker) {
         Ok(t) => {
             if notice_level_of(&t) >= NOTICE_LEVEL {
-                return None;
+                return;
             }
             VOTES_NOTICE
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => NOTICE,
-        Err(_) => return None,
+        Err(_) => return,
     };
+    if writeln!(out, "{text}").and_then(|()| out.flush()).is_err() {
+        return;
+    }
     let _ = std::fs::create_dir_all(dir);
     let _ = std::fs::write(&marker, NOTICE_LEVEL.to_string());
-    Some(text.to_string())
 }
 
 /// The level a marker's content says (`1` for the first marker, anything unreadable 1).

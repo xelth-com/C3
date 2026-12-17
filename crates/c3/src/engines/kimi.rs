@@ -43,7 +43,7 @@ use c3_core::health::{convert_from_provider_error_text, provider_failure_class};
 use serde_json::Value;
 
 use super::codex::TurnFiles;
-use super::stream::{last_record_line, skipped_warning, stream_line, StreamLine};
+use super::stream::{last_record_line, skipped_warning, stream_line, stream_lines, StreamLine};
 use super::subprocess::{run_turn, SpawnRequest, ToolFlight};
 
 /// The runtime `kimi` engine: the resolved launcher, the working directory (the run's throwaway
@@ -485,7 +485,7 @@ pub struct KimiEvents {
 /// truncated (a killed / non-zero-exit turn).
 pub fn read_kimi_events(events_text: &str, allow_partial_last: bool) -> KimiEvents {
     let mut r = KimiEvents::default();
-    let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
+    let lines = stream_lines(events_text);
     let last_idx = last_record_line(&lines);
 
     for (i, raw) in lines.iter().enumerate() {

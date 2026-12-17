@@ -26,7 +26,7 @@ use serde_json::{json, Value};
 
 use super::codex::TurnFiles;
 use super::kimi::is_throwaway_worktree;
-use super::stream::{last_record_line, skipped_warning, stream_line, StreamLine};
+use super::stream::{last_record_line, skipped_warning, stream_line, stream_lines, StreamLine};
 use super::subprocess::{run_turn, SpawnRequest, ToolFlight};
 
 /// The runtime `zcode` engine: the resolved launcher, the throwaway working directory, and the
@@ -677,7 +677,7 @@ pub struct ZcodeEvents {
 pub fn read_zcode_events(events_text: &str, allow_partial_last: bool) -> ZcodeEvents {
     let mut r = ZcodeEvents::default();
     let mut seen_tools: HashSet<String> = HashSet::new();
-    let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
+    let lines = stream_lines(events_text);
     let last_idx = last_record_line(&lines);
 
     for (i, raw) in lines.iter().enumerate() {

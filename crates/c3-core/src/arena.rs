@@ -23,7 +23,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -60,9 +60,9 @@ pub struct ReplyRecord {
     pub coordinator: Option<Coordinator>,
     /// When the consultation ended (`finished_at`, else `when`): the newest of its times.
     pub when: String,
-    /// The run's telemetry switch was off (`"telemetry": "off"` in the entry; an entry without it
-    /// ran with telemetry on): it never enters a vote.
-    pub telemetry_off: bool,
+    /// The entry says that the run had telemetry on (`"telemetry": "on"`): only such a reply enters a
+    /// vote. One that says nothing (an older C3, the plugin) may have had it off.
+    pub telemetry_on: bool,
 }
 
 impl ReplyRecord {
@@ -110,7 +110,7 @@ impl ReplyRecord {
                 .filter(|c| c.is_object())
                 .and_then(|c| serde_json::from_value(c.clone()).ok()),
             when,
-            telemetry_off: v.get("telemetry").and_then(Value::as_str) == Some("off"),
+            telemetry_on: v.get("telemetry").and_then(Value::as_str) == Some("on"),
         }
     }
 
@@ -193,24 +193,78 @@ pub fn content_digest(task: &str, key: &(String, String, String, String, String)
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The newest decision of a group of replies: the newest of their own times and of every history
-/// event and judgment of the findings they name (and of those findings' canonical ones). Empty when
-/// none of them has a time that parses.
-fn decided_of(group: &[&ReplyRecord], findings: &[Finding]) -> String {
-    let mut times: Vec<DateTime<Utc>> = Vec::new();
-    for r in group {
-        times.extend(instant(&r.when));
-        for fid in &r.finding_ids {
-            for f in [find(findings, fid), canonical_of(findings, fid)]
-                .into_iter()
-                .flatten()
-            {
-                times.extend(f.history.iter().filter_map(|e| instant(&e.when)));
-                times.extend(f.judged.as_ref().and_then(|j| instant(&j.when)));
-            }
+/// How far the decisions on one finding go: the newest time of its history, and its events (two
+/// decisions of one second are told apart by them).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub when: String,
+    pub events: usize,
+}
+
+impl Mark {
+    /// The mark of a finding as it is now.
+    pub fn of(f: &Finding) -> Mark {
+        let times = f.history.iter().map(|e| e.when.as_str());
+        let judged = f.judged.iter().map(|j| j.when.as_str());
+        Mark {
+            when: newest(times.chain(judged)),
+            events: f.history.len(),
         }
     }
-    times.into_iter().max().map(time_text).unwrap_or_default()
+
+    /// Whether `other` knows more of the finding than this one.
+    pub fn older_than(&self, other: &Mark) -> bool {
+        newer(&other.when, &self.when)
+            || (!newer(&self.when, &other.when) && self.events < other.events)
+    }
+}
+
+/// [`Mark`]s by finding id.
+pub type Marks = BTreeMap<String, Mark>;
+
+/// The newest of some times, as [`Case::decided`] spells it; empty when none parses.
+fn newest<'a>(times: impl Iterator<Item = &'a str>) -> String {
+    times
+        .filter_map(instant)
+        .max()
+        .map(time_text)
+        .unwrap_or_default()
+}
+
+/// The findings a group of replies names, each with every finding its links lead to.
+fn used_findings<'a>(group: &[&ReplyRecord], findings: &'a [Finding]) -> Vec<&'a Finding> {
+    let mut out: BTreeMap<&str, &Finding> = BTreeMap::new();
+    for fid in group.iter().flat_map(|r| r.finding_ids.iter()) {
+        let mut cur = find(findings, fid);
+        while let Some(f) = cur {
+            if out.insert(f.id.as_str(), f).is_some() {
+                break; // a known one: its links were followed (or go round)
+            }
+            cur = f.same_as.as_deref().and_then(|id| find(findings, id));
+        }
+    }
+    out.into_values().collect()
+}
+
+/// What a group's outcome rests on: the [`Mark`] of every finding it uses, links included.
+fn marks_of(group: &[&ReplyRecord], findings: &[Finding]) -> Marks {
+    used_findings(group, findings)
+        .into_iter()
+        .map(|f| (f.id.clone(), Mark::of(f)))
+        .collect()
+}
+
+/// The newest decision of a group of replies: the newest judgment and history event of the
+/// findings it uses that the coordinator wrote. A reply (its own time, the creation of its
+/// findings) decides nothing. Empty when there is none.
+fn decided_of(group: &[&ReplyRecord], findings: &[Finding]) -> String {
+    let used = used_findings(group, findings);
+    newest(used.iter().flat_map(|f| {
+        let events = f.history.iter().filter(|e| e.by != "codex-consult");
+        events
+            .map(|e| e.when.as_str())
+            .chain(f.judged.iter().map(|j| j.when.as_str()))
+    }))
 }
 
 /// The identity of models, answered by the caller (the `c3` crate knows the labs and families).
@@ -265,6 +319,9 @@ pub struct Case {
     /// The time of its newest decision (see `decided_of`); empty when none is known.
     #[serde(skip)]
     pub decided: String,
+    /// How far the decisions on the findings it uses go (see `marks_of`).
+    #[serde(skip)]
+    pub marks: Marks,
 }
 
 /// A group of replies read that makes no counted case (no case at all, or a case without a duel):
@@ -273,6 +330,7 @@ pub struct Case {
 pub struct GroupSeen {
     pub digest: String,
     pub decided: String,
+    pub marks: Marks,
 }
 
 impl Case {
@@ -340,6 +398,7 @@ pub fn task_cases(
         let seen = GroupSeen {
             digest: content_digest(task, &key),
             decided: decided_of(&group, findings),
+            marks: marks_of(&group, findings),
         };
         // the coordinators of the case and the judges of every finding used in it
         let mut coordinators: Vec<Coordinator> = Vec::new();
@@ -451,6 +510,7 @@ pub fn task_cases(
             left_out: left_out.into_iter().collect(),
             digest: seen.digest.clone(),
             decided: seen.decided.clone(),
+            marks: seen.marks.clone(),
         };
         if case_duels(&case).is_empty() {
             out.not_counted.push(seen);
@@ -1498,7 +1558,8 @@ mod tests {
         assert!(v.get("digest").is_none() && v.get("decided").is_none());
     }
 
-    // The time of a case is its newest decision: a history event, a judgment, a reply's own time.
+    // The time of a case is its newest decision: a history event of the coordinator, a judgment. A
+    // reply's own time is none.
     #[test]
     fn the_time_of_a_case_is_its_newest_decision() {
         let mut fs = vec![
@@ -1664,10 +1725,12 @@ mod tests {
         let r = ReplyRecord::from_value(&v);
         assert_eq!(r.model, "claude-opus-5-5");
         assert_eq!(r.when, "2026-12-01T09:05:00.000Z");
-        assert!(!r.telemetry_off);
+        assert!(!r.telemetry_on);
         v["engine_run"] = json!({"model_resolved": null});
         assert_eq!(ReplyRecord::from_value(&v).model, "opus");
         v["telemetry"] = json!("off");
-        assert!(ReplyRecord::from_value(&v).telemetry_off);
+        assert!(!ReplyRecord::from_value(&v).telemetry_on);
+        v["telemetry"] = json!("on");
+        assert!(ReplyRecord::from_value(&v).telemetry_on);
     }
 }

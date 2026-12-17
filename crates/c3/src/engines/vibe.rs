@@ -35,7 +35,7 @@ use serde_json::Value;
 
 use super::codex::TurnFiles;
 use super::kimi::is_throwaway_worktree;
-use super::stream::{last_record_line, skipped_warning, stream_line, StreamLine};
+use super::stream::{last_record_line, skipped_warning, stream_line, stream_lines, StreamLine};
 use super::subprocess::{run_turn, SpawnRequest, ToolFlight};
 
 /// The runtime `vibe` engine: the resolved launcher, the throwaway working directory, and the
@@ -603,7 +603,7 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
     // effects with neither `id` nor `toolCallId` that are still open (a terminal one closes the
     // oldest)
     let mut open_anon: VecDeque<usize> = VecDeque::new();
-    let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
+    let lines = stream_lines(events_text);
     let last_idx = last_record_line(&lines);
 
     for (i, raw) in lines.iter().enumerate() {

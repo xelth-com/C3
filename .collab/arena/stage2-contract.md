@@ -68,16 +68,25 @@ unlisted models with their counts.
 ## C3
 - The case id belongs to the CONTENT, not to a folder: local key = SHA-256 of task, purpose, brief, tree, base commit and diff hashes. Two worktrees of
   one project are one case.
-- A state of a case has a time: the newest decision (history entry) of the findings it uses. A revision is made only when the outcome differs from the
-  one last recorded AND its time is newer. A read that lacks a reply known of the case, or is older, changes nothing. A case whose records are gone is left as it is; a case that is read and no longer gives a duel is withdrawn.
+- Only a reply whose ledger entry says `"telemetry": "on"` enters a case (written since 0.2.24); every other one is left out before the cases are made.
+- What is known of a case: its replies, and of every finding it uses (links included) the newest time of its history and the number of its events. A
+  read is taken only when it knows all that: it holds every reply, and its folder is as far with each of those findings. Any other read changes
+  nothing. A read that is taken says what the case is: another outcome makes a revision. A case whose records are gone is left as it is; a case that
+  is read and no longer gives a duel is withdrawn. A link (`--same-as`) is an event of the finding.
+- The time of a case (the floor after a deletion, the list of forgotten cases) is its newest decision of the coordinator; a later reply is none.
 - Only a case with at least one duel is sent. A model outside the closed list: the whole case waits, with the reason; what was due of it is held back too.
-- Looked at after a decision was written (`c3 findings --status/--severity`) for that task, and by `c3 arena` for what it read. A new revision gets a
-  random due time within 24 hours; a later change before it was sent replaces it. Sent by the background sender, apart from the other events.
+  A withdrawal names no model, so it goes out also when an unlisted one is in the case.
+- Looked at after a decision was written (`c3 findings --status/--severity/--same-as`) for that task, and by `c3 arena` for what it read. A new revision
+  becomes due at a random time within 24 hours and goes with the next flush after that; a later change before it was sent replaces it. Sent by the
+  background sender, apart from the other events and under a lock of its own.
+- The votes of a state belong to the voter (key) and the hub of its first request: without that key, with another one, or with another hub nothing is
+  sent, no new key is made, and the reason is said. `c3 forget-me` ends it. A 200 counts only when it names the revision sent.
 - Files in the telemetry home (`~/.codex/c3/telemetry`): `arena.key` (made at the first vote), `arena-votes.json`. Nothing in the project.
 - `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent. The first-run notice names the votes; whoever saw the old one sees the new
   one once, and nothing of this kind is sent before it was shown.
-- `c3 arena --sent`: every vote word for word with its state. `c3 forget-me`: also the signed `forget`; the key is deleted only after the hub
-  confirmed; a half-done deletion says so and can be repeated; a lost key is said, with the cases that stay. `c3 arena --confirm-github`, `--forget-github`.
+- `c3 arena --sent`: every vote word for word with its state. `c3 forget-me` (with `--local` too): the deletion is recorded first, so no vote is
+  made or sent from then on; then the signed `forget`; the key is deleted only after the hub confirmed; a half-done deletion says so and can be repeated; a
+  lost or foreign key is said, with the cases that stay. `c3 arena --confirm-github`, `--forget-github`.
 
 ## Test vectors
 `stage2-vectors.json` beside this file: seed, public key, voter id, payload, signature; both sides test against it.

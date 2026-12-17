@@ -1366,9 +1366,7 @@ pub fn run(o: Options) -> i32 {
         None
     };
     if real {
-        if let Some(notice) = telemetry::first_run_notice() {
-            println!("{notice}");
-        }
+        telemetry::show_first_run_notice(&mut std::io::stdout());
     }
     let code = run_inner(o);
     if let Some(bg) = bg {
@@ -6839,12 +6837,13 @@ fn finish(args: Finish) -> i32 {
         entry.validation_error = semantics.validation_error();
     }
 
-    // (arena, stage 2) a run with telemetry off says so in its entry: it never enters a vote (an
-    // entry without the member ran with telemetry on, so a run with it on adds nothing)
-    if !ctx.telemetry_enabled && !c3_core::spelling::plugin() {
+    // (arena, stage 2) the entry says whether the run had telemetry on: only a reply that says so
+    // enters a vote (F02-1 of release-0.2.24: an older entry says nothing, whatever its switch was)
+    if !c3_core::spelling::plugin() {
+        let switch = if ctx.telemetry_enabled { "on" } else { "off" };
         entry
             .extra
-            .insert("telemetry".into(), serde_json::Value::String("off".into()));
+            .insert("telemetry".into(), serde_json::Value::String(switch.into()));
     }
     // Keep a copy for telemetry (the entry is moved into the commit below).
     let entry_for_telemetry = if ctx.telemetry_enabled {

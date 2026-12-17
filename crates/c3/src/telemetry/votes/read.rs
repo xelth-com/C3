@@ -1,11 +1,11 @@
 //! What a task folder says for the votes: every group of replies read, as a counted case with its
 //! outcome, a case that waits (and why), or a group that counts nothing.
 //!
-//! A consultation that ran with telemetry off never enters a vote: its reply is left out before the
-//! cases are made. A model leaves the machine only as the player key of the token
-//! [`reviewer_class`] gives for its ledger entry (the closed lists, or the published set): a model
-//! outside them (`other`, `unknown`), or a Claude alias whose model is not recorded, makes the whole
-//! case wait.
+//! Only a consultation whose entry says that it ran with telemetry on enters a vote: every other
+//! reply (telemetry off, an older C3 that did not write its switch) is left out before the cases are
+//! made. A model leaves the machine only as the player key of the token [`reviewer_class`] gives for
+//! its ledger entry (the closed lists, or the published set): a model outside them (`other`,
+//! `unknown`), or a Claude alias whose model is not recorded, makes the whole case wait.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,7 +15,7 @@ use c3_core::arena::{self, ReplyRecord};
 use c3_core::ledger::LedgerEntry;
 
 use super::plan::{Kind, ReadCase};
-use super::state::{Outcome, Player};
+use super::state::{Known, Outcome, Player};
 use crate::arena::{player_key, LocalIdentity, TaskRecords};
 use crate::telemetry::classes::reviewer_class;
 
@@ -85,7 +85,7 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
     let mut group: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for v in &t.consults {
         let r = ReplyRecord::from_value(v);
-        if r.telemetry_off {
+        if !r.telemetry_on {
             continue;
         }
         by_n.entry(r.n).or_insert((v, r.clone()));
@@ -96,6 +96,8 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
         replies.push(r);
     }
     let tc = arena::task_cases(&t.name, &replies, &t.findings, &LocalIdentity);
+    let mark = |f: &c3_core::findings::Finding| (f.id.clone(), arena::Mark::of(f));
+    let folder: arena::Marks = t.findings.iter().map(mark).collect();
     let mut out = Vec::new();
     for case in &tc.cases {
         let Some(vote) = arena::case_vote(case) else {
@@ -106,7 +108,11 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
             task: t.name.clone(),
             digest: case.digest.clone(),
             decided: case.decided.clone(),
-            replies: group.remove(&case.digest).unwrap_or_default(),
+            known: Known {
+                replies: group.remove(&case.digest).unwrap_or_default(),
+                marks: case.marks.clone(),
+            },
+            folder: folder.clone(),
             kind,
         });
     }
@@ -115,7 +121,11 @@ pub fn read_task(t: &TaskRecords) -> Vec<ReadCase> {
             task: t.name.clone(),
             digest: g.digest.clone(),
             decided: g.decided.clone(),
-            replies: group.remove(&g.digest).unwrap_or_default(),
+            known: Known {
+                replies: group.remove(&g.digest).unwrap_or_default(),
+                marks: g.marks.clone(),
+            },
+            folder: folder.clone(),
             kind: Kind::NotCounted,
         });
     }
@@ -274,7 +284,7 @@ mod tests {
             "n": n, "when": "2026-12-16T08:00:00Z", "purpose": "acceptance",
             "reviewer": {"provider": engine, "model": model, "engine": engine, "provider_config": {}},
             "coordinator": {"provider": "deepseek", "model": "deepseek-v4", "host": "unknown", "source": "explicit"},
-            "brief_sha256": "b", "tree_sha256": "t", "base_commit": "c",
+            "brief_sha256": "b", "tree_sha256": "t", "base_commit": "c", "telemetry": "on",
             "structured": true, "verdict": if ids.is_empty() { "ACCEPT" } else { "HOLD" },
             "finding_ids": ids,
         })

@@ -654,12 +654,15 @@ pub fn forget_with(
                 "{P}: -Local removes the LOCAL data only - the intake still holds what this machine sent{}; to remove it there, run -Forget -PublicRef <ref> BEFORE -Local (c3 telemetry --forget --public-ref <ref>) - the instance id dies with the salt.",
                 if id.is_empty() { String::new() } else { format!(" (instance {id})") }
             ));
-            // (arena, stage 2) the votes need no reference: they are deleted at the hub first; the
-            // key stays unless the hub confirmed, since without it they could no longer be deleted
-            if votes::key_present(dir) {
-                out.lines.push(format!("{P}: the arena votes this installation sent are deleted at the hub first (the arena key proves them); if the hub does not confirm it, the arena key and the vote records are kept - without the key the votes could no longer be deleted there."));
-            }
-            if !req.yes && !confirm("remove locally? [y/N] ") {
+            // (arena, stage 2) the votes need no reference: they are deleted at the hub too, and the
+            // question says so (F02-14 of release-0.2.24); the key stays unless the hub confirmed,
+            // since without it they could no longer be deleted
+            let question = if votes::to_forget(dir) {
+                format!("{P}: the arena votes this installation sent are deleted too, at {} (the arena key proves them); if the hub does not confirm it, the arena key and the vote records are kept.\nremove locally, and the arena votes at the hub? [y/N] ", hub.base)
+            } else {
+                "remove locally? [y/N] ".to_string()
+            };
+            if !req.yes && !confirm(&question) {
                 out.exit = 1;
                 out.lines.push(format!(
                     "{P}: nothing removed (no confirmation; -Yes removes without asking)."
@@ -722,12 +725,14 @@ pub fn forget_with(
                 format!("the intake confirmed its deletion; the local cleanup did not finish (phase {})", txn.phase)
             }
         ));
+        settle_votes(&mut out, hub, dir);
         finish_cleanup(&mut out, dir, txn, true, remove);
         return out;
     }
     if resume {
         // finished by another process meanwhile
-        out.exit = 0;
+        settle_votes(&mut out, hub, dir);
+        out.done();
         out.lines.push(format!(
             "{P}: the local deletion was finished meanwhile (by a flush or another forget); nothing left to do."
         ));
@@ -757,22 +762,7 @@ pub fn forget_with(
     out.public_ref = reference.clone();
     let Some(r) = reference else {
         // (arena, stage 2) the votes first: deleted at the hub, or kept (key and records) and said
-        let votes_kept = match votes_part(hub, dir) {
-            votes::ForgetVotes::Nothing => false,
-            votes::ForgetVotes::Deleted(l) => {
-                out.lines.push(format!("{P}: {l}."));
-                false
-            }
-            votes::ForgetVotes::KeyLost(l) => {
-                out.lines.push(format!("{P}: {l}."));
-                out.votes_left = true;
-                false
-            }
-            votes::ForgetVotes::NotDeleted(why) => {
-                out.lines.push(format!("{P}: the deletion of this installation's arena votes is not finished ({why}); the arena key and the vote records are kept - without the key the votes could no longer be deleted there; c3 forget-me repeats it (until then no vote is sent)."));
-                true
-            }
-        };
+        votes_part(&mut out, hub, dir);
         // -Local alone: a pending deletion keeps its record (the retry's identity); otherwise the
         // cleanup is its own local-only transaction
         match current {
@@ -805,9 +795,6 @@ pub fn forget_with(
                 finish_cleanup(&mut out, dir, &txn, true, remove);
             }
         }
-        if votes_kept && out.exit == 0 {
-            out.exit = 3;
-        }
         return out;
     };
     if instance_id.is_empty() {
@@ -822,18 +809,7 @@ pub fn forget_with(
     // (arena, stage 2) the votes first, inside this deletion. A hub that does not confirm their
     // deletion does not hold up the events and complaints: those need only the reference. The key
     // and the records stay, the exit code says that something is left, and it can be repeated
-    match votes_part(hub, dir) {
-        votes::ForgetVotes::Nothing => {}
-        votes::ForgetVotes::Deleted(l) => out.lines.push(format!("{P}: {l}.")),
-        votes::ForgetVotes::KeyLost(l) => {
-            out.lines.push(format!("{P}: {l}."));
-            out.votes_left = true;
-        }
-        votes::ForgetVotes::NotDeleted(why) => {
-            out.votes_left = true;
-            out.lines.push(format!("{P}: the deletion of this installation's arena votes is not finished ({why}); the arena key and the vote records are kept - without the key the votes could no longer be deleted there; c3 forget-me repeats it (until then no vote is sent)."));
-        }
-    }
+    votes_part(&mut out, hub, dir);
     // (F09-3) the transaction BEFORE the remote call: a process that dies during or after the DELETE
     // leaves a pending deletion that blocks spooling and sending until a retry is confirmed
     let mut txn = PendingDeletion {
@@ -919,11 +895,22 @@ pub fn forget_with(
     out
 }
 
-/// (arena, stage 2) The votes' part of a forget ([`votes::forget_in`]) at the forget's hub; the
-/// caller holds the sender lock.
-fn votes_part(hub: &crate::telemetry::Hub, dir: &Path) -> votes::ForgetVotes {
-    let base = hub.base.clone();
-    votes::forget_in(dir, hub, &|b, t| votes::send::post(&base, b, t))
+/// (arena, stage 2) The votes' part of a forget ([`votes::forget_in`]) at the forget's hub, said in
+/// `out`; what stays at the hub makes the exit code 3 ([`ForgetOutcome::done`]).
+fn votes_part(out: &mut ForgetOutcome, hub: &crate::telemetry::Hub, dir: &Path) {
+    let (line, left) =
+        votes::forget_in(dir, hub, &|b, t| votes::send::post(&hub.base, b, t)).line();
+    out.lines
+        .extend(line.map(|l| format!("codex-telemetry: {l}")));
+    out.votes_left |= left;
+}
+
+/// A deletion of the votes that was begun and is not finished is asked again whenever a forget only
+/// finishes an earlier one's local part (F02-7 of release-0.2.24).
+fn settle_votes(out: &mut ForgetOutcome, hub: &crate::telemetry::Hub, dir: &Path) {
+    if votes::forget_pending(dir) {
+        votes_part(out, hub, dir);
+    }
 }
 
 /// Run [`run_local_cleanup`] for a forget and report it in `out` (exit 0 when it finished, else 1

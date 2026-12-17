@@ -101,6 +101,7 @@ fn reply(n: i64, engine: &str, model: &str, verdict: &str, ids: &[&str]) -> Valu
         "brief_sha256": "b1",
         "tree_sha256": "t1",
         "base_commit": "c1",
+        "telemetry": "on",
         "structured": true,
         "verdict": verdict,
         "finding_ids": ids,
@@ -328,6 +329,29 @@ fn a_decision_becomes_a_signed_vote_and_forget_me_deletes_it() {
     assert!(!e.tel().join("arena.key").exists());
     assert!(e.state()["cases"].as_object().unwrap().is_empty());
 
+    let _ = std::fs::remove_dir_all(&e.work);
+}
+
+// (F02-1 of release-0.2.24) An entry of an older C3 does not say whether its run had telemetry on: the
+// local arena counts it, no vote names it.
+#[test]
+fn a_reply_of_an_older_c3_is_never_voted() {
+    let (hub, log) = spawn_hub();
+    let e = Env::new("older", &hub);
+    let sessions = e.repo.join(".collab").join("t").join("sessions.json");
+    let mut s: Value = serde_json::from_slice(&std::fs::read(&sessions).unwrap()).unwrap();
+    let older = s["codex"]["consults"][1].as_object_mut().unwrap();
+    assert_eq!(older.remove("telemetry"), Some(json!("on")));
+    std::fs::write(&sessions, s.to_string()).unwrap();
+    let judge = "findings --task t --id F02-1 --severity blocker --evidence ran";
+    let o = e.c3("on", &judge.split(' ').collect::<Vec<_>>());
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o));
+    let o = e.c3("on", &["arena", "--cases"]);
+    let out = text(&o);
+    assert!(out.contains("minimax-m4"), "{out}");
+    assert!(out.contains("votes: 0 sent, 0 due, 0 waiting"), "{out}");
+    assert!(!e.tel().join("arena-votes.json").exists());
+    assert!(log.lock().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&e.work);
 }
 

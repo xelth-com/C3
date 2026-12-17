@@ -607,11 +607,14 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   leaves the machine, the hub keeps only a voter id derived from its public key. A model is named only as the
   telemetry classes allow (the closed lists or the published set): with any other model, or a Claude reviewer
   recorded only as an alias (`opus`), the whole case waits and `c3 arena` says why. Nothing else of the case goes:
-  no task, finding, text, path or time. A revision is made only when the outcome changed and the decision is newer;
-  it is sent at a random time within 24 hours, after the events, one request each; a case read without a duel any
-  more is withdrawn (a revision without players). The state is `arena-votes.json` beside the key. Nothing of this
-  while `CODEX_CONSULT_TELEMETRY=off` (no key, no record); a consultation run with `--telemetry off` never enters a
-  vote; none is sent before the notice that names the votes was shown. `c3 arena --confirm-github` shows an address
+  no task, finding, text, path or time. A revision is made when the outcome changed and the records read know all
+  that is known of the case: every reply and, finding by finding, no older decision. It becomes due at a random time
+  within 24 hours and goes with the next flush after that, after the events, one request each; a case read without a
+  duel any more is withdrawn (a revision without players). The state is `arena-votes.json` beside the key; the votes
+  of one state belong to one key and one hub, and none is sent with another. Nothing of this while
+  `CODEX_CONSULT_TELEMETRY=off` (no key, no record). Only a consultation whose ledger entry says that it ran with
+  telemetry on (`"telemetry": "on"`, written since 0.2.24) enters a vote, so nothing from before votes; none is sent
+  before the notice that names the votes was shown. `c3 arena --confirm-github` shows an address
   and a code, so the hub can count your votes as those of a GitHub account (`--forget-github` takes it back).
 * **Complaints:** `c3 --complain "<text>"` prints the exact payload (your text plus the last
   ledger entry's summary - classes only), asks before sending, and prints a public reference
@@ -624,13 +627,14 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   reference stay, the pending deletion is recorded (`forget-pending.json`) and nothing is
   spooled or sent until `c3 forget-me` retries it with the same identity and the intake
   confirms. Without any public reference the intake cannot verify ownership:
-  `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data only, and
-  says that the intake keeps what was sent. The arena votes need no reference (the key proves them): `c3 forget-me` sends the
-  signed `forget` first - alone when no reference is stored - and removes the key and the vote records only after the
-  hub confirmed it; a deletion the hub did not confirm keeps both, holds every vote back and is repeated by the next
-  `c3 forget-me`. `--local` removes the rest but keeps the key in that case: without it the votes on the hub could no
-  longer be deleted. If the key is already lost, the command says how many cases stay at the hub and sets the records aside: the case ids in
-  them are what the operator of the hub needs to remove them (exit code 3).
+  `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data, and
+  says that the intake keeps the events and complaints. The arena votes need no reference (the key proves them), so
+  every `c3 forget-me`, with `--local` too, deletes them at the hub as well, and its question says so. The deletion is
+  recorded first, and from then on no vote is made or sent; the key and the vote records go only after the hub
+  confirmed it; one the hub did not confirm keeps both (without the key the votes could no longer be deleted there)
+  and is repeated by the next `c3 forget-me`. If the key is already lost, or another one is in its place, the command says how many
+  cases stay at the hub and sets the records aside: the case ids in them are what the operator of the hub needs to
+  remove them (exit code 3).
 * **`c3 telemetry`:** `--status` (the switch and its source, the intake, the outbox, the events
   not spooled since the last flush, the sender lock's owner, a pending deletion, the last flush,
   the instance id, the arena key and votes),

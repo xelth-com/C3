@@ -4,9 +4,10 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use super::plan::Kind;
+use super::plan::{tests::known, Kind};
 use super::state::{Outcome, Player, REPLACED};
 use super::*;
+use crate::telemetry::spool::FLUSH_LOCK;
 
 fn temp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
@@ -42,7 +43,8 @@ fn read(digest: &str, decided: &str, kind: Kind) -> ReadCase {
         task: "t".into(),
         digest: digest.into(),
         decided: decided.into(),
-        replies: ["x", "y"].map(String::from).into(),
+        known: known(&["x", "y"], decided),
+        folder: known(&[], decided).marks,
         kind,
     }
 }
@@ -50,7 +52,7 @@ fn read(digest: &str, decided: &str, kind: Kind) -> ReadCase {
 /// The same read of `d1` by a folder that holds the replies `ids`.
 fn held(ids: &[&str], decided: &str, kind: Kind) -> ReadCase {
     ReadCase {
-        replies: ids.iter().map(|i| i.to_string()).collect(),
+        known: known(ids, decided),
         ..read("d1", decided, kind)
     }
 }
@@ -262,7 +264,7 @@ fn the_sender_follows_the_hubs_answers() {
     let _ = fs::remove_dir_all(&d);
 }
 
-// The sender waits for nothing: a flush that holds the sender lock, a deletion under way, a
+// The sender waits for nothing: another sender of votes, a deletion under way, a
 // deletion of the votes not confirmed - nothing is sent.
 #[test]
 fn nothing_is_sent_while_a_deletion_is_under_way() {
@@ -280,11 +282,11 @@ fn nothing_is_sent_while_a_deletion_is_under_way() {
     make_due(&d);
     let hub = FakeHub::new(vec![answer(200, r#"{"ok":true,"state":"stored","rev":1}"#)]);
     {
-        let _held = lock_within(&d.join(FLUSH_LOCK), Duration::ZERO)
+        let _held = lock_within(&d.join(SEND_LOCK), Duration::ZERO)
             .unwrap()
             .unwrap();
         let r = send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
-        assert_eq!(r.skipped, "another flush is running");
+        assert_eq!(r.skipped, "votes are being sent already");
     }
     fs::write(d.join("forget-pending.json"), "{}").unwrap();
     let r = send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
@@ -397,22 +399,60 @@ fn forget_deletes_the_key_only_after_the_hub_confirmed() {
 #[test]
 fn the_notice_names_the_votes_once() {
     let d = temp("notice");
+    let shown = || {
+        let mut out = Vec::new();
+        crate::telemetry::show_first_run_notice_in(&d, &mut out);
+        String::from_utf8(out).unwrap()
+    };
     assert!(!crate::telemetry::votes_notice_shown_in(&d));
-    let first = crate::telemetry::first_run_notice_in(&d).unwrap();
+    let first = shown();
     assert!(first.contains("arena votes"), "{first}");
     assert_eq!(fs::read_to_string(d.join("notice-shown")).unwrap(), "2");
     assert!(crate::telemetry::votes_notice_shown_in(&d));
-    assert!(crate::telemetry::first_run_notice_in(&d).is_none());
+    assert_eq!(shown(), "");
     fs::write(d.join("notice-shown"), "1").unwrap();
     assert!(!crate::telemetry::votes_notice_shown_in(&d));
-    let again = crate::telemetry::first_run_notice_in(&d).unwrap();
+    let again = shown();
     assert!(
         again.starts_with("C3 telemetry now also sends arena votes"),
         "{again}"
     );
     assert!(again.lines().count() <= 3);
     assert!(crate::telemetry::votes_notice_shown_in(&d));
-    assert!(crate::telemetry::first_run_notice_in(&d).is_none());
+    assert_eq!(shown(), "");
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F02-9) A notice that could not be printed was not shown: the marker stays, the votes wait, and the
+// next run shows it.
+#[test]
+fn a_notice_that_did_not_go_out_was_not_shown() {
+    struct Broken(bool);
+    impl std::io::Write for Broken {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            match self.0 {
+                true => Err(std::io::ErrorKind::BrokenPipe.into()),
+                false => Ok(b.len()),
+            }
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+    let d = temp("unshown");
+    for before in [None, Some("1")] {
+        if let Some(b) = before {
+            fs::write(d.join("notice-shown"), b).unwrap();
+        }
+        for at_write in [true, false] {
+            crate::telemetry::show_first_run_notice_in(&d, &mut Broken(at_write));
+            assert!(!crate::telemetry::votes_notice_shown_in(&d));
+            assert_eq!(
+                fs::read_to_string(d.join("notice-shown")).ok().as_deref(),
+                before
+            );
+        }
+    }
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -461,6 +501,7 @@ fn a_github_confirmation_waits_for_the_hub() {
     let mut lines = Vec::new();
     let code = link_and_wait(
         &d,
+        BASE,
         &|b, t| hub.post(b, t),
         Duration::from_millis(5),
         &mut |l| lines.push(l),
@@ -488,6 +529,7 @@ fn a_github_confirmation_waits_for_the_hub() {
     let mut lines = Vec::new();
     let code = link_and_wait(
         &d,
+        BASE,
         &|b, t| hub.post(b, t),
         Duration::from_millis(5),
         &mut |l| lines.push(l),
@@ -502,6 +544,7 @@ fn a_github_confirmation_waits_for_the_hub() {
     let mut lines = Vec::new();
     let code = link_and_wait(
         &d,
+        BASE,
         &|b, t| hub.post(b, t),
         Duration::from_millis(5),
         &mut |l| lines.push(l),
@@ -577,7 +620,6 @@ fn forget_local_keeps_the_key_unless_the_hub_confirmed() {
     let out = crate::telemetry::forget_at(&hub_at(&base), &d, &req, |_| true);
     let text = out.lines.join("\n");
     assert_eq!(out.exit, 3, "{text}");
-    assert!(text.contains("are deleted at the hub first"), "{text}");
     assert!(
         text.contains("the arena key and the vote records are kept"),
         "{text}"
@@ -840,7 +882,7 @@ fn records_that_are_not_all_there_take_no_vote_back() {
     let (t, notes) = tasks();
     assert!(t.is_empty() && notes.contains("cannot be read"), "{notes}");
 
-    // the same newest decision: counted wins over a withdrawal, never the other way round
+    // records that know less change nothing; what equally full ones say now is the case
     let v = temp("back");
     plan_one(&v, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
     make_due(&v);
@@ -858,7 +900,7 @@ fn records_that_are_not_all_there_take_no_vote_back() {
     plan_one(&v, "2026-12-16T10:00:00.000Z", Kind::Counted(outcome(&[1])));
     assert_eq!(outcome_now(), outcome(&[1]));
     plan_one(&v, "2026-12-16T10:00:00.000Z", Kind::NotCounted);
-    assert_eq!(outcome_now(), outcome(&[1]));
+    assert!(outcome_now().is_withdrawal());
     let _ = fs::remove_dir_all(&d);
     let _ = fs::remove_dir_all(&v);
 }
@@ -876,16 +918,16 @@ fn a_part_of_a_case_changes_nothing() {
         Kind::Counted(outcome(&[2])),
     ] {
         let mut part = read("d1", "2026-12-16T12:00:00.000Z", kind);
-        part.replies.remove("y");
+        part.known.replies.remove("y");
         plan_in(&d, &[part], now()).unwrap();
         assert_eq!(state::peek(&d).unwrap().unwrap(), before);
     }
     // the whole case with one reply more is read as ever
     let mut more = read("d1", "2026-12-16T13:00:00.000Z", Kind::NotCounted);
-    more.replies.insert("z".into());
+    more.known.replies.insert("z".into());
     plan_in(&d, &[more], now()).unwrap();
     let c = &state::peek(&d).unwrap().unwrap().cases["d1"];
-    assert!(c.outcome.is_withdrawal() && c.replies.len() == 3);
+    assert!(c.outcome.is_withdrawal() && c.known.replies.len() == 3);
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -1001,54 +1043,18 @@ fn a_decision_ahead_of_the_clock_does_not_move_the_floor() {
     let _ = fs::remove_dir_all(&d);
 }
 
-// (F23-4) The hub had fewer cases than it took: said once with the key kept (another intake may hold
-// them), and the next time the deletion ends.
+// (F23-4) The hub had fewer cases than it took (an earlier deletion whose answer was lost): the votes
+// are at this hub alone, so the deletion is done, and the difference is said.
 #[test]
-fn a_hub_with_fewer_cases_than_sent_is_said_before_the_key_goes() {
-    let d = temp("fewer");
-    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
-    make_due(&d);
-    let hub = FakeHub::new(vec![answer(200, STORED)]);
-    send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
-    let none = || FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
-    let other = none();
-    let r = forget_in(&d, &hub_at(BASE), &|b, t| other.post(b, t));
-    assert!(
-        matches!(&r, ForgetVotes::NotDeleted(w) if w.contains("0 of the 1 case(s)")),
-        "{r:?}"
-    );
-    assert!(key::key_present(&d) && state::peek(&d).unwrap().unwrap().cases.len() == 1);
-    let again = none();
-    let r = forget_in(&d, &hub_at(BASE), &|b, t| again.post(b, t));
+fn a_hub_with_fewer_cases_than_sent_ends_the_deletion_and_is_said() {
+    let d = sent_home("fewer", BASE);
+    let hub = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
+    let r = forget_in(&d, &hub_at(BASE), &|b, t| hub.post(b, t));
     assert!(
         matches!(&r, ForgetVotes::Deleted(l) if l.contains("showed 1 as sent")),
         "{r:?}"
     );
     assert!(!key::key_present(&d) && !to_forget(&d));
-    let _ = fs::remove_dir_all(&d);
-}
-
-// (F25-3) The first short count is said also when the hub could not be reached before.
-#[test]
-fn a_short_count_is_said_once_whatever_failed_before() {
-    let d = temp("short");
-    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
-    make_due(&d);
-    let hub = FakeHub::new(vec![answer(200, STORED)]);
-    send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
-    let none = r#"{"ok":true,"deleted":{"cases":0}}"#;
-    let hub = FakeHub::new(vec![
-        answer(502, ""),
-        answer(404, ""),
-        answer(200, none),
-        answer(502, ""),
-        answer(200, none),
-    ]);
-    for last in [false, false, false, false, true] {
-        let r = forget_in(&d, &hub_at(BASE), &|b, t| hub.post(b, t));
-        assert_eq!(matches!(r, ForgetVotes::Deleted(_)), last, "{r:?}");
-        assert_eq!(key::key_present(&d), !last);
-    }
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -1106,5 +1112,386 @@ fn votes_not_deleted_do_not_hold_up_the_events() {
     assert!(out.server_deleted && !d.join("salt").exists(), "{text}");
     assert_eq!(out.exit, 3, "{text}");
     assert!(key::key_present(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// ---------------------------------------------------------------- release-0.2.24, handoff 02
+
+/// One task folder with two replies to the same question, as `c3 consult` and `c3 findings` write it:
+/// Grok's `F01-1` and `F01-2`, MiniMax's reply `ids`.
+fn folder(findings: Value, ids: &[&str]) -> TaskRecords {
+    let reply = |n: i64, engine: &str, model: &str, ids: &[&str]| {
+        serde_json::json!({
+            "n": n, "consult_id": format!("id-{n}"), "when": "2026-12-16T08:00:00Z", "purpose": "acceptance",
+            "reviewer": {"provider": engine, "model": model, "engine": engine, "provider_config": {}},
+            "coordinator": {"provider": "deepseek", "model": "deepseek-v4", "host": "unknown", "source": "explicit"},
+            "brief_sha256": "b", "tree_sha256": "t", "base_commit": "c", "telemetry": "on",
+            "structured": true, "verdict": if ids.is_empty() { "ACCEPT" } else { "HOLD" },
+            "finding_ids": ids,
+        })
+    };
+    TaskRecords {
+        name: "t".into(),
+        consults: vec![
+            reply(1, "grok", "grok-4.7", &["F01-1", "F01-2"]),
+            reply(2, "mcode", "minimax-m4", ids),
+        ],
+        findings: serde_json::from_value(findings).unwrap(),
+        findings_file: true,
+    }
+}
+
+/// A finding claimed major; `judged`: when the judge confirmed it.
+fn claimed(id: &str, judged: &str) -> Value {
+    let mut f = serde_json::json!({
+        "id": id, "status": "proposed", "severity": "major",
+        "history": [{"when": "2026-12-16T08:00:00Z", "status": "proposed", "by": "codex-consult", "by_model": ""}]
+    });
+    if !judged.is_empty() {
+        f["judged"] = serde_json::json!({"severity": "major", "evidence": "ran it", "when": judged, "by_model": "deepseek-v4"});
+        f["history"].as_array_mut().unwrap().push(serde_json::json!({
+            "when": judged, "status": "proposed", "by": "coordinator", "by_model": "deepseek-v4", "severity": "major"
+        }));
+    }
+    f
+}
+
+/// How many problems the newest outcome of the only case has (`None`: no case, or withdrawn).
+fn units(dir: &Path) -> Option<u32> {
+    let s = state::peek(dir).unwrap().unwrap_or_default();
+    let c = s.cases.values().next()?;
+    (!c.outcome.is_withdrawal()).then_some(c.outcome.units)
+}
+
+/// A hub that takes everything and counts what it was asked.
+fn taking(asked: &std::cell::Cell<usize>) -> impl Fn(&str, Duration) -> Answer + '_ {
+    move |body, _| {
+        asked.set(asked.get() + 1);
+        let b: Value = serde_json::from_str(body).unwrap();
+        let p: Value = serde_json::from_str(b["payload"].as_str().unwrap()).unwrap();
+        answer(
+            200,
+            &match p["kind"].as_str().unwrap() {
+                "case" => format!(r#"{{"ok":true,"state":"stored","rev":{}}}"#, p["rev"]),
+                _ => r#"{"ok":true,"deleted":{"cases":1}}"#.to_string(),
+            },
+        )
+    }
+}
+
+/// A case sent to the hub `base` in a new home.
+fn sent_home(tag: &str, base: &str) -> PathBuf {
+    let d = temp(tag);
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let asked = std::cell::Cell::new(0);
+    let r = send_due_in(&d, base, Duration::from_secs(30), &taking(&asked));
+    assert_eq!(r.sent, 1, "{r:?}");
+    d
+}
+
+// (F02-1) Only a reply whose entry says that its run had telemetry on enters a vote: an entry of an
+// older C3 says nothing, also not when that run had it off.
+#[test]
+fn only_a_reply_known_to_have_run_with_telemetry_on_is_voted() {
+    let mut t = folder(
+        serde_json::json!([claimed("F01-1", "2026-12-16T09:00:00Z")]),
+        &[],
+    );
+    assert!(read::read_task(&t)
+        .iter()
+        .any(|r| matches!(r.kind, Kind::Counted(_))));
+    t.consults[1].as_object_mut().unwrap().remove("telemetry");
+    let read = read::read_task(&t);
+    assert!(read.iter().all(|r| r.kind == Kind::NotCounted), "{read:?}");
+}
+
+// (F02-2) A key that is gone is not replaced by another: the hub would keep the old voter's cases,
+// and a deletion with the new key would call itself done.
+#[test]
+fn a_lost_key_is_never_replaced_in_silence() {
+    let d = sent_home("newkey", BASE);
+    fs::remove_file(key::key_path(&d)).unwrap();
+    plan_one(&d, "2026-12-16T10:00:00.000Z", Kind::Counted(outcome(&[])));
+    make_due(&d);
+    let asked = std::cell::Cell::new(0);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert_eq!((asked.get(), key::key_present(&d)), (0, false), "{r:?}");
+    assert!(r.stopped.contains("key"), "{r:?}");
+    let code = link_and_wait(
+        &d,
+        BASE,
+        &taking(&asked),
+        Duration::from_millis(1),
+        &mut |_| {},
+    );
+    assert_eq!((code, asked.get(), key::key_present(&d)), (1, 0, false));
+    assert!(status_line(&d, true, None).contains("key"));
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(matches!(r, ForgetVotes::KeyLost(_)), "{r:?}");
+    // a key of another voter in its place deletes its own votes and does not pass for the first one
+    let d = sent_home("otherkey", BASE);
+    fs::remove_file(key::key_path(&d)).unwrap();
+    key::key_or_make(&d).unwrap();
+    make_due(&d);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(matches!(r, ForgetVotes::KeyLost(_)), "{r:?}");
+}
+
+// (F02-3) A later reply is no decision: a forgotten case does not come back with it.
+#[test]
+fn a_later_reply_does_not_bring_a_forgotten_case_back() {
+    let d = temp("reply");
+    let judged = || serde_json::json!([claimed("F01-1", "2026-12-16T09:00:00Z")]);
+    plan_in(&d, &read::read_task(&folder(judged(), &[])), now()).unwrap();
+    assert_eq!(units(&d), Some(1));
+    key::key_or_make(&d).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
+    let mut t = folder(judged(), &[]);
+    let mut again = t.consults[1].clone();
+    again["n"] = 3.into();
+    again["consult_id"] = "id-3".into();
+    again["when"] = (Utc::now() + chrono::Duration::minutes(5))
+        .to_rfc3339()
+        .into();
+    t.consults.push(again);
+    plan_in(&d, &read::read_task(&t), now()).unwrap();
+    assert_eq!(units(&d), None);
+    // a decision after the deletion does
+    let later = (Utc::now() + chrono::Duration::minutes(5)).to_rfc3339();
+    t.findings = serde_json::from_value(serde_json::json!([claimed("F01-1", &later)])).unwrap();
+    plan_in(&d, &read::read_task(&t), now()).unwrap();
+    assert_eq!(units(&d), Some(1));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F02-5) Two folders with the same replies, each with a judgment the other lacks: the newer one does
+// not take the other's problem out of the vote; the folder that holds both is taken.
+#[test]
+fn a_newer_decision_does_not_hide_another_one() {
+    let d = temp("diverged");
+    let both = |x: &str, y: &str| {
+        let f = serde_json::json!([claimed("F01-1", x), claimed("F01-2", y)]);
+        read::read_task(&folder(f, &[]))
+    };
+    let (ten, eleven) = ("2026-12-16T10:00:00Z", "2026-12-16T11:00:00Z");
+    plan_in(&d, &both(ten, ""), now()).unwrap();
+    let proven = || {
+        let s = state::peek(&d).unwrap().unwrap();
+        let c = s.cases.values().next().unwrap();
+        (c.outcome.units, c.decided.clone())
+    };
+    let before = proven();
+    plan_in(&d, &both("", eleven), now()).unwrap();
+    assert_eq!(proven(), before);
+    plan_in(&d, &both(ten, eleven), now()).unwrap();
+    assert_eq!(proven().0, 2);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F02-6) The deletion is recorded before anything can refuse it: what was asked to go is not sent
+// once the address is right again.
+#[test]
+fn a_deletion_that_could_not_be_asked_stops_the_votes() {
+    let d = temp("intent");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    key::key_or_make(&d).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let mut bad = hub_at(BASE);
+    bad.error = "the intake URL is refused".into();
+    let r = forget_in(&d, &bad, &taking(&asked));
+    assert!(matches!(r, ForgetVotes::NotDeleted(_)), "{r:?}");
+    send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert_eq!(asked.get(), 0);
+    // an unreadable key as well
+    let d = sent_home("intentkey", BASE);
+    fs::write(key::key_path(&d), "not a key").unwrap();
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(matches!(r, ForgetVotes::NotDeleted(_)), "{r:?}");
+    assert!(state::peek(&d).unwrap().unwrap().forget.is_some());
+}
+
+// (F02-7) A local cleanup that is finished later does not hide that the votes are still there.
+#[test]
+fn a_finished_cleanup_still_settles_the_votes() {
+    let d = sent_home("cleanup", BASE);
+    fs::write(d.join("salt"), "s").unwrap();
+    let req = crate::telemetry::ForgetRequest {
+        public_ref: None,
+        local: true,
+        yes: true,
+    };
+    // the votes are at the hub that is asked
+    let at = |base: &str| {
+        let mut s = state::peek(&d).unwrap().unwrap();
+        s.hub = base.to_string();
+        state::save(&d, &s).unwrap();
+    };
+    let (down, _) = loopback_hub(503, "");
+    at(&down);
+    let busy = |_: &Path| Err(std::io::Error::other("busy"));
+    let out = crate::telemetry::forget_with(&hub_at(&down), &d, &req, |_| true, &busy);
+    assert_ne!(out.exit, 0, "{:?}", out.lines);
+    let (down, asked) = loopback_hub(503, "");
+    at(&down);
+    let out = crate::telemetry::forget_at(&hub_at(&down), &d, &req, |_| true);
+    let text = out.lines.join("\n");
+    assert_eq!(out.exit, 3, "{text}");
+    assert!(
+        asked.try_recv().is_ok() && text.contains("arena votes"),
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F02-8) The votes of one state are at one hub: another one gets none, and cannot end the deletion.
+#[test]
+fn the_votes_stay_with_the_hub_that_has_them() {
+    const OTHER: &str = "http://127.0.0.1:10/T";
+    let d = sent_home("twohubs", BASE);
+    plan_one(&d, "2026-12-16T10:00:00.000Z", Kind::Counted(outcome(&[])));
+    make_due(&d);
+    let asked = std::cell::Cell::new(0);
+    let r = send_due_in(&d, OTHER, Duration::from_secs(30), &taking(&asked));
+    assert!(asked.get() == 0 && r.stopped.contains(BASE), "{r:?}");
+    let r = forget_in(&d, &hub_at(OTHER), &taking(&asked));
+    assert!(
+        matches!(&r, ForgetVotes::NotDeleted(w) if w.contains(BASE)),
+        "{r:?}"
+    );
+    assert!(asked.get() == 0 && key::key_present(&d));
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F02-10) A case whose judgment was taken back is withdrawn also while a model of it must not be
+// named: a withdrawal names nobody.
+#[test]
+fn a_withdrawal_names_no_model() {
+    let d = sent_home("names", BASE);
+    plan_one(&d, "2026-12-16T10:00:00.000Z", Kind::Waits("why".into()));
+    plan_one(&d, "2026-12-16T11:00:00.000Z", Kind::NotCounted);
+    make_due(&d);
+    let hub = FakeHub::new(vec![answer(
+        200,
+        r#"{"ok":true,"state":"withdrawn","rev":2}"#,
+    )]);
+    send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
+    let p: Value = serde_json::from_str(&hub.payloads()[0]).unwrap();
+    assert_eq!(
+        (&p["units"], &p["players"]),
+        (&0.into(), &serde_json::json!([]))
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F02-11) An answer about another revision, or one that names none, is not the answer.
+#[test]
+fn an_answer_counts_only_for_the_revision_it_names() {
+    let wrong = r#"{"ok":true,"state":"stored","rev":7}"#;
+    let none = r#"{"ok":true,"state":"stored"}"#;
+    for (status, body) in [(200, wrong), (200, none), (202, STORED)] {
+        let d = temp("wrongrev");
+        plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+        make_due(&d);
+        let hub = FakeHub::new(vec![answer(status, body)]);
+        let r = send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
+        assert!(r.sent == 0 && !r.stopped.is_empty(), "{r:?}");
+        let s = state::peek(&d).unwrap().unwrap();
+        assert_eq!(s.cases["d1"].votes[0].state, DUE);
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+// (F02-12) The votes do not hold up the events, and a busy state does not hold up the command.
+#[test]
+fn votes_and_events_do_not_wait_for_each_other() {
+    let d = temp("apart");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let free = std::cell::Cell::new(false);
+    send_due_in(&d, BASE, Duration::from_secs(30), &|_, _| {
+        free.set(matches!(
+            lock_within(&d.join(FLUSH_LOCK), Duration::ZERO),
+            Ok(Some(_))
+        ));
+        answer(200, STORED)
+    });
+    assert!(free.get(), "the events' sender is held up by a vote");
+    let _held = state::lock(&d, Duration::ZERO).unwrap();
+    let t0 = Instant::now();
+    let again = read(
+        "d1",
+        "2026-12-16T10:00:00.000Z",
+        Kind::Counted(outcome(&[])),
+    );
+    assert!(plan_in(&d, &[again], now()).is_err());
+    assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F02-14) The question names everything that is deleted, also at the hub, before it is answered.
+#[test]
+fn the_local_question_names_the_votes_at_the_hub() {
+    let d = sent_home("question", BASE);
+    let asked = RefCell::new(String::new());
+    let req = crate::telemetry::ForgetRequest {
+        public_ref: None,
+        local: true,
+        yes: false,
+    };
+    let out = crate::telemetry::forget_at(&hub_at(BASE), &d, &req, |q| {
+        *asked.borrow_mut() = q.to_string();
+        false
+    });
+    let q = asked.borrow().clone();
+    assert!(q.contains("arena votes") && q.contains(BASE), "{q}");
+    assert!(out.exit == 1 && key::key_present(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// A key lost with a state that does not read: the line names the file that holds the case ids, and no
+// vote goes out under a new key before that.
+#[test]
+fn a_lost_key_and_an_unread_state_name_the_file_with_the_ids() {
+    let d = sent_home("bothlost", BASE);
+    fs::remove_file(key::key_path(&d)).unwrap();
+    let ids = fs::read_to_string(state::state_path(&d)).unwrap();
+    fs::write(state::state_path(&d), format!("{ids} and more")).unwrap();
+    plan_one(&d, "2099-12-16T10:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let asked = std::cell::Cell::new(0);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert_eq!((asked.get(), key::key_present(&d)), (0, false), "{r:?}");
+    assert!(status_lines(&d).join("\n").contains("arena key  : gone"));
+    let unread = state::aside_files(&d);
+    assert_eq!(unread.len(), 1);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    let name = unread[0].display().to_string();
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains(&name)),
+        "{r:?}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// A case that waited and has no duel any more stays known: an older copy of its records, where it
+// still counts, makes no vote of it.
+#[test]
+fn a_case_that_waited_is_not_voted_from_older_records() {
+    let d = temp("waited");
+    let (ten, eleven) = ("2026-12-16T10:00:00.000Z", "2026-12-16T11:00:00.000Z");
+    plan_one(&d, ten, Kind::Waits("why".into()));
+    plan_one(&d, eleven, Kind::NotCounted);
+    plan_one(&d, ten, Kind::Counted(outcome(&[1])));
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(s.waiting.is_empty() && state::due_votes(&s).next().is_none());
+    plan_one(&d, "2026-12-16T12:00:00.000Z", Kind::Counted(outcome(&[1])));
+    let s = state::peek(&d).unwrap().unwrap();
+    assert_eq!(state::due_votes(&s).count(), 1);
     let _ = fs::remove_dir_all(&d);
 }

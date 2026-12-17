@@ -27,7 +27,7 @@ use c3_core::ledger::Usage;
 use serde_json::Value;
 
 use super::codex::TurnFiles;
-use super::stream::{last_record_line, skipped_warning, stream_line, StreamLine};
+use super::stream::{last_record_line, skipped_warning, stream_line, stream_lines, StreamLine};
 use super::subprocess::{run_turn, SpawnRequest, ToolFlight};
 
 /// The runtime `grok` engine: the resolved launcher, the working directory (repo root) and the
@@ -425,7 +425,7 @@ fn grok_usage(u: &Value) -> Option<Usage> {
 /// truncated (a killed / non-zero-exit turn).
 pub fn read_grok_events(events_text: &str, allow_partial_last: bool) -> GrokEvents {
     let mut r = GrokEvents::default();
-    let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
+    let lines = stream_lines(events_text);
     let last_idx = last_record_line(&lines);
     let mut end_count = 0usize;
     let mut last_usage: Option<Usage> = None;
