@@ -501,16 +501,26 @@ fn a_running_check_of_a_confirmation_holds_the_run() {
     let err = apply_run(&fx.repo, &fx.collab, TASK, "01-r", Some(&code), CLI).unwrap_err();
     assert!(err.contains("its check runs"), "{err}");
 
+    // on Linux a child another test is just starting holds a copy of the lock until its exec
+    let free = || {
+        (0..200).any(|_| {
+            busy().is_empty() || {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                false
+            }
+        })
+    };
     drop(holder);
-    assert!(busy().is_empty());
+    assert!(free());
     // a leftover that may only be read holds nothing back either, and is taken over (`F11-1`, `F15-4`)
     let mut read_only = std::fs::metadata(&lock).unwrap().permissions();
     read_only.set_readonly(true);
     std::fs::set_permissions(&lock, read_only).unwrap();
-    assert!(busy().is_empty());
+    assert!(free());
     let taken = CheckHold::take(&fx.repo, &row.generation).unwrap();
     assert_eq!(busy().len(), 1);
     drop(taken);
+    assert!(free());
     discard_run(&fx.repo, &fx.collab, TASK, "01-r", "operator").unwrap();
     assert!(!lock.exists());
 }
