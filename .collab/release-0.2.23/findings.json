@@ -4793,6 +4793,182 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F34-1",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  187
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  293
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1302
+                                           }
+                                       ],
+                         "claim":  "On Windows a held root whose start nobody knows leaves its whole tree running: nothing below it is taken, everything naming it is only reported, the stop is not confirmed, and `kill_tree_checked` runs its full three-second look loop because `unsure` never empties. This is rule 2 as designed; before this round the tree was swept from 100 ms before the spawn.",
+                         "trigger":  "`started_held` and every table read give no start for a child C3 holds on Windows: a denied OpenProcess query, or the test hook `CODEX_CONSULT_TEST_START_UNREADABLE`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:186-189",
+                                              "observation":  "`tree_to_reap` skips a root without a start whenever `ties_in_doubt` is set, so on Windows nothing below it reaches `out` or the frontier."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:293-295",
+                                              "observation":  "For every root without a start `doubtful_children` adds all rows naming it since `no_earlier()`, a row without a start included; `unreadable_below` then adds everything below them to `unknown`, which is never terminated."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1299-1307",
+                                              "observation":  "The look loop breaks before its deadline only when `left == Left::default()`; a live entry of `found.unknown` lands in `unsure`, so with an unknown root start the loop runs the full three seconds."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1562-1580",
+                                              "observation":  "`started_held` opens the pid with PROCESS_QUERY_LIMITED_INFORMATION and reads GetProcessTimes, which also answers for an exited child while C3 holds its handle; so in production the trigger needs OpenProcess to be denied."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "patch tests `the_start_of_a_held_root_is_asked_once_and_kept` and the `descendant_tree` fixture",
+                                              "observation":  "Both drive table fixtures only; no test starts a real root whose start is unknown."
+                                          }
+                                      ],
+                         "verification":  "Run RC2: with the hook on a real shim\u0027s pid, a child the shim started must still run and be named in `check.unverified` after about three seconds.",
+                         "remedy":  "Nothing for acceptance. Add one process-level Windows test with the hook (child survives, is named, the loop takes about 3 s), and let the look loop of `kill_tree_checked` end early when only `unsure` is left, since another look cannot change it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/34-zcode-delta-review-7.md",
+                                        "thread":  "sess_9c36d89c-9ede-4acd-aec5-285c45d4a7a2",
+                                        "base_commit":  "0150496593b5a7ab4753dfa32d97608645682c8e",
+                                        "tree_sha256":  "2e17ba782ac4f0eaeea6a2cbaf3dc03316e43b986fe1b829a3ce322b7893c98b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T08:52:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0150496593b5a7ab4753dfa32d97608645682c8e",
+                                             "tree_sha256":  "2e17ba782ac4f0eaeea6a2cbaf3dc03316e43b986fe1b829a3ce322b7893c98b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T08:57:38+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "As designed: without the root\u0027s start nothing on Windows tells its children from those of the pid\u0027s owner before; they are named and the stop is not confirmed. Three seconds are its bound",
+                                             "evidence":  "",
+                                             "base_commit":  "0150496593b5a7ab4753dfa32d97608645682c8e",
+                                             "tree_sha256":  "2e17ba782ac4f0eaeea6a2cbaf3dc03316e43b986fe1b829a3ce322b7893c98b",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-17T08:56:53+01:00",
+                                                     "status":  "fixed",
+                                                     "note":  "Now rule 2 as designed: tree_to_reap skips unknown-start roots on Windows and doubtful_children reports them; stop not confirmed is intended. The full 3s look remains but is bounded, not a defect.",
+                                                     "base_commit":  "0150496593b5a7ab4753dfa32d97608645682c8e",
+                                                     "tree_sha256":  "2e17ba782ac4f0eaeea6a2cbaf3dc03316e43b986fe1b829a3ce322b7893c98b"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F34-2",
+                         "status":  "rejected",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1344
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1318
+                                           }
+                                       ],
+                         "claim":  "`kill_tree_checked` returns `confirmed: false` with an empty `why` and `unverified` when the only trouble is a process still running after the wait (the root after ten seconds plus three, or a descendant still exiting). The brief\u0027s F32-4 says every reason is named in `kill_tree_checked` too. Older than this diff: the survivors go back in the first return value.",
+                         "trigger":  "The root does not exit within `root_exited_within(child, 10_000)` and the three-second loop, with nothing unread or unsure and the sweep finished.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1318-1333",
+                                              "observation":  "`why` receives only the unread pids, the unsure pids and `stopped.incomplete(root)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:1034-1041",
+                                              "observation":  "`stop_descendants` leaves `left` at `Left::default()`, so `incomplete` never adds its \u0027still runs\u0027 reason on this path."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1344-1346",
+                                              "observation":  "A non-empty `alive` clears `confirmed` and adds nothing to `why` or `unverified`."
+                                          }
+                                      ],
+                         "verification":  "Trace crates/c3/src/engines/subprocess.rs:1316-1346 with `alive = [root]`, `unread` and `unsure` empty and `stopped.finished == true`: `check.confirmed` comes back false and `check.why` comes back empty.",
+                         "remedy":  "When `alive` is not empty, push a \u0027pid ... still runs\u0027 line into `why` before it is joined into `check.why`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/34-zcode-delta-review-7.md",
+                                        "thread":  "sess_9c36d89c-9ede-4acd-aec5-285c45d4a7a2",
+                                        "base_commit":  "0150496593b5a7ab4753dfa32d97608645682c8e",
+                                        "tree_sha256":  "2e17ba782ac4f0eaeea6a2cbaf3dc03316e43b986fe1b829a3ce322b7893c98b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T08:52:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "0150496593b5a7ab4753dfa32d97608645682c8e",
+                                             "tree_sha256":  "2e17ba782ac4f0eaeea6a2cbaf3dc03316e43b986fe1b829a3ce322b7893c98b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T08:57:39+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "The survivors travel beside the check (KillCheck\u0027s documentation) and every text built from both names them: format_kill_text, main_kill_outcome, kill_check_warning. Repeated in why, the same pid would stand twice in the message",
+                                             "evidence":  "read: consult/orchestrate/kill.rs format_kill_text, main_kill_outcome; test main_turn_outcomes_name_every_group",
+                                             "base_commit":  "0150496593b5a7ab4753dfa32d97608645682c8e",
+                                             "tree_sha256":  "2e17ba782ac4f0eaeea6a2cbaf3dc03316e43b986fe1b829a3ce322b7893c98b",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  22,
+                                                     "when":  "2026-12-17T08:56:53+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Still present at subprocess.rs:1328-1346: alive-only survivors set confirmed=false with empty why/unverified because stopped.left is always default in stop_descendants and incomplete() sees nothing.",
+                                                     "base_commit":  "0150496593b5a7ab4753dfa32d97608645682c8e",
+                                                     "tree_sha256":  "2e17ba782ac4f0eaeea6a2cbaf3dc03316e43b986fe1b829a3ce322b7893c98b"
+                                                 }
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -5209,6 +5385,75 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797486264
+                    },
+                    {
+                        "n":  20,
+                        "consult_id":  "96cf55e4-7bd7-4e54-b9ce-66b0b37a2de5",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T06:54:48+01:00",
+                        "useful":  "yes",
+                        "note":  "Found the same root start asked twice in one stop, and three gaps in the last look; led to one value for the whole stop",
+                        "when":  "2026-12-17T08:53:02+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797493982
+                    },
+                    {
+                        "n":  21,
+                        "consult_id":  "f4e2f947-0212-4b0b-ae10-ca50fa02cc4b",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T08:19:55+01:00",
+                        "useful":  "yes",
+                        "note":  "Followed every path of the new rules, named their cost and one text worth checking",
+                        "when":  "2026-12-17T08:57:39+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797494259
+                    },
+                    {
+                        "n":  22,
+                        "consult_id":  "77936ae3-dd7b-4c76-ada7-d01d46bb2f69",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T08:53:12+01:00",
+                        "useful":  "partly",
+                        "note":  "Read the rules correctly; its HOLD rests on F34-2, taken over unchecked: the survivors are named in every message",
+                        "when":  "2026-12-17T08:57:39+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797494259
                     }
                 ]
 }
