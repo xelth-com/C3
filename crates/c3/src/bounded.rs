@@ -1704,6 +1704,32 @@ mod tests {
         assert!(sweep.finished);
     }
 
+    /// Unix, a scan's deadline: 101 has ended unheld, what it left in the group it led is stopped, as
+    /// long as nobody has its pid.
+    #[test]
+    fn the_group_of_an_ended_process_is_still_stopped() {
+        let run = |second: Vec<ScanProc>| {
+            let tables = [vec![row(101, 100, 1001)], second, vec![]];
+            let next = std::cell::Cell::new(0usize);
+            sweep_rounds(
+                &fake_rules(),
+                &[root(100, 1000, None)],
+                &[],
+                Ok(tables[0].clone()),
+                || {
+                    next.set(next.get() + 1);
+                    Ok(tables[next.get().min(2)].clone())
+                },
+                |p| (p.pid == 102).then_some(101),
+                |p, _| alive_if(p != 101 && next.get() < 2),
+                |_, _| Some(()),
+            )
+        };
+        assert_eq!(pids(&run(vec![row(102, 1, 1002)]).terminated), vec![102]);
+        let reused = vec![row(101, 7, 1003), row(102, 1, 1002)];
+        assert!(run(reused).terminated.is_empty());
+    }
+
     /// Windows: the pid of a child that has exited is not given out again while the set lives.
     #[test]
     fn a_set_keeps_the_pids_of_its_exited_children() {

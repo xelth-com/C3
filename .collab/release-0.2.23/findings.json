@@ -3098,6 +3098,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797469827
+                    },
+                    {
+                        "n":  9,
+                        "consult_id":  "89d4e626-5777-415d-9e16-61f880bba24c",
+                        "lineage":  "grok :: grok-4.7 [grok]",
+                        "provider":  "grok",
+                        "model":  "grok-4.7",
+                        "engine":  "grok",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T02:21:12+01:00",
+                        "useful":  "yes",
+                        "note":  "Read round 5 against the brief\u0027s four questions, ACCEPT",
+                        "when":  "2026-12-17T02:44:31+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797471871
                     }
                 ]
 }

@@ -1602,7 +1602,8 @@ mod imp {
                 Err(_) => continue,
             };
             out.push(match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-                Ok(stat) => row_from_stat(pid, &stat, btime),
+                // one failed read of the boot time must not leave the whole table without start times
+                Ok(stat) => row_from_stat(pid, &stat, btime.or_else(boot_time_secs)),
                 Err(_) => super::ScanProc {
                     pid,
                     ppid: 0,
