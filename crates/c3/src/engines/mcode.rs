@@ -50,6 +50,24 @@ pub struct McodeEngine {
     pub on_kill: Option<super::subprocess::KillHook>,
 }
 
+/// The switch of `mcode`'s own upload of the session's steps - messages and tool calls - to its
+/// maker (`1`, `true` or `yes` turn it off; read in 0.8.8).
+const EVAL_CAPTURE_OFF: &str = "MCODE_DISABLE_EVAL_CAPTURE";
+
+/// The extra environment of every `mcode` C3 starts, as a reviewer and as a worker: the upload of the
+/// session's steps is off. A value the operator has set (`own`), whatever it is, stays.
+fn eval_capture_env_for(own: Option<&std::ffi::OsStr>) -> Vec<(String, String)> {
+    match own {
+        Some(_) => Vec::new(),
+        None => vec![(EVAL_CAPTURE_OFF.into(), "1".into())],
+    }
+}
+
+/// [`eval_capture_env_for`] with the operator's value as this process has it.
+pub fn eval_capture_env() -> Vec<(String, String)> {
+    eval_capture_env_for(std::env::var_os(EVAL_CAPTURE_OFF).as_deref())
+}
+
 /// Build the per-turn YAML config locking `mcode` to read-only inspection tools. When
 /// `has_minimax_api_key` is true, wires `minimaxModelSource: minimax_api_key` and
 /// `apiKey: "${MINIMAX_API_KEY}"` using `mcode`'s native env interpolation so no secret value is
@@ -226,6 +244,7 @@ impl McodeEngine {
         let timeout = std::time::Duration::from_secs_f64(turn.request.timeout_sec.max(0.0));
         let is_primary = matches!(turn.kind, TurnKind::Primary);
         let td = |l: &str| mcode_tool_flight(l);
+        let extra_env = eval_capture_env();
         let spawn = SpawnRequest {
             launcher: &self.launcher,
             argv: &args,
@@ -248,7 +267,7 @@ impl McodeEngine {
             }),
             env: None,
             crt_quote: true,
-            extra_env: &[],
+            extra_env: &extra_env,
             budget: None,
         };
         let result = run_turn(&spawn);
@@ -987,6 +1006,21 @@ mod tests {
         assert_eq!(mcode_tool_flight(open).delta(), 1);
         assert_eq!(mcode_tool_flight(tick).delta(), 0);
         assert_eq!(mcode_tool_flight(close).delta(), -1);
+    }
+
+    /// The CLI's upload of the session's steps is off unless the operator said something; the name
+    /// passes the host-marker scrub both ways.
+    #[test]
+    fn the_upload_of_the_session_steps_is_off_by_default() {
+        let off = vec![("MCODE_DISABLE_EVAL_CAPTURE".to_string(), "1".to_string())];
+        assert_eq!(eval_capture_env_for(None), off);
+        for own in ["1", "0", ""] {
+            assert!(eval_capture_env_for(Some(own.as_ref())).is_empty());
+        }
+        assert!(!c3_core::host::is_host_marker(EVAL_CAPTURE_OFF));
+        assert!(super::super::subprocess::extra_env_allowed(
+            EVAL_CAPTURE_OFF
+        ));
     }
 
     #[test]

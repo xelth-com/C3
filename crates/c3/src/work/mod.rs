@@ -1055,6 +1055,7 @@ fn prepare_engine_runtime(
             eff_argv = a;
         }
         WorkerEngine::Mcode => {
+            extra_env.extend(crate::engines::mcode::eval_capture_env());
             let has_key = std::env::var("MINIMAX_API_KEY")
                 .ok()
                 .is_some_and(|v| !v.trim().is_empty());

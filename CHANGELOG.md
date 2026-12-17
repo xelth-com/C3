@@ -9,6 +9,13 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- **The MiniMax CLI no longer uploads the steps of a session when C3 starts it.** `mcode` sends messages and tool calls
+  to its maker on its own ("eval capture", seen in 0.8.8). Every `mcode` started by C3, as a reviewer or as a worker,
+  now gets `MCODE_DISABLE_EVAL_CAPTURE=1`; a value you have set yourself stays. The requests to the model itself still
+  go to MiniMax, of course.
+
 ### Fixed
 
 - **A vendor CLI's own log lines in the event stream no longer throw away a whole reply.** A CLI that loses its network
