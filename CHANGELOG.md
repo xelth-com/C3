@@ -9,6 +9,18 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A vendor CLI's own log lines in the event stream no longer throw away a whole reply.** A CLI that loses its network
+  may print its own log lines (with colour codes) to STDOUT after it has answered completely (measured: mcode 0.8.8,
+  line 10800 of a stream that had ended with `exec.completed`), and C3 failed the stream as `malformed` and dropped
+  the answer. In the nine engines that read such a stream (agy, claude, grok, kimi, mcode, mimo, muse, vibe, zcode)
+  a line that is not a record and does not start with `{` is now skipped, counted and named in a warning of the turn
+  (how many and the number of the first, never the text); a record behind colour codes or a BOM is still read, in the
+  salvage of a killed turn too. A broken or cut record of the engine itself (a line that starts with `{`) still fails
+  the turn as before, and a cut last record followed by log lines is still the partial last one. With
+  `C3_PLUGIN_COMPAT=1` the old strict rule stays.
+
 ## [0.2.23] - 2026-12-17
 
 ### Added

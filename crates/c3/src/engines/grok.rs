@@ -27,6 +27,7 @@ use c3_core::ledger::Usage;
 use serde_json::Value;
 
 use super::codex::TurnFiles;
+use super::stream::{last_record_line, skipped_warning, stream_line, StreamLine};
 use super::subprocess::{run_turn, SpawnRequest, ToolFlight};
 
 /// The runtime `grok` engine: the resolved launcher, the working directory (repo root) and the
@@ -382,6 +383,10 @@ pub struct GrokEvents {
     pub tool_calls: usize,
     /// Why the stream is malformed (`''` when well-formed).
     pub malformed: String,
+    /// Lines of the stream that are not the engine's records (a log line the vendor CLI printed into
+    /// it), skipped; the first one's number (1-based), 0 for none.
+    pub skipped: usize,
+    pub first_skipped: usize,
     /// The reply text: the concatenated `text` events, in order (the whole stream, for salvage).
     pub text: String,
     /// (C3) The FINAL answer text: the `text` events that follow the LAST `tool_call` (all of them
@@ -421,7 +426,7 @@ fn grok_usage(u: &Value) -> Option<Usage> {
 pub fn read_grok_events(events_text: &str, allow_partial_last: bool) -> GrokEvents {
     let mut r = GrokEvents::default();
     let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
-    let last_idx = lines.iter().rposition(|l| !l.trim().is_empty());
+    let last_idx = last_record_line(&lines);
     let mut end_count = 0usize;
     let mut last_usage: Option<Usage> = None;
 
@@ -430,9 +435,16 @@ pub fn read_grok_events(events_text: &str, allow_partial_last: bool) -> GrokEven
         if t.is_empty() {
             continue;
         }
-        let obj: Value = match serde_json::from_str::<Value>(t) {
-            Ok(v) if v.is_object() => v,
-            _ => {
+        let obj: Value = match stream_line(t) {
+            StreamLine::Record(v) => v,
+            StreamLine::Foreign => {
+                r.skipped += 1;
+                if r.first_skipped == 0 {
+                    r.first_skipped = i + 1;
+                }
+                continue;
+            }
+            StreamLine::Damaged => {
                 let is_last = Some(i) == last_idx;
                 if (!is_last || !allow_partial_last) && r.malformed.is_empty() {
                     r.malformed = format!("line {} is not a JSON object", i + 1);
@@ -569,6 +581,20 @@ pub fn grok_review_tool_guard(
 
 /// Judge one grok turn. `expect_thread` is the session a resume must land on.
 pub fn grok_turn_outcome(
+    events: &GrokEvents,
+    exit_code: i32,
+    stderr_text: &str,
+    expect_thread: &str,
+) -> GrokTurn {
+    let mut o = grok_turn_verdict(events, exit_code, stderr_text, expect_thread);
+    // a vendor CLI's own log lines in the stream: skipped, counted, named (never their text)
+    if let Some(w) = skipped_warning("grok", events.skipped, events.first_skipped) {
+        o.warnings.push(w);
+    }
+    o
+}
+
+fn grok_turn_verdict(
     events: &GrokEvents,
     exit_code: i32,
     stderr_text: &str,
@@ -769,13 +795,9 @@ pub fn grok_salvage(events_text: &str) -> Option<String> {
     let mut tail = String::new();
     let mut saw_tool_call = false;
     for line in events_text.split(['\r', '\n']) {
-        let t = line.trim();
-        if !t.starts_with('{') {
-            continue;
-        }
-        let obj: Value = match serde_json::from_str(t) {
-            Ok(v) => v,
-            Err(_) => continue,
+        let obj: Value = match stream_line(line) {
+            StreamLine::Record(v) => v,
+            _ => continue,
         };
         match obj.get("type").and_then(|v| v.as_str()) {
             Some("tool_call") => {
@@ -1141,5 +1163,49 @@ mod tests {
             Some(v) => std::env::set_var(GROK_ALLOW_API_KEY_VAR, v),
             None => std::env::remove_var(GROK_ALLOW_API_KEY_VAR),
         }
+    }
+
+    /// A vendor CLI's own log lines in the event stream (mcode 0.8.8 printed them after a complete
+    /// answer when its network was down) are skipped, counted and named in a warning; they never
+    /// throw the reply away. A damaged record of the engine itself still fails the stream.
+    #[test]
+    fn log_lines_in_the_stream_are_skipped_not_fatal() {
+        use super::super::stream::tests::{
+            with_cut_last_record_then_logs, with_damaged_record, with_log_lines,
+        };
+        let ok_text: String = OK.to_string();
+        let clean = read_grok_events(&ok_text, false);
+        let (dirty, n, first) = with_log_lines(&ok_text);
+        let e = read_grok_events(&dirty, false);
+        assert!(e.malformed.is_empty(), "malformed: {}", e.malformed);
+        assert_eq!(clean.skipped, 0);
+        assert_eq!(e.skipped, n);
+        assert_eq!(e.first_skipped, first);
+        assert_eq!(e.session, clean.session);
+        assert_eq!(format!("{:?}", e.usage), format!("{:?}", clean.usage));
+        let t = grok_turn_outcome(&e, 0, "", "");
+        let tc = grok_turn_outcome(&clean, 0, "", "");
+        assert!(t.ok, "outcome: {}", t.outcome);
+        assert_eq!(t.reply, tc.reply);
+        assert_eq!(t.thread, tc.thread);
+        let want = format!(
+            "{n} line(s) of the grok event stream are not the engine's records (first: line {first}) and were skipped"
+        );
+        assert!(t.warnings.contains(&want), "warnings: {:?}", t.warnings);
+        assert_eq!(t.warnings.len(), tc.warnings.len() + 1);
+        assert!(!t.warnings.iter().any(|w| w.contains("eval-capture")));
+        // a failed turn carries the warning too
+        let tf = grok_turn_outcome(&e, 1, "", "");
+        assert!(!tf.ok, "outcome: {}", tf.outcome);
+        assert!(tf.warnings.contains(&want), "warnings: {:?}", tf.warnings);
+        // a damaged record of the engine itself still fails the stream, as before
+        let (bad, line) = with_damaged_record(&ok_text);
+        let b = read_grok_events(&bad, false);
+        assert_eq!(b.malformed, format!("line {line} is not a JSON object"));
+        assert_eq!(b.skipped, 0);
+        // a cut last record followed by log lines is still the partial last record
+        let cut = with_cut_last_record_then_logs(&ok_text);
+        assert!(read_grok_events(&cut, true).malformed.is_empty());
+        assert!(!read_grok_events(&cut, false).malformed.is_empty());
     }
 }

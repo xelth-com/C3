@@ -35,6 +35,7 @@ use serde_json::Value;
 
 use super::codex::TurnFiles;
 use super::kimi::is_throwaway_worktree;
+use super::stream::{last_record_line, skipped_warning, stream_line, StreamLine};
 use super::subprocess::{run_turn, SpawnRequest, ToolFlight};
 
 /// The runtime `vibe` engine: the resolved launcher, the throwaway working directory, and the
@@ -543,6 +544,10 @@ pub struct VibeEvents {
     pub effects: usize,
     /// Why the stream is malformed (`''` when well-formed).
     pub malformed: String,
+    /// Lines of the stream that are not the engine's records (a log line the vendor CLI printed into
+    /// it), skipped; the first one's number (1-based), 0 for none.
+    pub skipped: usize,
+    pub first_skipped: usize,
     /// The committed assistant text of the main session across the whole stream.
     pub text: String,
     /// The committed assistant text after the first sighting of the last COMPLETED READ (all of
@@ -599,16 +604,23 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
     // oldest)
     let mut open_anon: VecDeque<usize> = VecDeque::new();
     let lines: Vec<&str> = events_text.split(['\r', '\n']).collect();
-    let last_idx = lines.iter().rposition(|l| !l.trim().is_empty());
+    let last_idx = last_record_line(&lines);
 
     for (i, raw) in lines.iter().enumerate() {
         let t = raw.trim();
         if t.is_empty() {
             continue;
         }
-        let obj: Value = match serde_json::from_str::<Value>(t) {
-            Ok(v) if v.is_object() => v,
-            _ => {
+        let obj: Value = match stream_line(t) {
+            StreamLine::Record(v) => v,
+            StreamLine::Foreign => {
+                r.skipped += 1;
+                if r.first_skipped == 0 {
+                    r.first_skipped = i + 1;
+                }
+                continue;
+            }
+            StreamLine::Damaged => {
                 let is_last = Some(i) == last_idx;
                 if (!is_last || !allow_partial_last) && r.malformed.is_empty() {
                     r.malformed = format!("line {} is not a JSON object", i + 1);
@@ -889,6 +901,21 @@ pub fn vibe_review_tool_guard(purpose: &str, tool_calls: usize) -> Option<(Strin
 
 /// Judge one vibe turn from its stream events, optional `export.json`, exit code, and stderr.
 pub fn vibe_turn_outcome(
+    events: &VibeEvents,
+    export: Option<&VibeExport>,
+    exit_code: i32,
+    stderr_text: &str,
+    expect_thread: &str,
+) -> VibeTurn {
+    let mut o = vibe_turn_verdict(events, export, exit_code, stderr_text, expect_thread);
+    // a vendor CLI's own log lines in the stream: skipped, counted, named (never their text)
+    if let Some(w) = skipped_warning("vibe", events.skipped, events.first_skipped) {
+        o.warnings.push(w);
+    }
+    o
+}
+
+fn vibe_turn_verdict(
     events: &VibeEvents,
     export: Option<&VibeExport>,
     exit_code: i32,
@@ -1634,5 +1661,49 @@ mod tests {
         let e = read_vibe_events(stream, false);
         assert_eq!(e.tool_calls, 1);
         assert_eq!(e.final_text, "done");
+    }
+
+    /// A vendor CLI's own log lines in the event stream (mcode 0.8.8 printed them after a complete
+    /// answer when its network was down) are skipped, counted and named in a warning; they never
+    /// throw the reply away. A damaged record of the engine itself still fails the stream.
+    #[test]
+    fn log_lines_in_the_stream_are_skipped_not_fatal() {
+        use super::super::stream::tests::{
+            with_cut_last_record_then_logs, with_damaged_record, with_log_lines,
+        };
+        let ok_text: String = OK.to_string();
+        let ex = parse_vibe_export(EXPORT).unwrap();
+        let clean = read_vibe_events(&ok_text, false);
+        let (dirty, n, first) = with_log_lines(&ok_text);
+        let e = read_vibe_events(&dirty, false);
+        assert!(e.malformed.is_empty(), "malformed: {}", e.malformed);
+        assert_eq!(clean.skipped, 0);
+        assert_eq!(e.skipped, n);
+        assert_eq!(e.first_skipped, first);
+        assert_eq!(e.session, clean.session);
+        let t = vibe_turn_outcome(&e, Some(&ex), 0, "", "");
+        let tc = vibe_turn_outcome(&clean, Some(&ex), 0, "", "");
+        assert!(t.ok, "outcome: {}", t.outcome);
+        assert_eq!(t.reply, tc.reply);
+        assert_eq!(t.thread, tc.thread);
+        let want = format!(
+            "{n} line(s) of the vibe event stream are not the engine's records (first: line {first}) and were skipped"
+        );
+        assert!(t.warnings.contains(&want), "warnings: {:?}", t.warnings);
+        assert_eq!(t.warnings.len(), tc.warnings.len() + 1);
+        assert!(!t.warnings.iter().any(|w| w.contains("eval-capture")));
+        // a failed turn carries the warning too
+        let tf = vibe_turn_outcome(&e, Some(&ex), 1, "", "");
+        assert!(!tf.ok, "outcome: {}", tf.outcome);
+        assert!(tf.warnings.contains(&want), "warnings: {:?}", tf.warnings);
+        // a damaged record of the engine itself still fails the stream, as before
+        let (bad, line) = with_damaged_record(&ok_text);
+        let b = read_vibe_events(&bad, false);
+        assert_eq!(b.malformed, format!("line {line} is not a JSON object"));
+        assert_eq!(b.skipped, 0);
+        // a cut last record followed by log lines is still the partial last record
+        let cut = with_cut_last_record_then_logs(&ok_text);
+        assert!(read_vibe_events(&cut, true).malformed.is_empty());
+        assert!(!read_vibe_events(&cut, false).malformed.is_empty());
     }
 }

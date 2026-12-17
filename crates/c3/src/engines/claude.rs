@@ -34,6 +34,7 @@ use c3_core::ledger::{ProviderFailure, Usage};
 
 use super::claude_auth::child_env;
 use super::codex::TurnFiles;
+use super::stream::{last_record_line, skipped_warning, stream_line, StreamLine};
 use super::subprocess::{run_turn, SpawnRequest, ToolFlight};
 use crate::consult::secondary::{Salvage, SalvageItem};
 
@@ -79,6 +80,10 @@ pub struct ClaudeEvents {
     pub result_count: usize,
     /// `""` or why the stream is malformed.
     pub malformed: String,
+    /// Lines of the stream that are not the engine's records (a log line the vendor CLI printed into
+    /// it), skipped; the first one's number (1-based), 0 for none.
+    pub skipped: usize,
+    pub first_skipped: usize,
     pub has_result: bool,
     /// The result's session_id.
     pub thread: String,
@@ -154,7 +159,7 @@ pub fn read_claude_events(text: &str, allow_partial_last: bool) -> ClaudeEvents 
         return r;
     }
     let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
-    let last_idx = lines.iter().rposition(|l| !l.trim().is_empty());
+    let last_idx = last_record_line(&lines);
     let mut result: Option<Value> = None;
     let mut result_line: usize = 0;
     let mut after_result = false;
@@ -167,9 +172,16 @@ pub fn read_claude_events(text: &str, allow_partial_last: bool) -> ClaudeEvents 
         if t.is_empty() {
             continue;
         }
-        let obj: Value = match serde_json::from_str::<Value>(t) {
-            Ok(v) if v.is_object() => v,
-            _ => {
+        let obj: Value = match stream_line(t) {
+            StreamLine::Record(v) => v,
+            StreamLine::Foreign => {
+                r.skipped += 1;
+                if r.first_skipped == 0 {
+                    r.first_skipped = i + 1;
+                }
+                continue;
+            }
+            StreamLine::Damaged => {
                 if (Some(i) != last_idx || !allow_partial_last) && r.malformed.is_empty() {
                     r.malformed = format!("line {} is not a JSON object", i + 1);
                 }
@@ -660,6 +672,31 @@ pub fn claude_turn_outcome(
     expect_model: &str,
     turn: &ClaudeTurnOpts,
 ) -> ClaudeTurn {
+    let mut o = claude_turn_verdict(
+        e,
+        exit_code,
+        stderr_text,
+        pre,
+        expect_thread,
+        expect_model,
+        turn,
+    );
+    // a vendor CLI's own log lines in the stream: skipped, counted, named (never their text)
+    if let Some(w) = skipped_warning("claude", e.skipped, e.first_skipped) {
+        o.warnings.push(w);
+    }
+    o
+}
+
+fn claude_turn_verdict(
+    e: &ClaudeEvents,
+    exit_code: i32,
+    stderr_text: &str,
+    pre: &str,
+    expect_thread: &str,
+    expect_model: &str,
+    turn: &ClaudeTurnOpts,
+) -> ClaudeTurn {
     let mut o = ClaudeTurn::default();
     let lines: Vec<String> = stderr_text
         .split('\n')
@@ -1090,13 +1127,9 @@ pub fn claude_salvage(events_text: &str) -> Salvage {
     let mut response = String::new();
     let mut saw_text = false;
     for line in events_text.split('\n') {
-        let t = line.trim();
-        if !t.starts_with('{') {
-            continue;
-        }
-        let obj: Value = match serde_json::from_str(t) {
-            Ok(v) => v,
-            Err(_) => continue,
+        let obj: Value = match stream_line(line) {
+            StreamLine::Record(v) => v,
+            _ => continue,
         };
         let ty = str_of(obj.get("type"));
         if ty == "result" {
@@ -1711,5 +1744,49 @@ mod tests {
                 fallback_prefix: String::new()
             }
         );
+    }
+
+    /// A vendor CLI's own log lines in the event stream (mcode 0.8.8 printed them after a complete
+    /// answer when its network was down) are skipped, counted and named in a warning; they never
+    /// throw the reply away. A damaged record of the engine itself still fails the stream.
+    #[test]
+    fn log_lines_in_the_stream_are_skipped_not_fatal() {
+        use super::super::stream::tests::{
+            with_cut_last_record_then_logs, with_damaged_record, with_log_lines,
+        };
+        let ok_text: String = format!("{}\n{}\n", init(""), result(""));
+        let clean = read_claude_events(&ok_text, false);
+        let (dirty, n, first) = with_log_lines(&ok_text);
+        let e = read_claude_events(&dirty, false);
+        assert!(e.malformed.is_empty(), "malformed: {}", e.malformed);
+        assert_eq!(clean.skipped, 0);
+        assert_eq!(e.skipped, n);
+        assert_eq!(e.first_skipped, first);
+        assert_eq!(e.thread, clean.thread);
+        assert_eq!(format!("{:?}", e.usage), format!("{:?}", clean.usage));
+        let t = claude_turn_outcome(&e, 0, "", "", "", "", &opts("sonnet"));
+        let tc = claude_turn_outcome(&clean, 0, "", "", "", "", &opts("sonnet"));
+        assert!(t.ok, "outcome: {}", t.outcome);
+        assert_eq!(t.reply, tc.reply);
+        assert_eq!(t.thread, tc.thread);
+        let want = format!(
+            "{n} line(s) of the claude event stream are not the engine's records (first: line {first}) and were skipped"
+        );
+        assert!(t.warnings.contains(&want), "warnings: {:?}", t.warnings);
+        assert_eq!(t.warnings.len(), tc.warnings.len() + 1);
+        assert!(!t.warnings.iter().any(|w| w.contains("eval-capture")));
+        // a failed turn carries the warning too
+        let tf = claude_turn_outcome(&e, 1, "", "", "", "", &opts("sonnet"));
+        assert!(!tf.ok, "outcome: {}", tf.outcome);
+        assert!(tf.warnings.contains(&want), "warnings: {:?}", tf.warnings);
+        // a damaged record of the engine itself still fails the stream, as before
+        let (bad, line) = with_damaged_record(&ok_text);
+        let b = read_claude_events(&bad, false);
+        assert_eq!(b.malformed, format!("line {line} is not a JSON object"));
+        assert_eq!(b.skipped, 0);
+        // a cut last record followed by log lines is still the partial last record
+        let cut = with_cut_last_record_then_logs(&ok_text);
+        assert!(read_claude_events(&cut, true).malformed.is_empty());
+        assert!(!read_claude_events(&cut, false).malformed.is_empty());
     }
 }
