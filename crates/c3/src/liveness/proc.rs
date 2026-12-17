@@ -1104,7 +1104,8 @@ mod imp {
 
     const PROCESS_QUERY_LIMITED_INFORMATION: DWORD = 0x1000;
     const PROCESS_TERMINATE: DWORD = 0x0001;
-    const ERROR_ACCESS_DENIED: DWORD = 5;
+    const ERROR_NO_MORE_FILES: DWORD = 18;
+    const ERROR_INVALID_PARAMETER: DWORD = 87;
     const SYNCHRONIZE: DWORD = 0x0010_0000;
     const INFINITE: DWORD = 0xFFFF_FFFF;
     const TH32CS_SNAPPROCESS: DWORD = 0x0000_0002;
@@ -1319,6 +1320,13 @@ mod imp {
                         command_line: String::new(),
                     });
                     if Process32NextW(snap, &mut entry) == 0 {
+                        let end = GetLastError();
+                        if end != ERROR_NO_MORE_FILES {
+                            CloseHandle(snap);
+                            return Err(format!(
+                                "the process table could not be read to its end (error {end})"
+                            ));
+                        }
                         break;
                     }
                 }
@@ -1535,9 +1543,9 @@ mod imp {
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if h == 0 {
-                // (wave 28e, E19) a process that exists but denies the query: its start time
-                // cannot be read (`Get-ProcessStartIso`'s ''); any other failure (no such pid): gone
-                return (GetLastError() == ERROR_ACCESS_DENIED).then(String::new);
+                // "no such pid" is the one failure that says gone; any other (access denied, no
+                // resources) leaves the start time unread (`Get-ProcessStartIso`'s '')
+                return (GetLastError() != ERROR_INVALID_PARAMETER).then(String::new);
             }
             let mut creation = FILETIME::default();
             let mut exit = FILETIME::default();
@@ -1636,7 +1644,11 @@ mod imp {
             Ok(r) => r,
             Err(e) => return Err(format!("the process table could not be read (/proc: {e})")),
         };
-        for ent in rd.flatten() {
+        for ent in rd {
+            // a table that lacks rows would say that their processes have ended
+            let ent = ent.map_err(|e| {
+                format!("the process table could not be read to its end (/proc: {e})")
+            })?;
             let name = ent.file_name();
             let pid: u32 = match name.to_string_lossy().parse() {
                 Ok(p) => p,

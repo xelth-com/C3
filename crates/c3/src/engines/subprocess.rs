@@ -1164,64 +1164,27 @@ fn descendant_tree(
     (tree, gone)
 }
 
-/// What one look after a checked kill finds of the tree.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Left {
-    /// Processes of the tree that still run.
-    alive: Vec<u32>,
-    /// A process is there, its start time cannot be read.
-    unread: Vec<u32>,
-    /// A process still runs of which nobody can tell whether it belongs to the tree.
-    unsure: Vec<u32>,
-}
-
 /// One look after a checked kill, `now` being [`crate::liveness::proc::process_start_iso`]: the
-/// enumerated `descendants`, what the sweep could not verify and what it terminated. Every one is
-/// asked for with its own start time, so one that has ended never stands for another that has its pid
-/// now (F22-3 of release-0.2.23); only the report names a pid once.
+/// enumerated `descendants`, and everything the sweep met ([`crate::bounded::look`]).
 fn left_of(
     descendants: &[(u32, String)],
     stopped: &crate::bounded::Stopped,
     now: impl Fn(u32) -> Option<String>,
-) -> Left {
-    use crate::bounded::identity_at;
-    use crate::liveness::proc::{identity_in, PidIdentity};
-    let add = |list: &mut Vec<u32>, p: u32| {
-        if !list.contains(&p) {
-            list.push(p);
-        }
-    };
-    let mut left = Left::default();
+) -> crate::bounded::Left {
+    use crate::liveness::proc::PidIdentity;
+    let mut left = crate::bounded::Left::default();
     for (d, st) in descendants.iter().filter(|(_, st)| st != "<gone>") {
-        match identity_in(now(*d), st) {
-            PidIdentity::Alive => add(&mut left.alive, *d),
-            PidIdentity::Unknown => add(&mut left.unread, *d),
-            PidIdentity::Gone => {}
-        }
+        left.add(*d, crate::liveness::proc::identity_in(now(*d), st), true);
     }
-    for &(p, c) in &stopped.terminated {
-        match identity_at(now(p).as_deref(), c) {
-            PidIdentity::Alive => add(&mut left.alive, p),
-            PidIdentity::Unknown => add(&mut left.unread, p),
-            PidIdentity::Gone => {}
-        }
+    let swept = crate::bounded::look(&stopped.tree, &stopped.unknown, now);
+    for (pids, is, ours) in [
+        (swept.alive, PidIdentity::Alive, true),
+        (swept.unsure, PidIdentity::Alive, false),
+        (swept.unread, PidIdentity::Unknown, false),
+    ] {
+        pids.into_iter().for_each(|p| left.add(p, is, ours));
     }
-    for &(p, created) in &stopped.unknown {
-        let live = now(p);
-        match created {
-            Some(c) => match identity_at(live.as_deref(), c) {
-                PidIdentity::Alive => add(&mut left.unsure, p),
-                PidIdentity::Unknown => add(&mut left.unread, p),
-                PidIdentity::Gone => {}
-            },
-            None if live.is_some() => add(&mut left.unread, p),
-            None => {}
-        }
-    }
-    left.unsure.retain(|p| !left.alive.contains(p));
-    let known = [left.alive.as_slice(), left.unsure.as_slice()].concat();
-    left.unread.retain(|p| !known.contains(p));
-    left
+    left.once()
 }
 
 /// The process table before a checked kill. TEST HOOK (test mode only):
@@ -1238,6 +1201,9 @@ fn table_before_kill() -> Result<Vec<crate::liveness::proc::ScanProc>, String> {
     crate::bounded::live_table()
 }
 
+/// "No child processes" (Linux and macOS).
+const ECHILD: i32 = 10;
+
 /// Whether the root has exited, waiting up to `ms` for it (the handle is immune to pid reuse).
 pub(crate) fn root_exited_within(child: &mut Child, ms: u64) -> bool {
     let deadline = Instant::now() + Duration::from_millis(ms);
@@ -1245,8 +1211,9 @@ pub(crate) fn root_exited_within(child: &mut Child, ms: u64) -> bool {
         match child.try_wait() {
             Ok(Some(_)) => return true,
             Ok(None) => {}
-            // the handle cannot be queried: as the plugin's HasExited throwing - gone
-            Err(_) => return true,
+            // Unix: somebody else has asked for its exit already. Any other failure says nothing
+            Err(e) if cfg!(unix) && e.raw_os_error() == Some(ECHILD) => return true,
+            Err(_) => {}
         }
         if Instant::now() >= deadline {
             return false;
@@ -1330,13 +1297,13 @@ fn kill_tree_checked(
             &stopped,
             crate::liveness::proc::process_start_iso,
         );
-        let none = left == Left::default();
+        let none = left == crate::bounded::Left::default();
         if (root_gone && none) || Instant::now() >= deadline {
             break;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    let Left {
+    let crate::bounded::Left {
         mut alive,
         unread,
         unsure,
@@ -2413,22 +2380,27 @@ mod tests {
             (112, iso(1012)),
             (116, String::new()),
         ];
+        let met = |pid, s| crate::bounded::InTree {
+            pid,
+            created: at(s),
+            ended: false,
+        };
         let stopped = crate::bounded::Stopped {
-            terminated: vec![(112, at(1012)), (120, at(1020)), (124, at(1024))],
+            tree: vec![met(112, 1012), met(120, 1020), met(124, 1024)],
             unknown: vec![(104, Some(at(2000))), (108, Some(at(2000))), (128, None)],
             finished: true,
-            foreign_root: false,
+            ..crate::bounded::Stopped::default()
         };
         let look = |now: &[(u32, String)]| {
             left_of(&descendants, &stopped, |p| {
                 now.iter().find(|n| n.0 == p).map(|n| n.1.clone())
             })
         };
-        assert_eq!(look(&[]), Left::default());
+        assert_eq!(look(&[]), crate::bounded::Left::default());
         let got = look(&[(104, iso(2000)), (108, iso(2000)), (112, iso(1012))]);
         assert_eq!(
             got,
-            Left {
+            crate::bounded::Left {
                 alive: vec![112],
                 unread: vec![],
                 unsure: vec![104, 108]
@@ -2443,7 +2415,7 @@ mod tests {
         ]);
         assert_eq!(
             got,
-            Left {
+            crate::bounded::Left {
                 alive: vec![],
                 unread: vec![108, 116, 120, 128],
                 unsure: vec![]

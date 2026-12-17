@@ -347,11 +347,98 @@ impl StopReport {
     }
 }
 
+/// A process of a stopped tree; `ended`: a read of the table or of its start time said so once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct InTree {
+    pub pid: u32,
+    pub created: DateTime<Utc>,
+    pub ended: bool,
+}
+
+/// What one look after a stop finds of everything the stop met ([`look`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Left {
+    /// Processes of the tree that still run.
+    pub alive: Vec<u32>,
+    /// A process is there, its start time cannot be read.
+    pub unread: Vec<u32>,
+    /// A process still runs of which nobody can tell whether it belongs to the tree.
+    pub unsure: Vec<u32>,
+}
+
+impl Left {
+    /// One answer for one process: of the tree for certain (`ours`) or in doubt.
+    pub(crate) fn add(&mut self, pid: u32, is: PidIdentity, ours: bool) {
+        let list = match is {
+            PidIdentity::Gone => return,
+            PidIdentity::Unknown => &mut self.unread,
+            PidIdentity::Alive if ours => &mut self.alive,
+            PidIdentity::Alive => &mut self.unsure,
+        };
+        if !list.contains(&pid) {
+            list.push(pid);
+        }
+    }
+
+    /// Every pid in one list only, the one that says most.
+    pub(crate) fn once(mut self) -> Left {
+        self.unsure.retain(|p| !self.alive.contains(p));
+        self.unread
+            .retain(|p| !self.alive.contains(p) && !self.unsure.contains(p));
+        self
+    }
+}
+
+/// One look after a stop at everything it met - the processes of the `tree` and those in doubt
+/// (`unknown`) -, `now` being [`process_start_iso`]. Every one is asked for once, with its own start
+/// time: only an answer that it is gone takes it off the list, and one that has ended never stands for
+/// another that has its pid now (F22-3, F27-2, F27-4 of release-0.2.23).
+pub(crate) fn look(
+    tree: &[InTree],
+    unknown: &[Unchecked],
+    now: impl Fn(u32) -> Option<String>,
+) -> Left {
+    let mut left = Left::default();
+    for k in tree {
+        // one that had ended and is there again with its very start time: nobody can tell
+        left.add(
+            k.pid,
+            identity_at(now(k.pid).as_deref(), k.created),
+            !k.ended,
+        );
+    }
+    let in_tree = |u: &&Unchecked| tree.iter().any(|k| (k.pid, Some(k.created)) == **u);
+    for &(pid, created) in unknown.iter().filter(|u| !in_tree(u)) {
+        let live = now(pid);
+        let is = match created {
+            Some(c) => identity_at(live.as_deref(), c),
+            None if live.is_some() => PidIdentity::Unknown,
+            None => PidIdentity::Gone,
+        };
+        left.add(pid, is, false);
+    }
+    left.once()
+}
+
+/// [`look`] again and again until nothing of the tree is there any more, at the latest at `until`.
+fn look_until(until: std::time::Instant, mut look: impl FnMut() -> Left) -> Left {
+    loop {
+        let left = look();
+        if (left.alive.is_empty() && left.unread.is_empty()) || std::time::Instant::now() >= until {
+            return left;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
 /// The outcome of [`sweep_rounds`].
 #[derive(Debug, Default)]
 struct Sweep {
     /// Every process terminated, with the start time it was terminated as.
     terminated: Vec<(u32, DateTime<Utc>)>,
+    /// Every process of the tree the sweep ever met, whatever became of it: the last word on each has
+    /// [`look`], never the attempt to end it (F27-3 of release-0.2.23).
+    tree: Vec<InTree>,
     /// Every process that may belong to the tree but has no readable start time, or could not be
     /// asked for it when it was to be terminated (F09-1), or names a parent that had ended and whose
     /// pid may have been another process's by then ([`orphans_of`]) or that started at its very own
@@ -458,7 +545,10 @@ fn sweep_rounds<H>(
     let mut taken: Vec<Taken<H>> = seen.iter().copied().map(take).collect();
     let mut unknown: Vec<Unchecked> = Vec::new();
     let mut later: HashMap<Unchecked, DateTime<Utc>> = HashMap::new();
+    // when a process without a start time was last listed
+    let mut blank_at: HashMap<u32, DateTime<Utc>> = HashMap::new();
     let mut table = first;
+    let mut roots = roots.to_vec();
     for round in 0..rules.rounds {
         if round > 0 {
             std::thread::sleep(rules.pause);
@@ -466,7 +556,12 @@ fn sweep_rounds<H>(
         }
         let Ok(t) = &table else { continue };
         out.read_any = true;
-        let mut all: Vec<StartedChild> = roots.to_vec();
+        // a held root whose start could not be read so far: the table knows it (F27-1 of release-0.2.23)
+        for r in roots.iter_mut().filter(|r| r.reaped_at.is_none()) {
+            let listed = t.iter().find(|p| p.pid == r.pid).and_then(|p| p.created);
+            r.start = r.start.or(listed);
+        }
+        let mut all: Vec<StartedChild> = roots.clone();
         let mut doubtful: Vec<u32> = Vec::new();
         for k in taken.iter_mut() {
             let row = t.iter().find(|p| p.pid == k.pid);
@@ -515,13 +610,17 @@ fn sweep_rounds<H>(
         // also when another process has its pid by now (F11-3 of release-0.2.23)
         for &(pid, created) in &unknown {
             let row = t.iter().find(|p| p.pid == pid);
-            if row.is_some_and(|p| p.created == created) {
+            let at = row.and_then(|p| p.created);
+            let ours = |k: &Taken<H>| k.pid == pid && Some(k.created) == at;
+            let ours = at.is_some() && taken.iter().any(ours);
+            // listed without a start time before, with one now: the same process, unless it started
+            // after it had been seen (the clocks differ by the slack at most)
+            let slack = chrono::Duration::milliseconds(SPAWN_SLACK_MS);
+            let seen = blank_at.get(&pid).filter(|_| created.is_none());
+            let told = seen.zip(at).is_some_and(|(s, a)| a <= *s + slack);
+            if row.is_some_and(|p| p.created == created) || (told && !ours) {
                 doubtful.push(pid);
-            } else if !row.is_some_and(|p| {
-                taken
-                    .iter()
-                    .any(|k| k.pid == pid && Some(k.created) == p.created)
-            }) {
+            } else if !ours {
                 let next = next_holder(t, (pid, created), &mut later);
                 doubtful.extend(orphans_of(t, pid, created.unwrap_or(earliest), next));
             }
@@ -534,6 +633,9 @@ fn sweep_rounds<H>(
                 unknown.push(u);
             }
         }
+        let now = Utc::now();
+        let blank = t.iter().filter(|p| p.created.is_none());
+        blank_at.extend(blank.map(|p| (p.pid, now)));
         let mut alive = roots.iter().any(|r| {
             let at = t.iter().find(|p| p.pid == r.pid).and_then(|p| p.created);
             r.reaped_at.is_none()
@@ -572,11 +674,21 @@ fn sweep_rounds<H>(
             break;
         }
     }
-    // one that could not be checked in some round and has ended or was stopped since is no news
+    // one that could not be checked in some round and is not there any more is no news; a row that has
+    // lost its start time may still be it (F27-2 of release-0.2.23)
     unknown.retain(|&(p, c)| {
-        let there = |t: &Vec<ScanProc>| t.iter().any(|r| r.pid == p && r.created == c);
-        table.as_ref().map_or(true, there) && !c.is_some_and(|c| out.terminated.contains(&(p, c)))
+        let same = |r: &ScanProc| r.pid == p && (r.created == c || r.created.is_none());
+        let there = |t: &Vec<ScanProc>| t.iter().any(same);
+        table.as_ref().map_or(true, there)
     });
+    out.tree = taken
+        .iter()
+        .map(|k| InTree {
+            pid: k.pid,
+            created: k.created,
+            ended: k.ended,
+        })
+        .collect();
     unknown.sort_unstable();
     out.unknown = unknown;
     out
@@ -656,21 +768,12 @@ impl ScanChildren {
                 survivors.push(child.id());
             }
         }
-        let left = |is: PidIdentity| {
-            let of = move |s: &&Started| identity_of(s.0, s.1) == is;
-            let pids: Vec<u32> = sweep.terminated.iter().filter(of).map(|s| s.0).collect();
-            pids
-        };
-        while std::time::Instant::now() < until
-            && !(left(PidIdentity::Alive).is_empty() && left(PidIdentity::Unknown).is_empty())
-        {
-            std::thread::sleep(Duration::from_millis(25));
-        }
-        survivors.extend(left(PidIdentity::Alive));
-        let mut unknown: Vec<u32> = sweep.unknown.iter().map(|u| u.0).collect();
-        unknown.extend(left(PidIdentity::Unknown));
+        let left = look_until(until, || {
+            look(&sweep.tree, &sweep.unknown, process_start_iso)
+        });
+        survivors.extend(left.alive);
+        let mut unknown = [left.unread, left.unsure].concat();
         unknown.sort_unstable();
-        unknown.dedup();
         StopReport {
             survivors,
             table_read: sweep.read_any,
@@ -699,7 +802,8 @@ impl ScanChildren {
 /// back), it is stopped by its held pid.
 pub(crate) fn stop_held_tree(pid: u32, spawned_at: DateTime<Utc>) -> Stopped {
     let first = live_table();
-    let _held = match listed_start(&first, pid, spawned_at) {
+    let start = listed_start(&first, pid, spawned_at);
+    let _held = match start {
         Ok(Some(at)) => crate::liveness::proc::terminate_started(pid, at),
         // (F03-4 of release-0.2.23) whatever its start time says: the caller holds the pid. What is
         // below it is not touched then, and stop_descendants says so
@@ -708,8 +812,16 @@ pub(crate) fn stop_held_tree(pid: u32, spawned_at: DateTime<Utc>) -> Stopped {
             None
         }
     };
-    stop_descendants(pid, spawned_at, first, &[], KILL_ROUNDS, |_| false)
+    let mut stopped = stop_descendants(pid, spawned_at, first, &[], KILL_ROUNDS, |_| false);
+    stopped.met_root(pid, start);
+    stopped.left = look_until(std::time::Instant::now() + LEAVE_WAIT, || {
+        look(&stopped.tree, &stopped.unknown, process_start_iso)
+    });
+    stopped
 }
+
+/// How long [`stop_held_tree`] waits for what it ended to leave.
+const LEAVE_WAIT: Duration = Duration::from_secs(3);
 
 /// Stop the tree of the process that started at exactly `started` and ran as `pid` when it was last
 /// seen, without holding it: nothing happens unless the process table still gives that start time, and
@@ -753,7 +865,21 @@ fn listed_start(
 }
 
 impl Stopped {
-    /// Why this stop cannot say that nothing of the tree `pid` is left, `None` when it can.
+    /// The child itself is looked at like the rest, by the start [`listed_start`] gave.
+    fn met_root(&mut self, pid: u32, start: Result<Option<DateTime<Utc>>, ()>) {
+        match start {
+            Ok(Some(created)) => self.tree.push(InTree {
+                pid,
+                created,
+                ended: false,
+            }),
+            Ok(None) => self.unknown.push((pid, None)),
+            Err(()) => {}
+        }
+    }
+
+    /// Why this stop cannot say that nothing of the tree `pid` is left, `None` when it can (by the last
+    /// look of [`stop_held_tree`]).
     pub(crate) fn incomplete(&self, pid: u32) -> Option<String> {
         let list = |p: &[u32]| p.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
         if self.foreign_root {
@@ -765,8 +891,10 @@ impl Stopped {
                 "new processes of the tree kept turning up, or the process table could not be read"
                     .to_string(),
             )
-        } else if !self.unknown.is_empty() {
-            let pids: Vec<u32> = self.unknown.iter().map(|u| u.0).collect();
+        } else if !self.left.alive.is_empty() {
+            Some(format!("pid {} still runs", list(&self.left.alive)))
+        } else if !(self.left.unread.is_empty() && self.left.unsure.is_empty()) {
+            let pids = [self.left.unread.as_slice(), self.left.unsure.as_slice()].concat();
             Some(format!("pid {} could not be checked", list(&pids)))
         } else {
             None
@@ -779,6 +907,10 @@ impl Stopped {
 pub(crate) struct Stopped {
     /// The processes terminated, with their start times.
     pub terminated: Vec<(u32, DateTime<Utc>)>,
+    /// Every process of the tree it met ([`look`] says what became of them).
+    pub tree: Vec<InTree>,
+    /// What the last look of [`stop_held_tree`] found.
+    pub left: Left,
     /// Processes that may belong to the tree but could not be verified ([`unreadable_below`]) and
     /// were still there at the last look.
     pub unknown: Vec<Unchecked>,
@@ -837,6 +969,8 @@ pub(crate) fn stop_descendants(
     );
     Stopped {
         terminated: sweep.terminated,
+        tree: sweep.tree,
+        left: Left::default(),
         unknown: sweep.unknown,
         finished: sweep.finished,
         foreign_root: false,
@@ -1632,17 +1766,18 @@ mod tests {
         );
         // (F09-3) 102 has ended and its pid is another process's: what that one started is not
         // reported, nor what was there before the tree; (F11-3) what started in between is
+        let next = Utc::now().timestamp() + 60;
         let sweep = run_tables(
             vec![
                 vec![row(101, 100, 1001)],
                 vec![row(101, 100, 1001), no_start(102, 101)],
                 vec![
-                    row(102, 7, 2000),
-                    row(103, 102, 2001),
-                    row(104, 102, 1999),
-                    row(105, 104, 2002),
+                    row(102, 7, next),
+                    row(103, 102, next + 1),
+                    row(104, 102, next - 1),
+                    row(105, 104, next + 2),
                     row(106, 102, 900),
-                    row(107, 102, 2000),
+                    row(107, 102, next),
                 ],
             ],
             false,
@@ -1832,6 +1967,172 @@ mod tests {
         assert_eq!(sweep(false), (vec![101, 104, 108, 112, 116], vec![]));
     }
 
+    /// (F27-1 of release-0.2.23) The start of a held root could not be read when it was registered, the
+    /// table knows it: what is older, or as old (Windows), is not its child.
+    #[test]
+    fn a_root_without_a_start_time_gets_the_one_of_the_table() {
+        let at = |ms: i64| DateTime::from_timestamp_millis(ms);
+        let late = |pid, ppid, ms| ScanProc {
+            created: at(ms),
+            ..row(pid, ppid, 0)
+        };
+        let table = vec![
+            late(100, 1, 1_000_010),
+            late(104, 100, 999_950),
+            late(108, 100, 1_000_010),
+            late(112, 100, 1_000_500),
+        ];
+        let unread = StartedChild {
+            start: None,
+            ..root(100, 1000, None)
+        };
+        let sweep = run_tables_of(
+            vec![table.clone(), table[1..3].to_vec()],
+            true,
+            &[unread],
+            &[],
+            &[],
+        );
+        assert_eq!(pids(&sweep.terminated), vec![112]);
+        assert_eq!(unchecked(&sweep), vec![108]);
+    }
+
+    fn left(tree: &[InTree], unknown: &[Unchecked], now: Option<&str>) -> Left {
+        look(tree, unknown, |_| now.map(str::to_string))
+    }
+
+    /// (F27-2 of release-0.2.23) A helper seen once with its start time, which nobody can read any more;
+    /// its parent has ended, and its row has neither parent nor time: it stays on the list, whether it
+    /// was of the tree or in doubt.
+    #[test]
+    fn a_process_whose_row_goes_blank_stays_on_the_list() {
+        let blank = ScanProc {
+            created: None,
+            ..row(104, 0, 0)
+        };
+        let sweep = run_tables_of(
+            vec![
+                vec![row(101, 100, 1001)],
+                vec![row(104, 101, 1004), row(101, 100, 1001)],
+                vec![blank.clone()],
+            ],
+            true,
+            &[root(100, 1000, None)],
+            &[],
+            &[104],
+        );
+        assert!(sweep.finished && pids(&sweep.terminated) == [101]);
+        assert_eq!(
+            left(&sweep.tree, &sweep.unknown, Some("")).unread,
+            [101, 104]
+        );
+        assert_eq!(left(&sweep.tree, &sweep.unknown, None), Left::default());
+        // 104 turned up below 101 after that one had ended: in doubt
+        let sweep = run_tables(
+            vec![
+                vec![row(101, 100, 1001)],
+                vec![row(104, 101, 1004)],
+                vec![blank],
+            ],
+            false,
+        );
+        assert_eq!(unchecked(&sweep), vec![104]);
+        assert!(left(&[], &sweep.unknown, Some("")).unread == [104]);
+    }
+
+    /// The other way round: a process listed without a start time below 101 has one when 101 has ended
+    /// and it has another parent (Linux): it stays in doubt, with what it started.
+    #[test]
+    fn a_process_whose_start_time_turns_up_late_stays_in_doubt() {
+        let blank = ScanProc {
+            created: None,
+            ..row(102, 101, 0)
+        };
+        let sweep = run_tables(
+            vec![
+                vec![row(101, 100, 1001)],
+                vec![row(101, 100, 1001), blank],
+                vec![row(102, 1, 1003), row(103, 102, 1004)],
+            ],
+            false,
+        );
+        assert_eq!(pids(&sweep.terminated), vec![101]);
+        assert_eq!(unchecked(&sweep), vec![102, 103]);
+        assert!(sweep.finished);
+    }
+
+    /// (F27-3 of release-0.2.23) The attempt to end a process failed, then it could not be asked: the
+    /// stop says so; (F27-4) every look asks once for each process and loses none.
+    #[test]
+    fn an_attempt_to_end_a_process_is_not_its_end() {
+        let next = std::cell::Cell::new(0usize);
+        let table = vec![row(104, 100, 1001)];
+        let sweep = sweep_rounds(
+            &fake_rules(),
+            &[root(100, 1000, None)],
+            &[],
+            Ok(table.clone()),
+            || {
+                next.set(next.get() + 1);
+                Ok(table.clone())
+            },
+            |_| None,
+            |_, _| match next.get() {
+                0 => PidIdentity::Alive,
+                _ => PidIdentity::Unknown,
+            },
+            |_, _| None::<()>,
+        );
+        assert!(sweep.finished && pids(&sweep.terminated) == [104]);
+        let mut stopped = Stopped {
+            terminated: sweep.terminated,
+            tree: sweep.tree,
+            unknown: sweep.unknown,
+            finished: sweep.finished,
+            ..Stopped::default()
+        };
+        assert_eq!(stopped.incomplete(100), None, "before the last look");
+        let start = "1970-01-01T00:16:41.0000000Z";
+        for (answer, says) in [("", "could not be checked"), (start, "still runs")] {
+            stopped.left = left(&stopped.tree, &stopped.unknown, Some(answer));
+            let why = stopped.incomplete(100).unwrap();
+            assert!(why.contains("104") && why.contains(says), "{why}");
+        }
+        stopped.left = left(&stopped.tree, &stopped.unknown, None);
+        assert_eq!(stopped.incomplete(100), None);
+        // unread, then alive, then unread ...: on one list or the other, never on none
+        let asked = std::cell::Cell::new(0usize);
+        for n in 1..=4 {
+            let l = look(&stopped.tree, &stopped.unknown, |_| {
+                asked.set(asked.get() + 1);
+                Some(if asked.get() % 2 == 1 { "" } else { start }.to_string())
+            });
+            assert_eq!(asked.get(), n);
+            assert_eq!(l.alive.len() + l.unread.len(), 1);
+        }
+    }
+
+    /// One that a read of the table called ended and that is there with its very start time - the table
+    /// lacked its row, or another process has both by now: ours again below the held root, in doubt and
+    /// reported below another parent.
+    #[test]
+    fn a_process_that_is_there_again_is_reported() {
+        for (parent, alive, unsure) in [(100, vec![101], vec![]), (7, vec![], vec![101])] {
+            let sweep = run_tables(
+                vec![
+                    vec![row(101, 100, 1001), row(105, 100, 1002)],
+                    vec![row(105, 100, 1002)],
+                    vec![row(101, parent, 1001)],
+                ],
+                false,
+            );
+            let there = look(&sweep.tree, &sweep.unknown, |p| {
+                (p == 101).then(|| "1970-01-01T00:16:41.0000000Z".to_string())
+            });
+            assert_eq!((there.alive, there.unsure), (alive, unsure));
+        }
+    }
+
     /// (F22-2 of release-0.2.23) Only no process, or one with another start time, is "gone"; a read that
     /// names no time is not.
     #[test]
@@ -1883,6 +2184,8 @@ mod tests {
     /// started stays its own, also when only that is left.
     #[test]
     fn the_child_of_a_later_holder_is_not_reported_when_that_one_has_ended() {
+        // it started after 101 was seen
+        let next = Utc::now().timestamp() + 60;
         let no_start = |pid, ppid| ScanProc {
             created: None,
             ..row(pid, ppid, 0)
@@ -1891,8 +2194,12 @@ mod tests {
             let sweep = run_tables(
                 vec![
                     vec![first_look, row(105, 100, 1002)],
-                    vec![row(101, 7, 2000), row(102, 101, 2001), row(105, 100, 1002)],
-                    vec![row(102, 101, 2001)],
+                    vec![
+                        row(101, 7, next),
+                        row(102, 101, next + 1),
+                        row(105, 100, 1002),
+                    ],
+                    vec![row(102, 101, next + 1)],
                 ],
                 false,
             );
@@ -2057,6 +2364,26 @@ mod tests {
         assert!(crate::engines::subprocess::root_exited_within(
             &mut child, 10_000
         ));
+    }
+
+    /// The child a held stop was told to end is on the list like everything below it.
+    #[test]
+    fn a_held_stop_looks_at_the_child_itself() {
+        let start = "1970-01-01T00:16:40.0000000Z";
+        for (given, says) in [
+            (DateTime::from_timestamp(1000, 0), "pid 100 still runs"),
+            (None, "pid 100 could not be checked"),
+        ] {
+            let mut s = Stopped {
+                finished: true,
+                ..Stopped::default()
+            };
+            s.met_root(100, Ok(given));
+            s.left = left(&s.tree, &s.unknown, Some(start));
+            assert_eq!(s.incomplete(100).as_deref(), Some(says));
+            s.left = left(&s.tree, &s.unknown, None);
+            assert_eq!(s.incomplete(100), None);
+        }
     }
 
     /// (F09-1) A process that turned up after the first look and cannot be asked for its start time

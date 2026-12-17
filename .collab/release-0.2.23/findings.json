@@ -3869,6 +3869,492 @@
                                                      "tree_sha256":  "f9d22771d1f01ff6e004f6095aa5c34e00b0aa518a2f3477d47aa6e0a7d6752d"
                                                  }
                                              ]
+                     },
+                     {
+                         "id":  "F27-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  967
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  469
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  171
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  186
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  498
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1564
+                                           }
+                                       ],
+                         "claim":  "A Windows deadline sweep can terminate a foreign child of a previous PID holder even when its own process table supplies the current root\u0027s exact start. A failed registration-time query leaves StartedChild.start empty permanently, so the traversal uses the spawn allowance and bypasses the tie exclusion.",
+                         "trigger":  "Register held root 100 with spawned_at 1000.000 and start None because started_held failed. The deadline snapshot lists root 100 created at 1000.010 and an unrelated surviving child 104 of its previous holder created at 999.950 with ppid 100. The child passes the 999.900 floor and is selected. An equal timestamp also passes. This requires an uncommon registration query failure combined with rapid PID reuse, but the table already provides the evidence needed to exclude the child.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:959-970,606-638,469-500",
+                                              "observation":  "Registration stores the optional query result. The deadline stop clones those roots and sweep_rounds copies them unchanged, even when the new table has a readable root row."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:170-190,496-501",
+                                              "observation":  "The age floor falls back to spawned_at minus 100 ms on Windows. The tie test compares against r.start, and born_with skips roots without that value."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1247-1252,1564-1582",
+                                              "observation":  "The primary Windows table obtains creation time independently of started_held, which opens a fresh query handle and can return None."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Windows deadline traversal with the stated timestamps",
+                                              "observation":  "The foreign row passes both age and parent tests. Its own successful handle identity check cannot establish its historical parentage."
+                                          }
+                                      ],
+                         "verification":  "Use fake_rules with ties_in_doubt true, a held root with start None, and a table containing that root\u0027s exact creation time plus an older and a tied foreign child. Assert neither child reaches the termination callback.",
+                         "remedy":  "Before traversing held roots, populate missing starts from their matching table rows and retain recovered timestamps across rounds. Use the resulting starts for both selection and born_with. Preserve the documented fallback only while no exact timestamp is available.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/27-codex-acceptance-5.md",
+                                        "thread":  "01a2822e-9f9e-7d80-b890-c900a94bae14",
+                                        "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                        "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T05:12:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:32:37+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "A held root without a start time gets the one of the table, kept for later rounds; used for selection and ties",
+                                             "evidence":  "a_root_without_a_start_time_gets_the_one_of_the_table (RC1: an older and a tied foreign child); fails without it",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:32:41+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "shown by test; needs a failed read of a start time together with a pid given out again, a lost parent or a failed termination",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "shown by test; needs a failed read of a start time together with a pid given out again, a lost parent or a failed termination",
+                                        "when":  "2026-12-17T05:32:41+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                        "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0"
+                                    }
+                     },
+                     {
+                         "id":  "F27-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  475
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  516
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  554
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  576
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1328
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1645
+                                           }
+                                       ],
+                         "claim":  "An unresolved descendant with a previously known creation time can disappear from the final report when its last table row loses the creation time and its parent link no longer reaches the tree.",
+                         "trigger":  "A Linux helper first appears after the initial checked-kill enumeration with a readable table timestamp, but its individual identity query returns Unknown. Its parent exits. The next table still lists the helper, now reparented or with ppid 0 and created None, and its individual query remains Unknown. With no other live or new rows, the sweep finishes and removes its previously recorded identity. This is uncommon but possible during intermittent /proc read failures. The helper was already observed, unlike the accepted never-observed orphan case.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1645-1656,1810-1818",
+                                              "observation":  "A failed stat read can yield a table row with ppid 0 and created None while the individual query still recognizes an existing unreadable process."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:471-483,516-536,544-579",
+                                              "observation":  "A blank row does not retire the taken identity. Unknown adds (pid, Some(old_start)), but the final retention predicate requires exact equality with the table\u0027s optional creation time. No new (pid, None) entry is guaranteed after reparenting."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1184-1225,1328-1366",
+                                              "observation":  "A helper first seen by the sweep and never terminated is available to left_of only through stopped.unknown. Dropping that entry removes the final check."
+                                          }
+                                      ],
+                         "verification":  "Inject a late helper with a known table timestamp and Unknown identity, followed by a table containing only that PID with ppid 0 and no timestamp. Assert the sweep retains the unresolved PID and the checked kill remains unconfirmed.",
+                         "remedy":  "Retain a previously known unresolved identity while the last table contains its PID without a readable timestamp. Require positive departure or replacement evidence before dropping it, independently of its current parent.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/27-codex-acceptance-5.md",
+                                        "thread":  "01a2822e-9f9e-7d80-b890-c900a94bae14",
+                                        "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                        "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T05:12:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:32:38+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Everything the sweep met stays on one list (Sweep.tree, unknown) until a look at that very process says it has ended; a row that lost its start time keeps the entry, one that gained it too",
+                                             "evidence":  "a_process_whose_row_goes_blank_stays_on_the_list, a_process_whose_start_time_turns_up_late_stays_in_doubt (RC2)",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:32:42+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "shown by test; needs a failed read of a start time together with a pid given out again, a lost parent or a failed termination",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "shown by test; needs a failed read of a start time together with a pid given out again, a lost parent or a failed termination",
+                                        "when":  "2026-12-17T05:32:42+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                        "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0"
+                                    }
+                     },
+                     {
+                         "id":  "F27-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  554
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  562
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  576
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  757
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/panel/run.rs",
+                                               "line":  2606
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1450
+                                           }
+                                       ],
+                         "claim":  "The held-tree stop can report completion after a failed termination attempt followed by an unreadable identity. The sweep removes the unresolved entry merely because termination was attempted, and these callers perform no final descendant identity check.",
+                         "trigger":  "Round zero finds a live descendant. The termination callback fails to obtain a handle or the process survives the signal. The following round still lists the original row, but the identity query returns Unknown. The root has exited and nothing else appears. The sweep can finish, remove the unknown entry and return no incomplete reason. This requires a surviving process and a subsequent query failure, an uncommon combination on ordinary machines but plausible under changing permissions or resource pressure.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:548-579",
+                                              "observation":  "Every attempted termination enters out.terminated regardless of its result. A later Unknown does not keep alive true, and the final unknown filter excludes every identity in out.terminated."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:700-711,757-773,838-843",
+                                              "observation":  "stop_held_tree returns the sweep result directly. incomplete checks foreign_root, finished and unknown only."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/panel/run.rs:2604-2618 and crates/c3/src/engines/subprocess.rs:1443-1450",
+                                              "observation":  "The panel and PID-based stop rely on incomplete for descendant confirmation. The panel separately waits only for the root."
+                                          }
+                                      ],
+                         "verification":  "Run a sweep fixture with a persistent descendant, Alive on the first round, a failed termination, then Unknown on the next round. Convert the result to Stopped and require incomplete to report the PID.",
+                         "remedy":  "Distinguish attempted termination from confirmed departure. Preserve an unresolved identity after a failed or unconfirmed attempt, or apply a bounded final identity check to terminated entries before held-tree callers accept completion.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/27-codex-acceptance-5.md",
+                                        "thread":  "01a2822e-9f9e-7d80-b890-c900a94bae14",
+                                        "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                        "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T05:12:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:32:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The attempt to end a process does not count; every stop ends with one bounded look at all it met, the held-tree stop too, the child itself included",
+                                             "evidence":  "an_attempt_to_end_a_process_is_not_its_end, a_held_stop_looks_at_the_child_itself (RC2)",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:32:43+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "shown by test; needs a failed read of a start time together with a pid given out again, a lost parent or a failed termination",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "shown by test; needs a failed read of a start time together with a pid given out again, a lost parent or a failed termination",
+                                        "when":  "2026-12-17T05:32:43+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                        "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0"
+                                    }
+                     },
+                     {
+                         "id":  "F27-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  659
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  665
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  669
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  671
+                                           }
+                                       ],
+                         "claim":  "The deadline stop still makes separate identity reads for Alive and Unknown, allowing a surviving process to fall between both classifications.",
+                         "trigger":  "A terminated-list entry survives. Its first final query returns Unknown and its second returns Alive. The Alive filter rejects the first answer and the Unknown filter rejects the second. The same sequence can prematurely end the polling loop. This requires a transient query failure at the classification boundary.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:659-678",
+                                              "observation":  "Each call to left independently invokes identity_of for every terminated entry. Both the loop and the final report call it separately for each category."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "Final filter sequence Unknown followed by Alive",
+                                              "observation":  "Neither filter includes the PID, although neither read says Gone."
+                                          }
+                                      ],
+                         "verification":  "Extract the deadline classification into a helper with an injected identity callback. Supply alternating Unknown and Alive answers and assert the live entry cannot disappear from both output lists.",
+                         "remedy":  "Classify each identity once per polling iteration and once for the final report, partitioning that single result into survivors, unknown and gone. Reuse the same approach as left_of.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/27-codex-acceptance-5.md",
+                                        "thread":  "01a2822e-9f9e-7d80-b890-c900a94bae14",
+                                        "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                        "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T05:12:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:32:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "One function (look) for every stop: each process is asked once per look",
+                                             "evidence":  "an_attempt_to_end_a_process_is_not_its_end: alternating answers, one query per look",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F27-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  74
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  50
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  171
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  1350
+                                           }
+                                       ],
+                         "claim":  "The release text still states strict Windows parent-before-child ordering without mentioning the accepted Windows fallback when a held root\u0027s start cannot be determined.",
+                         "trigger":  "The held root has no timestamp from any source. A row naming it was created 50 ms before spawned_at. The Windows traversal accepts that row under the documented-in-code 100 ms allowance.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:70-82",
+                                              "observation":  "The ordering sentence gives an unknown-start allowance for Linux only."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:46-50,170-188,1350-1377",
+                                              "observation":  "The Windows fallback is 100 ms, and the zombie-root fixture explicitly expects a row 50 ms before spawn to be selected on Windows."
+                                          }
+                                      ],
+                         "verification":  "Compare the release wording with the Windows expectation for PID 105 in a_zombie_child_is_swept_from_the_time_it_was_spawned.",
+                         "remedy":  "Qualify the ordering statement for a held Windows root whose actual start remains unavailable, including its 100 ms allowance, or remove that fallback if the release intends an unconditional guarantee.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/27-codex-acceptance-5.md",
+                                        "thread":  "01a2822e-9f9e-7d80-b890-c900a94bae14",
+                                        "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                        "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T05:12:11+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "1cb1df2bd2acfa59fba3e8e9e209eb9121d48fbfd64a0f99d76271c2d3a35aa9",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T05:32:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "The sentence names the 100 ms (Linux two seconds) for a process whose start cannot be read at all",
+                                             "evidence":  "CHANGELOG 0.2.23 against SPAWN_SLACK_MS",
+                                             "base_commit":  "f93ebc7f2d900406bb7d33263f450579e42ad1b0",
+                                             "tree_sha256":  "9107919ea2f1a78477897339f486b28d5ccd22d971505f11c57a3f601539efc0",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -4216,6 +4702,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797480413
+                    },
+                    {
+                        "n":  17,
+                        "consult_id":  "0c3478e6-6c6e-4de8-8a49-cd2dc9a10515",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T05:07:02+01:00",
+                        "useful":  "yes",
+                        "note":  "Five gaps in how a stop accounts for what it met; led to one list and one last look for all stops",
+                        "when":  "2026-12-17T05:32:43+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797481963
                     }
                 ]
 }
