@@ -80,7 +80,12 @@ pub fn pid_identity(pid: u32, start_time: &str) -> PidIdentity {
     if pid == 0 {
         return PidIdentity::Gone;
     }
-    let Some(live) = process_start_iso(pid) else {
+    identity_in(process_start_iso(pid), start_time)
+}
+
+/// [`pid_identity`] from what [`process_start_iso`] answered (pure).
+pub(crate) fn identity_in(live: Option<String>, start_time: &str) -> PidIdentity {
+    let Some(live) = live else {
         return PidIdentity::Gone;
     };
     if start_time.is_empty() || live.is_empty() {
@@ -172,6 +177,15 @@ pub(crate) fn terminate_started(
         return None;
     }
     imp::terminate_started(pid, created)
+}
+
+/// The start time of the child that the caller HOLDS as `pid`, also when it has ended (Windows: its
+/// open handle keeps the process; elsewhere an ended one has none). `None` when it cannot be read.
+pub(crate) fn started_held(pid: u32) -> Option<chrono::DateTime<chrono::Utc>> {
+    if pid == 0 || start_unreadable_hook().contains(&pid) {
+        return None;
+    }
+    imp::started_held(pid)
 }
 
 /// The start time of the process that runs as `pid` now, `None` when there is none or it cannot be
@@ -1019,25 +1033,30 @@ pub fn descendants_in(procs: &[ScanProc], pid: u32) -> Vec<u32> {
 /// clears a dead parent's pid from its children, so when a pid is given out again - to a launcher
 /// of ours, say - an orphan of its earlier owner names it as its parent too, and with it a whole
 /// foreign subtree (seen in CI on 2026-12-16: every process of the machine below a `gh` just
-/// started). The start of `pid` itself is the table's; `spawned_at` (read just before the spawn)
-/// stands in for a root that has exited already and left children behind. This process and its
-/// ancestors are never part of the answer. Every row is visited at most once (F09-4).
+/// started). The start of `pid` itself is the table's. With `spawned_at` (read just before the spawn)
+/// the caller holds `pid`: a root that has exited already and left children behind is asked for its
+/// start, and `spawned_at` stands in where it has none to give. This process and its ancestors are
+/// never part of the answer. Every row is visited at most once (F09-4).
 pub fn descendants_since(
     procs: &[ScanProc],
     pid: u32,
     spawned_at: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Vec<(u32, chrono::DateTime<chrono::Utc>)> {
-    lineage(procs, std::process::id(), pid, spawned_at)
+    let held = spawned_at.and_then(|_| started_held(pid));
+    lineage(procs, std::process::id(), pid, held, spawned_at)
 }
 
-/// [`descendants_since`] for the process `me` (pure).
+/// [`descendants_since`] for the process `me`; `held` is the start of the root where the table has
+/// none (pure).
 fn lineage(
     procs: &[ScanProc],
     me: u32,
     pid: u32,
+    held: Option<chrono::DateTime<chrono::Utc>>,
     spawned_at: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Vec<(u32, chrono::DateTime<chrono::Utc>)> {
-    let start = procs.iter().find(|p| p.pid == pid).and_then(|p| p.created);
+    let listed = procs.iter().find(|p| p.pid == pid).and_then(|p| p.created);
+    let start = listed.or(held);
     let Some(spawned_at) = spawned_at.or(start) else {
         return Vec::new();
     };
@@ -1047,7 +1066,8 @@ fn lineage(
         spawned_at,
         reaped_at: None,
     };
-    crate::bounded::tree_to_reap(procs, &[root], &own_line(procs, me), |_| None)
+    let ties = crate::bounded::TIES_IN_DOUBT;
+    crate::bounded::tree_to_reap(procs, &[root], &own_line(procs, me), ties, |_| None)
 }
 
 /// `me` and its ancestors (by lineage and start time) in `procs`: never on a kill list, whatever
@@ -1540,6 +1560,27 @@ mod imp {
         }
     }
 
+    /// The creation time of the process `pid` names, whether it has ended or not.
+    pub fn started_held(pid: u32) -> Option<chrono::DateTime<chrono::Utc>> {
+        // SAFETY: OpenProcess returns 0 on failure; the handle is closed by its owner's drop;
+        // GetProcessTimes writes into stack FILETIMEs we own.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h == 0 {
+                return None;
+            }
+            let _held = HeldProcess(h);
+            let mut creation = FILETIME::default();
+            let mut exit = FILETIME::default();
+            let mut kernel = FILETIME::default();
+            let mut user = FILETIME::default();
+            if GetProcessTimes(h, &mut creation, &mut exit, &mut kernel, &mut user) == 0 {
+                return None;
+            }
+            filetime_to_utc(((creation.high as u64) << 32) | (creation.low as u64))
+        }
+    }
+
     /// (wave 3e, F30-1) A creation `FILETIME` as an instant (`None` for 0 or before 1970).
     fn filetime_to_utc(ft: u64) -> Option<chrono::DateTime<chrono::Utc>> {
         const UNIX_OFFSET_100NS: u64 = 116_444_736_000_000_000;
@@ -1712,6 +1753,10 @@ mod imp {
     pub fn process_group(pid: u32) -> Option<u32> {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         group_from_stat(&stat)
+    }
+
+    pub fn started_held(pid: u32) -> Option<chrono::DateTime<chrono::Utc>> {
+        super::process_started(pid)
     }
 
     /// Field 5 (the process group) of one `/proc/<pid>/stat` line (pure).
@@ -2289,7 +2334,7 @@ mod tests {
         pid: u32,
         spawned_at: Option<chrono::DateTime<chrono::Utc>>,
     ) -> Vec<u32> {
-        let mut d: Vec<u32> = lineage(procs, u32::MAX, pid, spawned_at)
+        let mut d: Vec<u32> = lineage(procs, u32::MAX, pid, None, spawned_at)
             .into_iter()
             .map(|(p, _)| p)
             .collect();
@@ -2321,17 +2366,42 @@ mod tests {
             p(720, 710, "cargo.exe", 30, ""),
             p(600, 720, "gh.cmd", 500, ""), // 600 again: ours
             p(610, 600, "ping.exe", 501, ""),
-            p(611, 610, "conhost.exe", 501, ""),
+            p(611, 610, "conhost.exe", 502, ""),
+            // (F22-1 of release-0.2.23) as old as the pid's holder now: on Windows perhaps a child of the
+            // one before
+            p(612, 610, "tied.exe", 501, ""),
+            p(613, 612, "below.exe", 503, ""),
         ];
-        assert_eq!(
-            pids(&procs, 600, None),
-            [610, 611],
-            "only what started after it"
-        );
+        let ours: &[u32] = if cfg!(windows) {
+            &[610, 611]
+        } else {
+            &[610, 611, 612, 613]
+        };
+        assert_eq!(pids(&procs, 600, None), ours, "only what started after it");
         // the root exited already: its spawn time stands in for its start; without it, nothing
         let gone: Vec<ScanProc> = procs.iter().filter(|r| r.pid != 600).cloned().collect();
         assert!(pids(&gone, 600, None).is_empty());
-        assert_eq!(pids(&gone, 600, at(500)), [610, 611]);
+        assert_eq!(pids(&gone, 600, at(500)), ours);
+        // or what the handle of the one that exited says: 610 is older than that
+        assert!(lineage(&gone, u32::MAX, 600, at(502), at(500)).is_empty());
+    }
+
+    /// The start of a child the caller holds can be read when it has ended (Windows), so what the
+    /// pid's owner before had started is told apart to the tick.
+    #[test]
+    fn a_held_child_tells_its_start_after_its_end() {
+        let mut cmd = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" });
+        if cfg!(windows) {
+            cmd.args(["/c", "exit 0"]);
+        }
+        let before = chrono::Utc::now();
+        let mut child = cmd.spawn().unwrap();
+        let _ = child.wait();
+        assert_eq!(process_started(child.id()), None, "it has ended");
+        let start = started_held(child.id());
+        assert_eq!(start.is_some(), cfg!(windows));
+        let near = chrono::Duration::milliseconds(100);
+        assert!(start.is_none_or(|s| s > before - near && s < chrono::Utc::now() + near));
     }
 
     /// A process is terminated only as the one that was seen: with another start time - its pid given
@@ -2386,8 +2456,11 @@ mod tests {
         let line = own_line(&procs, 30);
         assert_eq!(line, std::collections::HashSet::from([1, 20, 30]));
         assert!(own_line(&procs, 99).is_empty());
-        assert!(lineage(&procs, 30, 1, None).is_empty(), "20 is an ancestor");
-        assert_eq!(lineage(&procs, 30, 20, None), [(50, at(8).unwrap())]);
+        assert!(
+            lineage(&procs, 30, 1, None, None).is_empty(),
+            "20 is an ancestor"
+        );
+        assert_eq!(lineage(&procs, 30, 20, None, None), [(50, at(8).unwrap())]);
         assert_eq!(pids(&procs, 20, None), [30, 40, 50], "another process asks");
     }
 

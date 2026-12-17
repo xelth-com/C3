@@ -1135,15 +1135,18 @@ fn descendant_tree(
     root: u32,
     spawned_at: chrono::DateTime<chrono::Utc>,
 ) -> (Vec<(u32, String)>, Vec<crate::bounded::Started>) {
-    use crate::liveness::proc::{descendants_since, process_start_iso};
+    use crate::liveness::proc::{descendants_since, process_start_iso, PidIdentity};
     let known = descendants_since(table, root, Some(spawned_at));
     let mut gone = Vec::new();
     let mut tree: Vec<(u32, String)> = known
         .iter()
         .map(|&(d, created)| {
-            let st = match process_start_iso(d) {
-                Some(s) if s.is_empty() || crate::bounded::still_same(d, created) => s,
-                _ => {
+            // one read decides: what cannot be read is not gone (F22-2 of release-0.2.23)
+            let now = process_start_iso(d);
+            let st = match crate::bounded::identity_at(now.as_deref(), created) {
+                PidIdentity::Alive => now.unwrap_or_default(),
+                PidIdentity::Unknown => String::new(),
+                PidIdentity::Gone => {
                     gone.push((d, created));
                     "<gone>".to_string()
                 }
@@ -1159,6 +1162,66 @@ fn descendant_tree(
             .map(|(p, _)| (p, String::new())),
     );
     (tree, gone)
+}
+
+/// What one look after a checked kill finds of the tree.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Left {
+    /// Processes of the tree that still run.
+    alive: Vec<u32>,
+    /// A process is there, its start time cannot be read.
+    unread: Vec<u32>,
+    /// A process still runs of which nobody can tell whether it belongs to the tree.
+    unsure: Vec<u32>,
+}
+
+/// One look after a checked kill, `now` being [`crate::liveness::proc::process_start_iso`]: the
+/// enumerated `descendants`, what the sweep could not verify and what it terminated. Every one is
+/// asked for with its own start time, so one that has ended never stands for another that has its pid
+/// now (F22-3 of release-0.2.23); only the report names a pid once.
+fn left_of(
+    descendants: &[(u32, String)],
+    stopped: &crate::bounded::Stopped,
+    now: impl Fn(u32) -> Option<String>,
+) -> Left {
+    use crate::bounded::identity_at;
+    use crate::liveness::proc::{identity_in, PidIdentity};
+    let add = |list: &mut Vec<u32>, p: u32| {
+        if !list.contains(&p) {
+            list.push(p);
+        }
+    };
+    let mut left = Left::default();
+    for (d, st) in descendants.iter().filter(|(_, st)| st != "<gone>") {
+        match identity_in(now(*d), st) {
+            PidIdentity::Alive => add(&mut left.alive, *d),
+            PidIdentity::Unknown => add(&mut left.unread, *d),
+            PidIdentity::Gone => {}
+        }
+    }
+    for &(p, c) in &stopped.terminated {
+        match identity_at(now(p).as_deref(), c) {
+            PidIdentity::Alive => add(&mut left.alive, p),
+            PidIdentity::Unknown => add(&mut left.unread, p),
+            PidIdentity::Gone => {}
+        }
+    }
+    for &(p, created) in &stopped.unknown {
+        let live = now(p);
+        match created {
+            Some(c) => match identity_at(live.as_deref(), c) {
+                PidIdentity::Alive => add(&mut left.unsure, p),
+                PidIdentity::Unknown => add(&mut left.unread, p),
+                PidIdentity::Gone => {}
+            },
+            None if live.is_some() => add(&mut left.unread, p),
+            None => {}
+        }
+    }
+    left.unsure.retain(|p| !left.alive.contains(p));
+    let known = [left.alive.as_slice(), left.unsure.as_slice()].concat();
+    left.unread.retain(|p| !known.contains(p));
+    left
 }
 
 /// The process table before a checked kill. TEST HOOK (test mode only):
@@ -1221,7 +1284,6 @@ fn kill_tree_checked(
     spawned_at: chrono::DateTime<chrono::Utc>,
     on_kill: Option<&dyn Fn(KillEvent<'_>) -> KillRecord>,
 ) -> (Vec<u32>, c3_core::engine::KillCheck) {
-    use crate::liveness::proc::{pid_identity, PidIdentity};
     let root = child.id();
     let table = table_before_kill();
     let (tree, gone) = match &table {
@@ -1234,7 +1296,7 @@ fn kill_tree_checked(
     let record = on_kill
         .map(|cb| cb(KillEvent::Before { root, tree: &tree }))
         .unwrap_or_default();
-    let (mut descendants, denied) = match tree {
+    let (descendants, denied) = match tree {
         Ok(d) => (d, String::new()),
         Err(why) => (Vec::new(), why),
     };
@@ -1255,85 +1317,49 @@ fn kill_tree_checked(
     } else {
         crate::bounded::Stopped::default()
     };
-    // seen only after the enumeration, and not to be verified: without a readable start time, or
-    // (F02-1 of release-0.2.23) with one that does not say whose child it is
-    let mut doubtful: Vec<u32> = Vec::new();
-    for &(p, created) in &stopped.unknown {
-        // listed already - as this very process, not as one that has ended and had the pid before
-        let listed = |(d, st): &(u32, String)| {
-            *d == p && st != "<gone>" && pid_identity(p, st) != PidIdentity::Gone
-        };
-        if descendants.iter().any(listed) {
-            continue;
-        }
-        match crate::liveness::proc::process_start_iso(p) {
-            Some(st) if created.is_some_and(|c| crate::bounded::still_same(p, c)) => {
-                doubtful.push(p);
-                descendants.push((p, st));
-            }
-            Some(st) if st.is_empty() || created.is_none() => descendants.push((p, String::new())),
-            _ => {} // it has ended
-        }
-    }
     let _ = root_exited_within(child, 10_000);
     // The root by its handle; a descendant counts as alive only while a process with its pid exists
     // WITH the start time read at the enumeration; one whose start time cannot be read is unknown.
     let deadline = Instant::now() + Duration::from_secs(3);
-    let mut alive: Vec<u32>;
-    let mut unknown: Vec<u32>;
+    let mut left;
     let mut root_gone;
     loop {
-        alive = Vec::new();
-        unknown = Vec::new();
         root_gone = root_exited_within(child, 0);
-        if !root_gone {
-            alive.push(root);
-        }
-        for (d, st) in &descendants {
-            if st == "<gone>" {
-                continue;
-            }
-            match pid_identity(*d, st) {
-                PidIdentity::Alive if doubtful.contains(d) => unknown.push(*d),
-                PidIdentity::Alive => alive.push(*d),
-                PidIdentity::Unknown => unknown.push(*d),
-                PidIdentity::Gone => {}
-            }
-        }
-        // what the tree started after it was enumerated
-        for &(p, c) in &stopped.terminated {
-            if !alive.contains(&p) && crate::bounded::still_same(p, c) {
-                alive.push(p);
-            }
-        }
-        if (alive.is_empty() && unknown.is_empty()) || Instant::now() >= deadline {
+        left = left_of(
+            &descendants,
+            &stopped,
+            crate::liveness::proc::process_start_iso,
+        );
+        let none = left == Left::default();
+        if (root_gone && none) || Instant::now() >= deadline {
             break;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    let Left {
+        mut alive,
+        unread,
+        unsure,
+    } = left;
+    if !root_gone {
+        alive.insert(0, root);
+    }
     let mut check = c3_core::engine::KillCheck::confirmed(root);
-    if !unknown.is_empty() {
+    if !(unread.is_empty() && unsure.is_empty()) {
         check.confirmed = false;
-        let list = |of_doubtful: bool| {
-            unknown
-                .iter()
-                .filter(|p| doubtful.contains(p) == of_doubtful)
-                .map(|p| p.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let (unread, unsure) = (list(false), list(true));
+        let list = |p: &[u32]| p.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
         let mut why: Vec<String> = Vec::new();
         if !unread.is_empty() {
-            why.push(format!("start time of pid {unread} unreadable"));
+            why.push(format!("start time of pid {} unreadable", list(&unread)));
         }
         if !unsure.is_empty() {
             why.push(format!(
-                "whether pid {unsure} belongs to the stopped tree cannot be told"
+                "whether pid {} belongs to the stopped tree cannot be told",
+                list(&unsure)
             ));
         }
         check.why = why.join("; ");
-        check.unverified = unknown;
+        check.unverified = [unread, unsure].concat();
     } else if !stopped.finished {
         check.confirmed = false;
         check.why = stopped.incomplete(root).unwrap_or_default();
@@ -2368,6 +2394,60 @@ mod tests {
                 vec![(child, "<gone>".to_string()), (unknown, String::new())],
                 vec![(child, at(101).unwrap())]
             )
+        );
+    }
+
+    /// What a look after a checked kill reports: every process by its own start time. (F22-3 of
+    /// release-0.2.23) 108 of the enumeration has ended, a doubtful process has its pid: it is reported,
+    /// whatever the old entry says. (F22-2) One that cannot be read is never taken for gone.
+    #[test]
+    fn a_look_after_a_kill_asks_for_each_process_by_its_own_start_time() {
+        let iso = |s: i64| {
+            let at = chrono::DateTime::from_timestamp(s, 0).unwrap();
+            at.format("%Y-%m-%dT%H:%M:%S.0000000Z").to_string()
+        };
+        let at = |s: i64| chrono::DateTime::from_timestamp(s, 0).unwrap();
+        let descendants = [
+            (104, "<gone>".to_string()),
+            (108, iso(1010)),
+            (112, iso(1012)),
+            (116, String::new()),
+        ];
+        let stopped = crate::bounded::Stopped {
+            terminated: vec![(112, at(1012)), (120, at(1020)), (124, at(1024))],
+            unknown: vec![(104, Some(at(2000))), (108, Some(at(2000))), (128, None)],
+            finished: true,
+            foreign_root: false,
+        };
+        let look = |now: &[(u32, String)]| {
+            left_of(&descendants, &stopped, |p| {
+                now.iter().find(|n| n.0 == p).map(|n| n.1.clone())
+            })
+        };
+        assert_eq!(look(&[]), Left::default());
+        let got = look(&[(104, iso(2000)), (108, iso(2000)), (112, iso(1012))]);
+        assert_eq!(
+            got,
+            Left {
+                alive: vec![112],
+                unread: vec![],
+                unsure: vec![104, 108]
+            }
+        );
+        let got = look(&[
+            (108, String::new()),
+            (116, iso(1)),
+            (120, String::new()),
+            (124, iso(3000)),
+            (128, iso(2)),
+        ]);
+        assert_eq!(
+            got,
+            Left {
+                alive: vec![],
+                unread: vec![108, 116, 120, 128],
+                unsure: vec![]
+            }
         );
     }
 

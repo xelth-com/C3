@@ -3396,6 +3396,317 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F22-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  173
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  189
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  472
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  1387
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  70
+                                           }
+                                       ],
+                         "claim":  "The Windows traversal can terminate an unrelated child whose creation timestamp equals that of the new holder of its historical parent PID. The subsequent handle check verifies the child\u0027s identity but cannot establish its parentage.",
+                         "trigger":  "Root 100 starts at 1000. An unrelated process 104, started at 900, launches 108 at timestamp 2000 and exits. Within that timestamp interval, the run launches its own child which receives PID 104 and timestamp 2000. The first snapshot contains (104,100,2000), (108,104,2000), and optionally (112,108,2001). Both 108 and 112 are admitted. This requires unusually fast PID reuse and is likely rare on a real machine. The two holders of PID 104 have different timestamps, so the accepted identical-holder limitation does not cover it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:171-194,471-484",
+                                              "observation":  "The root walk rejects strictly older children and the recursive walk admits created \u003e= parent_start. The ambiguous-child reporting path is bypassed for these newly admitted rows."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:1227-1232,1364-1391",
+                                              "observation":  "The table supplies the inherited parent PID and creation time. The termination handle checks the selected process\u0027s own creation time without establishing which process held its parent PID when it was born."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:2317-2335",
+                                              "observation":  "The recycled-parent regression rejects an older foreign child but has no foreign child tied with the new parent\u0027s creation time."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Read-only PowerShell model of the traversal predicates with the timestamp-tie fixture",
+                                              "observation":  "The model admitted 100, 104, 108 and 112 and excluded the strictly older control. This was a predicate simulation, not a live PID-reuse experiment."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with both a root-level and a nested stale-parent timestamp tie. Check the actual termination set and the doubtful-process report.",
+                         "remedy":  "Require independent ownership evidence for ambiguous Windows parent-child timestamp ties, or conservatively retain the affected branch as doubtful. Preserve ordinary same-tick children where ownership is independently established. Qualify the CHANGELOG guarantee until the ambiguity is resolved.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/22-codex-acceptance-4.md",
+                                        "thread":  "01a281e5-aa98-7333-bfac-08402a2e0367",
+                                        "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                        "tree_sha256":  "0361033d36862080b6286e5e9606bf312cc60a2ac0809db4ad96f249731f4710"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T03:53:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                             "tree_sha256":  "0361033d36862080b6286e5e9606bf312cc60a2ac0809db4ad96f249731f4710",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T04:02:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Windows: a child as old as its parent, below the root and deeper, is in doubt and reported with all below it, never terminated (TIES_IN_DOUBT); Linux, where the named parent is the parent, takes it. The start of an exited root comes from its handle. CHANGELOG headline no longer promises more than that",
+                                             "evidence":  "a_child_as_old_as_its_parent_is_in_doubt_on_windows, a_recycled_parent_pid_makes_no_descendants (RC1), a_held_child_tells_its_start_after_its_end",
+                                             "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                             "tree_sha256":  "c4b6f2119cbb0e40502d8ba40915cd0297e45d7193e623b48663ccfcc9539b6c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T04:02:44+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "shown by test; measured on this machine: start times have 100 ns, 152 of 152 processes differ, a child starts 63 ms or more after its parent",
+                                             "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                             "tree_sha256":  "c4b6f2119cbb0e40502d8ba40915cd0297e45d7193e623b48663ccfcc9539b6c",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "shown by test; measured on this machine: start times have 100 ns, 152 of 152 processes differ, a child starts 63 ms or more after its parent",
+                                        "when":  "2026-12-17T04:02:44+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                        "tree_sha256":  "c4b6f2119cbb0e40502d8ba40915cd0297e45d7193e623b48663ccfcc9539b6c"
+                                    }
+                     },
+                     {
+                         "id":  "F22-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1145
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  104
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  110
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  482
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/bounded.rs",
+                                               "line":  516
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1293
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/kill.rs",
+                                               "line":  344
+                                           }
+                                       ],
+                         "claim":  "A second identity read that becomes unreadable is interpreted as positive evidence of departure. The new gone handoff can consequently retire a live descendant, omit it from recovery and allow a falsely confirmed stop.",
+                         "trigger":  "On Linux the first table lists child 104 of root 100 with a readable start time. The first process_start_iso(104) succeeds, but the immediately following still_same read cannot read the start time, for example because reading /proc/stat transiently fails. The child remains alive. The root is killed and 104 is reparented before the next snapshot. The initial retirement suppresses its termination, the later traversal cannot rediscover it through the root, and the final check skips its \u003cgone\u003e entry. This is uncommon but possible under transient resource or read failures. The helper was already enumerated, unlike the accepted between-snapshot fork limitation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1143-1151,1226-1254,1292-1308",
+                                              "observation":  "A nonempty first read followed by a false still_same result produces \u003cgone\u003e and enters gone. The final confirmation loop skips that entry."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:179-183,1731-1737,1813-1832",
+                                              "observation":  "process_started parses another process_start_iso result. A Linux boot-time read failure produces an empty start string for an existing process, which parses to None."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/bounded.rs:104-116,481-484,515-524",
+                                              "observation":  "still_same returns false for an unreadable start. The sweep skips entries initialized as ended. identity_of also converts an unsuccessful second comparison to Gone."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/kill.rs:341-347",
+                                              "observation":  "The pre-kill recovery record excludes \u003cgone\u003e descendants."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Read-only PowerShell model of the two-read classification",
+                                              "observation":  "A readable first timestamp and empty second result selected the gone branch."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with a known live descendant, a successful initial identity read, an unreadable second read, and a later readable snapshot under a different parent. Require termination after successful verification or an explicit unverified survivor.",
+                         "remedy":  "Classify a single identity observation using three outcomes. Preserve unreadable or unparsable observations as Unknown. Reserve permanent retirement for observed absence or a positively established different creation time. Apply the same distinction to the sweep identity helper.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/22-codex-acceptance-4.md",
+                                        "thread":  "01a281e5-aa98-7333-bfac-08402a2e0367",
+                                        "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                        "tree_sha256":  "0361033d36862080b6286e5e9606bf312cc60a2ac0809db4ad96f249731f4710"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T03:53:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                             "tree_sha256":  "0361033d36862080b6286e5e9606bf312cc60a2ac0809db4ad96f249731f4710",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T04:02:45+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "One read decides (identity_at): only no process, or one with another start time, is gone; an unreadable one stays unknown, is asked again in the next round and reported when it never answers; so after the kill",
+                                             "evidence":  "an_unreadable_start_time_is_not_the_end_of_a_process, a_process_that_could_not_be_asked_once_is_asked_again (RC2)",
+                                             "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                             "tree_sha256":  "c4b6f2119cbb0e40502d8ba40915cd0297e45d7193e623b48663ccfcc9539b6c",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T04:02:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "shown by test; needs a failed read of /proc/stat between two reads microseconds apart; the stop then reads as confirmed while the helper runs",
+                                             "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                             "tree_sha256":  "c4b6f2119cbb0e40502d8ba40915cd0297e45d7193e623b48663ccfcc9539b6c",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "shown by test; needs a failed read of /proc/stat between two reads microseconds apart; the stop then reads as confirmed while the helper runs",
+                                        "when":  "2026-12-17T04:02:46+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                        "tree_sha256":  "c4b6f2119cbb0e40502d8ba40915cd0297e45d7193e623b48663ccfcc9539b6c"
+                                    }
+                     },
+                     {
+                         "id":  "F22-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1263
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1296
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/liveness/proc.rs",
+                                               "line":  86
+                                           }
+                                       ],
+                         "claim":  "The revised duplicate check can still discard a doubtful replacement because it accepts PidIdentity::Unknown as evidence that the earlier entry represents the current process.",
+                         "trigger":  "The original enumeration records PID 108 with start 1010. That process exits. The sweep reports a different, doubtful process 108 with start 2000. Its identity read during duplicate suppression is temporarily unreadable, so the old entry suppresses the new one. The final read succeeds and returns Gone for the old timestamp. The doubtful replacement remains alive without a report. This combination of reuse and a transient read failure should be very rare.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1260-1276",
+                                              "observation":  "The duplicate predicate accepts every identity result except Gone and does not compare the earlier recorded timestamp with the sweep\u0027s created value."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/liveness/proc.rs:79-93",
+                                              "observation":  "An empty current or recorded start yields Unknown. A subsequent readable different timestamp yields Gone."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1292-1315",
+                                              "observation":  "The final loop ignores Gone entries, and a suppressed doubtful identity is absent from that loop."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 with the two different recorded starts and an Unknown result during duplicate suppression followed by a readable replacement. Require PID 108 in the unverified report.",
+                         "remedy":  "Compare recorded identity pairs directly when both timestamps are available. When equality cannot be established, retain the doubtful identity through final verification and deduplicate only the resulting report.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  14,
+                                        "reply":  "handoffs/22-codex-acceptance-4.md",
+                                        "thread":  "01a281e5-aa98-7333-bfac-08402a2e0367",
+                                        "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                        "tree_sha256":  "0361033d36862080b6286e5e9606bf312cc60a2ac0809db4ad96f249731f4710"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-17T03:53:10+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                             "tree_sha256":  "0361033d36862080b6286e5e9606bf312cc60a2ac0809db4ad96f249731f4710",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-17T04:02:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "left_of asks for every process by its own start time; only the report names a pid once",
+                                             "evidence":  "a_look_after_a_kill_asks_for_each_process_by_its_own_start_time (RC2)",
+                                             "base_commit":  "7b051594bee56f855949951d5c98b7a9341b8098",
+                                             "tree_sha256":  "c4b6f2119cbb0e40502d8ba40915cd0297e45d7193e623b48663ccfcc9539b6c",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -3674,6 +3985,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797475632
+                    },
+                    {
+                        "n":  14,
+                        "consult_id":  "73185bda-ecff-4c69-b195-dd1ac570f1ac",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-17T03:47:20+01:00",
+                        "useful":  "yes",
+                        "note":  "Three gaps beside the ones of the third pass, one of them (a failed read taken for an end) opened by its answer",
+                        "when":  "2026-12-17T04:02:46+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797476566
                     }
                 ]
 }
