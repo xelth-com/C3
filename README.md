@@ -603,8 +603,8 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   ```
 
   The request is `{"key": <public key>, "payload": <that text>, "sig": <Ed25519 signature>}`. The case id is derived
-  from a random salt in the vote records and the case itself, so the same case always has the same id (also in records
-  put back from a copy); the key (`<codex home>/c3/telemetry/arena.key`, made at the first request to the hub - a vote
+  from a random salt in the vote records and the case itself, so the same case has the same id as long as these records live (also when they are put back from a copy; a deletion
+  ends them); the key (`<codex home>/c3/telemetry/arena.key`, made at the first request to the hub - a vote
   or a GitHub confirmation -, owner-only on Unix) never leaves the machine, the hub keeps only a voter id derived from its public key. A model is named only as the
   telemetry classes allow (the closed lists or the published set): with any other model, or a Claude reviewer
   recorded only as an alias (`opus`), the whole case waits and `c3 arena` says why. Nothing else of the case goes:
@@ -650,7 +650,8 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   written, the forget stops there: nothing is asked or removed, and the command says that a vote which could go
   before still can). The deletion itself is one step at a time: it waits for a vote that is on its way (and deletes
   it with the rest), holds the votes' sender lock and the records' lock until it is done, and reads the key and the
-  records once under them; when it cannot get the locks the request stays recorded and `c3 forget-me` is run again.
+  records once under them; when it cannot get the locks, or the hub does not confirm, the request stays recorded - also over vote records put
+  back from a copy - and `c3 forget-me` is run again.
   The key and the vote records go only after the hub
   confirmed it; one the hub did not confirm keeps both (without the key the votes could no longer be deleted there)
   and is repeated by the next `c3 forget-me`; one that can never go through (the hub is gone, the key file does not

@@ -67,8 +67,8 @@ unlisted models with their counts.
 
 ## C3
 - The case id belongs to the CONTENT, not to a folder: local key = SHA-256 of task, purpose, brief, tree, base commit and diff hashes. Two worktrees of
-  one project are one case. The id the hub sees is derived: the first 16 hex digits of SHA-256 over the records' salt (32 random hex digits, made at the
-  first plan, gone with a deletion) and that local key - records put back from a copy give a case the id it was sent with.
+  one project are one case. The id the hub sees is derived: the first 16 hex digits of SHA-256 over the records' salt (32 random hex digits, made with the
+  records - no state is saved without one - and replaced by a deletion) and that local key - records put back from a copy give a case the id it was sent with.
 - Only a reply whose ledger entry says `"telemetry": "on"` enters a case (written since 0.2.24); every other one is left out before the cases are made.
 - What is known of a case: its replies, and of every finding it uses (links included) the events of its history that were seen (an id per event:
   SHA-256 over its time, status, model, severity, link and note). A read is taken only when it knows all that: it holds every reply, and its folder
@@ -97,8 +97,9 @@ unlisted models with their counts.
   one is there. A kept plan that does not read (or a directory that cannot be listed) holds every vote back until the file is removed by hand or
   `c3 forget-me` ran; the lines name it. A plan waits 2 s for the records. No sender is started after a plan that was not made.
 - A deletion of the votes that was asked for is recorded first in `arena-forget-owed` (the time; written without any lock, before anything else of
-  the forget): while it is there nothing is planned and no request is started (the sender looks again before each request). It goes when the deletion
-  is settled or its mark is in the records; when it cannot be written the forget stops there.
+  the forget): while it is there nothing is planned and no request is started (the sender looks again before each request). It goes only when the deletion
+  is settled (the hub confirmed, or no key is left to ask with) - the mark in the records does not replace it, so records put back from a copy made
+  before the request send nothing; when it cannot be written the forget stops there.
 - The deletion is one critical section: the votes' sender lock (it waits up to 10 s for a vote on its way, which is then deleted with the rest), then
   the records' lock, both held to the end - through the hub's request and the removal here. The key and the records are read once under them and
   everything is decided on that read. A second `c3 forget-me` waits for the first. When the locks are not got the request stays recorded.
@@ -108,7 +109,7 @@ unlisted models with their counts.
 - `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent. The first-run notice names the votes; whoever saw the old one sees the new
   one once, and nothing of this kind is sent before it was shown.
 - `c3 arena --sent`: every vote word for word with its state. `c3 forget-me` (with `--local` too): the deletion is recorded first, so no vote is
-  made or sent from then on (a record that cannot be written: the forget stops, nothing is asked or removed, a vote that could go before still can, and that is said); then the signed `forget`; the key is deleted only after the hub confirmed; a half-done deletion says so, can be repeated, and names the way out when it can never go through (the key file removed by hand); a
+  planned and no request started from then on (one already on its way ends and is deleted with the rest; a record that cannot be written: the forget stops, nothing is asked or removed, a vote that could go before still can, and that is said); then the signed `forget`; the key is deleted only after the hub confirmed; a half-done deletion says so, can be repeated, and names the way out when it can never go through (the key file removed by hand); a
   lost or foreign key - also a key file that holds no key, which is kept aside (one that cannot be moved waits like one that does not read) - is said, with the cases that stay (a GitHub confirmation made with it stays too). `c3 arena --confirm-github`, `--forget-github`.
 
 ## Test vectors

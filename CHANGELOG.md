@@ -21,7 +21,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   home, owner-only on Unix, never printed; it also names its one hub); the hub
   sees the public key and keeps only a voter id derived from it. The state (`arena-votes.json`, beside it; it names
   the voter and the hub and is sealed by a sum of its content, so a file that lost a part does not read) keeps per
-  case an id derived from a random salt of the records and the case (the same case always has the same id, also in
+  case an id derived from a random salt of the records and the case (the same case has the same id as long as these records live, also in
   records put back from a copy), the newest outcome, what it rests on and every revision with its answer. A case is
   looked at when `c3 findings --status/--severity/--same-as` wrote a decision (also through the MCP tool) and by
   `c3 arena`; a new revision is made only when the outcome differs, and is due at a random time within 24 hours; a
@@ -31,7 +31,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   different ways the one read first stands until one copy holds both. A plan that could not be made is kept whole and
   made by the next plan or sender before any vote goes; after a decision, a case of that task which the records no
   longer give is held back until it is read again. Records that know less
-  of a case than is known already (another worktree: a reply is missing, or the decision on one finding is older)
+  of a case than is known already (another worktree: a reply is missing, or an event of one finding's history that was seen is not there)
   change nothing. The key, the hub it names and the records belong together: when one of them is gone, does not
   read or is another's, when key and records name different hubs, or the intake address is another one, none is sent
   and nothing is made anew; `c3 arena` says why and `c3 forget-me` settles it at the key's hub (with another intake
@@ -49,10 +49,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   old one sees a short paragraph once. `c3 arena` ends with one line about the votes (sent, due, waiting and why,
   off); `c3 arena --confirm-github` / `--forget-github` confirm the votes with a GitHub account at the hub or take it
   back; `c3 telemetry --status` names both files. `c3 forget-me` deletes the votes at the hub too, with `--local` as
-  well, and its question says so: the deletion is recorded first (from then on no vote is made or sent), then the
+  well, and its question says so: the deletion is recorded first (from then on no vote is planned and no request is started; one already on its way ends and is deleted with the rest), then the
   signed `forget` goes out, and the key and the records are removed only after the hub confirmed; one the hub did not
   confirm keeps both, says so and is repeated by the next `c3 forget-me` (which needs no public reference for the
-  votes). A lost or foreign key - also a key file that holds no key, which is kept aside where it can be moved - is said, with the number of cases that stay (and that a GitHub confirmation made with it stays); where the records read, their ids are kept for the hub's operator. A deletion that can never go through names the way out. A key is never used against records that name another voter: it is kept aside and the votes are said to stay. The request to delete the votes is recorded first, in a file that needs no lock, before anything else of a forget - so no flush or sender starts a vote after the yes, whatever stops the rest -, the deletion itself runs one at a time under the votes' sender lock and the records' lock with the key and the records read once, every question of a forget names the votes, and a deletion whose last step failed is not called done. A case that
+  votes). A lost or foreign key - also a key file that holds no key, which is kept aside where it can be moved - is said, with the number of cases that stay (and that a GitHub confirmation made with it stays); where the records read, their ids are kept for the hub's operator. A deletion that can never go through names the way out. A key is never used against records that name another voter: it is kept aside and the votes are said to stay. The request to delete the votes is recorded first, in a file that needs no lock, before anything else of a forget - so no flush or sender starts a vote after the yes, whatever stops the rest -, the deletion itself runs one at a time under the votes' sender lock and the records' lock with the key and the records read once, the request stays until the hub confirmed (also over vote records put back from a copy), every question of a forget names the votes, and a deletion whose last step failed is not called done. A case that
   begins to wait also holds back the vote that was due before. Findings that are missing or do not read take no vote back. Contract and test vectors: `.collab/arena/stage2-contract.md`, `stage2-vectors.json`.
 
 ### Changed

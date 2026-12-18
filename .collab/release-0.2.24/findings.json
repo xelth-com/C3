@@ -6308,6 +6308,514 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F22-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  199
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1600
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  606
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  24
+                                           }
+                                       ],
+                         "claim":  "K4 derives a case id from State.salt, but the salt is made only in `apply` (the first plan). `c3 arena --confirm-github` saves a bound state (voter, hub, key) with no salt. A copy of arena-votes.json taken then and put back later gets a new salt at its next plan, so a case voted before the copy was put back - a case the copy does not hold - is created under a second id of the same voter: the F20-9 situation. README and CHANGELOG say \u0027the same case always has the same id (also in records put back from a copy)\u0027, which is untrue for that window (and, by design, after a deletion).",
+                         "trigger":  "`c3 arena --confirm-github`; copy arena-votes.json; a plan sends case X; the copy is written back; `c3 arena` plans X again.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:198-205",
+                                              "observation":  "`apply` is the only place s.salt is set (`if s.salt.is_empty() { s.salt = key::random_hex16(); }`); `case_id` is sha256(salt, digest)[..16]."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:1584-1601",
+                                              "observation":  "`link_and_wait`\u0027s `bound`: `bind` sets voter and hub, makes the key, `state::save(dir, \u0026s)` - no salt is made before the save."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/state.rs:209",
+                                              "observation":  "`salt` defaults to empty and is skipped when empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:605-607, CHANGELOG.md:24-25",
+                                              "observation":  "\u0027the same case always has the same id (also in records put back from a copy)\u0027."
+                                          }
+                                      ],
+                         "verification":  "Run RC2: `keyed()` (which is `bind` + save) leaves a state with no salt; after a plan sent d1 under one salt, putting that copy back and planning d1 again must give the same id - it gives another.",
+                         "remedy":  "Make the salt wherever a state is first saved bound: in `bind`, before the caller\u0027s save, `if s.salt.is_empty() { s.salt = key::random_hex16(); }`. Keep the sentence, or add \u0027within records that keep their salt\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/22-zcode-four-mechanisms-glm.md",
+                                        "thread":  "sess_00e33caa-5562-4f6d-9779-fd559614491e",
+                                        "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                        "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T17:17:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T19:04:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: a state bound before any plan was saved without a salt, so a copy of it put back gave a voted case a second id. No state is given or saved without a salt now (state::load salts what it gives; a deletion\u0027s emptied records get a new one at once). The sentences say \u0027as long as these records live\u0027.",
+                                             "evidence":  "records_bound_before_a_plan_keep_their_ids_when_put_back passes (written with the change, not run on 095e630); an_unreadable_state_is_kept_aside_and_said checks the salt of a first load",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "69386a5eddfbdf0fa824be6677329f3613054778ddb3b40ce132594230b4307e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  13,
+                                                     "when":  "2026-12-18T17:28:33+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "bind/link_and_wait save voter/hub with no salt; salt first made in apply. Copy-put-back window still gives second id. README/CHANGELOG same-id claim still overstates.",
+                                                     "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                                     "tree_sha256":  "add1f50d56a64d13a861dd7d2288dbd2b9deb918d664c64080a0714cd8b18904"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F22-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  339
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  348
+                                           },
+                                           {
+                                               "path":  "README.md",
+                                               "line":  649
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  52
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  100
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  111
+                                           }
+                                       ],
+                         "claim":  "`plan_call` checks `deletion_blocks` once, before it waits for the records\u0027 lock, and never looks at arena-forget-owed again (unlike `pick`). A plan that passed the check can therefore still save a revision up to 2 s after the request was recorded: README \u0027from then on no vote is made or started\u0027 and the contract\u0027s \u0027nothing is planned\u0027 overstate. CHANGELOG 52 (an unchanged context line of the patch) and the contract\u0027s line 111 still say \u0027no vote is made or sent\u0027, which the patch\u0027s own new NotBegun line contradicts (a request on its way ends). Harmless: the sender never starts such a vote, and K1\u0027s single read under the locks takes it into the deletion.",
+                         "trigger":  "`c3 findings --status` waits up to 2 s for the records\u0027 lock while `c3 forget-me` writes arena-forget-owed; the plan then gets the lock.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:339-365",
+                                              "observation":  "`deletion_blocks` at the top; then lock, load, owed_calls, apply, save - no `forget_owed` check."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:606-614",
+                                              "observation":  "`pick` re-checks `forget_owed(dir)` under the lock."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:649; CHANGELOG.md:52; .collab/arena/stage2-contract.md:100,110-111",
+                                              "observation":  "The four sentences as quoted in the claim."
+                                          }
+                                      ],
+                         "verification":  "A test that holds arena-votes.lock, starts `plan_in` of a revision in a thread, writes arena-forget-owed while it waits, then frees the lock: the state changes although the request is recorded.",
+                         "remedy":  "In `plan_call`, after the lock is taken, return the `deletion_blocks` refusal again (as `pick` does); align the four sentences to \u0027no vote is started; one on its way ends\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/22-zcode-four-mechanisms-glm.md",
+                                        "thread":  "sess_00e33caa-5562-4f6d-9779-fd559614491e",
+                                        "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                        "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T17:17:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T19:04:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: a plan looked at the deletion request only before it waited for the records\u0027 lock. It looks again under the lock and plans nothing; the sentences say \u0027no vote is planned and no request is started; one on its way ends\u0027.",
+                                             "evidence":  "a_plan_that_waited_for_the_lock_sees_a_deletion_asked_meanwhile passes (written with the change, not run on 095e630)",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "69386a5eddfbdf0fa824be6677329f3613054778ddb3b40ce132594230b4307e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  13,
+                                                     "when":  "2026-12-18T17:28:33+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "plan_call checks deletion_blocks once before STATE_WAIT and never rechecks forget_owed after lock; only s.forget checked. 2s save-after-request window remains.",
+                                                     "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                                     "tree_sha256":  "add1f50d56a64d13a861dd7d2288dbd2b9deb918d664c64080a0714cd8b18904"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F22-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1375
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1410
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  98
+                                           }
+                                       ],
+                         "claim":  "`c3 arena --sent` prints \u0027no arena vote is recorded\u0027 and returns when there is no arena-votes.json, before it reaches the lines that name kept plans. With a kept plan and no records it names neither the plan nor arena-plan-owed/, although the contract says \u0027the lines name it\u0027. `c3 arena` and `c3 telemetry --status` do name it.",
+                         "trigger":  "A first-ever plan fails on the records\u0027 lock (kept), then `c3 arena --sent` runs before any state is written.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:1370-1386",
+                                              "observation":  "`forget_owed_line` is printed, then `state::peek` -\u003e `Ok(None)` prints the \u0027no arena vote is recorded\u0027 line and returns 0."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:1409-1416",
+                                              "observation":  "The kept-plan lines come after that match."
+                                          }
+                                      ],
+                         "verification":  "In a telemetry home with one file in arena-plan-owed/ and no arena-votes.json, `c3 arena --sent` prints no line that names the kept plan or the directory.",
+                         "remedy":  "Move the kept-plan lines of `print_sent` above the `state::peek` match.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/22-zcode-four-mechanisms-glm.md",
+                                        "thread":  "sess_00e33caa-5562-4f6d-9779-fd559614491e",
+                                        "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                        "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T17:17:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T19:04:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: c3 arena --sent returned before the lines that name kept plans when no records exist. They are printed before the records are looked at.",
+                                             "evidence":  "read print_sent: owed_calls is printed before state::peek; no test - the command reads the process\u0027s own telemetry home",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "69386a5eddfbdf0fa824be6677329f3613054778ddb3b40ce132594230b4307e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  13,
+                                                     "when":  "2026-12-18T17:28:33+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "print_sent returns on Ok(None) before owed_calls lines; kept plan with no records still unnamed. c3 arena/telemetry paths do name it.",
+                                                     "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                                     "tree_sha256":  "add1f50d56a64d13a861dd7d2288dbd2b9deb918d664c64080a0714cd8b18904"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F22-4",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  348
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  219
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  617
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  298
+                                           }
+                                       ],
+                         "claim":  "A plan that could not get the records\u0027 lock writes its kept file only after it gave up waiting, without the lock. A holder that listed arena-plan-owed/ before the file lands (the sender in `pick`, between `owed_calls` and its choice of a vote) does not make it and can still send the vote that plan was to change - \u0027no vote goes before it was made\u0027 does not hold for that holder. It needs a holder of the records\u0027 lock for more than 2 s that is not the deletion; C3\u0027s own holders are shorter, so the window is not reachable without an outside program. Also `owed_made` ignores a failed removal: the call is made again - idempotent for its read, but a `decided` call then marks as unread a case that was read in between (held until its next read).",
+                         "trigger":  "An outside process holds arena-votes.lock for over 2 s and lets go while a plan of a withdrawal times out and a sender is inside `pick`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:348-349",
+                                              "observation":  "`state::lock(dir, PLAN_WAIT).map_err(|why| owe(dir, call, why))?` - `keep` runs after the failed lock attempt."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:615-626",
+                                              "observation":  "`pick` lists `owed_calls`, saves, then goes on to choose a due vote."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:296-300",
+                                              "observation":  "`owed_made`: `let _ = fs::remove_file(p);`."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:947-1151, 1577-1613",
+                                              "observation":  "Only `forget_begun` holds the records\u0027 lock for seconds (and sends nothing); `link_and_wait`, plans and `pick` hold it for milliseconds."
+                                          }
+                                      ],
+                         "verification":  "A test holds arena-votes.lock for 2.5 s from a second thread while `plan_in` of a withdrawal times out, with a sender already past `owed_calls` in `pick`: the sender posts the vote.",
+                         "remedy":  "Not needed for acceptance. Optionally have `pick` list `owed_calls` again right before `post`, and log a removal that fails in `owed_made`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/22-zcode-four-mechanisms-glm.md",
+                                        "thread":  "sess_00e33caa-5562-4f6d-9779-fd559614491e",
+                                        "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                        "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T17:17:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T19:04:03+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read: a holder of the records\u0027 lock that listed the kept plans before a timed-out plan wrote its file does not make that plan. It needs a holder of the lock for over 2 s that is not the deletion, which C3 does not have; stated as a known limit together with the removal that fails (the call is made again).",
+                                             "evidence":  "read plan_call, pick and owed_made as cited",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "69386a5eddfbdf0fa824be6677329f3613054778ddb3b40ce132594230b4307e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  13,
+                                                     "when":  "2026-12-18T17:28:33+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "keep written lock-free after wait-timeout; sender past owed_calls can miss it. owed_made still ignores remove failure. Window needs \u003e2s outside holder.",
+                                                     "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                                     "tree_sha256":  "add1f50d56a64d13a861dd7d2288dbd2b9deb918d664c64080a0714cd8b18904"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F22-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  2644
+                                           }
+                                       ],
+                         "claim":  "The last step of `a_later_status_in_a_copy_that_missed_a_withdrawal_brings_nothing_back` plans the copy that holds both events and asserts `units(\u0026d) == None` - the same value as the assertion before it. That copy has no judged severity, so the case stays withdrawn whether the read was taken or refused. K2\u0027s positive branch at plan level (a joined copy is taken and its outcome revises the case) is proven only by the `Mark::joined` unit test.",
+                         "trigger":  "Any change that makes `behind` refuse the union copy leaves the test green.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:2636-2644",
+                                              "observation":  "`both` is `taken_back` plus a wontfix event; `units` (tests.rs:1177-1181) is None for a withdrawn case; asserted None before and after."
+                                          }
+                                      ],
+                         "verification":  "Make the union copy judge a severity at t3 as well and assert that the case counts again (a revision is made): the test as written cannot tell taken from refused.",
+                         "remedy":  "Give the union copy an outcome different from the recorded one and assert on the case\u0027s votes or `known.marks`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/22-zcode-four-mechanisms-glm.md",
+                                        "thread":  "sess_00e33caa-5562-4f6d-9779-fd559614491e",
+                                        "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                        "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T17:17:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T19:04:04+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the last assertion could not tell a read taken from one refused. The union copy now judges the severity again and the test asserts that the case counts.",
+                                             "evidence":  "a_later_status_in_a_copy_that_missed_a_withdrawal_brings_nothing_back asserts units == Some(1) after the union copy; passes",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "69386a5eddfbdf0fa824be6677329f3613054778ddb3b40ce132594230b4307e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  13,
+                                                     "when":  "2026-12-18T17:28:33+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Last step plans union copy and asserts units None, same as prior assert; cannot tell taken from refused. Only Mark::joined unit test covers positive branch.",
+                                                     "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                                     "tree_sha256":  "add1f50d56a64d13a861dd7d2288dbd2b9deb918d664c64080a0714cd8b18904"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F22-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  34
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  8
+                                           }
+                                       ],
+                         "claim":  "Two unchanged sentences still describe the old rule: CHANGELOG 34 \u0027(another worktree: a reply is missing, or the decision on one finding is older)\u0027 and the module doc of plan.rs, \u0027of every finding a decision not older\u0027. Under K2 a read is behind when its folder lacks an event that was seen, whatever the times.",
+                         "trigger":  "Reading the CHANGELOG or the module doc against `Mark::older_than`.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:237-242",
+                                              "observation":  "`older_than` is `!other.seen.is_subset(\u0026self.seen)`; no time is compared."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:34; crates/c3/src/telemetry/votes/plan.rs:7-8",
+                                              "observation":  "The two sentences as quoted."
+                                          }
+                                      ],
+                         "verification":  "Read both sentences next to `Mark::older_than`.",
+                         "remedy":  "\u0027has not seen an event that was seen\u0027 instead of \u0027older\u0027 in both.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  12,
+                                        "reply":  "handoffs/22-zcode-four-mechanisms-glm.md",
+                                        "thread":  "sess_00e33caa-5562-4f6d-9779-fd559614491e",
+                                        "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                        "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T17:17:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "e0763982d6d978e4244bfcdbf97683a1c63d4edc1b3d87f1820087fbe370eef8",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T19:04:05+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: two sentences still said \u0027older\u0027. CHANGELOG and the module doc of plan.rs say: an event that was seen is not there.",
+                                             "evidence":  "read both sentences after the edit",
+                                             "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                             "tree_sha256":  "69386a5eddfbdf0fa824be6677329f3613054778ddb3b40ce132594230b4307e",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  13,
+                                                     "when":  "2026-12-18T17:28:33+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "CHANGELOG parenthetical and plan.rs module doc still describe time-based older rule, contradicted by Mark::older_than seen-subset rule.",
+                                                     "base_commit":  "095e630f97e331cbae1a1119ff4998c17a061c57",
+                                                     "tree_sha256":  "add1f50d56a64d13a861dd7d2288dbd2b9deb918d664c64080a0714cd8b18904"
+                                                 }
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -6540,6 +7048,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797608892
+                    },
+                    {
+                        "n":  13,
+                        "consult_id":  "488589de-31f8-469d-adc9-51e183da7ba7",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T17:24:14+01:00",
+                        "useful":  "partly",
+                        "note":  "No finding of its own: it confirmed that GLM\u0027s F22-1 and F22-2 are open in the tree it read, which they were.",
+                        "when":  "2026-12-18T17:34:22+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797611662
+                    },
+                    {
+                        "n":  12,
+                        "consult_id":  "e283c82c-646b-4764-b626-3a5d82ddde76",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T16:51:40+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT with one minor and five notes, all valid; F22-1 was a real second-id window.",
+                        "when":  "2026-12-18T19:04:05+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797617045
                     }
                 ]
 }

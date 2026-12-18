@@ -58,9 +58,10 @@ const PLAN_WAIT: Duration = STATE_WAIT;
 /// (K3) The plans that could not be made, kept whole: one file each, named by the SHA-256 of what it
 /// holds (the JSON of the [`Call`]).
 pub const OWED_DIR: &str = "arena-plan-owed";
-/// A deletion of the votes was asked for and is not yet in the records (the file holds the time).
-/// Written without any lock before the deletion begins, so nothing can keep the request from holding
-/// the votes back; removed once the deletion is settled or its mark is in the records.
+/// A deletion of the votes was asked for and is not finished (the file holds the time). Written
+/// without any lock before the deletion begins, so nothing can keep the request from holding the
+/// votes back; removed only once the deletion is settled (the mark in the records does not replace
+/// it: records put back from a copy have none).
 pub const FORGET_OWED: &str = "arena-forget-owed";
 /// One request's bound, and the least time a request is started with.
 const REQUEST_BUDGET: Duration = Duration::from_secs(8);
@@ -346,6 +347,10 @@ pub fn plan_call(dir: &Path, call: &Call, now: DateTime<Utc>) -> Result<Planned,
         return Ok(Planned::default());
     }
     let _lock = state::lock(dir, PLAN_WAIT).map_err(|why| owe(dir, call, why))?;
+    // (F22-2) a deletion asked for while this plan waited for the lock: nothing is planned after it
+    if forget_owed(dir) {
+        return Err("no vote is planned: a deletion of the votes was asked for".into());
+    }
     let (mut s, note) = state::load(dir, &floor_text(now)).map_err(|why| owe(dir, call, why))?;
     if s.forget.is_some() {
         return Err(
@@ -908,8 +913,10 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
 
 /// [`forget_in`] at the time `at`. (F15-1, F15-4) The request is recorded first, without any lock
 /// ([`FORGET_OWED`]): whatever keeps the deletion from beginning - a lock, a file - no vote is planned
-/// or sent after the yes until it is repeated. The record goes once the deletion is settled or its
-/// mark is in the records; one that cannot be written ends it there, said.
+/// or sent after the yes until it is repeated. The record goes only once the deletion is settled -
+/// the hub confirmed, or there is no key to ask with -, not when its mark is in the records: records
+/// put back from a copy made before have no mark, and their votes would go again (found by the walk
+/// test, `walk_tests`). One that cannot be written ends it there, said.
 fn forget_in_at(
     dir: &Path,
     hub: &Hub,
@@ -935,7 +942,12 @@ fn forget_in_at(
         );
     }
     let r = forget_begun(dir, hub, post, at);
-    if !matches!(r, ForgetVotes::NotBegun(..)) {
+    // the request goes only when the deletion is settled. The mark in the records is not enough:
+    // records put back from a copy made before it have none, and the votes would go again
+    if matches!(
+        r,
+        ForgetVotes::Nothing | ForgetVotes::Deleted(_) | ForgetVotes::KeyLost(_)
+    ) {
         let _ = fs::remove_file(&owed);
     }
     r
@@ -1168,6 +1180,9 @@ fn emptied(s: &State, at: DateTime<Utc>) -> State {
         floor,
         forgotten,
         forget: s.forget.clone(),
+        // (K4, F22-1) no state is saved without a salt: a copy of these records put back later
+        // derives the same ids as the records that went on
+        salt: key::random_hex16(),
         ..State::default()
     }
 }
@@ -1326,12 +1341,12 @@ pub fn forget_pending(dir: &Path) -> bool {
     forget_owed(dir) || state::peek(dir).map_or(true, |s| s.is_some_and(|s| s.forget.is_some()))
 }
 
-/// What the line says of a deletion asked for and not in the records yet ([`FORGET_OWED`]).
+/// What the line says of a deletion asked for and not finished ([`FORGET_OWED`]).
 fn forget_owed_line(dir: &Path) -> Option<String> {
     let p = dir.join(FORGET_OWED);
     let since = fs::read_to_string(&p).ok()?;
     Some(format!(
-        "a deletion of the votes was asked for at {} and is not in the records yet ({}): none is planned or sent - c3 forget-me repeats it",
+        "a deletion of the votes was asked for at {} and is not finished ({}): none is planned or sent - c3 forget-me repeats it",
         since.trim(),
         p.display()
     ))
@@ -1370,6 +1385,19 @@ pub fn print_sent() -> i32 {
     if let Some(l) = forget_owed_line(&dir) {
         println!("{P}: {l}.");
     }
+    // (K3) kept plans go before any vote; one that does not read holds them all back - said also
+    // where no records are yet (F22-3)
+    match owed_calls(&dir) {
+        Err(why) => println!("{P}: none is sent: {why}"),
+        Ok(o) if !o.is_empty() => {
+            println!(
+                "{P}: {} ({})",
+                owed_line(o.len()),
+                dir.join(OWED_DIR).display()
+            )
+        }
+        Ok(_) => {}
+    }
     let s = match state::peek(&dir) {
         Ok(Some(s)) => s,
         Ok(None) => {
@@ -1405,14 +1433,6 @@ pub fn print_sent() -> i32 {
             "a deletion of the votes is pending at the hub since {} ({} attempt(s), the last: {}) - c3 forget-me repeats it",
             f.since, f.attempts, f.last_error
         );
-    }
-    // (K3) kept plans go before any vote; one that does not read holds them all back
-    match owed_calls(&dir) {
-        Err(why) => println!("none is sent: {why}"),
-        Ok(o) if !o.is_empty() => {
-            println!("{} ({})", owed_line(o.len()), dir.join(OWED_DIR).display())
-        }
-        Ok(_) => {}
     }
     for (digest, c) in &s.cases {
         let held = s.waiting.contains_key(digest);
@@ -1738,3 +1758,5 @@ pub fn unlink_in(dir: &Path, base: Result<String, String>, say: &mut dyn FnMut(S
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk_tests;

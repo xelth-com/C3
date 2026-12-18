@@ -5,10 +5,11 @@
 //! - a case is voted only while it has a duel; a case read that has none any more is withdrawn (a
 //!   higher revision without players); a case not read (its records are gone) is left as it is;
 //! - a read is taken only when it knows everything that is known of the case: every reply, and of every
-//!   finding a decision not older ([`behind`]). Records that are older, a part, or have gone another
-//!   way (another worktree) change nothing at all, neither the case nor its wait, and leave no trace;
-//! - what is known of a case only grows (R4): a read taken adds its replies and its newer marks, and
-//!   no mark is dropped while the case exists - not by a link cut either;
+//!   finding every event of its history that was seen ([`behind`]; no time decides it). Records that
+//!   lack one, are a part, or have gone another way (another worktree) change nothing at all, neither
+//!   the case nor its wait, and leave no trace;
+//! - what is known of a case only grows (R4): a read taken adds its replies and the events it has
+//!   seen, and no mark is dropped while the case exists - not by a link cut either;
 //! - what a read that was taken says is the case: another outcome makes a revision;
 //! - a revision not sent yet is replaced by a newer one under the same revision number; one that was
 //!   tried without an answer may have reached the hub, so the next number takes its place;

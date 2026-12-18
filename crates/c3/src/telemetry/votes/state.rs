@@ -203,8 +203,9 @@ pub struct State {
     pub forgotten: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forget: Option<ForgetMark>,
-    /// (K4) 32 random hex digits the case ids are derived from, made at the first plan. Records
-    /// emptied by a deletion have none: the next votes are another voter's, under other ids.
+    /// (K4) 32 random hex digits the case ids are derived from, made with the records ([`load`]
+    /// gives no state without one). A deletion replaces it: the next votes are another voter's,
+    /// under other ids.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub salt: String,
     #[serde(default)]
@@ -321,10 +322,20 @@ pub fn present(dir: &Path) -> bool {
 /// place (in this order: at no moment there is a state without a floor); the second member says so.
 pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
     let path = state_path(dir);
-    let unread = || State {
-        floor: now.to_string(),
-        voter: UNREAD.into(),
-        ..State::default()
+    // (K4, F22-1) every state this gives has a salt, so none is saved without one: a copy of the
+    // records put back later derives the same case ids as the records that went on
+    let salted = |mut s: State| {
+        if s.salt.is_empty() {
+            s.salt = super::key::random_hex16();
+        }
+        s
+    };
+    let unread = || {
+        salted(State {
+            floor: now.to_string(),
+            voter: UNREAD.into(),
+            ..State::default()
+        })
     };
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
@@ -336,7 +347,7 @@ pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
                     Some(format!("the vote state {} is gone", path.display())),
                 )
             } else {
-                (State::default(), None)
+                (salted(State::default()), None)
             });
         }
         Err(e) => {
@@ -348,7 +359,7 @@ pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
         }
     };
     match parse(&text) {
-        Ok(s) => Ok((s, None)),
+        Ok(s) => Ok((salted(s), None)),
         Err(e) => {
             let stamp: String = now.chars().filter(char::is_ascii_alphanumeric).collect();
             let aside = dir.join(format!("{UNREAD_FILES}{stamp}.json"));
@@ -545,9 +556,15 @@ mod tests {
     #[test]
     fn an_unreadable_state_is_kept_aside_and_said() {
         let d = temp("aside");
-        let (s, note) = load(&d, "2026-12-17T10:00:00Z").unwrap();
+        // (F22-1) no records yet: the state that is given has its salt already
+        let (mut s, note) = load(&d, "2026-12-17T10:00:00Z").unwrap();
+        assert_eq!(s.salt.len(), 32, "{:?}", s.salt);
+        s.salt.clear();
         assert_eq!((s, note), (State::default(), None));
-        let mut s = State::default();
+        let mut s = State {
+            salt: "ab".repeat(16),
+            ..State::default()
+        };
         s.waiting.insert(
             "d".into(),
             Waiting {
@@ -563,6 +580,7 @@ mod tests {
         let (s, note) = load(&d, "2026-12-17T10:00:00Z").unwrap();
         assert_eq!(s.floor, "2026-12-17T10:00:00Z");
         assert!(s.cases.is_empty());
+        assert!(s.salt.len() == 32 && s.salt != "ab".repeat(16));
         let note = note.unwrap();
         assert!(note.contains("did not read"), "{note}");
         let aside = d.join("arena-votes.unreadable-20261217T100000Z.json");

@@ -9,7 +9,7 @@ use super::state::{Outcome, Player, REPLACED};
 use super::*;
 use crate::telemetry::spool::FLUSH_LOCK;
 
-fn temp(tag: &str) -> PathBuf {
+pub(super) fn temp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "c3-arena-votes-{tag}-{}-{}",
         std::process::id(),
@@ -68,7 +68,7 @@ fn make_due(dir: &Path) {
     state::save(dir, &s).unwrap();
 }
 
-fn answer(status: u16, body: &str) -> Answer {
+pub(super) fn answer(status: u16, body: &str) -> Answer {
     Answer {
         status: Some(status),
         body: body.into(),
@@ -76,7 +76,7 @@ fn answer(status: u16, body: &str) -> Answer {
     }
 }
 
-fn hub_at(base: &str) -> Hub {
+pub(super) fn hub_at(base: &str) -> Hub {
     Hub {
         base: base.into(),
         source: "test".into(),
@@ -120,7 +120,7 @@ impl FakeHub {
     }
 }
 
-const BASE: &str = "http://127.0.0.1:9/T";
+pub(super) const BASE: &str = "http://127.0.0.1:9/T";
 
 fn now() -> DateTime<Utc> {
     Utc::now()
@@ -2633,15 +2633,66 @@ fn a_later_status_in_a_copy_that_missed_a_withdrawal_brings_nothing_back() {
             .map(|v| (v.rev, v.state.as_str()))
             .collect::<Vec<_>>()
     );
-    // a copy that holds both events is taken
-    let mut both = taken_back.clone();
+    // a copy that holds both events is taken (F22-5: told from a refusal - it judges the severity
+    // anew, and the case counts again)
+    let t4 = "2026-12-16T12:00:00Z";
+    let mut both = major.clone();
     both["status"] = "wontfix".into();
-    both["history"]
-        .as_array_mut()
-        .unwrap()
-        .push(event(t3, "wontfix"));
+    let mut none = event(t2, "proposed");
+    none["severity"] = "none".into();
+    let mut again = event(t4, "wontfix");
+    again["severity"] = "major".into();
+    let history = both["history"].as_array_mut().unwrap();
+    history.extend([none, event(t3, "wontfix"), again]);
     plan(&both);
-    assert_eq!(units(&d), None);
+    assert_eq!(
+        units(&d),
+        Some(1),
+        "a copy that saw every event was not taken"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F22-2) A deletion asked for while a plan waits for the records' lock: the plan looks again under
+// the lock, plans nothing and keeps nothing (the deletion takes the votes).
+#[test]
+fn a_plan_that_waited_for_the_lock_sees_a_deletion_asked_meanwhile() {
+    let d = temp("planwaits");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    let before = fs::read(state::state_path(&d)).unwrap();
+    let held = state::lock(&d, Duration::ZERO).unwrap();
+    let home = d.clone();
+    let plan = std::thread::spawn(move || {
+        let withdrawn = read("d1", "2026-12-16T10:00:00.000Z", Kind::NotCounted);
+        plan_in(&home, &[withdrawn], now()).map(|_| ())
+    });
+    // the plan is past its first look and waits (2 s) for the lock
+    std::thread::sleep(Duration::from_millis(400));
+    fs::write(d.join(FORGET_OWED), "2026-12-16T10:00:01Z").unwrap();
+    drop(held);
+    let planned = plan.join().unwrap();
+    assert!(planned.is_err(), "{planned:?}");
+    assert_eq!(fs::read(state::state_path(&d)).unwrap(), before);
+    assert!(owed_calls(&d).unwrap().is_empty());
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F22-1) No state is saved without a salt: records bound before any plan (a GitHub confirmation) and
+// put back later give a case the id it was sent with.
+#[test]
+fn records_bound_before_a_plan_keep_their_ids_when_put_back() {
+    let d = temp("saltless");
+    keyed(&d, BASE);
+    let copy = fs::read(state::state_path(&d)).unwrap();
+    let id = |d: &Path| {
+        let s = state::peek(d).unwrap().unwrap();
+        s.cases.values().next().unwrap().case.clone()
+    };
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    let first = id(&d);
+    fs::write(state::state_path(&d), copy).unwrap();
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    assert_eq!(id(&d), first);
     let _ = fs::remove_dir_all(&d);
 }
 
