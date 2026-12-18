@@ -7,6 +7,8 @@
 //! - a read is taken only when it knows everything that is known of the case: every reply, and of every
 //!   finding a decision not older ([`behind`]). Records that are older, a part, or have gone another
 //!   way (another worktree) change nothing at all, neither the case nor its wait, and leave no trace;
+//! - what is known of a case only grows (R4): a read taken adds its replies and its newer marks, and
+//!   no mark is dropped while the case exists - not by a link cut either;
 //! - what a read that was taken says is the case: another outcome makes a revision;
 //! - a revision not sent yet is replaced by a newer one under the same revision number; one that was
 //!   tried without an answer may have reached the hub, so the next number takes its place;
@@ -133,13 +135,34 @@ fn behind(r: &ReadCase, k: &Known) -> bool {
     !k.replies.is_subset(&r.known.replies) || k.marks.iter().any(less)
 }
 
-/// The read is what is known of the case from now on.
-fn take(c: &mut CaseState, r: &ReadCase) {
+/// (R4) What is known of a case only grows: every reply read, and of every finding the newest mark.
+/// A link cut later must not forget how far the decisions on its old target went, or an older copy
+/// of the records that links it again would pass for a newer one.
+fn grown(old: &Known, new: &Known) -> Known {
+    let mut k = old.clone();
+    k.replies.extend(new.replies.iter().cloned());
+    for (id, m) in &new.marks {
+        if k.marks.get(id).is_none_or(|had| had.older_than(m)) {
+            k.marks.insert(id.clone(), m.clone());
+        }
+    }
+    k
+}
+
+/// The read is taken: its decision and task, and what it knows grows what was known of the case
+/// (and of the wait it leaves, `waited`).
+fn take(c: &mut CaseState, r: &ReadCase, waited: Option<&Known>) {
     if newer(&r.decided, &c.decided) {
         c.decided = r.decided.clone();
     }
-    c.known = r.known.clone();
+    let known = waited.map_or_else(|| c.known.clone(), |w| grown(&c.known, w));
+    c.known = grown(&known, &r.known);
     c.task = r.task.clone();
+}
+
+/// (R4) What a case made from a read knows: the read, and what the wait it leaves knew.
+fn known_from(r: &ReadCase, waited: Option<&Known>) -> Known {
+    waited.map_or_else(|| r.known.clone(), |w| grown(w, &r.known))
 }
 
 /// Plan the votes of what was read into `state`. `rnd` gives random numbers (a new case's id, a due
@@ -167,6 +190,12 @@ pub fn plan(
         }
         match &r.kind {
             Kind::Waits(reason) => {
+                // (R4) the wait knows what the case and an earlier wait knew, grown by the read
+                let mut had = case.map(|c| c.known.clone()).unwrap_or_default();
+                if let Some(w) = wait {
+                    had = grown(&had, &w.known);
+                }
+                let known = grown(&had, &r.known);
                 // what is due of the case stays and is held back ([`super::state::due_votes`])
                 state.waiting.insert(
                     r.digest.clone(),
@@ -174,7 +203,7 @@ pub fn plan(
                         task: r.task.clone(),
                         reason: reason.clone(),
                         decided: r.decided.clone(),
-                        known: r.known.clone(),
+                        known,
                     },
                 );
                 steps.push(Step::Waits {
@@ -183,7 +212,7 @@ pub fn plan(
                 });
             }
             Kind::Counted(outcome) => {
-                state.waiting.remove(&r.digest);
+                let waited = state.waiting.remove(&r.digest).map(|w| w.known);
                 let Some(c) = state.cases.get_mut(&r.digest) else {
                     let case = case_id();
                     state.cases.insert(
@@ -193,7 +222,7 @@ pub fn plan(
                             task: r.task.clone(),
                             decided: r.decided.clone(),
                             outcome: outcome.clone(),
-                            known: r.known.clone(),
+                            known: known_from(r, waited.as_ref()),
                             votes: vec![Vote {
                                 rev: 1,
                                 payload: case_payload(&case, 1, outcome),
@@ -209,23 +238,23 @@ pub fn plan(
                     });
                     continue;
                 };
-                take(c, r);
+                take(c, r, waited.as_ref());
                 if c.outcome != *outcome {
                     c.outcome = outcome.clone();
                     steps.push(revise(c, &r.digest, outcome, now, rnd));
                 }
             }
             Kind::NotCounted => {
-                let waited = state.waiting.remove(&r.digest).is_some();
+                let waited = state.waiting.remove(&r.digest).map(|w| w.known);
                 let Some(c) = state.cases.get_mut(&r.digest) else {
-                    if waited {
+                    if waited.is_some() {
                         // known, and it stays known: an older copy of its records does not vote it
                         let case = CaseState {
                             case: case_id(),
                             task: r.task.clone(),
                             decided: r.decided.clone(),
                             outcome: Outcome::withdrawn(),
-                            known: r.known.clone(),
+                            known: known_from(r, waited.as_ref()),
                             votes: Vec::new(),
                         };
                         state.cases.insert(r.digest.clone(), case);
@@ -235,7 +264,7 @@ pub fn plan(
                     }
                     continue;
                 };
-                take(c, r);
+                take(c, r, waited.as_ref());
                 if c.outcome.is_withdrawal() {
                     continue;
                 }

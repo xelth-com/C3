@@ -206,15 +206,17 @@ impl Env {
             .unwrap()
     }
 
-    /// Every vote due now.
+    /// Every vote due now. Saved through the records' own save: they read only with their sum.
     fn make_due(&self) {
+        use c3::telemetry::votes::state;
         let mut s = self.state();
         for c in s["cases"].as_object_mut().unwrap().values_mut() {
             for v in c["votes"].as_array_mut().unwrap() {
                 v["due"] = json!("2000-01-01T00:00:00Z");
             }
         }
-        std::fs::write(self.tel().join("arena-votes.json"), s.to_string()).unwrap();
+        let s: state::State = serde_json::from_value(s).unwrap();
+        state::save(&self.tel(), &s).unwrap();
     }
 }
 

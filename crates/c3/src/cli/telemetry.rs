@@ -84,8 +84,10 @@ pub struct TelemetryArgs {
     #[arg(long)]
     pub flush: bool,
 
-    /// Delete my data: with `--public-ref <ref>` at the intake, with `--local` here (both: the
-    /// intake FIRST, the local files only after it confirmed).
+    /// Delete my data: with `--public-ref <ref>` the events and complaints at the intake, with
+    /// `--local` the local files here (both: the intake FIRST, the local files only after it
+    /// confirmed); either way the arena votes are deleted at the hub as well (the arena key proves
+    /// them).
     #[arg(long)]
     pub forget: bool,
 
@@ -198,7 +200,7 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
             println!("c3 forget-me: no public reference is stored, so the events and complaints at the intake are not touched; --public-ref <ref> names one; --local removes the other local data, too.");
             return code;
         }
-        println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the LOCAL data only (the intake keeps what was sent).");
+        println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the local data (the intake keeps the events and complaints it was sent; arena votes, if any, are deleted at the hub as well).");
         return 1;
     }
     if reference.is_some() && !args.yes {

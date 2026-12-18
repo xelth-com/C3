@@ -1190,8 +1190,21 @@ fn taking(asked: &std::cell::Cell<usize>) -> impl Fn(&str, Duration) -> Answer +
 }
 
 /// A case sent to the hub `base` in a new home.
-/// The key under `d` names the hub `base` from now on (a loopback hub of a test has a new port).
+/// The votes under `d` are at the hub `base` from now on (a loopback hub of a test has a new port):
+/// the key's second line and the hub the records name (R2).
 fn rehome(d: &Path, base: &str) {
+    key_names(d, base);
+    let _lock = state::lock(d, Duration::from_secs(5)).unwrap();
+    if let Ok(Some(mut s)) = state::peek(d) {
+        if !s.hub.is_empty() {
+            s.hub = base.into();
+            state::save(d, &s).unwrap();
+        }
+    }
+}
+
+/// Only the key's second line names the hub `base` (the records still name theirs).
+fn key_names(d: &Path, base: &str) {
     let k = fs::read_to_string(key::key_path(d)).unwrap();
     let seed = k.lines().next().unwrap();
     fs::write(key::key_path(d), format!("{seed}\n{base}\n")).unwrap();
@@ -1767,7 +1780,12 @@ fn votes_and_events_do_not_wait_for_each_other() {
         Kind::Counted(outcome(&[])),
     );
     assert!(plan_in(&d, &[again], now()).is_err());
-    assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
+    // (R5) the plan waits PLAN_WAIT at most, then owes its task one
+    assert!(
+        t0.elapsed() < PLAN_WAIT + Duration::from_secs(1),
+        "{:?}",
+        t0.elapsed()
+    );
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -1896,4 +1914,421 @@ fn a_key_without_its_records_sends_nothing_until_the_deletion() {
         assert_eq!((r.sent, asked.get()), (1, 1), "{r:?}");
         let _ = fs::remove_dir_all(&d);
     }
+}
+
+// ---------------------------------------------------------------- release-0.2.24, handoff 13
+
+// (F13-1) A local deletion whose votes' part could not even begin and whose cleanup failed does not
+// end, when retried, with exit 0 while the arena key is still there and the hub was never asked.
+#[test]
+fn a_retried_cleanup_does_not_skip_votes_whose_deletion_never_began() {
+    let d = sent_home("notbegun", BASE);
+    fs::write(d.join("salt"), "s").unwrap();
+    let (base, bodies) = loopback_hub(200, r#"{"ok":true,"deleted":{"cases":1}}"#);
+    rehome(&d, &base);
+    let req = crate::telemetry::ForgetRequest {
+        public_ref: None,
+        local: true,
+        yes: true,
+    };
+    let busy = |_: &Path| Err(std::io::Error::other("busy"));
+    let first = {
+        // another holder keeps the vote state's lock through the whole first attempt
+        let _held = state::lock(&d, Duration::ZERO).unwrap();
+        crate::telemetry::forget_with(&hub_at(&base), &d, &req, |_| true, &busy)
+    };
+    assert_ne!(first.exit, 0, "{:?}", first.lines);
+    // the trigger as the finding states it: nothing asked, no mark, a cleanup left to finish
+    assert!(bodies.try_recv().is_err(), "{:?}", first.lines);
+    assert!(state::peek(&d).unwrap().unwrap().forget.is_none());
+    assert!(crate::telemetry::pending_deletion_in(&d).is_some_and(|p| p.cleanup_due()));
+    let out = crate::telemetry::forget_at(&hub_at(&base), &d, &req, |_| true);
+    let asked = bodies.try_recv().is_ok();
+    let text = out.lines.join("\n");
+    assert!(
+        !(out.exit == 0 && key::key_present(&d) && !asked),
+        "exit {}, key kept: {}, forget posted: {asked}\n{text}",
+        out.exit,
+        key::key_present(&d)
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F13-2) A key known not to be the one the records were sent with deletes nothing: no signed
+// `forget` goes out with it.
+#[test]
+fn a_foreign_key_sends_no_forget() {
+    let a = sent_home("voter-a", BASE);
+    let b = sent_home("voter-b", BASE);
+    fs::copy(key::key_path(&b), key::key_path(&a)).unwrap();
+    let b_public = match key::read_key(&b) {
+        key::KeyState::Key(k) => k.public_hex(),
+        other => panic!("{other:?}"),
+    };
+    let hub = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":1}}"#)]);
+    let r = forget_in(&a, &hub_at(BASE), &|x, t| hub.post(x, t));
+    let signed_by_b = hub
+        .bodies
+        .borrow()
+        .iter()
+        .filter(|body| body["key"].as_str() == Some(b_public.as_str()))
+        .count();
+    assert!(
+        hub.bodies.borrow().is_empty(),
+        "{} request(s), {signed_by_b} signed by B's key, payloads {:?}; {r:?}",
+        hub.bodies.borrow().len(),
+        hub.payloads()
+    );
+    // (R1) it ends as a lost key: A's case is said to stay, the other key is kept aside and listed
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains("1 case stays") && l.contains(key::OTHER_KEY_FILES)),
+        "{r:?}"
+    );
+    assert!(
+        status_lines(&a, &hub_at(BASE))
+            .iter()
+            .any(|l| l.contains("a key that was not the votes' own is kept as")),
+        "{:?}",
+        status_lines(&a, &hub_at(BASE))
+    );
+    let _ = fs::remove_dir_all(&a);
+    let _ = fs::remove_dir_all(&b);
+}
+
+// (F13-3) A key whose hub line was changed does not end the deletion at that other hub: a hub that
+// deletes nothing there is no deletion of what was sent, and the key stays.
+#[test]
+fn a_changed_hub_line_does_not_end_the_deletion_elsewhere() {
+    const OTHER: &str = "http://127.0.0.1:10/T";
+    let d = sent_home("hubline", BASE);
+    key_names(&d, OTHER);
+    let hub = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
+    let r = forget_in(&d, &hub_at(OTHER), &|b, t| hub.post(b, t));
+    assert!(
+        !matches!(r, ForgetVotes::Deleted(_)) && key::key_present(&d),
+        "{r:?}; key kept: {}",
+        key::key_present(&d)
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F13-4) A link cut and made again in an older copy of the records does not bring back a judgment
+// the case already knew to be taken back.
+#[test]
+fn a_relink_in_an_older_folder_does_not_bring_a_judgment_back() {
+    let d = temp("relink");
+    let (t0, t1, t2) = (
+        "2026-12-16T09:00:00Z",
+        "2026-12-16T09:30:00Z",
+        "2026-12-16T10:00:00Z",
+    );
+    let (t3, t4, t5) = (
+        "2026-12-16T11:00:00Z",
+        "2026-12-16T12:00:00Z",
+        "2026-12-16T13:00:00Z",
+    );
+    let event = |when: &str, member: &str, value: &str| {
+        let mut e = serde_json::json!({
+            "when": when, "status": "proposed", "by": "coordinator", "by_model": "deepseek-v4"
+        });
+        e[member] = value.into();
+        e
+    };
+    // X: Grok's F01-1, claimed major, with its link events (`--same-as`, `none` cuts it); Y: F05-1,
+    // a finding of the task that no reply of the case names
+    let x = |links: &[(&str, &str)]| {
+        let mut f = claimed("F01-1", "");
+        for &(when, to) in links {
+            let e = event(when, "same_as", to);
+            f["history"].as_array_mut().unwrap().push(e);
+        }
+        match links.last() {
+            Some((_, to)) if *to != "none" => f["same_as"] = (*to).into(),
+            _ => {}
+        }
+        f
+    };
+    let y_major = claimed("F05-1", t1);
+    let mut y_taken_back = y_major.clone();
+    y_taken_back.as_object_mut().unwrap().remove("judged");
+    let e = event(t2, "severity", "none");
+    y_taken_back["history"].as_array_mut().unwrap().push(e);
+    let plan = |x: Value, y: &Value| {
+        let read = read::read_task(&folder(serde_json::json!([x, y]), &[]));
+        plan_in(&d, &read, now()).unwrap();
+    };
+    // both folders: X is Y's problem, Y judged major - Grok proved it; sent
+    plan(x(&[(t0, "F05-1")]), &y_major);
+    assert_eq!(units(&d), Some(1));
+    make_due(&d);
+    let asked = std::cell::Cell::new(0);
+    send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert_eq!(asked.get(), 1);
+    // folder A: Y's judgment is taken back - withdrawn; then X's link is cut
+    plan(x(&[(t0, "F05-1")]), &y_taken_back);
+    assert_eq!(units(&d), None);
+    plan(x(&[(t0, "F05-1"), (t3, "none")]), &y_taken_back);
+    assert_eq!(units(&d), None);
+    // folder B still holds Y as judged at t1; it cuts the link and makes it again, later
+    plan(x(&[(t0, "F05-1"), (t4, "none"), (t5, "F05-1")]), &y_major);
+    let s = state::peek(&d).unwrap().unwrap();
+    let c = s.cases.values().next().unwrap();
+    assert_eq!(
+        units(&d),
+        None,
+        "the judgment of F05-1 taken back at {t2} came back from a folder that knows it as of {t1}: outcome {:?}, known marks {:?}, revisions {:?}",
+        c.outcome,
+        c.known.marks,
+        c.votes.iter().map(|v| (v.rev, v.state.as_str())).collect::<Vec<_>>()
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F13-5) Records that lost their cases (the rest still reads and names the voter) send no case a
+// second time under a new id.
+#[test]
+fn records_without_their_cases_send_no_case_under_a_new_id() {
+    let d = sent_home("nocases", BASE);
+    let first = state::peek(&d).unwrap().unwrap().cases["d1"].case.clone();
+    let mut j: Value =
+        serde_json::from_str(&fs::read_to_string(state::state_path(&d)).unwrap()).unwrap();
+    j.as_object_mut().unwrap().remove("cases");
+    fs::write(
+        state::state_path(&d),
+        serde_json::to_string_pretty(&j).unwrap(),
+    )
+    .unwrap();
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let hub = FakeHub::new(vec![answer(200, STORED)]);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
+    assert!(
+        hub.payloads().is_empty(),
+        "the case sent as {first} went out again: {:?} ({r:?})",
+        hub.payloads()
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F13-6) A local-only confirmation does not grow into a deletion at the hub: whenever the hub gets a
+// request, the question that was answered named the arena votes and that hub (R7) - also when an
+// arena key was bound only while the question was open.
+#[test]
+fn a_local_confirmation_does_not_reach_the_hub_it_did_not_name() {
+    let d = temp("scope");
+    fs::write(d.join("salt"), "s").unwrap();
+    let (base, bodies) = loopback_hub(200, r#"{"ok":true,"deleted":{"cases":0}}"#);
+    assert!(!to_forget(&d));
+    let req = crate::telemetry::ForgetRequest {
+        public_ref: None,
+        local: true,
+        yes: false,
+    };
+    let question = RefCell::new(String::new());
+    let out = crate::telemetry::forget_at(&hub_at(&base), &d, &req, |q| {
+        *question.borrow_mut() = q.to_string();
+        // another process binds an arena key while the question is open
+        keyed(&d, &base);
+        true
+    });
+    let reached: Option<Value> = bodies
+        .try_recv()
+        .ok()
+        .map(|b| serde_json::from_str::<Value>(&b).unwrap()["payload"].clone());
+    let named = {
+        let q = question.borrow();
+        q.contains("arena votes") && q.contains(&base)
+    };
+    assert!(
+        reached.is_none() || named,
+        "asked {:?}, the hub got the payload {reached:?}; {:?}",
+        question.borrow(),
+        out.lines
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F13-7) A deletion confirmed with a public reference and refused before anything was asked (the
+// intake URL) still holds the votes back: none goes out once the URL is right again.
+#[test]
+fn a_refused_url_with_a_reference_still_holds_the_votes_back() {
+    let d = temp("refurl");
+    fs::write(d.join("salt"), "s").unwrap();
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    keyed(&d, BASE);
+    // the reference `c3 forget-me` passes: the one it found stored (`newest_ref`)
+    let req = crate::telemetry::ForgetRequest {
+        public_ref: Some("T-7KQ4-M2XZ".into()),
+        local: true,
+        yes: true,
+    };
+    let refused = Hub {
+        error: "the intake URL 'x' is not an absolute URL".into(),
+        ..hub_at("")
+    };
+    let out = crate::telemetry::forget_at(&refused, &d, &req, |_| true);
+    assert_ne!(out.exit, 0, "{:?}", out.lines);
+    let asked = std::cell::Cell::new(0);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert_eq!(
+        asked.get(),
+        0,
+        "{r:?}; the forget said {:?}; mark recorded: {}",
+        out.lines,
+        state::peek(&d).unwrap().unwrap().forget.is_some()
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F13-8) A plan that could not run (the state's lock busy past its wait) leaves no vote it was to
+// withdraw reported as due: what `after_decision` asks next (`start_sender_if_due` ->
+// `sender_due`) starts no sender for it.
+#[test]
+fn a_plan_that_timed_out_starts_no_sender_for_the_vote_it_withdrew() {
+    let d = temp("stalesender");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    assert!(sender_due(&d, &hub_at(BASE), true, now()));
+    let withdrawn = read("d1", "2026-12-16T10:00:00.000Z", Kind::NotCounted);
+    let planned = {
+        let _held = state::lock(&d, Duration::ZERO).unwrap();
+        plan_in(&d, &[withdrawn], now())
+    };
+    assert!(planned.is_err(), "{planned:?}");
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(
+        !sender_due(&d, &hub_at(BASE), true, now()),
+        "the plan failed ({}) and the vote it withdrew is still due: {:?}",
+        planned.unwrap_err(),
+        state::due_votes(&s)
+            .map(|(_, v)| v.payload.clone())
+            .collect::<Vec<_>>()
+    );
+    // (R5) the status says why it is held back; the next plan of the task releases it - here as
+    // the withdrawal it was to be
+    let line = status_line(&d, &hub_at(BASE), true, None);
+    assert!(line.contains("is not planned yet"), "{line}");
+    let withdrawn = read("d1", "2026-12-16T10:00:00.000Z", Kind::NotCounted);
+    plan_in(&d, &[withdrawn], now()).unwrap();
+    assert!(!d.join(OWED_DIR).read_dir().unwrap().any(|_| true));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F13-9) A deletion whose last step - the save that takes its mark off the records - failed is not
+// settled: no `Deleted`, the votes count as left.
+#[test]
+fn a_mark_that_could_not_be_taken_off_leaves_the_deletion_open() {
+    use std::fs::TryLockError;
+    use std::sync::mpsc::channel;
+    let d = sent_home("markstays", BASE);
+    let lock_path = d.join(state::STATE_LOCK);
+    let (go_tx, go_rx) = channel::<()>();
+    let (ready_tx, ready_rx) = channel::<()>();
+    let (held_tx, held_rx) = channel::<bool>();
+    let (free_tx, free_rx) = channel::<()>();
+    // another holder of the state's lock: once the hub answered, it waits until the deletion holds
+    // the lock to empty the records, queues behind it (a blocking lock is granted the moment that
+    // lets go - before the key is removed and the mark's save asks) and keeps it past that save's wait
+    let holder = std::thread::spawn(move || {
+        let f = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)
+            .unwrap();
+        go_rx.recv().unwrap();
+        let _ = ready_tx.send(());
+        let t0 = Instant::now();
+        loop {
+            match f.try_lock() {
+                Ok(()) => f.unlock().unwrap(),
+                Err(TryLockError::WouldBlock) => break,
+                Err(e) => panic!("{e:?}"),
+            }
+            std::thread::yield_now();
+            if t0.elapsed() > Duration::from_secs(10) {
+                let _ = held_tx.send(false);
+                return;
+            }
+        }
+        f.lock().unwrap();
+        let _ = held_tx.send(true);
+        let _ = free_rx.recv_timeout(Duration::from_secs(30));
+        drop(f);
+    });
+    // the hub confirms once the holder is running (no wake-up latency decides the order)
+    let post = |_: &str, _: Duration| {
+        go_tx.send(()).unwrap();
+        ready_rx.recv().unwrap();
+        answer(200, r#"{"ok":true,"deleted":{"cases":1}}"#)
+    };
+    let r = forget_in(&d, &hub_at(BASE), &post);
+    let _ = free_tx.send(());
+    let hit = held_rx.recv().unwrap_or(false);
+    holder.join().unwrap();
+    // the trigger as the finding states it: records emptied, key removed, the mark still on disk
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(
+        hit && s.forget.is_some() && s.cases.is_empty() && !key::key_present(&d),
+        "the injected failure did not hit the last save: {r:?}"
+    );
+    assert!(
+        r.line().1 && !matches!(r, ForgetVotes::Deleted(_)),
+        "{r:?}; settled: {}",
+        !r.line().1
+    );
+    // (R6) the next `c3 forget-me` ends it: no key, records with no voter and no tried case - the
+    // mark goes, nothing is asked
+    let asked = std::cell::Cell::new(0);
+    let again = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(
+        matches!(again, ForgetVotes::Deleted(_)) && !again.line().1,
+        "{again:?}"
+    );
+    assert!(s.forget.is_none() && s.voter.is_empty() && asked.get() == 0 && !to_forget(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F13-10) Records that do not read hold no ids anyone has read: the lost-key line does not say that
+// the voter id and the case ids are in them.
+#[test]
+fn records_that_do_not_read_are_not_said_to_hold_the_ids() {
+    let mut claimed_ids = Vec::new();
+    for content in ["{", ""] {
+        let d = sent_home("truncated", BASE);
+        fs::remove_file(key::key_path(&d)).unwrap();
+        fs::write(state::state_path(&d), content).unwrap();
+        let asked = std::cell::Cell::new(0);
+        let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+        let line = r.line().0.unwrap_or_default();
+        if line.contains("The voter id and the case ids are in") {
+            claimed_ids.push(format!("records {content:?}: {line}"));
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+    assert!(claimed_ids.is_empty(), "{}", claimed_ids.join("\n"));
+}
+
+// (F13-11) A case whose only revision the hub refused is not one the hub keeps: the lost-key line
+// does not state as a fact that it stays.
+#[test]
+fn a_refused_case_is_not_said_to_stay_at_the_hub() {
+    let d = temp("refusedonly");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let hub = FakeHub::new(vec![answer(
+        400,
+        r#"{"ok":false,"error":"players: 2..=32"}"#,
+    )]);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &|b, t| hub.post(b, t));
+    assert_eq!((r.sent, r.refused), (0, 1), "{r:?}");
+    fs::remove_file(key::key_path(&d)).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    let line = r.line().0.unwrap_or_default();
+    assert!(!line.contains("1 case stays"), "{line}");
+    let _ = fs::remove_dir_all(&d);
 }

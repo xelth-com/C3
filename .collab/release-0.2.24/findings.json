@@ -3042,6 +3042,1031 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F13-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  727
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  764
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  779
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  909
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  683
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  974
+                                           }
+                                       ],
+                         "claim":  "A resumed local cleanup can return exit 0 while the arena votes remain at the hub if their deletion could not be recorded on the first attempt.",
+                         "trigger":  "Start with a sent case and a salt. Keep arena-votes.lock unavailable for the first local forget, then fail local file removal after the cleaning transaction is written. Release the lock, restore removal and retry forget. The retry skips arena deletion because no arena forget mark exists.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:681-684,974-976",
+                                              "observation":  "Failure to acquire the state lock returns NotBegun. A readable state without a forget mark subsequently reports no pending deletion."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:714-729,762-795,909-912,925-959",
+                                              "observation":  "The first attempt continues into local cleanup regardless of the arena outcome. The resumed attempt consults only forget_pending and finishes with a fresh outcome."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:1660-1684",
+                                              "observation":  "The regression test uses HTTP 503, which occurs after the arena mark has been saved. It does not cover NotBegun."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 and inspect the captured arena requests, retained key and retry exit code.",
+                         "remedy":  "Persist the outstanding arena obligation in the encompassing deletion transaction, including NotBegun, and reconcile it before returning success from a resumed cleanup.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:15+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: a forget that only finished an earlier cleanup asked the hub only when a deletion mark existed. It now deletes the votes whenever there is anything of them (R6).",
+                                             "evidence":  "a_retried_cleanup_does_not_skip_votes_whose_deletion_never_began: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-2",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  751
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  755
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  782
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  794
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  185
+                                           }
+                                       ],
+                         "claim":  "Forget sends an irreversible deletion for a voter it has positively identified as belonging to another set of records.",
+                         "trigger":  "Install A and B have different keys and votes at the same hub. A\u0027s key file is accidentally replaced by a copy of B\u0027s key. Run forget in A. The prompt describes A\u0027s votes, but the signed request deletes B\u0027s votes and GitHub confirmation. A\u0027s votes remain.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:749-755,781-812",
+                                              "observation":  "The foreign flag is calculated before posting. It controls the archival and reporting paths but does not prevent the signed forget using the mismatched key."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:24",
+                                              "observation":  "A signed forget deletes every case, the voter and its confirmation."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:1238-1266",
+                                              "observation":  "The replacement-key test checks the KeyLost result without asserting that the foreign voter received no deletion request."
+                                          }
+                                      ],
+                         "verification":  "Create two independently populated loopback voter homes, substitute B\u0027s key in A, invoke forget in A and verify B\u0027s records remain intact.",
+                         "remedy":  "Treat a known voter mismatch as lost-key recovery for the recorded voter. Preserve the foreign key separately and require explicit, accurately scoped authorization before deleting anything associated with it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:15+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid, and a decision of mine from the round before that was wrong: a key that is not the records\u0027 own signed a forget. Nothing is signed with such a key now: it is kept aside (arena.key.not-the-votes-\u003ctime\u003e) and the recorded voter\u0027s cases are said to stay (R1).",
+                                             "evidence":  "a_foreign_key_sends_no_forget: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-3",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/key.rs",
+                                               "line":  137
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/state.rs",
+                                               "line":  179
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  100
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  743
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  816
+                                           }
+                                       ],
+                         "claim":  "A damaged hub line that still names a reachable hub can redirect deletion and leave original votes behind after exit 0.",
+                         "trigger":  "Send a case to A. Preserve the seed but change the key\u0027s second line to B, for example through a mistaken restoration or a truncated address that names another valid endpoint. Configure B and run forget. B confirms zero cases. C3 removes the key and describes the missing case as already gone, while A still has it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/key.rs:133-140 and state.rs:173-193",
+                                              "observation":  "The key accepts any nonempty hub line. The state persists the voter but no independently verifiable hub identity."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:743-755,794-833",
+                                              "observation":  "The comparison uses only the key\u0027s current hub and the configured hub. A short deletion count is accepted unconditionally."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:1059-1068,1194-1198",
+                                              "observation":  "The tests demonstrate both acceptance of a zero-case deletion after a send and replacement of the key\u0027s hub line without changing the seed."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 against independent loopback storage and compare the retained case at A with the command\u0027s successful result at B.",
+                         "remedy":  "Persist the bound hub identity in the state as well as the key and reject disagreement. Preserve the key and explain recovery when deletion cannot be attributed to the original destination.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:16+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: only the key named the hub, so a changed second line moved the deletion elsewhere. The records name the hub too; where key and records part nothing is sent or deleted until the key file is put right (R2).",
+                                             "evidence":  "a_changed_hub_line_does_not_end_the_deletion_elsewhere: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-4",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  237
+                                           },
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  251
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  131
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  141
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  177
+                                           }
+                                       ],
+                         "claim":  "Unlinking a finding discards the previously known history of its external canonical target, allowing a later relink from another worktree to restore an obsolete judgment.",
+                         "trigger":  "A case has finding X linked to Y from another reply group. Both folders initially know Y as major. In A, remove Y\u0027s judgment and plan the withdrawal, then unlink X. In B, which still holds the old major judgment, unlink and relink X at later times. B\u0027s newer X events pass the comparison and its stale Y becomes proven again.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:232-255,451-457",
+                                              "observation":  "The marks are derived only from currently reachable findings. The canonical target supplies the proven outcome."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/plan.rs:131-142,169-179,238-241",
+                                              "observation":  "The comparison checks the stored marks, but taking an unlinked read replaces the entire stored set. This also happens when the outcome is already withdrawn."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/findings_tool/mod.rs:1417-1455",
+                                              "observation":  "A link target may be any existing finding in the task outside the originating reply group, provided it creates no cycle."
+                                          }
+                                      ],
+                         "verification":  "Run RC3 and inspect the stored mark for Y after unlinking and the resulting payload after B relinks X.",
+                         "remedy":  "Retain a per-case high-water mark for every previously used finding across link changes, including waiting and withdrawn cases. Compare any reused target against that retained knowledge.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:16+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: a read that was taken replaced what was known, so a cut link forgot its target\u0027s mark. What is known of a case only grows now, in every arm of the plan (R4).",
+                                             "evidence":  "a_relink_in_an_older_folder_does_not_bring_a_judgment_back: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-5",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/state.rs",
+                                               "line":  190
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/state.rs",
+                                               "line":  313
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  100
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/plan.rs",
+                                               "line":  187
+                                           }
+                                       ],
+                         "claim":  "A parseable state missing its case collection is accepted as an empty bound state, allowing an already stored case to be sent under a second random ID.",
+                         "trigger":  "After sending case C, lose the cases member of arena-votes.json while retaining the version and matching voter. Read C again and flush its new due vote. The hub receives two distinct case IDs for the same content and voter.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/state.rs:173-193,313-315",
+                                              "observation":  "The cases collection defaults to empty when absent. Successful deserialization is accepted without validating the state version or required collections."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:93-112 and plan.rs:185-209",
+                                              "observation":  "Matching voter and hub allow transmission. A digest missing from cases receives a fresh ID and revision 1."
+                                          }
+                                      ],
+                         "verification":  "Run RC4 and compare the two captured case IDs and voter IDs.",
+                         "remedy":  "Require the complete current state schema and validate invariants before accepting it. Quarantine incomplete records and prevent transmission until recovery. Consider an integrity check for otherwise valid partial state loss.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:16+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: a file that lost its cases read as an empty bound state. The records carry a sum over their content and read only whole, of this version (R3).",
+                                             "evidence":  "records_without_their_cases_send_no_case_under_a_new_id: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-6",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  659
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  677
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  764
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1183
+                                           }
+                                       ],
+                         "claim":  "The scope of a local-only confirmation can expand to remote arena deletion while the prompt is open.",
+                         "trigger":  "Start forget --local with no arena records and leave the \u0027remove locally?\u0027 prompt open. A second process establishes an arena key and GitHub confirmation. Answer yes to the original prompt. The command now issues a remote forget, including removal of that confirmation.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:608-609,659-677,697-714,762-765",
+                                              "observation":  "The question is selected before acquiring locks or setting the forgetting marker. The later local path invokes votes_part unconditionally without checking what the user confirmed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:1183-1212",
+                                              "observation":  "A concurrent link can create and bind a key and send the link request before the forgetting marker exists."
+                                          }
+                                      ],
+                         "verification":  "Use the confirmation callback in a test to create a bound arena state before returning yes and assert no remote request occurs without an arena-inclusive confirmation.",
+                         "remedy":  "Always disclose possible remote arena deletion in the local confirmation or revalidate the confirmed scope under synchronization and abort when it expanded.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the question without votes did not name them, and the yes then covered a deletion at the hub. The question always names the votes and the hub (R7).",
+                                             "evidence":  "a_local_confirmation_does_not_reach_the_hub_it_did_not_name: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-7",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  640
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  811
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  204
+                                           }
+                                       ],
+                         "claim":  "An invalid intake still bypasses recording arena deletion intent when a public reference is supplied or stored.",
+                         "trigger":  "Have a valid public reference, a key and a due vote. Confirm forget with an invalid CODEX_CONSULT_TELEMETRY_URL. Restore the original URL and flush before retrying. The vote remains eligible for transmission.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:634-644,808-811",
+                                              "observation":  "The public-reference path returns immediately on hub.error, before reaching votes_part or recording an arena mark."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:170-179,204-234",
+                                              "observation":  "The CLI automatically selects an existing public reference and can obtain confirmation before entering this preflight path."
+                                          }
+                                      ],
+                         "verification":  "Exercise forget_with with a valid reference, a refused hub and a due bound case. Restore the hub and inspect whether send_due_in posts the case.",
+                         "remedy":  "Record the confirmed arena intent independently of event-deletion URL validation, or explicitly report the absence of suspension and revise the unconditional deletion guarantee.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the reference path returned on a refused address before the votes\u0027 deletion was recorded. It is recorded first there too (R6).",
+                                             "evidence":  "a_refused_url_with_a_reference_still_holds_the_votes_back: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-8",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  155
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  204
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  206
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  253
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  255
+                                           }
+                                       ],
+                         "claim":  "A planning timeout can immediately launch a sender using the superseded vote that the failed plan was meant to withdraw or hold back.",
+                         "trigger":  "Have a due vote. Record a decision removing its last duel while another process holds the state lock for slightly more than 200 ms. Planning times out, the old state still reports a due vote, and the sender acquires the lock after release and posts the obsolete payload. Without another arena read or decision, no corrective revision exists.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:147-157,198-206,251-255",
+                                              "observation":  "Planning is bounded to PLAN_WAIT. Both callers log errors and then invoke start_sender_if_due even when the new decision was not incorporated."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:211-219,377-399",
+                                              "observation":  "The sender checks persisted eligibility and picks the old payload without rereading the task\u0027s findings."
+                                          }
+                                      ],
+                         "verification":  "Hold the state lock across the planning deadline during a withdrawal, release it before the sender\u0027s longer wait expires and inspect the loopback request log.",
+                         "remedy":  "Avoid launching the sender after a failed plan and persist a retry or dirty-task indication so existing senders cannot release affected stale revisions until replanning succeeds.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:17+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: after a plan that timed out the sender was started with what the plan was to change. A plan that cannot be made owes its tasks one (arena-plan-owed/), their votes are held back until a plan succeeds, no sender is started after it, and the plan waits 5 s (R5).",
+                                             "evidence":  "a_plan_that_timed_out_starts_no_sender_for_the_vote_it_withdrew: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-9",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  803
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  832
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  631
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  984
+                                           }
+                                       ],
+                         "claim":  "A failed final removal of the arena deletion mark is reported as successful deletion with exit 0, even though future votes remain disabled.",
+                         "trigger":  "Let the hub confirm deletion and let the emptied state and key removal succeed. Fail the final state lock acquisition or save. The persisted state still contains forget, but the command classifies the outcome as Deleted.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:781-807,832-834",
+                                              "observation":  "The intermediate state retains the mark. Failure to save its removal is appended to the success message instead of returning Unfinished."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:628-635,980-984",
+                                              "observation":  "Deleted maps to a settled result and exit 0. Unfinished maps to an outstanding result."
+                                          }
+                                      ],
+                         "verification":  "Inject a failure on the final state save and assert that the command returns 3 and a retry clears the surviving mark.",
+                         "remedy":  "Return Unfinished for a failure clearing the mark and retain the precise recovery instruction.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:18+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: a mark that could not be taken off was a suffix of a success. It is an unfinished deletion now (exit 3), and the next c3 forget-me ends it (R6).",
+                                             "evidence":  "a_mark_that_could_not_be_taken_off_leaves_the_deletion_open: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-10",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  879
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  943
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  958
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1101
+                                           }
+                                       ],
+                         "claim":  "Lost-key recovery promises recoverable voter and case IDs even when the archived file contains none.",
+                         "trigger":  "After a send, lose the key and truncate arena-votes.json to an opening brace or an empty file. Run forget directly or after an arena read. The output names the damaged archive as containing the voter and case IDs and offers it as the route to removal.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:875-886,939-958",
+                                              "observation":  "left_at_hub unconditionally asserts that the files contain the IDs, including when the state could not be parsed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:1797-1820",
+                                              "observation":  "The existing test appends garbage to complete records, leaving the IDs present. It does not test destructive truncation."
+                                          }
+                                      ],
+                         "verification":  "Repeat the unread-state test with an empty file and verify that the output makes no assertion that IDs are available.",
+                         "remedy":  "Describe unreadable archives as potentially containing recoverable information. Claim specific IDs only when they were actually recovered and validated.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:18+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the line promised ids in a file that may hold none. For records that do not read it says only where what is left of them is (R8).",
+                                             "evidence":  "records_that_do_not_read_are_not_said_to_hold_the_ids: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-11",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/state.rs",
+                                               "line":  225
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  881
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  953
+                                           }
+                                       ],
+                         "claim":  "The lost-key report presents attempted cases as an exact count of cases remaining at the hub.",
+                         "trigger":  "The only revision of a case receives a definitive HTTP 400 refusal. Lose the key and run forget. The output says one case stays even though the hub refused it.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/state.rs:224-230",
+                                              "observation":  "tried_cases counts any attempted revision, including refused revisions."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:879-884,953-958",
+                                              "observation":  "The attempted count is rendered as a definite number of remaining cases."
+                                          }
+                                      ],
+                         "verification":  "Use a loopback hub returning 400 for the first attempt, remove the test key and inspect the lost-key line.",
+                         "remedy":  "Distinguish confirmed cases from uncertain attempts and definitive refusals. Use an upper bound when the exact retained count cannot be known.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:18+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: attempted cases were counted as cases that stay. The line counts the cases the hub took, and apart from them those asked without an answer that settles it; a refusal for good is neither (R8).",
+                                             "evidence":  "a_refused_case_is_not_said_to_stay_at_the_hub: the test was red on 39f94f7 and passes now; 1402 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-12",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  653
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  87
+                                           }
+                                       ],
+                         "claim":  "The local forget output and general telemetry forget help still describe local-only removal despite remote arena deletion.",
+                         "trigger":  "Run the no-reference local forget with a populated arena state, especially with --yes where the corrected interactive question is absent.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:652-664,762-765",
+                                              "observation":  "The output says LOCAL data only before the unconditional arena deletion path. Only the interactive question adds the remote scope."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:87-99",
+                                              "observation":  "The general forget help describes --local as removal here, while the separate local flag help includes the arena hub."
+                                          }
+                                      ],
+                         "verification":  "Capture help and noninteractive local forget output against a loopback hub and compare it with received requests.",
+                         "remedy":  "Limit the local-only wording to events and complaints and explicitly state the separate arena deletion in all output modes.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the line of a local forget and the help of --forget said local only. Both say that the arena votes are deleted at the hub as well; the intake keeps events and complaints.",
+                                             "evidence":  "read crates/c3/src/telemetry/complaint.rs (the -Local line), crates/c3/src/cli/telemetry.rs (the help of --forget, the line without a stored reference); crates/c3/tests/telemetry.rs passes (39)",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F13-13",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  1102
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/reference.md",
+                                               "line":  101
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/arena_votes.rs",
+                                               "line":  338
+                                           }
+                                       ],
+                         "claim":  "The arena overview and consult reference imply that every locally counted duel becomes a signed vote, although consent filtering can eliminate the duel entirely.",
+                         "trigger":  "Read a locally counted case with one explicit-on reply and one older unmarked reply while telemetry is enabled.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:1102-1105 and plugin/skills/consult/reference.md:101-106",
+                                              "observation":  "Both summaries describe locally counted cases becoming signed votes without the per-reply eligibility condition."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/arena_votes.rs:338-356",
+                                              "observation":  "The new integration test explicitly expects a locally visible case and zero votes for this mixture of replies."
+                                          }
+                                      ],
+                         "verification":  "Compare the older-reply integration fixture\u0027s arena output with the two summaries.",
+                         "remedy":  "State that voting recomputes cases from explicitly consenting replies and requires a remaining eligible duel.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  7,
+                                        "reply":  "handoffs/13-codex-acceptance-two.md",
+                                        "thread":  "01a2890b-9e68-7b82-b136-ef5901be2fff",
+                                        "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                        "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T13:11:39+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "acdcf0f142702a521bdda877a185567e0afd9157549b266a626ce66c31010720",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T14:16:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the overview and the consult reference said that every counted case becomes a vote. Both say now that the cases are made again from the replies whose runs had telemetry on, so a counted case can send none.",
+                                             "evidence":  "read README.md (Arena, stage 2) and plugin/skills/consult/reference.md against crates/c3-cli/tests/arena_votes.rs::a_reply_of_an_older_c3_is_never_voted",
+                                             "base_commit":  "39f94f74b086d02f09e78a82ba4993b35ecf00dd",
+                                             "tree_sha256":  "ccb37b2f3df758961dcdad4630f11d76e583ba4d936db5e3ffb4cfaf58386d84",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -3159,6 +4184,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797595489
+                    },
+                    {
+                        "n":  7,
+                        "consult_id":  "b6953dce-6217-4143-915a-b3041d0f1c0a",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T13:06:08+01:00",
+                        "useful":  "yes",
+                        "note":  "Thirteen findings, eleven confirmed by a failing test each, among them a wrong decision of the round before (a foreign key signing a forget).",
+                        "when":  "2026-12-18T14:16:19+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797599779
                     }
                 ]
 }

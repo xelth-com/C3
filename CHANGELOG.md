@@ -19,11 +19,14 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   model names and numbers only, word for word as `c3 arena --sent` shows them. Each message is signed with an
   Ed25519 key made at the first request to the hub, a vote or a GitHub confirmation (`arena.key` in the telemetry
   home, owner-only on Unix, never printed; it also names its one hub); the hub
-  sees the public key and keeps only a voter id derived from it. The state (`arena-votes.json`, beside it) keeps per
+  sees the public key and keeps only a voter id derived from it. The state (`arena-votes.json`, beside it; it names
+  the voter and the hub and is sealed by a sum of its content, so a file that lost a part does not read) keeps per
   case a random id, the newest outcome, what it rests on and every revision with its answer. A case is
   looked at when `c3 findings --status/--severity/--same-as` wrote a decision (also through the MCP tool) and by
   `c3 arena`; a new revision is made only when the outcome differs, and is due at a random time within 24 hours; a
-  case read without a duel any more is withdrawn; a case whose records are gone stays as it is. Records that know less
+  case read without a duel any more is withdrawn; a case whose records are gone stays as it is. What is known of a
+  case only grows (a link that is cut forgets nothing), and a decision whose votes could not be planned holds the
+  votes of its task back until they are. Records that know less
   of a case than is known already (another worktree: a reply is missing, or the decision on one finding is older)
   change nothing. The key, the hub it names and the records belong together: when one of them is gone, does not
   read or is another's, or the intake address is another one, none is sent and nothing is made anew; `c3 arena` says
@@ -43,7 +46,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   well, and its question says so: the deletion is recorded first (from then on no vote is made or sent), then the
   signed `forget` goes out, and the key and the records are removed only after the hub confirmed; one the hub did not
   confirm keeps both, says so and is repeated by the next `c3 forget-me` (which needs no public reference for the
-  votes). A lost or foreign key - also a key file that holds no key, which is kept aside where it can be moved - is said, with the number of cases that stay (and that a GitHub confirmation made with it stays); their ids are kept for the hub's operator. A deletion that can never go through names the way out. A case that
+  votes). A lost or foreign key - also a key file that holds no key, which is kept aside where it can be moved - is said, with the number of cases that stay (and that a GitHub confirmation made with it stays); their ids are kept for the hub's operator. A deletion that can never go through names the way out. Nothing is ever signed with a key that is not the records' own: such a key is kept aside and the votes are said to stay. A deletion asked for is recorded also when the intake address is refused, a forget that finishes an earlier one's cleanup deletes the votes too, and one whose last step failed is not called done. A case that
   begins to wait also holds back the vote that was due before. Findings that are missing or do not read take no vote back. Contract and test vectors: `.collab/arena/stage2-contract.md`, `stage2-vectors.json`.
 
 ### Changed

@@ -18,6 +18,9 @@ pub const KEY_FILE: &str = "arena.key";
 /// A key file that held no key, set aside by a deletion ([`super::forget_in`]): what its name begins
 /// with.
 pub const NO_KEY_FILES: &str = "arena.key.no-key-";
+/// (R1) A key that was not the one the records were sent with, set aside by a deletion: nothing is
+/// signed with it. What its name begins with.
+pub const OTHER_KEY_FILES: &str = "arena.key.not-the-votes-";
 /// What the signature covers before the payload (the contract's envelope).
 pub const SIG_DOMAIN: &[u8] = b"c3-arena-v1\n";
 /// What the voter id hashes before the public key.

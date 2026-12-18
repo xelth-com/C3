@@ -2,9 +2,10 @@
 //! outcome recorded and the time of its decision, and every revision made with its payload word for
 //! word and what became of it; the cases that wait, with the reason; a deletion of the votes under
 //! way. Written whole (a temporary file renamed into place) under its own OS lock
-//! (`arena-votes.lock`, the spool's kind of lock). A file that does not read is moved aside and said,
-//! never silently replaced: the state that follows it votes only cases decided after that moment
-//! (`floor`), so no case goes to the hub twice under two ids.
+//! (`arena-votes.lock`, the spool's kind of lock), sealed by the sum of its content: it reads only
+//! whole, of this version and with a sum that matches. A file that does not read is moved aside and
+//! said, never silently replaced: the state that follows it votes only cases decided after that
+//! moment (`floor`), so no case goes to the hub twice under two ids.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -13,12 +14,18 @@ use std::time::Duration;
 
 use c3_core::arena::Marks;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::telemetry::spool::{lock_within, replace_atomic, FileLock};
 
 /// The state file and its lock in the telemetry home.
 pub const STATE_FILE: &str = "arena-votes.json";
 pub const STATE_LOCK: &str = "arena-votes.lock";
+/// The version of the state file this C3 reads and writes.
+pub const VERSION: u32 = 1;
+/// (R3) The member that seals the file: the SHA-256 of the canonical JSON of all the others.
+const SUM: &str = "sum";
 
 /// A vote waiting for its due time (or for an answer).
 pub const DUE: &str = "due";
@@ -177,6 +184,10 @@ pub struct State {
     /// [`UNREAD`]: the records before these are gone or did not read.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub voter: String,
+    /// (R2) The hub the first request went to, named with the voter: a key whose second line names
+    /// another one sends and deletes nothing until it is put right. Empty: nothing was asked yet.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub hub: String,
     /// Only cases decided after this time are voted (after a deletion, or a state that did not
     /// read); empty: every case.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -200,8 +211,9 @@ pub const UNREAD: &str = "?";
 impl Default for State {
     fn default() -> State {
         State {
-            v: 1,
+            v: VERSION,
             voter: String::new(),
+            hub: String::new(),
             floor: String::new(),
             forgotten: BTreeMap::new(),
             forget: None,
@@ -234,6 +246,20 @@ pub fn sent_cases(s: &State) -> usize {
     s.cases
         .values()
         .filter(|c| c.votes.iter().any(|v| v.state == SENT))
+        .count()
+}
+
+/// (R8) The cases asked without an answer that settles it - tried, not taken, not refused for good:
+/// the hub may hold them or not.
+pub fn open_cases(s: &State) -> usize {
+    s.cases
+        .values()
+        .filter(|c| !c.votes.iter().any(|v| v.state == SENT))
+        .filter(|c| {
+            c.votes
+                .iter()
+                .any(|v| v.state != REFUSED && (v.state != DUE || v.attempts > 0))
+        })
         .count()
 }
 
@@ -310,7 +336,7 @@ pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
             ))
         }
     };
-    match serde_json::from_str::<State>(text.trim_start_matches('\u{feff}')) {
+    match parse(&text) {
         Ok(s) => Ok((s, None)),
         Err(e) => {
             let stamp: String = now.chars().filter(char::is_ascii_alphanumeric).collect();
@@ -321,22 +347,87 @@ pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
                 .and_then(|_| save(dir, &state))
                 .map_err(|why| {
                     format!(
-                        "the vote state {} does not read ({}) and could not be set aside ({}): no vote is made or sent until it is",
+                        "the vote state {} does not read ({e}) and could not be set aside ({}): no vote is made or sent until it is",
                         path.display(),
-                        c3_core::one_line(&e.to_string()),
                         c3_core::one_line(&why)
                     )
                 })?;
             Ok((
                 state,
                 Some(format!(
-                    "the vote state did not read ({}); it is kept as {}",
-                    c3_core::one_line(&e.to_string()),
+                    "the vote state did not read ({e}); it is kept as {}",
                     aside.display()
                 )),
             ))
         }
     }
+}
+
+/// The lowercase hex SHA-256 of `bytes`.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// A JSON value with every object's members in sorted order (the canonical form the sum is over,
+/// whatever order the map keeps).
+fn sorted(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => {
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort();
+            Value::Object(
+                keys.into_iter()
+                    .map(|k| (k.clone(), sorted(&m[k])))
+                    .collect(),
+            )
+        }
+        Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
+        other => other.clone(),
+    }
+}
+
+/// (R3) The sum of the members of a state file other than the sum: over their canonical JSON
+/// (sorted members, compact).
+fn sum_of(members: &Map<String, Value>) -> String {
+    let canonical =
+        serde_json::to_string(&sorted(&Value::Object(members.clone()))).unwrap_or_default();
+    sha256_hex(canonical.as_bytes())
+}
+
+/// (R3) A state file's text as the state, only whole: it parses, is of this version and its sum
+/// matches the rest - else why not. A file that lost a member is no empty bound state (it would
+/// send a case under a second id); this guards against damage, it is no secret.
+fn parse(text: &str) -> Result<State, String> {
+    let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|e| c3_core::one_line(&e.to_string()))?;
+    let Value::Object(mut m) = v else {
+        return Err("it is no JSON object".into());
+    };
+    let Some(Value::String(sum)) = m.remove(SUM) else {
+        return Err("it carries no sum".into());
+    };
+    match m.get("v").and_then(Value::as_u64) {
+        Some(v) if v == u64::from(VERSION) => {}
+        Some(v) => return Err(format!("its version is {v}, not {VERSION}")),
+        None => return Err("it names no version".into()),
+    }
+    if sum != sum_of(&m) {
+        return Err("its sum does not match its content: a member is missing or changed".into());
+    }
+    serde_json::from_value(Value::Object(m)).map_err(|e| c3_core::one_line(&e.to_string()))
+}
+
+/// (R3) The text of a state file: what the state writes, sealed by the sum of it.
+fn sealed(s: &State) -> Result<String, String> {
+    let Value::Object(mut m) = serde_json::to_value(s).map_err(|e| e.to_string())? else {
+        return Err("the vote state is no JSON object".into());
+    };
+    let sum = sum_of(&m);
+    m.insert(SUM.into(), Value::String(sum));
+    serde_json::to_string_pretty(&Value::Object(m)).map_err(|e| e.to_string())
 }
 
 /// Read the state without the lock and without moving anything (the lines of `c3 arena`, `--sent`,
@@ -350,15 +441,12 @@ pub fn peek(dir: &Path) -> Result<Option<State>, String> {
             path.display(),
             c3_core::one_line(&e.to_string())
         )),
-        Ok(t) => serde_json::from_str::<State>(t.trim_start_matches('\u{feff}'))
-            .map(Some)
-            .map_err(|e| {
-                format!(
-                    "{} does not read ({}); the next vote moves it aside",
-                    path.display(),
-                    c3_core::one_line(&e.to_string())
-                )
-            }),
+        Ok(t) => parse(&t).map(Some).map_err(|e| {
+            format!(
+                "{} does not read ({e}); the next vote moves it aside",
+                path.display()
+            )
+        }),
     }
 }
 
@@ -385,10 +473,10 @@ pub fn aside_files(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     out
 }
 
-/// Write the state whole (the caller holds the lock).
+/// Write the state whole, with its sum (the caller holds the lock).
 pub fn save(dir: &Path, s: &State) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| c3_core::one_line(&e.to_string()))?;
-    let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    let text = sealed(s)?;
     replace_atomic(&state_path(dir), format!("{text}\n").as_bytes()).map_err(|e| e.to_string())
 }
 
