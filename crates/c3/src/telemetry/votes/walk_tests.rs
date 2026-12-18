@@ -2,8 +2,10 @@
 //! key can be swapped in ("another installation"); one task with two cases and two copies of its
 //! records ("worktrees" A and B) that go their own ways and are merged; plans that cannot be made and
 //! are kept; a model hub that keeps what the real one keeps; deletions in between; damaged, put back
-//! and swapped files. After every step the invariants of the contract ("C3") are checked; a walk that
-//! breaks one is cut down to the fewest steps that still break it and printed with its seed.
+//! and swapped files. After every step the invariants 1 to 5 of the contract ("C3") are checked; the
+//! sixth (the hub says what both copies merged say) once, at the end of a walk that has no damage and
+//! no open deletion left. A walk that breaks one is cut down to the fewest steps that still break it
+//! and printed with its seed.
 //!
 //! A lock "held" is a directory in the place of its file: taking it fails at once, the branch a busy
 //! lock takes after its wait (for the sender lock: another reason, the same outcome), so no step
