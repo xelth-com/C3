@@ -1100,7 +1100,8 @@ fn fail(o: &mut VibeTurn, why: &str, class: &str, texts: &[String]) {
 /// read by the same pass as a finished turn ([`read_vibe_events`]).
 pub fn vibe_salvage(events_text: &str) -> Option<String> {
     let e = read_vibe_events(events_text, true);
-    let chosen = if e.effects > 0 { e.final_text } else { e.text };
+    // (F37-2 of release-0.2.24) the one rule of the answer
+    let chosen = e.answer().to_string();
     if chosen.trim().is_empty() {
         None
     } else {

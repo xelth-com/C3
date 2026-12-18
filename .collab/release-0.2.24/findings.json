@@ -9013,6 +9013,131 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F37-1",
+                         "status":  "rejected",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1119
+                                           }
+                                       ],
+                         "claim":  "Codex terminal read still uses raw trim() plus starts_with(\u0027{\u0027), so a BOM- or colour-prefixed turn.completed is skipped while the F33-5 readers strip it.",
+                         "trigger":  "A Codex stream whose turn.completed record carries a leading BOM or ANSI CSI sequence, with exit 0.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:1119-1126",
+                                              "observation":  "Codex arm loops over line.trim() and continues on non-\u0027{\u0027 lines instead of using stream_line/live_line."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/stream.rs:28-46",
+                                              "observation":  "stream_line strips BOM/CSI before classifying a record, so the final reader accepts what this loop skips."
+                                          }
+                                      ],
+                         "verification":  "Evaluate terminal_outcome(WorkerEngine::Codex, prefixed turn.completed, false) and compare with summarize path.",
+                         "remedy":  "Route the Codex arm through stream_line like summarize_muse/summarize_events do.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/37-muse-delta-after-33-muse.md",
+                                        "thread":  "01a28b44-9391-7f91-84f9-041e8e2a969c",
+                                        "base_commit":  "1c655832a369931d6dd851b5e9c0e2eb248f5c5c",
+                                        "tree_sha256":  "8de1f115b0cd860ed78ca9e7731c41a91bea4ccd3f72e44c59c15337219e3ab5"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T23:31:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "1c655832a369931d6dd851b5e9c0e2eb248f5c5c",
+                                             "tree_sha256":  "8de1f115b0cd860ed78ca9e7731c41a91bea4ccd3f72e44c59c15337219e3ab5",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T23:41:34+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "Codex is not one of the nine engines whose final reader strips a prefix (engines/codex.rs uses neither stream_line nor strip_leading_noise; the CHANGELOG names the nine: agy, claude, grok, kimi, mcode, mimo, muse, vibe, zcode). Its worker verdict and its final reader are both raw and agree, which is the rule of F33-5.",
+                                             "evidence":  "",
+                                             "base_commit":  "1c655832a369931d6dd851b5e9c0e2eb248f5c5c",
+                                             "tree_sha256":  "7c712cc8e4e12bfc109f057f8989124a464926a41be8211fd68051bc4dd579d7",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F37-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  1101
+                                           }
+                                       ],
+                         "claim":  "vibe_salvage duplicates the answer() branch instead of calling VibeEvents::answer(), risking future divergence.",
+                         "trigger":  "Any later change to the answer rule that updates answer() but not the salvage copy.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:562-574 and 1101-1109",
+                                              "observation":  "Both spell out \u0027if effects \u003e 0 { final_text } else { text }\u0027 separately."
+                                          }
+                                      ],
+                         "verification":  "Inspect vibe_salvage body against VibeEvents::answer.",
+                         "remedy":  "Call events.answer() inside vibe_salvage.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  21,
+                                        "reply":  "handoffs/37-muse-delta-after-33-muse.md",
+                                        "thread":  "01a28b44-9391-7f91-84f9-041e8e2a969c",
+                                        "base_commit":  "1c655832a369931d6dd851b5e9c0e2eb248f5c5c",
+                                        "tree_sha256":  "8de1f115b0cd860ed78ca9e7731c41a91bea4ccd3f72e44c59c15337219e3ab5"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T23:31:27+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "1c655832a369931d6dd851b5e9c0e2eb248f5c5c",
+                                             "tree_sha256":  "8de1f115b0cd860ed78ca9e7731c41a91bea4ccd3f72e44c59c15337219e3ab5",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T23:41:35+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: vibe_salvage calls VibeEvents::answer now, so the rule is spelled once.",
+                                             "evidence":  "cargo test -p c3 --lib vibe: 28 passed; clippy -p c3 --all-targets -D warnings clean",
+                                             "base_commit":  "1c655832a369931d6dd851b5e9c0e2eb248f5c5c",
+                                             "tree_sha256":  "7c712cc8e4e12bfc109f057f8989124a464926a41be8211fd68051bc4dd579d7",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -9429,6 +9554,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797632601
+                    },
+                    {
+                        "n":  21,
+                        "consult_id":  "b8cb9697-66de-4024-9d82-14a08d5cd51a",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T23:27:35+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT; its note on the duplicated answer rule was right and is applied, the minor on Codex is not a defect.",
+                        "when":  "2026-12-18T23:41:35+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797633695
                     }
                 ]
 }
