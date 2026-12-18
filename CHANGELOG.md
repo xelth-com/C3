@@ -58,9 +58,11 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   salvage of a killed turn too, and the watcher of running tool calls and a worker's summary read it the same way. A broken or cut record of the engine itself (a line that starts with `{`) still fails
   the turn as before, and a cut last record followed by log lines is still the partial last one. With
   `C3_PLUGIN_COMPAT=1` the old strict rule stays.
-- **A worker whose stream broke off no longer ends `done` because its process exited 0.** A cut last record is
-  excused only in an attempt that was stopped or exited non-zero; one that exited 0 is read strictly. A Vibe worker,
-  whose stream has no end record, is `done` only when it committed an answer - before, any record was enough.
+- **A Vibe worker whose stream broke off no longer ends `done` because its process exited 0.** Vibe writes no end
+  record, and any record used to be enough. Now a Vibe attempt that exited 0 is `done` only when no record of its
+  stream is damaged (a cut last record is excused only in an attempt that was stopped or exited non-zero) and the turn
+  has an answer by the rule a Vibe reviewer's turn is read with: committed text after the last completed read. The
+  other engines need their own end record, as before.
 
 ## [0.2.23] - 2026-12-17
 

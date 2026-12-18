@@ -1095,7 +1095,9 @@ pub enum Terminal {
 /// The terminal verdict of `engine`'s event stream (F89-8): success requires the engine's own
 /// successful terminal event, an error terminal is a failure, and an empty stream is `None`.
 /// `cut_allowed`: whether the last record may be cut - an attempt that was stopped or exited non-zero;
-/// one that exited 0 is read strictly, as the consult path reads it (F33-1 of release-0.2.24).
+/// one that exited 0 is read strictly, as the consult path reads it (F33-1 of release-0.2.24). Only
+/// Vibe's verdict rests on it: Vibe writes no end record, so a damaged record anywhere fails the
+/// attempt; the other engines need their own end record, which a damaged line cannot stand in for.
 pub fn terminal_outcome(engine: WorkerEngine, events_text: &str, cut_allowed: bool) -> Terminal {
     match engine {
         WorkerEngine::Claude => {
@@ -1151,9 +1153,11 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str, cut_allowed: bo
             let ev = crate::engines::vibe::read_vibe_events(events_text, cut_allowed);
             if !ev.error.is_empty() || !ev.malformed.is_empty() {
                 Terminal::Error
-            } else if !ev.text.trim().is_empty() {
-                // (F33-1) Vibe writes no terminal record: the committed answer of the main session is
-                // the evidence; records without it (a lone running effect) are not
+            } else if !ev.answer().trim().is_empty() {
+                // (F33-1, F35-1) Vibe writes no terminal record: the answer of the turn, as a Vibe
+                // reviewer's turn is read (committed text after the last completed read), is the
+                // evidence; records without it (a lone running effect, a narration before a read
+                // whose result no text follows) are not
                 Terminal::Success
             } else {
                 Terminal::None

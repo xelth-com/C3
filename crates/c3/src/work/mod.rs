@@ -6652,4 +6652,29 @@ mod tests {
         );
         assert_eq!(vibe_attempt(&noisy, false, Some(0)), "done");
     }
+
+    /// (F35-1) The evidence is the answer of the turn as a Vibe reviewer's turn is read, not any
+    /// committed text: a stream that stops after a narration and the read it announced - no text
+    /// after the read's result - is not a finished turn. The recorded whole turns are.
+    #[test]
+    fn f35_1_a_vibe_worker_is_done_on_the_answer_after_its_last_read() {
+        const TRAILING: &str =
+            include_str!("../engines/fixtures/vibe_trailing_effect.events.jsonl");
+        let first = |n: usize| {
+            let mut s = TRAILING.lines().take(n).collect::<Vec<_>>().join("\n");
+            s.push('\n');
+            s
+        };
+        // narration, the read opened, the read completed - and nothing after it
+        assert_eq!(vibe_attempt(&first(4), false, Some(0)), "died");
+        // the same with the answer that follows the read
+        assert_eq!(vibe_attempt(&first(5), false, Some(0)), "done");
+        for whole in [
+            TRAILING,
+            include_str!("../engines/fixtures/vibe_ok.events.jsonl"),
+            include_str!("../engines/fixtures/vibe_tools.events.jsonl"),
+        ] {
+            assert_eq!(vibe_attempt(whole, false, Some(0)), "done");
+        }
+    }
 }

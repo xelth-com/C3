@@ -8842,6 +8842,177 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F35-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1154
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  749
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  5956
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  63
+                                           }
+                                       ],
+                         "claim":  "F33-1 is closed only for the recorded stream. A Vibe worker whose stream ends after an interim committed assistant message and a tool call that never finished, or finished as the last record (no torn last line), still ends `done` on exit 0: the Vibe arm of `terminal_outcome` takes any non-blank `VibeEvents.text` as the finished turn, and `text` collects every kept main-session message wherever it stands, while the split after the last tool call gates only `final_text`. The run\u0027s `report.md` then carries the interim sentence, and a self-fix turn of that shape counts as passing. The same `Success` skips the quota branch, so a Vibe worker stopped by a usage limit after narration is `died`, never `quota` (that part already so in 0.2.23). The consult path refuses this stream.",
+                         "trigger":  "`classify_attempt(WorkerEngine::Vibe, events, empty stderr, timed_out = false, exit_code = Some(0))` with events = the first 3 lines, or the first 4, of `crates/c3/src/engines/fixtures/vibe_trailing_effect.events.jsonl`. In the field: narration, a tool call, then a disconnect that ends the process with code 0 without tearing a line.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:1150-1160",
+                                              "observation":  "The Vibe arm returns Success when error and malformed are empty and ev.text is not blank; final_text and the effects are not consulted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:735-756",
+                                              "observation":  "r.text gets every kept main-session message wherever it stands; the split after the last completed read (split_at) gates only final_text."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/fixtures/vibe_trailing_effect.events.jsonl:2-4",
+                                              "observation":  "A committed interim message (\u0027I will read the file first. \u0027) precedes effect-1 running and its completed update: lines 1-3 and 1-4 are complete, untorn streams."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:1049-1057",
+                                              "observation":  "The consult path fails a stream with effects and no final_text: \u0027made tool calls but produced no answer after the last one\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:719-727 and crates/c3/src/work/mod.rs:2867-2886, 5956-5970",
+                                              "observation":  "The report falls back to ev.text; Success with exit 0 is \u0027done\u0027; a self-fix turn judged done counts as passing; a quota wording becomes \u0027quota\u0027 only when the outcome is not Success."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the entries above",
+                                              "observation":  "Nothing was executed; by these paths the two cut fixtures classify as done."
+                                          }
+                                      ],
+                         "verification":  "RC1: a unit test beside vibe_attempt in crates/c3/src/work/mod.rs feeding those two cut fixtures with false, Some(0); it answers done as the code stands.",
+                         "remedy":  "In the Vibe arm of terminal_outcome (work/engines.rs:1150), when cut_allowed is false require what vibe_turn_verdict requires at vibe.rs:1049: no effects, or committed text after the last tool call, an effect left running ending the answer too; otherwise Terminal::None. Add the two cut fixtures as tests and assert the four whole fixtures done through classify_attempt.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  20,
+                                        "reply":  "handoffs/35-zcode-delta-after-33-glm.md",
+                                        "thread":  "sess_16e1bea3-36ee-44fd-957f-8a0c9d6a54b1",
+                                        "base_commit":  "a05236637de70701f2210757ae4b1babd1a02554",
+                                        "tree_sha256":  "f055c900f3b3481a4c4c22165fa33ee51023ea267db5672ce3296de3c942ef5b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T23:03:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a05236637de70701f2210757ae4b1babd1a02554",
+                                             "tree_sha256":  "f055c900f3b3481a4c4c22165fa33ee51023ea267db5672ce3296de3c942ef5b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T23:23:19+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: \u0027any committed text\u0027 let a narration before a read count as a finished turn. The worker\u0027s verdict now rests on the one rule a Vibe reviewer\u0027s turn is read with (VibeEvents::answer: committed text after the last completed read). Left and stated as the limit: an undamaged stream that stops with exit 0 while the announced call is still in flight (the first three lines of the fixture) - closing it needs the full vocabulary of Vibe\u0027s call states (an answered approval never closes); in the tech debt.",
+                                             "evidence":  "f35_1_a_vibe_worker_is_done_on_the_answer_after_its_last_read: red with the first rule (left done, right died), green now; cargo test -p c3 --lib: 1427 passed; clippy -D warnings clean",
+                                             "base_commit":  "a05236637de70701f2210757ae4b1babd1a02554",
+                                             "tree_sha256":  "6240b1c484420c034925f220f434266994323b794f7dba9f492fef302f92fcb4",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F35-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  62
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1098
+                                           }
+                                       ],
+                         "claim":  "The CHANGELOG and the doc comment say an attempt that exited 0 is read strictly, for workers in general. Only Vibe\u0027s verdict consults the torn line: the Muse, Zcode, Mcode, Mimo, Kimi, Grok and Agy arms decide on error and end-record fields and never read malformed, so for them cut_allowed = false changes nothing and a torn last line after a complete end record still ends done. The behaviour is accepted in the brief; the published words overstate it.",
+                         "trigger":  "A non-Vibe worker, exit 0, a complete end record followed by a torn last line.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:1140-1224",
+                                              "observation":  "No arm but Vibe reads ev.malformed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/kimi.rs:505-510, mcode.rs:511-517, muse.rs:443-444, zcode.rs:697-703",
+                                              "observation":  "A Damaged line sets only malformed; allow_partial_last decides nothing else."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:62",
+                                              "observation":  "\u0027one that exited 0 is read strictly\u0027, no engine named."
+                                          }
+                                      ],
+                         "verification":  "A unit assertion that terminal_outcome of a non-Vibe engine over a stream ending in a torn line after its end record is Success with cut_allowed = false.",
+                         "remedy":  "Name Vibe in both sentences (for Vibe the torn line now fails the attempt; the other engines need their end record), or let the other arms read malformed when cut_allowed is false.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  20,
+                                        "reply":  "handoffs/35-zcode-delta-after-33-glm.md",
+                                        "thread":  "sess_16e1bea3-36ee-44fd-957f-8a0c9d6a54b1",
+                                        "base_commit":  "a05236637de70701f2210757ae4b1babd1a02554",
+                                        "tree_sha256":  "f055c900f3b3481a4c4c22165fa33ee51023ea267db5672ce3296de3c942ef5b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T23:03:48+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "a05236637de70701f2210757ae4b1babd1a02554",
+                                             "tree_sha256":  "f055c900f3b3481a4c4c22165fa33ee51023ea267db5672ce3296de3c942ef5b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T23:23:20+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the CHANGELOG entry and the doc comment of terminal_outcome name Vibe now; the other engines need their own end record, as before.",
+                                             "evidence":  "read both texts after the edit",
+                                             "base_commit":  "a05236637de70701f2210757ae4b1babd1a02554",
+                                             "tree_sha256":  "6240b1c484420c034925f220f434266994323b794f7dba9f492fef302f92fcb4",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -9235,6 +9406,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797630111
+                    },
+                    {
+                        "n":  20,
+                        "consult_id":  "b95a179c-0eae-45d0-9b95-31bb8d218ce7",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T22:45:33+01:00",
+                        "useful":  "yes",
+                        "note":  "HOLD with one major that was right: the first answer to F33-1 was weaker than the rule the consult path already had.",
+                        "when":  "2026-12-18T23:23:21+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797632601
                     }
                 ]
 }

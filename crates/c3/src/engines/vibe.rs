@@ -559,6 +559,20 @@ pub struct VibeEvents {
     pub error: String,
 }
 
+impl VibeEvents {
+    /// The answer of the turn: the committed text after the last completed read, all of the text
+    /// when the turn made no call. Blank: the turn produced none. Vibe writes no end record, so
+    /// this is the one evidence of a finished turn - a reviewer's reply and a worker's verdict
+    /// both rest on it (F35-1 of release-0.2.24).
+    pub fn answer(&self) -> &str {
+        if self.effects > 0 {
+            &self.final_text
+        } else {
+            &self.text
+        }
+    }
+}
+
 /// One entry of the main session, at the place it was FIRST seen.
 #[derive(Debug, Clone)]
 enum VibeItem {
@@ -1055,11 +1069,7 @@ fn vibe_turn_verdict(
         );
         return o;
     }
-    o.reply = if events.effects > 0 {
-        events.final_text.clone()
-    } else {
-        events.text.clone()
-    };
+    o.reply = events.answer().to_string();
     if o.reply.trim().is_empty() {
         fail(&mut o, "empty reply", "", &[]);
         return o;
