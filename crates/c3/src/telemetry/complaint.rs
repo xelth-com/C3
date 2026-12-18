@@ -245,9 +245,8 @@ pub struct ForgetOutcome {
     /// Whether a deletion transaction is recorded after this call - pending (the identity kept for
     /// a retry) or a cleanup that did not finish (it blocks spooling and sending until finished).
     pub pending: bool,
-    /// Arena votes stay at the hub although everything else is done (not confirmed, or the arena key
-    /// is gone): exit
-    /// 3 in place of 0.
+    /// The arena votes are not settled although everything else is done (the hub did not confirm,
+    /// the arena key is gone, or the deletion is not finished here): exit 3 in place of 0.
     pub votes_left: bool,
 }
 

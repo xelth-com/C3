@@ -2633,6 +2633,415 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F12-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  630
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  771
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  923
+                                           }
+                                       ],
+                         "claim":  "After the hub confirmed the forget and the local part did not finish (unfinished: the vote records could not be removed), the NotDeleted line still says \u0027If it can never go through, remove the arena key by hand ... c3 forget-me then says what stays at the hub\u0027. A user who does that gets KeyLost \u0027N cases stay at the hub ... The case ids are in \u003cfile\u003e - with them the operator ... can remove the votes\u0027 and exit 3, although the hub deleted those votes; the confirmation is kept only in the mark\u0027s last_error, which forget_without_key never reads.",
+                         "trigger":  "Valid key, one sent case; c3 forget-me receives 200 from the hub and then open(), set_aside or save fails (state lock busy for more than 5 s, disk full); the user removes arena.key by hand and runs c3 forget-me again.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:736-781",
+                                              "observation":  "On the hub\u0027s 200 the records are emptied; when open()/set_aside()/save fails or remove_file fails the function returns unfinished(..), which is NotDeleted; the un-emptied records stay when the failure is before the save."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:630",
+                                              "observation":  "The NotDeleted line gained the unconditional way-out sentence \u0027If it can never go through, remove the arena key by hand (c3 telemetry --status names the file): c3 forget-me then says what stays at the hub.\u0027"
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:873-924",
+                                              "observation":  "forget_without_key with a Missing key reads the records, finds a voter and tried cases, sets them aside and returns KeyLost(left_at_hub(Some(n), ..)) = \u0027N cases stay at the hub\u0027; it does not look at s.forget or last_error."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:795-865 and 1371-1537",
+                                              "observation":  "No test reaches unfinished and then removes the key."
+                                          }
+                                      ],
+                         "verification":  "In crates/c3/src/telemetry/votes/tests.rs: sent_home; call forget_in with a post closure that stores state::lock(\u0026d, Duration::ZERO) in a RefCell and answers 200 with {\"ok\":true,\"deleted\":{\"cases\":1}}; expect NotDeleted whose why starts with \u0027the hub deleted the votes\u0027; drop the lock, fs::remove_file(key::key_path(\u0026d)), forget_in again: KeyLost containing \u00271 case stays\u0027 confirms the claim.",
+                         "remedy":  "Record the hub\u0027s confirmation in the state before emptying (e.g. ForgetMark.deleted: Option\u003cu64\u003e, saved first); forget_without_key then ends with \u0027the hub deleted N case(s) before; nothing stays there\u0027 (no ids file, left = false). Or keep the way-out sentence off the two unfinished variants.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/12-zcode-forget-ends-glm.md",
+                                        "thread":  "sess_ab9a9fca-ba60-412e-b0f2-f82b576f7561",
+                                        "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                        "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T12:49:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T13:04:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: after the hub\u0027s confirmation the line told the user to remove the key, and the next run then called deleted votes left. A deletion the hub confirmed is its own outcome now (Unfinished): the line says that the next c3 forget-me finishes it and names no removal by hand.",
+                                             "evidence":  "1391 c3 lib tests pass (cargo test -p c3 --lib -j 1), clippy -D warnings clean (a_deletion_the_hub_confirmed_is_finished_by_the_next_run)",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "8b7b27253b4c333c84f2e8d0a0d0b6662b95a10d2d79b850a02e188876651967",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F12-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  879
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  900
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  923
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/state.rs",
+                                               "line":  296
+                                           }
+                                       ],
+                         "claim":  "A key file that cannot be read (or holds no key and cannot be set aside) with no arena-votes.json: the first run makes load() return, and begun save, a state with voter \u0027?\u0027 and the forget mark; when the user then removes the key as the line says, forget_without_key skips the \u0027records beside it are gone\u0027 sentence (used only when moved) and the nothing-sent branch (voter not empty), copies that state to arena-votes.left-at-hub-\u003ctime\u003e.json and ends \u0027the records do not read, so any case sent earlier stays ... The case ids are in \u003cfile\u003e - with them the operator of xelth.com can remove the votes\u0027 - the records are gone, not unreadable, and the file holds no case id.",
+                         "trigger":  "Telemetry home with an arena.key that does not read (a directory, UTF-16, no permission) or a no-key file whose set-aside name is taken, and no arena-votes.json (key restored alone, records deleted); c3 forget-me; remove arena.key; c3 forget-me.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/state.rs:294-301",
+                                              "observation":  "load(): state file NotFound and a key present -\u003e State with voter UNREAD (\u0027?\u0027) and a note."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:691-699",
+                                              "observation":  "begun loads that state, inserts the forget mark and saves it - a state file with voter \u0027?\u0027 now exists."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:874-923",
+                                              "observation":  "forget_without_key: peek gives Ok(Some(s)); the Ok(None) branch (\u0027records beside it are gone\u0027) requires moved; voter \u0027?\u0027 is not empty, so the nothing-sent branch is skipped; set_aside copies the state; cases = None (voter == UNREAD) -\u003e left_at_hub(None, files) = \u0027the records do not read ... The case ids are in \u003cfile\u003e\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:1371-1537",
+                                              "observation":  "F09-1, F09-3 and F09-5 all start from sent_home (records with a sent case); the F09-2 no-records test uses a movable no-key file. No test has an unreadable key without records."
+                                          }
+                                      ],
+                         "verification":  "Add a test: temp home; fs::create_dir(key::key_path(\u0026d)); forget_in -\u003e NotDeleted; fs::remove_dir(key::key_path(\u0026d)); forget_in -\u003e read r.line(): it contains \u0027do not read\u0027 and \u0027The case ids are in\u0027, and the file under state::aside_files(\u0026d, state::LEFT_FILES) has empty cases - confirms the claim.",
+                         "remedy":  "In forget_without_key, when the known state has no cases and no waiting and nothing was tried (voter \u0027?\u0027 or empty), end with the F09-2 sentence (\u0027The vote records beside it are gone, so nothing says what was sent with it: any case sent earlier stays at the hub\u0027) and write no left-at-hub file; or let begun not fabricate voter \u0027?\u0027 on the way to a deletion.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/12-zcode-forget-ends-glm.md",
+                                        "thread":  "sess_ab9a9fca-ba60-412e-b0f2-f82b576f7561",
+                                        "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                        "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T12:49:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T13:04:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: records made after the key\u0027s own were gone (voter ?) were copied aside and called records that do not read, with a file of ids that held none. Such records are no longer set aside: the line says that the records are gone, or names the files that did not read.",
+                                             "evidence":  "1391 c3 lib tests pass (cargo test -p c3 --lib -j 1), clippy -D warnings clean (a_lost_key_without_records_names_no_file_of_ids; a_lost_key_and_an_unread_state_name_the_file_with_the_ids still passes)",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "8b7b27253b4c333c84f2e8d0a0d0b6662b95a10d2d79b850a02e188876651967",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F12-3",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  642
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  45
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  90
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  616
+                                           }
+                                       ],
+                         "claim":  "\u0027A key file that holds no key is a lost key too, and is kept aside\u0027 (README) and \u0027also a key file that holds no key, which is kept aside\u0027 (CHANGELOG, contract) are untrue when the file cannot be set aside: then it stays as arena.key and the deletion is recorded and waits as NotDeleted, as for a key that does not read (F09-3). The doc of ForgetVotes::KeyLost, \u0027The records are set aside (the case ids are in them)\u0027, is untrue for the new no-records branch, which sets nothing aside.",
+                         "trigger":  "arena.key holds no key and its rename to arena.key.no-key-\u003ctime\u003e fails (name taken by a directory, directory not writable, file locked).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:642-643, CHANGELOG.md:45, .collab/arena/stage2-contract.md:89-90",
+                                              "observation":  "The three sentences state the set-aside without the exception."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:677-689",
+                                              "observation":  "On a failed rename the Damaged arm yields Err(why) and the run records the mark and returns NotDeleted; the file is not moved."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:879-887",
+                                              "observation":  "The new Ok(None) + moved branch returns KeyLost without set_aside."
+                                          }
+                                      ],
+                         "verification":  "Put README.md:642, CHANGELOG.md:45 and .collab/arena/stage2-contract.md:90 next to mod.rs:677-689: none of the three names the failed rename that F09-3 handles there.",
+                         "remedy":  "Add to the three sentences: \u0027when it can be moved; one that cannot stays and the deletion waits like one whose key does not read\u0027. Amend the KeyLost doc: \u0027The records are set aside when there are any\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/12-zcode-forget-ends-glm.md",
+                                        "thread":  "sess_ab9a9fca-ba60-412e-b0f2-f82b576f7561",
+                                        "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                        "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T12:49:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T13:04:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: README, CHANGELOG and the contract said kept aside without the case of a file that cannot be moved; the doc of KeyLost claimed a copy of the records in every case. All four texts name the exception now.",
+                                             "evidence":  "read README.md, CHANGELOG.md, .collab/arena/stage2-contract.md and the doc of ForgetVotes::KeyLost against forget_in_at",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "8b7b27253b4c333c84f2e8d0a0d0b6662b95a10d2d79b850a02e188876651967",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F12-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  631
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  664
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  914
+                                           }
+                                       ],
+                         "claim":  "NotBegun\u0027s fixed tail - \u0027nothing was asked of the hub and the request is not recorded, so a vote that could be sent before still can be\u0027 - is untrue when a mark of an earlier attempt is still in the records: the state lock is busy on a repeat of a pending deletion, or set_aside/save fails in forget_without_key while the records hold the mark (the request is recorded and no vote goes). With a state file that cannot be read the tail also contradicts its own why (\u0027no vote is made or sent until it can\u0027).",
+                         "trigger":  "A pending votes deletion; c3 forget-me again while another process holds arena-votes.lock for over 5 s, or with a telemetry home that cannot be written.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:662-665",
+                                              "observation":  "Lock failure returns NotBegun(why) before anything is read; an existing s.forget is not consulted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:912-915",
+                                              "observation":  "When set_aside or save fails with known holding a mark, NotBegun(removed(why)) is returned and the old state with its mark stays on disk."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:157-162",
+                                              "observation":  "plan_in refuses while s.forget is some: no vote is planned under that mark."
+                                          }
+                                      ],
+                         "verification":  "In tests.rs: sent_home; forget_in with a post answering 502 -\u003e NotDeleted, the mark is pending; then hold state::lock(\u0026d, Duration::from_secs(5)) and call forget_in: after about 5 s NotBegun, whose line says \u0027the request is not recorded\u0027 while state::peek(\u0026d).unwrap().unwrap().forget.is_some().",
+                         "remedy":  "Build the tail from the records: with a forget mark present say \u0027the request of \u003csince\u003e is still recorded and no vote goes; \u003cwhy\u003e\u0027; keep the present sentence only when no mark is there.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/12-zcode-forget-ends-glm.md",
+                                        "thread":  "sess_ab9a9fca-ba60-412e-b0f2-f82b576f7561",
+                                        "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                        "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T12:49:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T13:04:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the line of a deletion that could not go on said that the request is not recorded also while an earlier one was. NotBegun now carries what the records say: an earlier request still recorded (no vote is sent), none recorded, or records that do not say (nothing is claimed).",
+                                             "evidence":  "1391 c3 lib tests pass (cargo test -p c3 --lib -j 1), clippy -D warnings clean (a_repeat_that_cannot_go_on_names_the_request_still_recorded)",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "8b7b27253b4c333c84f2e8d0a0d0b6662b95a10d2d79b850a02e188876651967",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F12-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  902
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1264
+                                           }
+                                       ],
+                         "claim":  "Older than this delta, but in the branch the moved arm now speaks in: records bound by c3 arena --confirm-github alone (voter set, no case) and a key that is gone or set aside end \u0027No arena vote was sent with the records beside it; they are removed\u0027 with exit 0, while the hub keeps the voter\u0027s GitHub confirmation, which only that key could take back; c3 arena --forget-github then says \u0027this installation never voted or confirmed anything\u0027.",
+                         "trigger":  "c3 arena --confirm-github completed; the key file lost or damaged; c3 forget-me.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:1148-1165",
+                                              "observation":  "link_and_wait binds the key (s.voter = k.voter()) and saves the state; no case is recorded."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:900-909",
+                                              "observation":  "voter set and tried_cases == 0 is the \u0027no arena vote was sent\u0027 branch: Deleted, left = false."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:1262-1267",
+                                              "observation":  "unlink_in with a missing key says \u0027this installation never voted or confirmed anything\u0027 and returns 0."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  ".collab/arena/stage2-contract.md:24,38",
+                                              "observation":  "That the hub keeps the voter\u0027s account hash until a signed forget or unlink - read from the contract; the hub is not in this repository."
+                                          }
+                                      ],
+                         "verification":  "In tests.rs: keyed(\u0026d, BASE) (a voter without a case), remove the key, forget_in: Deleted \u0027no arena vote was sent\u0027, exit 0; then ask the hub\u0027s repository what a voter with a confirmation and no case keeps.",
+                         "remedy":  "When the records name a voter but no case, say that the GitHub confirmation of that voter stays at the hub and name it for the operator (exit 3), or count it in left_at_hub.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  6,
+                                        "reply":  "handoffs/12-zcode-forget-ends-glm.md",
+                                        "thread":  "sess_ab9a9fca-ba60-412e-b0f2-f82b576f7561",
+                                        "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                        "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T12:49:04+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "3c11af555e61090712985ee58e49a273f712da3144e8451d79d07f0c03a8330f",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T13:04:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid in its kernel, not in its trigger: records bound by a GitHub confirmation name a voter, so the outcome was KeyLost with 0 cases and exit 3, not Deleted with exit 0. But the line did not say that the confirmation stays at the hub. It says so now, and that the file kept aside names the voter for the hub\u0027s operator; README and the contract follow.",
+                                             "evidence":  "1391 c3 lib tests pass (cargo test -p c3 --lib -j 1), clippy -D warnings clean (a_lost_key_that_only_confirmed_github_is_said)",
+                                             "base_commit":  "ded681d8ebf6933113c1f2fd99a6631e04d9c81a",
+                                             "tree_sha256":  "8b7b27253b4c333c84f2e8d0a0d0b6662b95a10d2d79b850a02e188876651967",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -2727,6 +3136,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797592845
+                    },
+                    {
+                        "n":  6,
+                        "consult_id":  "724a40a4-8188-4d43-84de-4dde514e313d",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T12:33:04+01:00",
+                        "useful":  "yes",
+                        "note":  "Five valid points in follow-up states of the deletion; one trigger was misread (F12-5), its kernel held.",
+                        "when":  "2026-12-18T13:04:49+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797595489
                     }
                 ]
 }

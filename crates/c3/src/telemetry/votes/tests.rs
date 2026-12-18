@@ -1415,7 +1415,7 @@ fn a_key_file_set_aside_is_named_in_every_outcome() {
     let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
     let name = kept(&d)[0].display().to_string();
     assert!(
-        matches!(&r, ForgetVotes::KeyLost(l) if l.contains(&name) && l.contains("records beside it are gone")),
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains(&name) && l.contains("records that belonged to it are gone")),
         "{r:?}"
     );
     assert!(r.line().1);
@@ -1477,7 +1477,10 @@ fn a_key_file_that_cannot_be_set_aside_keeps_the_deletion_waiting() {
     );
     assert!(asked.get() == 0 && !to_forget(&d));
     // what could not even be recorded says nothing of votes it cannot know
-    let line = ForgetVotes::NotBegun("x".into()).line().0.unwrap();
+    let line = ForgetVotes::NotBegun("x".into(), Some(false))
+        .line()
+        .0
+        .unwrap();
     assert!(
         line.contains("a vote that could be sent before still can be")
             && !line.contains("may still be sent"),
@@ -1534,6 +1537,121 @@ fn a_deletion_at_a_hub_that_is_gone_names_the_way_out() {
         "{r:?}"
     );
     assert!(asked.get() == 0 && !to_forget(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F12-1) The hub confirmed and the records could not be emptied here: the line does not send the user
+// to remove the key (the next run would then call deleted votes left), it says that the next
+// `c3 forget-me` finishes it - and it does.
+#[test]
+fn a_deletion_the_hub_confirmed_is_finished_by_the_next_run() {
+    let d = sent_home("confirmed", BASE);
+    let (path, bak) = (state::state_path(&d), d.join("records.bak"));
+    // while the hub answers, the records stop reading
+    let confirm = |_: &str, _: Duration| {
+        fs::rename(&path, &bak).unwrap();
+        fs::create_dir(&path).unwrap();
+        answer(200, r#"{"ok":true,"deleted":{"cases":1}}"#)
+    };
+    let r = forget_in(&d, &hub_at(BASE), &confirm);
+    let (line, open) = r.line();
+    let line = line.unwrap();
+    assert!(
+        matches!(&r, ForgetVotes::Unfinished(w) if w.contains("the hub deleted the votes (1 case(s))")),
+        "{r:?}"
+    );
+    assert!(
+        open && line.contains("the next c3 forget-me finishes it")
+            && line.contains("no vote is sent")
+            && !line.contains("by hand"),
+        "{line}"
+    );
+    fs::remove_dir(&path).unwrap();
+    fs::rename(&bak, &path).unwrap();
+    assert!(key::key_present(&d) && forget_pending(&d));
+    let again = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
+    let r = forget_in(&d, &hub_at(BASE), &|b, t| again.post(b, t));
+    assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
+    assert!(!key::key_present(&d) && !to_forget(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F12-2) A key that cannot be read, without any records: the deletion waits; once the key is removed
+// by hand the line says that the records are gone - not that they do not read - and names no file of
+// ids, for there is none.
+#[test]
+fn a_lost_key_without_records_names_no_file_of_ids() {
+    let d = temp("nothingleft");
+    fs::create_dir(key::key_path(&d)).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(matches!(r, ForgetVotes::NotDeleted(_)), "{r:?}");
+    fs::remove_dir(key::key_path(&d)).unwrap();
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains("records that belonged to it are gone")
+            && !l.contains("do not read") && !l.contains("ids are in")),
+        "{r:?}"
+    );
+    assert!(state::aside_files(&d, state::LEFT_FILES).is_empty());
+    assert!(asked.get() == 0 && !to_forget(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F12-4) A repeat that cannot go on while an earlier request is recorded says so: no vote is sent,
+// and nothing claims that the request is not recorded.
+#[test]
+fn a_repeat_that_cannot_go_on_names_the_request_still_recorded() {
+    let d = sent_home("repeat", BASE);
+    let down = FakeHub::new(vec![answer(502, "")]);
+    let r = forget_in(&d, &hub_at(BASE), &|b, t| down.post(b, t));
+    assert!(matches!(r, ForgetVotes::NotDeleted(_)), "{r:?}");
+    fs::remove_file(key::key_path(&d)).unwrap();
+    // the name of the copy of the records is taken by a directory: it cannot be made
+    let at = now();
+    let taken = d.join(format!("{}{}.json", state::LEFT_FILES, stamp(at)));
+    fs::create_dir_all(taken.join("x")).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in_at(&d, &hub_at(BASE), &taking(&asked), at);
+    let line = r.line().0.unwrap();
+    assert!(matches!(&r, ForgetVotes::NotBegun(_, Some(true))), "{r:?}");
+    assert!(
+        line.contains("still recorded, so no vote is sent") && !line.contains("is not recorded"),
+        "{line}"
+    );
+    assert!(forget_pending(&d));
+    fs::remove_dir_all(&taken).unwrap();
+    let r = forget_in_at(&d, &hub_at(BASE), &taking(&asked), at);
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains("1 case stays")),
+        "{r:?}"
+    );
+    assert!(asked.get() == 0 && !to_forget(&d));
+    // records that do not say: nothing is claimed of them
+    let line = ForgetVotes::NotBegun("x".into(), None).line().0.unwrap();
+    assert!(
+        line.ends_with("(x): nothing was asked of the hub - run c3 forget-me again."),
+        "{line}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F12-5) A key that only confirmed a GitHub account and is lost: no case stays, the confirmation
+// does - said, with the file that names the voter, and the votes count as not settled.
+#[test]
+fn a_lost_key_that_only_confirmed_github_is_said() {
+    let d = temp("onlygithub");
+    let voter = keyed(&d, BASE).voter();
+    fs::remove_file(key::key_path(&d)).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains("0 cases stay") && l.contains("GitHub confirmation")),
+        "{r:?}"
+    );
+    assert!(r.line().1 && asked.get() == 0);
+    let aside = state::aside_files(&d, state::LEFT_FILES);
+    assert!(fs::read_to_string(&aside[0]).unwrap().contains(&voter));
     let _ = fs::remove_dir_all(&d);
 }
 

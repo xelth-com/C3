@@ -43,7 +43,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   well, and its question says so: the deletion is recorded first (from then on no vote is made or sent), then the
   signed `forget` goes out, and the key and the records are removed only after the hub confirmed; one the hub did not
   confirm keeps both, says so and is repeated by the next `c3 forget-me` (which needs no public reference for the
-  votes). A lost or foreign key - also a key file that holds no key, which is kept aside - is said, with the number of cases that stay; their ids are kept for the hub's operator. A deletion that can never go through names the way out. A case that
+  votes). A lost or foreign key - also a key file that holds no key, which is kept aside where it can be moved - is said, with the number of cases that stay (and that a GitHub confirmation made with it stays); their ids are kept for the hub's operator. A deletion that can never go through names the way out. A case that
   begins to wait also holds back the vote that was due before. Findings that are missing or do not read take no vote back. Contract and test vectors: `.collab/arena/stage2-contract.md`, `stage2-vectors.json`.
 
 ### Changed

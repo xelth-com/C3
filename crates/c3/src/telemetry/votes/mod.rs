@@ -606,15 +606,18 @@ pub enum ForgetVotes {
     Nothing,
     /// Done: what to say.
     Deleted(String),
-    /// The hub did not confirm (or could not be asked), or what follows its answer here did not
-    /// finish: why. The state says a deletion is pending (no vote is planned or sent until it is
-    /// repeated), and the key file stays.
+    /// The hub did not confirm (or could not be asked): why. The state says a deletion is pending (no
+    /// vote is planned or sent until it is repeated), and the key file stays.
     NotDeleted(String),
-    /// Not even that could be recorded: why. Nothing was asked, and a vote that could be sent before
-    /// still can be.
-    NotBegun(String),
-    /// The arena key is gone, so nobody can ask the hub to delete what was sent: what to say. The
-    /// records are set aside (the case ids are in them), the rest of a deletion goes on.
+    /// The hub confirmed, and what follows here did not finish: what. The deletion stays pending (no
+    /// vote is planned or sent); the next `c3 forget-me` finishes it.
+    Unfinished(String),
+    /// Nothing was asked and nothing new recorded: why, and whether a request of an earlier run is
+    /// recorded still (`None`: the records do not say).
+    NotBegun(String, Option<bool>),
+    /// The arena key is gone, so nobody can ask the hub to delete what was sent: what to say. Records
+    /// that hold what was sent are set aside (the case ids are in them), the rest of a deletion goes
+    /// on.
     KeyLost(String),
 }
 
@@ -628,9 +631,25 @@ impl ForgetVotes {
             ForgetVotes::Deleted(l) => (Some(format!("{l}.")), false),
             ForgetVotes::KeyLost(l) => (Some(format!("{l}.")), true),
             ForgetVotes::NotDeleted(why) => (Some(format!("the deletion of this installation's arena votes is not finished ({why}); c3 forget-me repeats it, and until it went through no vote is sent and the arena key stays - without it the votes could no longer be deleted at the hub. If it can never go through, remove the arena key by hand (c3 telemetry --status names the file): c3 forget-me then says what stays at the hub.")), true),
-            ForgetVotes::NotBegun(why) => (Some(format!("the deletion of this installation's arena votes did not begin ({why}): nothing was asked of the hub and the request is not recorded, so a vote that could be sent before still can be - run c3 forget-me again.")), true),
+            ForgetVotes::Unfinished(what) => (Some(format!("the deletion of this installation's arena votes is not finished here ({what}); the next c3 forget-me finishes it, and until then no vote is sent.")), true),
+            ForgetVotes::NotBegun(why, pending) => {
+                let recorded = match pending {
+                    Some(true) => " this time; the request of an earlier run is still recorded, so no vote is sent",
+                    Some(false) => " and the request is not recorded, so a vote that could be sent before still can be",
+                    None => "",
+                };
+                (Some(format!("the deletion of this installation's arena votes did not begin ({why}): nothing was asked of the hub{recorded} - run c3 forget-me again.")), true)
+            }
         }
     }
+}
+
+/// [`ForgetVotes::NotBegun`] for `why`, with what the records say of a request made earlier.
+fn not_begun(dir: &Path, why: String) -> ForgetVotes {
+    let pending = state::peek(dir)
+        .ok()
+        .map(|s| s.is_some_and(|s| s.forget.is_some()));
+    ForgetVotes::NotBegun(why, pending)
 }
 
 /// The votes' part of a deletion. The state records it FIRST, before anything can refuse it, so from
@@ -661,7 +680,7 @@ fn forget_in_at(
     // the key is read under the state's lock, under which the sender makes it
     let held = match state::lock(dir, WAIT) {
         Ok(l) => l,
-        Err(why) => return ForgetVotes::NotBegun(why),
+        Err(why) => return not_begun(dir, why),
     };
     let key = match key::read_key(dir) {
         key::KeyState::Missing => {
@@ -700,7 +719,7 @@ fn forget_in_at(
     drop(held);
     let begun = match begun {
         Ok(s) => s,
-        Err(why) => return ForgetVotes::NotBegun(why),
+        Err(why) => return not_begun(dir, why),
     };
     let not_deleted = |why: String| {
         if let Ok((_lock, mut s)) = open() {
@@ -750,10 +769,12 @@ fn forget_in_at(
         Ok(n) => n,
         Err(why) => return not_deleted(why),
     };
-    let unfinished = |what: String| {
-        not_deleted(format!(
-            "the hub deleted the votes ({cases} case(s)), but {what}"
-        ))
+    // the hub has nothing of it any more: what is left is here, and the next `c3 forget-me` does it
+    let unfinished = |what: String| match not_deleted(format!(
+        "the hub deleted the votes ({cases} case(s)), but {what}"
+    )) {
+        ForgetVotes::NotDeleted(why) => ForgetVotes::Unfinished(why),
+        other => other,
     };
     // confirmed: the records first, the mark still on them - without the key nothing can be asked
     // again, so no record of a vote may outlive it
@@ -855,7 +876,7 @@ fn set_aside(dir: &Path, at: DateTime<Utc>) -> Result<PathBuf, String> {
 fn left_at_hub(cases: Option<usize>, files: &[PathBuf]) -> String {
     let files: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
     format!(
-        "Only the key could delete what was sent: {} at the hub (model names and numbers of problems, nothing else). The case ids are in {} - with them the operator of xelth.com can remove the votes",
+"Only the key could delete what was sent: {} at the hub (model names and numbers of problems, nothing else), and so does a GitHub confirmation if one was made with that key. The voter id and the case ids are in {} - with them the operator of xelth.com can remove both",
         match cases {
             Some(1) => "1 case stays".to_string(),
             Some(n) => format!("{n} cases stay"),
@@ -865,11 +886,18 @@ fn left_at_hub(cases: Option<usize>, files: &[PathBuf]) -> String {
     )
 }
 
+/// What stays at the hub when the key is lost and no record of what it sent is left.
+fn nothing_says(lost: &str) -> String {
+    format!("{lost}. The vote records that belonged to it are gone, so nothing says what was sent with it: any case sent earlier stays at the hub (model names and numbers of problems, nothing else), and so does a GitHub confirmation if one was made with that key")
+}
+
 /// [`forget_in`] without an arena key (`lost` says how it went; `moved`: a key file was set aside for
 /// it just now, and `lost` names it - then every outcome says so); the caller holds the state's lock.
 /// Nothing was ever asked of the hub: the records go. Something
 /// was: it stays there, because only the key could delete it - said plainly, and the records are set
-/// aside, since the case ids in them are what its operator needs to remove them.
+/// aside, since the case ids in them are what its operator needs to remove them. Records made after
+/// the key's own were gone or did not read hold nothing of it: they go, and the line names the files
+/// that did not read, or says that nothing is left.
 fn forget_without_key(dir: &Path, at: DateTime<Utc>, lost: &str, moved: bool) -> ForgetVotes {
     let known = match state::peek(dir) {
         Ok(Some(s)) => Some(s),
@@ -881,9 +909,7 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>, lost: &str, moved: bool) ->
                 Ok(()) => String::new(),
                 Err(why) => format!("; the time from which cases count again could not be recorded ({why}), so a case decided before may be voted once more"),
             };
-            return ForgetVotes::KeyLost(format!(
-                "{lost}. The vote records beside it are gone, so nothing says what was sent with it: any case sent earlier stays at the hub (model names and numbers of problems, nothing else){floor}"
-            ));
+            return ForgetVotes::KeyLost(format!("{}{floor}", nothing_says(lost)));
         }
         Err(_) => None,
     };
@@ -905,20 +931,29 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>, lost: &str, moved: bool) ->
             Ok(()) => ForgetVotes::Deleted(
                 "no arena vote was sent with these records; they are removed".into(),
             ),
-            Err(why) => ForgetVotes::NotBegun(removed(why)),
+            Err(why) => not_begun(dir, removed(why)),
+        };
+    }
+    // records made after the key's own were gone or did not read: no id of a case at the hub is in
+    // them - those are in the files that did not read, or nowhere
+    if (known.as_ref()).is_some_and(|s| s.voter == state::UNREAD) {
+        let unread = state::aside_files(dir, state::UNREAD_FILES);
+        return match state::save(dir, &fresh) {
+            Ok(()) if unread.is_empty() => ForgetVotes::KeyLost(nothing_says(lost)),
+            Ok(()) => ForgetVotes::KeyLost(format!("{lost}. {}", left_at_hub(None, &unread))),
+            Err(why) => not_begun(dir, removed(why)),
         };
     }
     // the copy first, then the fresh state over the old one: never a moment without a floor
     let aside = match set_aside(dir, at).and_then(|p| state::save(dir, &fresh).map(|()| p)) {
         Ok(p) => p,
-        Err(why) => return ForgetVotes::NotBegun(removed(why)),
+        Err(why) => return not_begun(dir, removed(why)),
     };
-    let cases = (known.as_ref())
-        .filter(|s| s.voter != state::UNREAD)
-        .map(state::tried_cases);
+    // records that do not read now hold the ids themselves, and so may those that did not earlier
+    let cases = known.as_ref().map(state::tried_cases);
     let mut files = vec![aside];
     if cases.is_none() {
-        files.extend(state::aside_files(dir, state::UNREAD_FILES)); // the ids are in the state that did not read
+        files.extend(state::aside_files(dir, state::UNREAD_FILES));
     }
     ForgetVotes::KeyLost(format!("{lost}. {}", left_at_hub(cases, &files)))
 }

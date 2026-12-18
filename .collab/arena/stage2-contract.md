@@ -87,7 +87,7 @@ unlisted models with their counts.
   one once, and nothing of this kind is sent before it was shown.
 - `c3 arena --sent`: every vote word for word with its state. `c3 forget-me` (with `--local` too): the deletion is recorded first, so no vote is
   made or sent from then on (a record that cannot be written: nothing is asked, a vote that could go before still can, and that is said); then the signed `forget`; the key is deleted only after the hub confirmed; a half-done deletion says so, can be repeated, and names the way out when it can never go through (the key file removed by hand); a
-  lost or foreign key - also a key file that holds no key, which is kept aside - is said, with the cases that stay. `c3 arena --confirm-github`, `--forget-github`.
+  lost or foreign key - also a key file that holds no key, which is kept aside (one that cannot be moved waits like one that does not read) - is said, with the cases that stay (a GitHub confirmation made with it stays too). `c3 arena --confirm-github`, `--forget-github`.
 
 ## Test vectors
 `stage2-vectors.json` beside this file: seed, public key, voter id, payload, signature; both sides test against it.

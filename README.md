@@ -639,8 +639,9 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   and is repeated by the next `c3 forget-me`; one that can never go through (the hub is gone, the key file does not
   read) ends when the key file is removed by hand, and the command says so. If the key is already lost, or another one is in its place, the command says how many
   cases stay at the hub and sets the records aside: the case ids in them are what the operator of the hub needs to
-  remove them (exit code 3). A key file that holds no key is a lost key too, and is kept aside
-  (`arena.key.no-key-<time>`).
+  remove them, and a GitHub confirmation made with that key stays there as well (exit code 3). A key file that holds
+  no key is a lost key too: it is kept aside (`arena.key.no-key-<time>`), and where it cannot be moved the deletion
+  waits as for a key file that does not read.
 * **`c3 telemetry`:** `--status` (the switch and its source, the intake, the outbox, the events
   not spooled since the last flush, the sender lock's owner, a pending deletion, the last flush,
   the instance id, the arena key and votes),
