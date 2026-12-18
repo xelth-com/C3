@@ -3130,6 +3130,379 @@
                                                     "redactions":  0
                                                 },
                                        "telemetry":  "off"
+                                   },
+                                   {
+                                       "n":  17,
+                                       "when":  "2026-12-18T21:39:07+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "f300075b-5623-460e-b359-b45ededdda07",
+                                       "consult_ref":  "c59c36ad-1bd8-47a1-9f24-c71636bfa36c",
+                                       "reviewer":  {
+                                                        "provider":  "zai",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "GLM-5.4",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "zcode",
+                                                        "harness":  "zcode 0.18.4",
+                                                        "provider_fingerprint":  "2f5210acc5f3747092b11098513548c5ff20c34bb7ad20940da8a82136c10a7b",
+                                                        "provider_config":  {
+                                                                                "engine":  "zcode",
+                                                                                "launcher":  "C:\\Program Files\\ZCode\\resources\\glm\\zcode.cjs",
+                                                                                "credential_mechanism":  "apikey"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "zai :: GLM-5.4",
+                                       "coordinator":  {
+                                                           "provider":  "claude-fable-5-2",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (usable reply 47 min ago)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  4,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "sess_e03ef304-8997-4732-8275-48a0fb173e08",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --no-color --no-browser --output-format stream-json -p Your brief is the file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-f195d569301d4abfb9e72ca5bd87dfb2.txt. Read it completely first, then follow it; answer in the format it requires.",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.2.24/handoffs/29-claude-votes-off.md",
+                                       "range":  null,
+                                       "prompt_chars":  7821,
+                                       "reply":  "handoffs/30-zcode-votes-off-glm.md",
+                                       "reply_json":  "handoffs/30-zcode-votes-off-glm.reply.json",
+                                       "events":  "handoffs/30-zcode-votes-off-glm.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "GLM-5.4",
+                                       "effort":  "high",
+                                       "effort_requested":  "high",
+                                       "effort_sent":  "high",
+                                       "effort_mapping":  "zcode-v1",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-18T21:37:47+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "prompt-only",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                       "reviewed_revision":  "8ac18da",
+                                       "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026",
+                                       "tree_sha256_after":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026",
+                                       "tree_changed_during_review":  false,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "a69e642ee2c8b90a204b5e9f2c9437a4f3634cc8b508fc24f641d07fef394fd5",
+                                       "brief_sha256_after":  "a69e642ee2c8b90a204b5e9f2c9437a4f3634cc8b508fc24f641d07fef394fd5",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (91 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "clean",
+                                                          "files":  [
+
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+
+                                                    ],
+                                       "verdict":  "ACCEPT",
+                                       "verdict_reason":  "Every way into the votes module returns before touching a path, so with the switch off no vote file, arena request or key can be made, and nothing a user sees claims a vote is sent or deleted by this release; what remains is minor.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  0,
+                                                        "minor":  1,
+                                                        "note":  2
+                                                    },
+                                       "finding_ids":  [
+                                                           "F30-1",
+                                                           "F30-2",
+                                                           "F30-3"
+                                                       ],
+                                       "prior_findings":  [
+
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  {
+                                                     "input_tokens":  4177821,
+                                                     "cached_input_tokens":  3984512,
+                                                     "output_tokens":  41574,
+                                                     "reasoning_output_tokens":  0,
+                                                     "total_tokens":  4219395
+                                                 },
+                                       "compactions":  "unknown",
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  null
+                                                      },
+                                       "wall_seconds":  689.6,
+                                       "finished_at":  "2026-12-18T21:51:29+01:00",
+                                       "commit_wait_ms":  0,
+                                       "worktree":  {
+                                                        "reason":  "engine",
+                                                        "rev":  "HEAD",
+                                                        "sha":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                                        "path":  "C:\\Users\\Dmytro\\AppData\\Local\\Temp\\c3-kimi-wt-0aee38c7436f42d0b31e9b065313cda7"
+                                                    },
+                                       "diff":  {
+                                                    "range":  "ad576a0..HEAD",
+                                                    "patch":  ".collab/release-0.2.24/handoffs/29-claude-votes-off.2524fba5e476cc5ffb14409d70126b7a19558dae329284f9fef64f34c63a7c67.patch",
+                                                    "sha256":  "2524fba5e476cc5ffb14409d70126b7a19558dae329284f9fef64f34c63a7c67",
+                                                    "files":  9,
+                                                    "bytes":  47451,
+                                                    "redactions":  0
+                                                },
+                                       "telemetry":  "off"
+                                   },
+                                   {
+                                       "n":  18,
+                                       "when":  "2026-12-18T21:54:01+01:00",
+                                       "purpose":  "diff-review",
+                                       "topics":  [
+
+                                                  ],
+                                       "role":  "",
+                                       "consult_id":  "88cdcd9d-e112-4f12-8bfd-5629d1ef0c16",
+                                       "consult_ref":  "bb90cf1f-68cd-4bdd-97c0-c0c59bd69533",
+                                       "reviewer":  {
+                                                        "provider":  "meta",
+                                                        "provider_source":  "-Provider",
+                                                        "model":  "muse-spark-1.3-contributor",
+                                                        "model_source":  "-Model",
+                                                        "engine":  "muse",
+                                                        "harness":  "muse-cli 1.5.1-R11278.1",
+                                                        "provider_fingerprint":  "1c6f62bb040d089b87b18a8d8aa5b3e8af92429295979dd8efea418308333179",
+                                                        "provider_config":  {
+                                                                                "engine":  "muse",
+                                                                                "launcher":  "C:\\Users\\Dmytro\\AppData\\Local\\Programs\\muse\\muse.cmd",
+                                                                                "credential_mechanism":  "oauth"
+                                                                            },
+                                                        "identity_note":  ""
+                                                    },
+                                       "lineage":  "meta :: muse-spark-1.3-contributor",
+                                       "coordinator":  {
+                                                           "provider":  "claude-fable-5-2",
+                                                           "model":  null,
+                                                           "engine":  null,
+                                                           "host":  "claude-code",
+                                                           "host_by":  "markers",
+                                                           "source":  "explicit",
+                                                           "in_roster":  false,
+                                                           "unresolved":  null
+                                                       },
+                                       "preflight":  "ok: signed in (~/.config/muse/auth.json: providers.meta, mechanism oauth)",
+                                       "preflight_warning":  "",
+                                       "roster":  {
+                                                      "path":  "C:\\Users\\Dmytro\\.codex\\codex-consult-roster.json",
+                                                      "position":  10,
+                                                      "skipped":  [
+
+                                                                  ],
+                                                      "applied":  [
+                                                                      "engine"
+                                                                  ]
+                                                  },
+                                       "panel":  null,
+                                       "parent_thread":  "",
+                                       "thread":  "01a28aee-e87d-70f1-a6a2-16d53801f4b0",
+                                       "thread_source":  "events",
+                                       "thread_candidate":  "",
+                                       "mode":  "new",
+                                       "mode_fallback":  null,
+                                       "command":  "muse exec --json --prompt-file C:\\Users\\Dmytro\\AppData\\Local\\Temp\\codex-consult-prompt-f771949008cc4062abc46ee3b8f7e947.txt --output-schema C:\\Users\\Dmytro\\.codex\\c3\\schemas\\consult-reply.v1.json --model muse-spark-1.3-contributor --reasoning-effort high --no-foreign-personal-context --disable-web-tools --disable-write --disable-shell --approval-mode never",
+                                       "child_env_scrubbed":  [
+                                                                  "AI_AGENT",
+                                                                  "CLAUDECODE",
+                                                                  "CLAUDE_CODE_CHILD_NOTES_DIR",
+                                                                  "CLAUDE_CODE_CHILD_SESSION",
+                                                                  "CLAUDE_CODE_ENTRYPOINT",
+                                                                  "CLAUDE_CODE_EXECPATH",
+                                                                  "CLAUDE_CODE_MESSAGING_SOCKET",
+                                                                  "CLAUDE_CODE_MESSAGING_TOKEN",
+                                                                  "CLAUDE_CODE_SESSION_ATTENDED",
+                                                                  "CLAUDE_CODE_SESSION_ID",
+                                                                  "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+                                                                  "CLAUDE_EFFORT",
+                                                                  "CLAUDE_PID"
+                                                              ],
+                                       "brief":  ".collab/release-0.2.24/handoffs/29-claude-votes-off.md",
+                                       "range":  null,
+                                       "prompt_chars":  7687,
+                                       "reply":  "handoffs/31-muse-votes-off-muse.md",
+                                       "reply_json":  "handoffs/31-muse-votes-off-muse.reply.json",
+                                       "events":  "handoffs/31-muse-votes-off-muse.events.jsonl",
+                                       "partial_reply":  "",
+                                       "model":  "muse-spark-1.3-contributor",
+                                       "effort":  "high",
+                                       "effort_requested":  "high",
+                                       "effort_sent":  "high",
+                                       "effort_mapping":  "muse-v1",
+                                       "effort_caps":  "caps-v1",
+                                       "effort_confirmed":  null,
+                                       "max_words":  700,
+                                       "sandbox":  "read-only",
+                                       "timeout_sec":  2400,
+                                       "timeout_source":  "purpose",
+                                       "continue_sec":  900,
+                                       "extra_config":  [
+
+                                                        ],
+                                       "extra_config_source":  "",
+                                       "context_window":  null,
+                                       "peak":  null,
+                                       "peak_schedule":  "",
+                                       "peak_source":  "none",
+                                       "peak_evaluated_at":  "2026-12-18T21:53:21+01:00",
+                                       "structured":  true,
+                                       "schema":  "consult-reply v1",
+                                       "schema_transport":  "native",
+                                       "schema_transport_source":  "caps-v1",
+                                       "validation_error":  "",
+                                       "format_retry":  null,
+                                       "denial_retry":  null,
+                                       "timeout_continue":  null,
+                                       "stall":  null,
+                                       "kill_confirmed":  null,
+                                       "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                       "reviewed_revision":  "8ac18da",
+                                       "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026",
+                                       "tree_sha256_after":  "b8654b8fca4b84370531507db559ff220aea8efacefbd8f0c7a6e77c4c9f08be",
+                                       "tree_changed_during_review":  true,
+                                       "revision_moved":  null,
+                                       "changed_files":  0,
+                                       "brief_sha256":  "a69e642ee2c8b90a204b5e9f2c9437a4f3634cc8b508fc24f641d07fef394fd5",
+                                       "brief_sha256_after":  "a69e642ee2c8b90a204b5e9f2c9437a4f3634cc8b508fc24f641d07fef394fd5",
+                                       "brief_changed_during_review":  false,
+                                       "fingerprint_note":  "collab dir \u0027.collab\u0027 excluded (99 entries); ignored files excluded; untracked file modes not recorded; submodules not recursed",
+                                       "artifacts":  [
+
+                                                     ],
+                                       "artifacts_changed_during_review":  false,
+                                       "tree_check":  {
+                                                          "outcome":  "warned",
+                                                          "files":  [
+                                                                        "crates/c3-cli/tests/arena_votes.rs",
+                                                                        "crates/c3/src/cli/arena.rs",
+                                                                        "crates/c3/src/cli/telemetry.rs"
+                                                                    ]
+                                                      },
+                                       "bridge_outcome":  "usable reply",
+                                       "provider_failure":  null,
+                                       "warnings":  [
+                                                        "muse: warning: rules file at \\\\?\\C:\\Users\\Dmytro\\C3-hosts\\arena-votes\\AGENTS.md exists, but the workspace is untrusted, so it is skipped for this session; restart with --trust-workspace to load project rules",
+                                                        "muse: warning: project MCP servers from .mcp.json, if any, are not loaded because the workspace is untrusted; restart with --trust-workspace to load them",
+                                                        "the working tree changed during the run (3 files: crates/c3-cli/tests/arena_votes.rs, crates/c3/src/cli/arena.rs, crates/c3/src/cli/telemetry.rs) - muse ran write-disabled, the change is not the reviewer\u0027s"
+                                                    ],
+                                       "verdict":  "HOLD",
+                                       "verdict_reason":  "Pre-existing vote state is orphaned when the switch is off: it is hidden, kept on disk, and its hub side cannot be deleted.",
+                                       "findings":  {
+                                                        "blocker":  0,
+                                                        "major":  1,
+                                                        "minor":  0,
+                                                        "note":  0
+                                                    },
+                                       "finding_ids":  [
+                                                           "F31-1"
+                                                       ],
+                                       "prior_findings":  [
+                                                              {
+                                                                  "id":  "F30-1",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F30-2",
+                                                                  "status":  "still-open"
+                                                              },
+                                                              {
+                                                                  "id":  "F30-3",
+                                                                  "status":  "still-open"
+                                                              }
+                                                          ],
+                                       "unchecked_prior_blockers":  [
+
+                                                                    ],
+                                       "usage":  null,
+                                       "compactions":  null,
+                                       "engine_run":  {
+                                                          "turns":  1,
+                                                          "max_model_steps":  null,
+                                                          "msp_schema_version":  1
+                                                      },
+                                       "wall_seconds":  150,
+                                       "finished_at":  "2026-12-18T21:57:20+01:00",
+                                       "commit_wait_ms":  0,
+                                       "diff":  {
+                                                    "range":  "ad576a0..8ac18da",
+                                                    "patch":  ".collab/release-0.2.24/handoffs/29-claude-votes-off.2524fba5e476cc5ffb14409d70126b7a19558dae329284f9fef64f34c63a7c67.patch",
+                                                    "sha256":  "2524fba5e476cc5ffb14409d70126b7a19558dae329284f9fef64f34c63a7c67",
+                                                    "files":  9,
+                                                    "bytes":  47451,
+                                                    "redactions":  0
+                                                },
+                                       "telemetry":  "off"
                                    }
                                ]
               }

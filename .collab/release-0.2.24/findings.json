@@ -8045,6 +8045,362 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F30-1",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  380
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  223
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1525
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1426
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1769
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  16
+                                           }
+                                       ],
+                         "claim":  "Files that a pre-release 0.2.24 build left (arena.key, arena-votes.json, arena-plan-owed/, arena-forget-owed, the two locks) are neither named nor removed by this release, and nothing in it can delete votes or a GitHub confirmation such a build left at the hub. c3 forget-me --local says it removes the local data and leaves the key and the records on disk; c3 telemetry --status and c3 arena --sent say nothing is recorded or sent; --forget-github exits 1.",
+                         "trigger":  "c3 forget-me --local --yes on a machine whose telemetry home holds an arena.key from a build before this release: prints \u0027removes the LOCAL data only\u0027 and the arena files survive.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:363-425",
+                                              "observation":  "run_local_cleanup targets the spool, its temporaries, the not-spooled files, last-flush.json and refs.ndjson, then the salt; no arena file is named and no read_dir sweep removes unknown files."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:944-951",
+                                              "observation":  "votes_part calls votes::forget_in, which returns ForgetVotes::Nothing with the switch off: no line, votes_left stays false, so no exit 3 and no mention."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:1426,1525,1769",
+                                              "observation":  "print_sent, status_lines and forget_github return one \u0027not switched on\u0027 line (exit 0, -, 1) without reading the telemetry home."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:41",
+                                              "observation":  "The --local help text promises to remove the LOCAL data only."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "brief, paragraph on the four acceptance passes",
+                                              "observation":  "Pre-release builds with the votes on were run on real machines; whether any sent votes to the production hub is not known to me."
+                                          }
+                                      ],
+                         "verification":  "On a machine that ran a pre-release build, list ~/.codex/c3/telemetry before and after c3 forget-me --local --yes: the arena* entries are still there.",
+                         "remedy":  "One sentence in CHANGELOG and README: a build before this release may have left arena.key, arena-votes.json, arena-plan-owed/ and arena-forget-owed in the telemetry home; c3 forget-me of this release does not remove them, remove them by hand; votes or a GitHub confirmation such a build left at the hub need the hub\u0027s operator. Or make --status name and --forget --local remove present arena* files.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+                                               "F31-1"
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/30-zcode-votes-off-glm.md",
+                                        "thread":  "sess_e03ef304-8997-4732-8275-48a0fb173e08",
+                                        "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                        "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T21:51:29+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                             "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T22:00:26+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True as read, without consequence: no released version ever made a key, a vote record or a request (no tag holds the votes code), and the deployed hub has no arena endpoint - so only a machine that ran an unreleased build of this branch can hold such files, and nothing of theirs is at the hub. Stated in the CHANGELOG and the acceptance brief.",
+                                             "evidence":  "git tag --contains 734a182: none; POST and GET https://xelth.com/T/v2/arena: 404 (2026-12-18)",
+                                             "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                             "tree_sha256":  "f741524a0064499b5eeb5dafa1429251f913f76a3b360383f65b68474f5288f9",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  18,
+                                                     "when":  "2026-12-18T21:57:20+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "Superseded by finding #1 with narrowed off-branch evidence; legacy files hidden, kept, and hub state undeletable.",
+                                                     "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                                     "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F30-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  152
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  590
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/cli/arena.rs",
+                                               "line":  30
+                                           },
+                                           {
+                                               "path":  "crates/c3-cli/tests/arena_votes.rs",
+                                               "line":  407
+                                           }
+                                       ],
+                         "claim":  "switched_on() is cfg!(test), so the unit tests of the c3 crate always take the votes-on branches: the question forget_me_question returns with the switch off (the text that ships) is run by no test, and the only test of that function asserts the votes-on words. votes_are_switched_off also never looks at c3 arena --help, so the hiding of the three flags is unasserted.",
+                         "trigger":  "A later edit of the off-branch question or of a hide expression changes the shipped behaviour without a failing test.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:80-82",
+                                              "observation":  "pub fn switched_on() -\u003e bool { cfg!(test) }."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:149-166 and 589-604",
+                                              "observation":  "The off-branch returns at line 152-157; the unit test at 590 asserts \u0027every arena vote of this installation\u0027. No other test calls forget_me_question (grep for its words found none in crates/c3-cli/tests)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/arena_votes.rs:407-495",
+                                              "observation":  "The test runs consult, findings, arena, the three flags, --flush, --status and forget-me --local --yes; it never runs --help nor forget-me with a stored reference."
+                                          }
+                                      ],
+                         "verification":  "Temporarily make the off-branch question name votes and set hide = false on one flag, then run cargo test: everything stays green.",
+                         "remedy":  "In votes_are_switched_off, run arena --help and arena -h and assert that none of --sent, --confirm-github, --forget-github and \u0027vote\u0027 appears; store a delivered complaint\u0027s reference (refs.ndjson) and run forget-me with stdin closed, so its question lands in the said-lines filter.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/30-zcode-votes-off-glm.md",
+                                        "thread":  "sess_e03ef304-8997-4732-8275-48a0fb173e08",
+                                        "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                        "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T21:51:29+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                             "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T22:00:27+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the words that ship with the switch off were asserted nowhere. votes_are_switched_off now asserts the help (no flag of the votes, no \u0027vote\u0027), the 0.2.23 refusal without a reference, and the 0.2.23 question with a stored reference answered no; the intake is not asked.",
+                                             "evidence":  "the test went red with one hide flipped and one word of the question changed, green after both were put back; cargo test -p c3-cli --test arena_votes: 1 passed, 3 ignored",
+                                             "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                             "tree_sha256":  "f741524a0064499b5eeb5dafa1429251f913f76a3b360383f65b68474f5288f9",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  18,
+                                                     "when":  "2026-12-18T21:57:20+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "cfg!(test) still forces unit tests onto votes-on branches; new coverage is integration-only and does not assert --help hiding or the off-branch question text.",
+                                                     "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                                     "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F30-3",
+                         "status":  "rejected",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  20
+                                           }
+                                       ],
+                         "claim":  "The 0.2.24 entry points to .collab/votes-determinism/ for the council\u0027s advice, a directory that never enters the repository, so a reader of the release cannot follow it.",
+                         "trigger":  "A user reads why the votes were switched off and looks for the council\u0027s reasoning.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:20",
+                                              "observation":  "\u0027( .collab/votes-determinism/ )\u0027 is the only pointer to the council."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "AGENTS.md, \u0027State visibility\u0027",
+                                              "observation":  ".collab/ never enters the index."
+                                          },
+                                          {
+                                              "kind":  "assumed",
+                                              "reference":  "none",
+                                              "observation":  "That the council files are not published anywhere else."
+                                          }
+                                      ],
+                         "verification":  "git ls-files .collab prints nothing at HEAD.",
+                         "remedy":  "Drop the path from the CHANGELOG, or name the place where the advice is or will be published.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  17,
+                                        "reply":  "handoffs/30-zcode-votes-off-glm.md",
+                                        "thread":  "sess_e03ef304-8997-4732-8275-48a0fb173e08",
+                                        "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                        "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T21:51:29+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                             "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T22:00:27+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "The directory is in the repository: git ls-files .collab/votes-determinism lists 14 files at HEAD (the reviewer\u0027s patch leaves .collab out, the tree does not).",
+                                             "evidence":  "",
+                                             "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                             "tree_sha256":  "f741524a0064499b5eeb5dafa1429251f913f76a3b360383f65b68474f5288f9",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+                                                 {
+                                                     "consult":  18,
+                                                     "when":  "2026-12-18T21:57:20+01:00",
+                                                     "status":  "still-open",
+                                                     "note":  "0.2.24 entry still cites .collab/votes-determinism/, which is not in the repo; reader cannot follow the council reasoning.",
+                                                     "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                                     "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026"
+                                                 }
+                                             ]
+                     },
+                     {
+                         "id":  "F31-1",
+                         "status":  "wontfix",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1368
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1386
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1526
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1770
+                                           }
+                                       ],
+                         "claim":  "With the switch off, vote state left by a pre-release build is orphaned: it is hidden from --status, kept on disk by --local forget, and its hub side (votes/GitHub confirmation) cannot be deleted.",
+                         "trigger":  "Telemetry home already holds arena.key/arena-votes.json (or a hub-side vote/confirmation) from a pre-0.2.24 build; run c3 telemetry --status, c3 arena --sent/--forget-github, c3 forget-me --local --yes in the released binary.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs",
+                                              "observation":  "to_forget, forget_pending, status_lines, print_sent, confirm_github, forget_github, unlink_in each return early when switched_on() is false (fixed \u0027not switched on\u0027 line or empty/Nothing)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:votes_part",
+                                              "observation":  "forget_in returns Nothing when off, whose line() is (None,false), so a forget records/prints nothing for votes and proceeds."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-cli/tests/arena_votes.rs:votes_are_switched_off",
+                                              "observation":  "New test only asserts the fresh-home case (no arena files created); it never seeds legacy arena files nor asserts their removal/reporting."
+                                          }
+                                      ],
+                         "verification":  "Seed a scratch telemetry home with legacy arena.key/arena-votes.json, run the RC1 command set, and check status output, remaining arena* files, and hub deletion behaviour.",
+                         "remedy":  "Either explicitly report legacy arena files in --status and remove them on --local forget (without touching the hub), or keep a narrow hub-delete path (forget_github/forget-me) available when legacy state exists even while planning/sending stay off.",
+                         "supersedes":  [
+                                            "F30-1"
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/31-muse-votes-off-muse.md",
+                                        "thread":  "01a28aee-e87d-70f1-a6a2-16d53801f4b0",
+                                        "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                        "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T21:57:20+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                             "tree_sha256":  "641501b152a2952a361572acb9c3b6efbf9b56da03e190fa541f6fef157c8026",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T22:00:27+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "The same point as F30-1, without consequence for the same reasons: no released version made such files and the hub never had the endpoint.",
+                                             "evidence":  "git tag --contains 734a182: none; POST and GET https://xelth.com/T/v2/arena: 404 (2026-12-18)",
+                                             "base_commit":  "8ac18dabc1b7756f2d5a9658fbb2bb80c34dcab1",
+                                             "tree_sha256":  "f741524a0064499b5eeb5dafa1429251f913f76a3b360383f65b68474f5288f9",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "same_as":  "F30-1"
                      }
                  ],
     "ratings":  [
@@ -8369,6 +8725,52 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797624601
+                    },
+                    {
+                        "n":  17,
+                        "consult_id":  "f300075b-5623-460e-b359-b45ededdda07",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T21:39:07+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT; it traced every way into the module, and its note on the untested shipped words led to three more assertions.",
+                        "when":  "2026-12-18T22:00:28+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797627628
+                    },
+                    {
+                        "n":  18,
+                        "consult_id":  "88cdcd9d-e112-4f12-8bfd-5629d1ef0c16",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T21:54:01+01:00",
+                        "useful":  "partly",
+                        "note":  "One finding, the same as GLM\u0027s F30-1 raised to major; true as read, but nothing of it can exist outside a developer\u0027s machine.",
+                        "when":  "2026-12-18T22:00:28+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797627628
                     }
                 ]
 }

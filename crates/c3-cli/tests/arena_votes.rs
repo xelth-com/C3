@@ -8,7 +8,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -181,6 +181,30 @@ impl Env {
 
     /// [`Env::c3`] with more variables set.
     fn c3_with(&self, telemetry: &str, args: &[&str], more: &[(&str, &str)]) -> Output {
+        self.command(telemetry, args, more)
+            .output()
+            .expect("run c3")
+    }
+
+    /// [`Env::c3`] with `input` on stdin (an answer to a question).
+    fn c3_answering(&self, telemetry: &str, args: &[&str], input: &str) -> Output {
+        let mut child = self
+            .command(telemetry, args, &[])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("run c3");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child.wait_with_output().expect("run c3")
+    }
+
+    fn command(&self, telemetry: &str, args: &[&str], more: &[(&str, &str)]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_c3"));
         for (k, _) in std::env::vars() {
             if k.starts_with("CODEX_CONSULT_")
@@ -206,7 +230,7 @@ impl Env {
         for (k, v) in more {
             cmd.env(k, v);
         }
-        cmd.output().expect("run c3")
+        cmd
     }
 
     fn state(&self) -> Value {
@@ -469,6 +493,57 @@ fn votes_are_switched_off() {
         out.contains("arena votes: not switched on in this release (nothing is recorded or sent)"),
         "{out}"
     );
+    // (F30-2) the words that ship with the votes off, each checked; every miss is listed at once
+    let mut wrong: Vec<String> = Vec::new();
+    let has_vote = |t: &str| {
+        (t.replace("c3-arena-votes-", "c3-scratch-").lines())
+            .any(|l| l.to_lowercase().contains("vote"))
+    };
+    // the help names none of the votes' commands
+    for help in ["--help", "-h"] {
+        let (_, out) = run(&["arena", help], &[]);
+        for word in ["--sent", "--confirm-github", "--forget-github"] {
+            if out.contains(word) {
+                wrong.push(format!("c3 arena {help} names {word}:\n{out}"));
+            }
+        }
+        if has_vote(&out) {
+            wrong.push(format!("c3 arena {help} speaks of votes:\n{out}"));
+        }
+    }
+    // no reference stored and no --local: the refusal of 0.2.23
+    let (code, out) = run(&["forget-me"], &[]);
+    let refusal = "c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the LOCAL data only (the intake keeps what was sent).";
+    if (code, out.trim()) != (Some(1), refusal) {
+        wrong.push(format!("forget-me without a reference: {code:?}\n{out}"));
+    }
+    // a delivered complaint's reference stored, the question answered no: the question of 0.2.23,
+    // nothing asked of the intake
+    let refs = e.tel().join("refs.ndjson");
+    std::fs::write(
+        &refs,
+        "{\"public_ref\":\"CC-7Q\",\"when\":\"2026-12-18T10:00:00Z\"}\n",
+    )
+    .unwrap();
+    let id = c3::telemetry::instance_id_in(&e.tel());
+    let o = e.c3_answering("on", &["forget-me"], "n\n");
+    let out = text(&o);
+    let question = format!(
+        "This asks {hub} to erase every event and complaint of instance {id}, then - once the intake confirmed it - deletes the local telemetry salt, spool and references under {}.",
+        e.tel().display()
+    );
+    if !out.contains(&question)
+        || !out.contains("Cancelled. Nothing was deleted.")
+        || o.status.code() != Some(0)
+        || has_vote(&out)
+    {
+        wrong.push(format!(
+            "forget-me with a reference, answered no: {:?}\n{out}\nexpected: {question}",
+            o.status.code()
+        ));
+    }
+    std::fs::remove_file(&refs).unwrap();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n---\n"));
     let (code, out) = run(&["forget-me", "--local", "--yes"], &[]);
     assert_eq!(code, Some(0), "{out}");
 
@@ -481,7 +556,7 @@ fn votes_are_switched_off() {
     assert!(arena.is_empty(), "{arena:?}");
     let asked: Vec<String> = (log.lock().unwrap().iter())
         .map(|(path, _)| path.clone())
-        .filter(|p| p.contains("arena"))
+        .filter(|p| p.contains("arena") || p.contains("/v2/instances/"))
         .collect();
     assert!(asked.is_empty(), "{asked:?}");
     // the scratch folder of this test is named after the file: not a word of the output

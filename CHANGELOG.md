@@ -17,7 +17,8 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   the local arena's results to the hub as signed votes. Four acceptance passes kept finding sequences - a crash
   between two steps, vote records put back from a copy, a second process, a swapped key - in which a vote could be
   wrong or outlive a deletion, because the rules lived in files on the user's machine; a council of five models
-  advised to let the hub keep them instead (`.collab/votes-determinism/`). So nothing of it runs in 0.2.24: no key is
+  advised to let the hub keep them instead (`.collab/votes-determinism/`). So nothing of it runs in 0.2.24, and no
+  released version ever made a key or sent a vote (the hub has no arena endpoint yet): no key is
   made, no vote is planned, recorded or sent, no GitHub confirmation is offered, `c3 forget-me` and the telemetry
   notice say what they said in 0.2.23, and `c3 arena --sent`, `--confirm-github`, `--forget-github` and
   `c3 telemetry --status` say that votes are not switched on. They return in a later release in which the hub
