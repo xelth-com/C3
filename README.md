@@ -615,10 +615,10 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   the voter and the hub, and is sealed by a sum of its content, so a file that lost a part does not read. The
   key, the hub it names and these records belong together: when one of them is gone, does not read or is another's,
   when key and records name different hubs, or the intake address is another one, nothing is sent and nothing is
-  made anew - `c3 arena` says why, and `c3 forget-me` settles it (a key file whose second line names another hub
-  than the records is put right by hand first; the command says so). A decision whose votes could not be planned (the
-  records were busy, or the task's records did not read) holds the votes of its task back until `c3 arena` or the next
-  decision planned them from records as new. Nothing of this while
+  made anew - `c3 arena` says why, and `c3 forget-me` settles it at the key's hub (with another intake address
+  configured, or a key file whose second line names another hub than the records, the command first says what to put
+  right). A decision whose votes could not be planned (the records stayed busy for 2 s, or the task's records did not
+  read) holds the votes of its task back until `c3 arena` or the next decision planned them from records as new. Nothing of this while
   `CODEX_CONSULT_TELEMETRY=off` (no key, no record). Only a consultation whose ledger entry says that it ran with
   telemetry on (`"telemetry": "on"`, written since 0.2.24, not by a `C3_PLUGIN_COMPAT=1` run) enters a vote, so
   nothing from before votes; none is sent

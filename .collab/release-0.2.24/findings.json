@@ -4818,6 +4818,547 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F19-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  618
+                                           },
+                                           {
+                                               "path":  ".collab/arena/stage2-contract.md",
+                                               "line":  85
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  33
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  988
+                                           }
+                                       ],
+                         "claim":  "The changed sentence still says `c3 forget-me` \u0027settles it\u0027 for every state it lists, but when the configured intake address is not the hub the key names, the deletion of the votes is refused (NotDeleted, mark recorded) until CODEX_CONSULT_TELEMETRY_URL names the key\u0027s hub. The new parenthetical covers only a key file whose second line disagrees with the records. Half of F15-3, whose evidence named both refusals.",
+                         "trigger":  "`arena.key` names hub A, the environment names hub B, a vote is recorded; `c3 forget-me` answers \u0027the votes are at A, not at B: name that hub (CODEX_CONSULT_TELEMETRY_URL) and repeat it\u0027 and settles nothing.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:988-993",
+                                              "observation":  "`k.hub != hub.base` returns `not_deleted(...)` with the words \u0027name that hub ... and repeat it\u0027; the request goes only to the configured hub (`send::post(\u0026hub.base, ..)` in complaint.rs:923 and mod.rs:1261)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "README.md:616-619",
+                                              "observation":  "\u0027... or the intake address is another one, nothing is sent ... `c3 arena` says why, and `c3 forget-me` settles it (a key file whose second line names another hub than the records is put right by hand first; the command says so)\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:83-87",
+                                              "observation":  "\u0027`c3 forget-me` settles it at the key\u0027s hub (a key whose second line names another hub than the records is put right by hand first)\u0027 - it asks only at the configured hub."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md:31-33 (unchanged context)",
+                                              "observation":  "The same claim (\u0027`c3 arena` says why and `c3 forget-me` settles it\u0027) without any parenthetical."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/15-zcode-eight-rules-glm.md:57 (F15-3)",
+                                              "observation":  "Its evidence names the refusal \u0027again while k.hub differs from the configured hub\u0027; the remedy named only the key-file case."
+                                          }
+                                      ],
+                         "verification":  "In a telemetry home with a key and records, set CODEX_CONSULT_TELEMETRY_URL to a hub other than the key\u0027s second line and run `c3 forget-me`: the answer is NotDeleted and nothing is settled until the variable names the key\u0027s hub.",
+                         "remedy":  "Extend the parenthetical in README and contract (and the CHANGELOG sentence): `c3 forget-me` asks only at the hub the key names - when the configured address is another one it says so, and settles it once that hub is named.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/19-zcode-rules-delta-glm.md",
+                                        "thread":  "sess_449f3ce3-66db-4ec2-acdd-7204ccd1607b",
+                                        "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                        "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T15:41:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T15:51:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the sentence covered only the key file\u0027s second line. README, CHANGELOG and contract say now that forget-me settles it at the key\u0027s hub and first says what to put right, also with another intake address configured.",
+                                             "evidence":  "read the three sentences beside forget_begun (the two refusals k.hub != records\u0027 hub, k.hub != hub.base)",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "b8827edc52fe1c85b6e156efe9ff36296c5ab8bd6ceacab65124ac619bbcde85",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F19-2",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  368
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  351
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/read.rs",
+                                               "line":  80
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/arena.rs",
+                                               "line":  227
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  340
+                                           }
+                                       ],
+                         "claim":  "`plan_decision` owes the task only when `tasks` is empty. A task record whose read is empty (`findings.json` absent: `findings_file: false`, so `read_task` returns nothing; or no eligible reply with telemetry on) is planned as an empty read: that plan succeeds, settles nothing and starts the sender, which may send the due vote with the outcome from before the decision. When `read_tasks` answers Err for the named task no entry is written either. F15-2(b)\u0027s remedy asked for \u0027a named task that yields no read\u0027. Not reachable right after `c3 findings`, which writes `findings.json`, so a note.",
+                         "trigger":  "`after_decision` with one TaskRecords whose `read_task` gives no ReadCase, and a due vote of that task in the state.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:362-375",
+                                              "observation":  "The guard is `tasks.is_empty()`; otherwise `plan_in(dir, \u0026read_all(tasks), now)`, which is a plan of nothing when the read is empty."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/read.rs:79-82",
+                                              "observation":  "`if !t.findings_file { return Vec::new(); }` - a task without a findings file gives no ReadCase."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/arena.rs:210-232",
+                                              "observation":  "A missing findings.json gives `Ok(None) =\u003e Vec::new()` and the task is still pushed with `findings_file: false`; a file that does not parse is skipped (`continue`)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:333-356",
+                                              "observation":  "`after_decision` returns on `Err(why)` of `read_tasks` without an entry, and calls `start_sender_if_due` on `Ok`."
+                                          }
+                                      ],
+                         "verification":  "Unit test: a due vote of task t, then `plan_decision(\u0026d, \"t\", \u0026[TaskRecords { name: \"t\".into(), findings_file: false, .. }], now())`; `Ok` with no owed entry and `sender_due` true confirms it.",
+                         "remedy":  "Build the read first and owe the task (entry without a time) when `read_all(tasks)` is empty; owe it also when `read_tasks` fails for a named task.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/19-zcode-rules-delta-glm.md",
+                                        "thread":  "sess_449f3ce3-66db-4ec2-acdd-7204ccd1607b",
+                                        "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                        "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T15:41:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T15:51:22+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid in part: a task whose read fails was not owed - it is now (after_decision). A read that succeeds and gives no case is the contract\u0027s case whose records are gone: left as it is, on purpose.",
+                                             "evidence":  "read after_decision and read_task; 1407 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "b8827edc52fe1c85b6e156efe9ff36296c5ab8bd6ceacab65124ac619bbcde85",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F19-3",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  321
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  371
+                                           }
+                                       ],
+                         "claim":  "An owed entry without a time is settled by any read of its task, also one taken before the decision that owed it; the plan that settles it then starts the sender, so the vote that decision was to change can go out. F15-2(a) does not hold for the time-less entry.",
+                         "trigger":  "`c3 arena` reads task T; T\u0027s ledger becomes unreadable; `c3 findings` decides on T (owes T with no time, starts no sender); `c3 arena` plans its older read.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:175-180",
+                                              "observation":  "`newer(a, b)` is `x \u003e y` for two times, true when only a parses, else false - so `newer(\"\", n)` is false for every n."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:316-326",
+                                              "observation":  "`owed_settled` removes an entry when the read names its task and `!newer(time, newest)`; a time-less entry passes for any read."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:420-423",
+                                              "observation":  "`after_arena` starts the sender after a plan that succeeded."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "the three places above",
+                                              "observation":  "The older read settles the time-less entry and the due vote with the earlier outcome becomes sendable. Not run."
+                                          }
+                                      ],
+                         "verification":  "Test: owe (T, \u0027\u0027) through `plan_decision(\u0026d, \"t\", \u0026[], now)`, plan a read of T older than the last decision, then assert `owed_tasks` and `sender_due`.",
+                         "remedy":  "Settle a time-less entry only from a plan made by `after_decision` of that task (its read is taken after the decision), or record it as known and accepted in the contract beside the other owed-entry limits.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/19-zcode-rules-delta-glm.md",
+                                        "thread":  "sess_449f3ce3-66db-4ec2-acdd-7204ccd1607b",
+                                        "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                        "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T15:41:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T15:51:22+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "Valid and accepted: an owed entry without a time is settled by any later read of its task. It needs a ledger that stops reading between another process\u0027s read and its plan; the contract and the acceptance brief name it as a known limit.",
+                                             "evidence":  "read owed_settled and c3_core::arena::newer; .collab/arena/stage2-contract.md names the limit",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "b8827edc52fe1c85b6e156efe9ff36296c5ab8bd6ceacab65124ac619bbcde85",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F19-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  56
+                                           }
+                                       ],
+                         "claim":  "F15-6 is moved, not closed: PLAN_WAIT went from 5 s to 2 s, so `c3 findings` and `c3 arena` still wait up to 2 s on a busy vote state (ten times the 200 ms before this release), and neither CHANGELOG nor README mentions it. F15-6 asked for a CHANGELOG note or a short wait in `after_decision`.",
+                         "trigger":  "Any plan while another process holds the state\u0027s lock longer than 2 s.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk votes/mod.rs @@ -48,11 +50,17",
+                                              "observation":  "`const PLAN_WAIT: Duration = STATE_WAIT;` (2 s) replaces 5 s; the comment gained \u0027so the command need not wait longer\u0027."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "CHANGELOG.md hunk and README.md hunk of the patch",
+                                              "observation":  "Neither mentions the wait."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/15-zcode-eight-rules-glm.md:60 (F15-6)",
+                                              "observation":  "Remedy: \u0027Note it in the CHANGELOG, or keep a short wait in after_decision and owe on timeout.\u0027"
+                                          }
+                                      ],
+                         "verification":  "Grep CHANGELOG.md and README.md for the plan\u0027s wait; time the test `a_busy_state_does_not_hold_up_the_command`.",
+                         "remedy":  "One CHANGELOG sentence naming the 2 s wait, or owe at once in `after_decision` when the state is busy.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/19-zcode-rules-delta-glm.md",
+                                        "thread":  "sess_449f3ce3-66db-4ec2-acdd-7204ccd1607b",
+                                        "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                        "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T15:41:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T15:51:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the 2 s wait was not named. CHANGELOG and README name it.",
+                                             "evidence":  "read CHANGELOG.md and README.md (Arena votes)",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "b8827edc52fe1c85b6e156efe9ff36296c5ab8bd6ceacab65124ac619bbcde85",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F19-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  873
+                                           }
+                                       ],
+                         "claim":  "With `-Local`, when the hub deleted the votes and the intake then did not confirm, the output says \u0027the hub deleted this installation\u0027s arena votes (N case(s))...\u0027 and then \u0027NOTHING was deleted - not there and not here\u0027. Not introduced by this diff (the votes\u0027 part ran before the DELETE before), but it is the kind of line `else_nothing` was written for, and this diff went through the other \u0027nothing\u0027 lines only.",
+                         "trigger":  "Votes exist; `c3 forget-me --local` (or with a reference and `--local`); the arena hub answers 200 to the `forget` and the intake DELETE fails.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:687",
+                                              "observation":  "`votes_part` runs first and its line (Deleted) is pushed before the transaction."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:871-877",
+                                              "observation":  "The not-confirmed branch prints \u0027NOTHING was deleted - not there and not here\u0027 when `req.local`, without looking at what the votes\u0027 part said."
+                                          }
+                                      ],
+                         "verification":  "Run `forget_at` against a hub whose arena POST answers `{\"ok\":true,\"deleted\":{\"cases\":1}}` and whose DELETE fails, with a key and a sent vote; read the two lines.",
+                         "remedy":  "\u0027NOTHING of the events and complaints was deleted - not there and not here\u0027, or reuse `else_nothing`\u0027s condition there.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/19-zcode-rules-delta-glm.md",
+                                        "thread":  "sess_449f3ce3-66db-4ec2-acdd-7204ccd1607b",
+                                        "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                        "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T15:41:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T15:51:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: after the votes\u0027 part deleted at the hub the line said NOTHING was deleted. It says NOTHING of the events and complaints then.",
+                                             "evidence":  "read complaint.rs (the not-confirmed branch); crates/c3/tests/telemetry.rs passes (39) with the unchanged words where no vote exists",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "b8827edc52fe1c85b6e156efe9ff36296c5ab8bd6ceacab65124ac619bbcde85",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F19-6",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1263
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  689
+                                           }
+                                       ],
+                         "claim":  "(a) `forget_alone` returns exit 3 (a deletion pending, recorded for the retry) also when the request could not be recorded and nothing is pending, while `forget_with` gives exit 1 for the same outcome. (b) The stop line says \u0027run c3 forget-me again\u0027 but not what prevents the record: while `arena-forget-owed` cannot be written, every `c3 forget-me` stops with exit 1 - a resumed cleanup too, so the local cleanup of the events cannot finish - until the obstacle is removed by hand; the contract promises that a deletion that can never go through \u0027names the way out\u0027.",
+                         "trigger":  "`arena-forget-owed` is a directory (as in the new test) or cannot be written, and a key or records exist.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:1259-1264",
+                                              "observation":  "`forget_alone` maps every outcome with `left` to exit 3; `NotBegun(_, false)` has `left` true (mod.rs:822-828)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:687-691",
+                                              "observation":  "`forget_with` returns exit 1 with \u0027nothing else was asked or removed - the forget goes on once the deletion of the arena votes can be recorded; run c3 forget-me again.\u0027 The path and the OS error are in the line before (mod.rs:866-873), the way out is not."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:156-171",
+                                              "observation":  "A cleanup due calls `forget` with yes: true; it ends at that stop each time."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/arena/stage2-contract.md:100",
+                                              "observation":  "\u0027a half-done deletion says so, can be repeated, and names the way out when it can never go through\u0027."
+                                          }
+                                      ],
+                         "verification":  "Make a directory named `arena-forget-owed` in a telemetry home with a key; `c3 forget-me` (no reference) exits 3, `c3 forget-me --local --yes` exits 1; read the lines.",
+                         "remedy":  "Return 1 from `forget_alone` for `NotBegun(_, false)`; add to the stop line: \u0027remove or rename what occupies that path by hand\u0027.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/19-zcode-rules-delta-glm.md",
+                                        "thread":  "sess_449f3ce3-66db-4ec2-acdd-7204ccd1607b",
+                                        "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                        "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T15:41:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T15:51:23+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid, both parts: forget_alone exits 1 when the request could not be written, and the line names the way out (remove or rename what is in the way of the file).",
+                                             "evidence":  "a_request_that_cannot_be_recorded_stops_the_forget asserts the exit code and the words; 1407 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "b8827edc52fe1c85b6e156efe9ff36296c5ab8bd6ceacab65124ac619bbcde85",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F19-7",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  2003
+                                           }
+                                       ],
+                         "claim":  "Not asserted anywhere: the `else_nothing` texts on the lock, marker, salt and no-instance returns (\u0027nothing else was sent...\u0027); `after_decision` end to end with a ledger that does not parse (only `plan_decision` with an empty slice is tested); `forget_alone` with the marker; the hub-error path of a resumed cleanup. The five changed or new tests cover the rest of the diff.",
+                         "trigger":  "A later change to those returns or paths.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs",
+                                              "observation":  "A search for \u0027nothing else\u0027 matches line 2003 only (the stop line); a search for \u0027after_decision(\u0027 and \u0027read_tasks(\u0027 matches line 879 only (`read_tasks`)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "patch hunk tests.rs",
+                                              "observation":  "New or changed tests: the retried cleanup, the request that cannot be recorded, the mark taken off, the unread records with a key, the two owed-plan tests."
+                                          }
+                                      ],
+                         "verification":  "Run RC1; then add the three tests named in the claim and see them fail first on a deliberately wrong text.",
+                         "remedy":  "Add: one test per early return after `votes_part` asserting \u0027nothing else\u0027; one `after_decision` test with a `sessions.json` that does not parse asserting an owed entry and no sender; one `forget_alone` test with an unwritable marker.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  10,
+                                        "reply":  "handoffs/19-zcode-rules-delta-glm.md",
+                                        "thread":  "sess_449f3ce3-66db-4ec2-acdd-7204ccd1607b",
+                                        "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                        "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T15:41:41+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "1ecca1d6b0096ace63857021dfff07423e0ffca7efbd11ce0690a624be306b92",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T15:51:24+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid in part: added a test of the early return after the votes\u0027 part (nothing else / the old words without votes) and of forget_alone with a marker that cannot be written. after_decision end to end stays untested: it reads the process\u0027s own telemetry home.",
+                                             "evidence":  "a_forget_that_stops_after_the_votes_part_says_nothing_else; 1407 c3 lib tests pass, clippy -D warnings clean",
+                                             "base_commit":  "87c1bd10f6afc617a0689a09122ebc92245b4d8c",
+                                             "tree_sha256":  "b8827edc52fe1c85b6e156efe9ff36296c5ab8bd6ceacab65124ac619bbcde85",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -5004,6 +5545,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797603310
+                    },
+                    {
+                        "n":  10,
+                        "consult_id":  "753fecca-c603-45ae-8afe-78ae1531646e",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T15:25:17+01:00",
+                        "useful":  "yes",
+                        "note":  "ACCEPT with seven points, all correct; two of them were second halves of its own earlier findings.",
+                        "when":  "2026-12-18T15:51:24+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797605484
                     }
                 ]
 }

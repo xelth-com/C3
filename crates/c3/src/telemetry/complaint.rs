@@ -690,6 +690,7 @@ pub fn forget_with(
         return out;
     }
     // what the returns below say of the events and complaints: the votes' part may have acted
+    let votes_said = out.lines.len() > said;
     let nothing = else_nothing(&out, said, nothing);
     // (F09-2) the sender lock and the spool lock for the whole forget: no sender passes its
     // deletion check and no producer appends while the transaction is written, the intake asked
@@ -870,7 +871,13 @@ pub fn forget_with(
             };
             out.exit = 3;
             if req.local {
-                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}); NOTHING was deleted - not there and not here: the salt (instance {instance_id}), the spool and the references are kept; {kept}."));
+                // (F19-5) the votes' part may have deleted them at the hub: this is about the rest
+                let what = if votes_said {
+                    "NOTHING of the events and complaints was deleted"
+                } else {
+                    "NOTHING was deleted"
+                };
+                out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}); {what} - not there and not here: the salt (instance {instance_id}), the spool and the references are kept; {kept}."));
             } else {
                 out.lines.push(format!("{P}: the intake did not confirm the deletion ({why}); nothing is deleted there - try again later (with the right -PublicRef); {kept}."));
             }

@@ -29,8 +29,10 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   votes of its task back until they are. Records that know less
   of a case than is known already (another worktree: a reply is missing, or the decision on one finding is older)
   change nothing. The key, the hub it names and the records belong together: when one of them is gone, does not
-  read or is another's, or the intake address is another one, none is sent and nothing is made anew; `c3 arena` says
-  why and `c3 forget-me` settles it. The
+  read or is another's, when key and records name different hubs, or the intake address is another one, none is sent
+  and nothing is made anew; `c3 arena` says why and `c3 forget-me` settles it at the key's hub (with another intake
+  address, or a key file that names another hub than the records, it first says what to put right). A plan waits up
+  to 2 s for the vote records; when they stay busy the votes of its task are held back until a later plan. The
   detached sender sends the due votes after the events, one request each, inside its time; 429, 502, 503 and no
   answer leave them for the next flush, a 400/401/403/413 is kept with the hub's words and not sent again, a 409
   sends the case again as the next revision. A model outside the closed lists of the telemetry classes (or the

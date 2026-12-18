@@ -335,14 +335,16 @@ pub fn after_decision(collab_root: &Path, task: &str, telemetry: Option<bool>) {
         return;
     }
     let mut notes = Vec::new();
+    let dir = telemetry_dir();
     let tasks = match crate::arena::read_tasks(collab_root, task, &mut notes) {
         Ok(t) => t,
+        // (R5, F19-2) a task that cannot be read is owed a plan like one that gave no records
         Err(why) => {
-            debug_log(&format!("arena votes: {why}"));
+            let failed: Vec<String> = owe_task(&dir, task, "").err().into_iter().collect();
+            debug_log(&format!("arena votes: {}", owed_said(why, &failed)));
             return;
         }
     };
-    let dir = telemetry_dir();
     match plan_decision(&dir, task, &tasks, Utc::now()) {
         Ok(p) => {
             if let Some(n) = p.note {
@@ -863,9 +865,10 @@ fn forget_in_at(
         return ForgetVotes::Nothing;
     }
     if let Err(e) = fs::write(&owed, time_text(at)) {
+        // (F19-6) the way out is said: until that file can be written every forget stops here
         return ForgetVotes::NotBegun(
             format!(
-                "{} could not be written ({})",
+                "{} could not be written ({}) - remove or rename what is in its way",
                 owed.display(),
                 c3_core::one_line(&e.to_string())
             ),
@@ -1258,9 +1261,17 @@ fn forget_owed_line(dir: &Path) -> Option<String> {
 /// them). `(exit, lines)`.
 pub fn forget_alone(hub: &Hub, dir: &Path) -> (i32, Vec<String>) {
     let base = hub.base.clone();
-    let (line, left) = forget_in(dir, hub, &|b, t| send::post(&base, b, t)).line();
+    let r = forget_in(dir, hub, &|b, t| send::post(&base, b, t));
+    let (line, left) = r.line();
     let lines = line.map(|l| format!("codex-telemetry: {l}"));
-    (if left { 3 } else { 0 }, lines.into_iter().collect())
+    // (F19-6) 3 is a deletion that is recorded and waits; one whose request could not even be
+    // written is a plain failure, as in [`crate::telemetry::forget_with`]
+    let exit = match (&r, left) {
+        (ForgetVotes::NotBegun(_, false), _) => 1,
+        (_, true) => 3,
+        (_, false) => 0,
+    };
+    (exit, lines.into_iter().collect())
 }
 
 // --------------------------------------------------------------------------- the lines

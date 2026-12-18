@@ -2006,7 +2006,53 @@ fn a_request_that_cannot_be_recorded_stops_the_forget() {
         crate::telemetry::pending_deletion_in(&d).is_none(),
         "{text}"
     );
+    // (F19-6) without a reference the same: a plain failure (nothing is recorded that waits), and
+    // the line names the way out
+    let (exit, lines) = forget_alone(&hub_at(BASE), &d);
+    assert_eq!(exit, 1, "{lines:?}");
+    assert!(
+        lines
+            .concat()
+            .contains("remove or rename what is in its way"),
+        "{lines:?}"
+    );
     let _ = fs::remove_dir_all(&d);
+}
+
+// (F19-5, F19-7) What a forget says of the events and complaints when it stops after the votes'
+// part: "nothing else" once that part said something, the old words when it had nothing to say.
+#[test]
+fn a_forget_that_stops_after_the_votes_part_says_nothing_else() {
+    let req = crate::telemetry::ForgetRequest {
+        public_ref: None,
+        local: true,
+        yes: true,
+    };
+    let stopped = |d: &Path| {
+        // a salt that cannot be read stops the forget after its locks
+        fs::create_dir_all(d.join("salt")).unwrap();
+        let out = crate::telemetry::forget_with(&hub_at(BASE), d, &req, |_| true, &|p| {
+            fs::remove_file(p)
+        });
+        assert_eq!(out.exit, 1, "{:?}", out.lines);
+        out.lines.join("\n")
+    };
+    let d = sent_home("nothingelse", BASE);
+    let text = stopped(&d);
+    assert!(
+        text.contains("nothing else was sent and nothing else removed - the salt"),
+        "{text}"
+    );
+    assert!(key::key_present(&d), "{text}");
+    let e = temp("nothingplain");
+    let text = stopped(&e);
+    assert!(
+        text.contains("nothing was sent and nothing removed - the salt"),
+        "{text}"
+    );
+    for d in [d, e] {
+        let _ = fs::remove_dir_all(&d);
+    }
 }
 
 // (F13-2) A key known not to be the one the records were sent with deletes nothing: no signed
