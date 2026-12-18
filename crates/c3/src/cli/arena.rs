@@ -23,18 +23,20 @@ pub struct ArenaArgs {
     #[arg(long)]
     pub cases: bool,
 
+    // (0.2.24) the three commands of the votes: hidden from the help while the votes are not switched
+    // on - each says so in one line
     /// Every arena vote of this installation word for word, with its state (sent, due, waiting,
     /// refused), from the telemetry home. Reads nothing of the project and sends nothing.
-    #[arg(long, conflicts_with_all = ["json", "cases", "confirm_github", "forget_github"])]
+    #[arg(long, hide = !crate::telemetry::votes::switched_on(), conflicts_with_all = ["json", "cases", "confirm_github", "forget_github"])]
     pub sent: bool,
 
     /// Confirm this installation's votes with a GitHub account: shows an address and a code, then
     /// waits up to 10 minutes for the hub to see it confirmed (Ctrl-C stops waiting, harmless).
-    #[arg(long, conflicts_with_all = ["json", "cases", "forget_github"])]
+    #[arg(long, hide = !crate::telemetry::votes::switched_on(), conflicts_with_all = ["json", "cases", "forget_github"])]
     pub confirm_github: bool,
 
     /// Take the GitHub confirmation of this installation's votes back at the hub.
-    #[arg(long, conflicts_with_all = ["json", "cases"])]
+    #[arg(long, hide = !crate::telemetry::votes::switched_on(), conflicts_with_all = ["json", "cases"])]
     pub forget_github: bool,
 }
 

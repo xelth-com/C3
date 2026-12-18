@@ -73,6 +73,18 @@ const CONFIRM_WAIT: Duration = Duration::from_secs(600);
 const POLL: Duration = Duration::from_secs(5);
 const P: &str = "c3 arena";
 
+/// (0.2.24) Arena votes are not switched on in this release: nothing is planned, recorded, sent or
+/// asked of the hub, and no key is made - every way in from outside this module asks this first,
+/// before any path is touched. The unit tests of this crate keep the machinery under test. A
+/// function, not a const: the code behind it stays code that is used.
+pub fn switched_on() -> bool {
+    cfg!(test)
+}
+
+/// What the commands of the votes say while they are not switched on ([`switched_on`]).
+pub const NOT_SWITCHED_ON: &str =
+    "arena votes are not switched on in this release; nothing is recorded or sent";
+
 /// Votes are neither planned nor sent here: the plugin's spelling (its harnesses), a reviewer or
 /// worker child, a throwaway reviewer worktree.
 fn kept_out() -> bool {
@@ -330,6 +342,9 @@ pub struct Planned {
 
 /// Plan the votes of what was read into the state under `dir` at `now` (what `c3 arena` read).
 pub fn plan_in(dir: &Path, read: &[ReadCase], now: DateTime<Utc>) -> Result<Planned, String> {
+    if !switched_on() {
+        return Err(NOT_SWITCHED_ON.into());
+    }
     plan_call(dir, &Call::new(None, read.to_vec(), now), now)
 }
 
@@ -338,6 +353,9 @@ pub fn plan_in(dir: &Path, read: &[ReadCase], now: DateTime<Utc>) -> Result<Plan
 /// a kept call that does not read, the save - keeps `call` whole for the next holder of the lock, and
 /// the error says why (the caller starts no sender after it).
 pub fn plan_call(dir: &Path, call: &Call, now: DateTime<Utc>) -> Result<Planned, String> {
+    if !switched_on() {
+        return Err(NOT_SWITCHED_ON.into());
+    }
     if let Some(why) = deletion_blocks(dir) {
         return Err(format!("no vote is planned: {why}"));
     }
@@ -378,6 +396,9 @@ fn votes_on(run: Option<bool>) -> bool {
 /// After `c3 findings --status/--severity` wrote a decision: plan the votes of that task. Never
 /// fails the command.
 pub fn after_decision(collab_root: &Path, task: &str, telemetry: Option<bool>) {
+    if !switched_on() {
+        return;
+    }
     if kept_out() || task.trim().is_empty() || !votes_on(telemetry) {
         return;
     }
@@ -421,6 +442,9 @@ fn plan_decision(
 /// make (K3: it goes before any vote) or a vote is due that nothing holds back. A kept plan that
 /// does not read holds every vote back.
 pub fn sender_due(dir: &Path, hub: &Hub, notice_shown: bool, now: DateTime<Utc>) -> bool {
+    if !switched_on() {
+        return false;
+    }
     if !notice_shown || deletion_blocks(dir).is_some() {
         return false;
     }
@@ -453,6 +477,9 @@ fn start_sender_if_due(dir: &Path) {
 /// After `c3 arena` read its tasks: plan their votes; the one line about the votes (`None` where
 /// votes are kept out).
 pub fn after_arena(tasks: &[TaskRecords]) -> Option<String> {
+    if !switched_on() {
+        return None;
+    }
     if kept_out() {
         return None;
     }
@@ -495,6 +522,9 @@ fn short_time(t: &str) -> String {
 /// The one line about the votes under `dir` for `hub`: sent, due (from when), waiting (and why),
 /// refused; what holds them back.
 pub fn status_line(dir: &Path, hub: &Hub, notice_shown: bool, note: Option<String>) -> String {
+    if !switched_on() {
+        return "votes: not switched on in this release (nothing is recorded or sent)".into();
+    }
     let s = match state::peek(dir) {
         Ok(s) => s.unwrap_or_default(),
         Err(why) => return format!("votes: {why}"),
@@ -715,6 +745,9 @@ pub fn send_due_in(
     budget: Duration,
     post: &dyn Fn(&str, Duration) -> Answer,
 ) -> SendReport {
+    if !switched_on() {
+        return SendReport::default();
+    }
     let started = Instant::now();
     let mut r = SendReport::default();
     if !state::present(dir) && !owed_any(dir) {
@@ -803,6 +836,9 @@ pub fn send_due_in(
 /// Nothing while telemetry is off, before the notice that names the votes was shown, with an intake
 /// URL that is refused.
 pub fn send_due(budget: Duration) -> SendReport {
+    if !switched_on() {
+        return SendReport::default();
+    }
     if kept_out() || !switch(None).on {
         return SendReport::default();
     }
@@ -831,6 +867,9 @@ pub fn send_due_with(
     budget: Duration,
     post: &dyn Fn(&str, Duration) -> Answer,
 ) -> SendReport {
+    if !switched_on() {
+        return SendReport::default();
+    }
     if !state::present(dir) && !owed_any(dir) {
         return SendReport::default();
     }
@@ -908,6 +947,9 @@ fn not_begun(why: String) -> ForgetVotes {
 /// the time from which cases count again, so nothing forgotten is voted anew). Without a key see
 /// [`forget_without_key`].
 pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer) -> ForgetVotes {
+    if !switched_on() {
+        return ForgetVotes::Nothing;
+    }
     forget_in_at(dir, hub, post, Utc::now())
 }
 
@@ -1323,6 +1365,9 @@ fn forget_without_key(
 /// Whether there is anything of the votes to forget: a key, records of cases, a request once made, a
 /// plan kept ([`OWED_DIR`]).
 pub fn to_forget(dir: &Path) -> bool {
+    if !switched_on() {
+        return false;
+    }
     key::key_present(dir)
         || forget_owed(dir)
         || dir.join(OWED_DIR).exists()
@@ -1338,6 +1383,9 @@ pub fn to_forget(dir: &Path) -> bool {
 /// Whether a deletion of the votes was asked for or begun and is not finished (or its record does not
 /// read).
 pub fn forget_pending(dir: &Path) -> bool {
+    if !switched_on() {
+        return false;
+    }
     forget_owed(dir) || state::peek(dir).map_or(true, |s| s.is_some_and(|s| s.forget.is_some()))
 }
 
@@ -1355,6 +1403,9 @@ fn forget_owed_line(dir: &Path) -> Option<String> {
 /// `c3 forget-me` without a public reference: the votes alone (they need none - the key proves
 /// them). `(exit, lines)`.
 pub fn forget_alone(hub: &Hub, dir: &Path) -> (i32, Vec<String>) {
+    if !switched_on() {
+        return (0, Vec::new());
+    }
     let base = hub.base.clone();
     let r = forget_in(dir, hub, &|b, t| send::post(&base, b, t));
     let (line, left) = r.line();
@@ -1373,6 +1424,10 @@ pub fn forget_alone(hub: &Hub, dir: &Path) -> (i32, Vec<String>) {
 
 /// `c3 arena --sent`: every vote word for word, with its state; the cases that wait.
 pub fn print_sent() -> i32 {
+    if !switched_on() {
+        println!("{P}: {NOT_SWITCHED_ON}.");
+        return 0;
+    }
     let dir = telemetry_dir();
     let path = state::state_path(&dir);
     let sw = switch(None);
@@ -1468,6 +1523,11 @@ pub fn print_sent() -> i32 {
 
 /// The lines of `c3 telemetry --status` about the two files.
 pub fn status_lines(dir: &Path, hub: &Hub) -> Vec<String> {
+    if !switched_on() {
+        return vec![
+            "arena votes: not switched on in this release (nothing is recorded or sent)".into(),
+        ];
+    }
     let mut out = Vec::new();
     let kp = key::key_path(dir);
     let bound = state::peek(dir).is_ok_and(|s| s.is_some_and(|s| !s.voter.is_empty()));
@@ -1561,6 +1621,10 @@ fn arena_hub() -> Result<String, String> {
 
 /// `c3 arena --confirm-github`: telemetry on and an arena hub, then [`link_and_wait`].
 pub fn confirm_github() -> i32 {
+    if !switched_on() {
+        println!("{P}: {NOT_SWITCHED_ON}.");
+        return 1;
+    }
     let sw = switch(None);
     if !sw.on {
         println!(
@@ -1601,6 +1665,10 @@ pub fn link_and_wait(
     poll: Duration,
     say: &mut dyn FnMut(String),
 ) -> i32 {
+    if !switched_on() {
+        say(format!("{P}: {NOT_SWITCHED_ON}."));
+        return 1;
+    }
     let bound = || -> Result<(ArenaKey, crate::telemetry::spool::FileLock), String> {
         if let Some(why) = deletion_blocks(dir) {
             return Err(why);
@@ -1699,12 +1767,20 @@ pub fn link_and_wait(
 
 /// `c3 arena --forget-github`.
 pub fn forget_github() -> i32 {
+    if !switched_on() {
+        println!("{P}: {NOT_SWITCHED_ON}.");
+        return 1;
+    }
     unlink_in(&telemetry_dir(), arena_hub(), &mut |l| println!("{l}"))
 }
 
 /// Take the GitHub confirmation of the key under `dir` back at the hub `base` (`Err`: why there is
 /// no hub). No key: nothing was ever confirmed.
 pub fn unlink_in(dir: &Path, base: Result<String, String>, say: &mut dyn FnMut(String)) -> i32 {
+    if !switched_on() {
+        say(format!("{P}: {NOT_SWITCHED_ON}."));
+        return 1;
+    }
     let s = state::peek(dir).ok().flatten().unwrap_or_default();
     let key = key::read_key(dir);
     let apart = match &base {

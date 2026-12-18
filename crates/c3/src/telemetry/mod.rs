@@ -54,6 +54,14 @@ It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using what a
 Your decisions on the reviewers' findings also go there as signed arena votes (which models' findings proved true, model names and numbers only; `c3 arena --sent` shows each word for word).
 Run `c3 forget-me` to erase everything this installation ever sent.";
 
+/// (0.2.24) The first-run notice while the arena votes are not switched on
+/// ([`votes::switched_on`]): the one of 0.2.23, without them.
+const NOTICE_WITHOUT_VOTES: &str = "\
+C3 telemetry is on. Installing C3 means accepting these terms: one anonymous event per consultation goes to https://xelth.com/T/ — never your code, prompts, paths, or keys.
+Turn it off any time with CODEX_CONSULT_TELEMETRY=off (or --telemetry off per run); everything collected is shown as counts at https://xelth.com/C3/.
+It is give and take: with CODEX_CONSULT_TELEMETRY=off C3 also stops using what all installations collect.
+Run `c3 forget-me` to erase everything this installation ever sent.";
+
 /// (arena, stage 2) What whoever saw the notice before the arena votes is shown once.
 const VOTES_NOTICE: &str = "\
 C3 telemetry now also sends arena votes: when you decide on the reviewers' findings, which models' findings proved true goes to https://xelth.com/T/ as a signed vote - model names and numbers only, never your code, prompts, paths, or findings.
@@ -225,22 +233,27 @@ pub fn notice_marker() -> PathBuf {
 /// after the text went out: what could not be printed was not shown, and the votes wait for it
 /// (F02-9 of release-0.2.24).
 pub fn show_first_run_notice_in(dir: &Path, out: &mut dyn std::io::Write) {
+    // (0.2.24) votes not switched on: the notice without them, a marker of any level is enough, and
+    // the marker says 1 - the release that switches them on shows their paragraph to everyone
+    let votes = votes::switched_on();
     let marker = dir.join("notice-shown");
     let text = match std::fs::read_to_string(&marker) {
         Ok(t) => {
-            if notice_level_of(&t) >= NOTICE_LEVEL {
+            if !votes || notice_level_of(&t) >= NOTICE_LEVEL {
                 return;
             }
             VOTES_NOTICE
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => NOTICE,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && votes => NOTICE,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => NOTICE_WITHOUT_VOTES,
         Err(_) => return,
     };
     if writeln!(out, "{text}").and_then(|()| out.flush()).is_err() {
         return;
     }
+    let level = if votes { NOTICE_LEVEL } else { 1 };
     let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(&marker, NOTICE_LEVEL.to_string());
+    let _ = std::fs::write(&marker, level.to_string());
 }
 
 /// The level a marker's content says (`1` for the first marker, anything unreadable 1).
@@ -256,6 +269,9 @@ pub fn votes_notice_shown() -> bool {
 
 /// [`votes_notice_shown`] at an explicit directory.
 pub fn votes_notice_shown_in(dir: &Path) -> bool {
+    if !votes::switched_on() {
+        return false;
+    }
     std::fs::read_to_string(dir.join("notice-shown"))
         .map(|t| notice_level_of(&t) >= NOTICE_LEVEL)
         .unwrap_or(false)

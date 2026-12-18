@@ -38,8 +38,7 @@ pub struct ForgetMeArgs {
     #[arg(long, default_value = "")]
     pub public_ref: String,
 
-    /// Without any public reference: remove the local data; the intake keeps the events and
-    /// complaints. The arena votes need no reference: they are deleted at the hub all the same.
+    /// Without any public reference: remove the LOCAL data only (the intake keeps what was sent).
     #[arg(long)]
     pub local: bool,
 }
@@ -84,10 +83,8 @@ pub struct TelemetryArgs {
     #[arg(long)]
     pub flush: bool,
 
-    /// Delete my data: with `--public-ref <ref>` the events and complaints at the intake, with
-    /// `--local` the local files here (both: the intake FIRST, the local files only after it
-    /// confirmed); either way the arena votes are deleted at the hub as well (the arena key proves
-    /// them).
+    /// Delete my data: with `--public-ref <ref>` at the intake, with `--local` here (both: the
+    /// intake FIRST, the local files only after it confirmed).
     #[arg(long)]
     pub forget: bool,
 
@@ -96,8 +93,7 @@ pub struct TelemetryArgs {
     #[arg(long, default_value = "")]
     pub public_ref: String,
 
-    /// With `--forget`: remove the local spool, the salt, the references and the counters (and the
-    /// arena votes, at the hub too).
+    /// With `--forget`: remove the local spool, the salt, the references and the counters.
     #[arg(long)]
     pub local: bool,
 
@@ -152,6 +148,13 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
 /// sent before the answer, and the yes covers it.
 fn forget_me_question(hub: &str, id: &str, dir: &std::path::Path) -> String {
     use telemetry::votes::key;
+    // (0.2.24) votes not switched on: the question of 0.2.23
+    if !telemetry::votes::switched_on() {
+        return format!(
+            "This asks {hub} to erase every event and complaint of instance {id}, then - once the intake confirmed it - deletes the local telemetry salt, spool and references under {}.",
+            dir.display()
+        );
+    }
     let votes_hub = match key::read_key(dir) {
         key::KeyState::Key(k) => k.hub,
         _ => hub.to_string(),
@@ -214,6 +217,11 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
             }
             println!("c3 forget-me: no public reference is stored, so the events and complaints at the intake are not touched; --public-ref <ref> names one; --local removes the other local data, too.");
             return code;
+        }
+        if !telemetry::votes::switched_on() {
+            // (0.2.24) votes not switched on: the words of 0.2.23
+            println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the LOCAL data only (the intake keeps what was sent).");
+            return 1;
         }
         println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the local data (the intake keeps the events and complaints it was sent; arena votes, if any, are deleted at the hub as well).");
         return 1;
@@ -543,7 +551,16 @@ fn print_status() {
         println!("{l}");
     }
     let notice = telemetry::notice_marker();
-    if telemetry::votes_notice_shown() {
+    // (0.2.24) votes not switched on: the lines of 0.2.23
+    if !telemetry::votes::switched_on() {
+        if notice.exists() {
+            println!("notice     : shown ({})", notice.display());
+        } else {
+            println!(
+                "notice     : not shown yet - the next consultation with telemetry on prints it"
+            );
+        }
+    } else if telemetry::votes_notice_shown() {
         println!("notice     : shown ({})", notice.display());
     } else if notice.exists() {
         println!("notice     : shown before the arena votes ({}) - the next consultation with telemetry on shows what changed; no vote is sent before", notice.display());

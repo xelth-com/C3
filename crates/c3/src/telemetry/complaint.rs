@@ -654,26 +654,41 @@ pub fn forget_with(
                 .map(|p| p.instance_id.clone())
                 .or_else(|| crate::telemetry::instance_id_if_exists_in(dir))
                 .unwrap_or_default();
-            // (F13-12) what stays at the intake is its events and complaints: the arena votes go too
-            out.lines.push(format!(
+            // (0.2.24) votes not switched on: the words and the question of 0.2.23
+            if !votes::switched_on() {
+                out.lines.push(format!(
+                    "{P}: -Local removes the LOCAL data only - the intake still holds what this machine sent{}; to remove it there, run -Forget -PublicRef <ref> BEFORE -Local (c3 telemetry --forget --public-ref <ref>) - the instance id dies with the salt.",
+                    if id.is_empty() { String::new() } else { format!(" (instance {id})") }
+                ));
+                if !req.yes && !confirm("remove locally? [y/N] ") {
+                    out.exit = 1;
+                    out.lines.push(format!(
+                        "{P}: nothing removed (no confirmation; -Yes removes without asking)."
+                    ));
+                    return out;
+                }
+            } else {
+                // (F13-12) what stays at the intake is its events and complaints: the arena votes go too
+                out.lines.push(format!(
                 "{P}: -Local removes the local data - the intake still holds what this machine sent{}, its events and complaints; to remove them there, run -Forget -PublicRef <ref> BEFORE -Local (c3 telemetry --forget --public-ref <ref>) - the instance id dies with the salt. The arena votes of this installation, if it sent any, are deleted at the hub as well (the arena key proves them, no reference is needed).",
                 if id.is_empty() { String::new() } else { format!(" (instance {id})") }
             ));
-            // (arena, stage 2) the votes need no reference: they are deleted at the hub too, and the
-            // question says so (F02-14 of release-0.2.24); the key stays unless the hub confirmed,
-            // since without it they could no longer be deleted. (R7) It names them also when none
-            // are recorded now: one may be sent before the answer, and the yes covers it
-            let question = if votes::to_forget(dir) {
-                format!("{P}: the arena votes this installation sent are deleted too, at {} (the arena key proves them); if the hub does not confirm it, the arena key and the vote records are kept.\nremove locally, and the arena votes at the hub? [y/N] ", hub.base)
-            } else {
-                format!("{P}: arena votes of this installation, if it sent any by then, are deleted too, at {} (the arena key proves them); if the hub does not confirm it, the arena key and the vote records are kept.\nremove locally, and any arena votes at the hub? [y/N] ", hub.base)
-            };
-            if !req.yes && !confirm(&question) {
-                out.exit = 1;
-                out.lines.push(format!(
-                    "{P}: nothing removed (no confirmation; -Yes removes without asking)."
-                ));
-                return out;
+                // (arena, stage 2) the votes need no reference: they are deleted at the hub too, and the
+                // question says so (F02-14 of release-0.2.24); the key stays unless the hub confirmed,
+                // since without it they could no longer be deleted. (R7) It names them also when none
+                // are recorded now: one may be sent before the answer, and the yes covers it
+                let question = if votes::to_forget(dir) {
+                    format!("{P}: the arena votes this installation sent are deleted too, at {} (the arena key proves them); if the hub does not confirm it, the arena key and the vote records are kept.\nremove locally, and the arena votes at the hub? [y/N] ", hub.base)
+                } else {
+                    format!("{P}: arena votes of this installation, if it sent any by then, are deleted too, at {} (the arena key proves them); if the hub does not confirm it, the arena key and the vote records are kept.\nremove locally, and any arena votes at the hub? [y/N] ", hub.base)
+                };
+                if !req.yes && !confirm(&question) {
+                    out.exit = 1;
+                    out.lines.push(format!(
+                        "{P}: nothing removed (no confirmation; -Yes removes without asking)."
+                    ));
+                    return out;
+                }
             }
         }
     }

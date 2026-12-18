@@ -1,5 +1,9 @@
 # Arena, stage 2: the contract between C3 and the hub (2026-12-17)
 
+> **Status (2026-12-18): not in force.** 0.2.24 ships with the votes switched off. The client part of this contract
+> (section "C3") is replaced by a design in which the hub keeps the invariants; the reasons and the council's answers
+> are in `.collab/votes-determinism/handoffs/`. Kept as the record of what was built and reviewed.
+
 Built from `design-stage2.md` (the operator's answers are there). Both sides are written against this page; a change here is a change on
 both sides. `c3` = the program on a user's machine, `hub` = `crates/telemetry` of xelth.com.
 

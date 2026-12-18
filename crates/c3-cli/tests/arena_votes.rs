@@ -176,6 +176,11 @@ impl Env {
     }
 
     fn c3(&self, telemetry: &str, args: &[&str]) -> Output {
+        self.c3_with(telemetry, args, &[])
+    }
+
+    /// [`Env::c3`] with more variables set.
+    fn c3_with(&self, telemetry: &str, args: &[&str], more: &[(&str, &str)]) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_c3"));
         for (k, _) in std::env::vars() {
             if k.starts_with("CODEX_CONSULT_")
@@ -198,6 +203,9 @@ impl Env {
             .env("C3_PRIORS", "off")
             .env("CODEX_CONSULT_COORDINATOR", "anthropic :: claude-fable-5-2")
             .args(args);
+        for (k, v) in more {
+            cmd.env(k, v);
+        }
         cmd.output().expect("run c3")
     }
 
@@ -230,6 +238,7 @@ fn text(o: &Output) -> String {
 }
 
 #[test]
+#[ignore = "arena votes are not switched on in 0.2.24"]
 fn a_decision_becomes_a_signed_vote_and_forget_me_deletes_it() {
     let (hub, log) = spawn_hub();
     let e = Env::new("vote", &hub);
@@ -337,6 +346,7 @@ fn a_decision_becomes_a_signed_vote_and_forget_me_deletes_it() {
 // (F02-1 of release-0.2.24) An entry of an older C3 does not say whether its run had telemetry on: the
 // local arena counts it, no vote names it.
 #[test]
+#[ignore = "arena votes are not switched on in 0.2.24"]
 fn a_reply_of_an_older_c3_is_never_voted() {
     let (hub, log) = spawn_hub();
     let e = Env::new("older", &hub);
@@ -359,6 +369,7 @@ fn a_reply_of_an_older_c3_is_never_voted() {
 
 // In test mode votes go only to a loopback hub.
 #[test]
+#[ignore = "arena votes are not switched on in 0.2.24"]
 fn test_mode_sends_votes_only_to_a_loopback_hub() {
     let (hub, log) = spawn_hub();
     let named = hub.replace("127.0.0.1", "localhost");
@@ -384,5 +395,101 @@ fn test_mode_sends_votes_only_to_a_loopback_hub() {
     assert!(text(&o).contains("arena votes: skipped - "), "{}", text(&o));
     assert!(log.lock().unwrap().is_empty());
     assert!(!e.tel().join("arena.key").exists());
+    let _ = std::fs::remove_dir_all(&e.work);
+}
+
+// (0.2.24) The arena votes are not switched on in this release: with telemetry on, a decision, the
+// arena, its three vote commands, a flush, the status and a local forget-me make no file of the votes,
+// ask nothing of the hub's arena, and say nothing of votes but that they are not switched on; the
+// first-run notice is the one without them, and its marker says 1 (so the release that switches the
+// votes on shows their paragraph to everyone).
+#[test]
+fn votes_are_switched_off() {
+    let (hub, log) = spawn_hub();
+    let e = Env::new("switchedoff", &hub);
+    let marker = e.tel().join("notice-shown");
+    std::fs::remove_file(&marker).unwrap();
+    let mut said = String::new();
+    let mut run = |args: &[&str], more: &[(&str, &str)]| {
+        let o = e.c3_with("on", args, more);
+        let t = text(&o);
+        said.push_str(&t);
+        (o.status.code(), t)
+    };
+    // a consultation shows the notice first; its launcher is missing, so it ends there
+    let no_engine = e.work.join("no-such-codex.exe");
+    let no_engine = no_engine.to_string_lossy().to_string();
+    let quiet = [
+        ("CODEX_CONSULT_EXE", no_engine.as_str()),
+        ("C3_CONFIG", "none"),
+        ("C3_CI_CHECK", "off"),
+        ("C3_BRANCH_CHECK", "off"),
+        ("C3_UPDATE_CHECK", "off"),
+        ("C3_MAINTAIN", "off"),
+    ];
+    let (_, notice) = run(&["consult", "--task", "probe", "--prompt", "x"], &quiet);
+    assert!(notice.contains("C3 telemetry is on."), "{notice}");
+    assert_eq!(
+        std::fs::read_to_string(&marker).ok().as_deref(),
+        Some("1"),
+        "{notice}"
+    );
+    let decide = [
+        "findings",
+        "--task",
+        "t",
+        "--id",
+        "F02-1",
+        "--status",
+        "verified",
+        "--severity",
+        "blocker",
+        "--evidence",
+        "ran the repro",
+    ];
+    let (code, out) = run(&decide, &[]);
+    assert_eq!(code, Some(0), "{out}");
+    let (code, out) = run(&["arena"], &[]);
+    assert_eq!(code, Some(0), "{out}");
+    let off =
+        "c3 arena: arena votes are not switched on in this release; nothing is recorded or sent.";
+    for (args, exit) in [
+        (["arena", "--sent"], 0),
+        (["arena", "--confirm-github"], 1),
+        (["arena", "--forget-github"], 1),
+    ] {
+        let (code, out) = run(&args, &[]);
+        assert_eq!((code, out.trim()), (Some(exit), off), "{args:?}");
+    }
+    let (_, out) = run(&["telemetry", "--flush"], &[]);
+    assert!(!out.contains("arena"), "{out}");
+    let (code, out) = run(&["telemetry", "--status"], &[]);
+    assert_eq!(code, Some(0), "{out}");
+    assert!(
+        out.contains("arena votes: not switched on in this release (nothing is recorded or sent)"),
+        "{out}"
+    );
+    let (code, out) = run(&["forget-me", "--local", "--yes"], &[]);
+    assert_eq!(code, Some(0), "{out}");
+
+    let arena: Vec<String> = std::fs::read_dir(e.tel())
+        .unwrap()
+        .flatten()
+        .map(|f| f.file_name().to_string_lossy().to_string())
+        .filter(|n| n.starts_with("arena"))
+        .collect();
+    assert!(arena.is_empty(), "{arena:?}");
+    let asked: Vec<String> = (log.lock().unwrap().iter())
+        .map(|(path, _)| path.clone())
+        .filter(|p| p.contains("arena"))
+        .collect();
+    assert!(asked.is_empty(), "{asked:?}");
+    // the scratch folder of this test is named after the file: not a word of the output
+    let said = said.replace("c3-arena-votes-", "c3-scratch-");
+    let votes: Vec<&str> = (said.lines())
+        .filter(|l| l.to_lowercase().contains("vote"))
+        .filter(|l| !l.contains("not switched on in this release"))
+        .collect();
+    assert!(votes.is_empty(), "{votes:#?}");
     let _ = std::fs::remove_dir_all(&e.work);
 }

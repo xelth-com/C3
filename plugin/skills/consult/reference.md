@@ -98,13 +98,10 @@ per case. A case counts only when one of its findings was created with `by_model
 history event; older cases are left out (one line, `cases_older` in `--json`), their claims never
 wait for the judge. Workers have their own statistics: `c3 work --arena`.
 
-The counted cases become signed votes for the public table (xelth.com/C3/ARENA): model names and the
-numbers of the problems, nothing else, with the telemetry switch - made again from the replies whose
-consultations ran with telemetry on, so a counted case with an older reply in it may send none. `c3 arena --sent` shows each one
-word for word. A vote is planned when a finding is judged, so judge with `--severity` as soon as the
-check is done, and link the same problem with `--same-as`. `c3 arena --confirm-github` (the user's
-choice, never yours) counts them as votes of a GitHub account; `--forget-github` takes it back;
-`c3 forget-me` deletes them.
+Stage 2 - the counted cases as signed votes for a public table - is not switched on in this release:
+nothing is planned or sent, and `c3 arena --sent`, `--confirm-github` and `--forget-github` only say so.
+Judge with `--severity` as soon as the check is done, and link the same problem with `--same-as`: the
+local table needs both.
 
 ## Engines (`--engine`)
 

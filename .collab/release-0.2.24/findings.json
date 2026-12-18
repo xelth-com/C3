@@ -6879,7 +6879,7 @@
                      },
                      {
                          "id":  "F28-1",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "blocker",
                          "locations":  [
                                            {
@@ -6938,6 +6938,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:43+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -6946,7 +6956,7 @@
                      },
                      {
                          "id":  "F28-2",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "blocker",
                          "locations":  [
                                            {
@@ -7010,6 +7020,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:50+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7018,7 +7038,7 @@
                      },
                      {
                          "id":  "F28-3",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "blocker",
                          "locations":  [
                                            {
@@ -7081,6 +7101,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:51+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7089,7 +7119,7 @@
                      },
                      {
                          "id":  "F28-4",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7148,6 +7178,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:52+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7156,7 +7196,7 @@
                      },
                      {
                          "id":  "F28-5",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7224,6 +7264,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:52+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7232,7 +7282,7 @@
                      },
                      {
                          "id":  "F28-6",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7291,6 +7341,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:10:00+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid; it is the known limit \u0027a group that never had a duel leaves no trace\u0027 that the fourth brief no longer stated. The design is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7299,7 +7359,7 @@
                      },
                      {
                          "id":  "F28-7",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7363,6 +7423,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:53+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7371,7 +7441,7 @@
                      },
                      {
                          "id":  "F28-8",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7426,6 +7496,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:54+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7434,7 +7514,7 @@
                      },
                      {
                          "id":  "F28-9",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7489,6 +7569,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:55+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7497,7 +7587,7 @@
                      },
                      {
                          "id":  "F28-10",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7560,6 +7650,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:56+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7568,7 +7668,7 @@
                      },
                      {
                          "id":  "F28-11",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7622,6 +7722,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:56+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7630,7 +7740,7 @@
                      },
                      {
                          "id":  "F28-12",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7693,6 +7803,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:57+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7701,7 +7821,7 @@
                      },
                      {
                          "id":  "F28-13",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7756,6 +7876,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:58+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7764,7 +7894,7 @@
                      },
                      {
                          "id":  "F28-14",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "major",
                          "locations":  [
                                            {
@@ -7823,6 +7953,16 @@
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
                                              "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:09:59+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
+                                             "by_model":  ""
                                          }
                                      ],
                          "reviewer_checks":  [
@@ -7831,7 +7971,7 @@
                      },
                      {
                          "id":  "F28-15",
-                         "status":  "proposed",
+                         "status":  "superseded",
                          "severity":  "minor",
                          "locations":  [
                                            {
@@ -7889,6 +8029,16 @@
                                              "evidence":  "",
                                              "base_commit":  "f1beb42e03e8484594bd59695d7a290f9072df60",
                                              "tree_sha256":  "d60f9727bd42679f8347c189a986b166f17a51403c1cb939b8bb5105697481d2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T21:10:00+01:00",
+                                             "status":  "superseded",
+                                             "by":  "coordinator",
+                                             "note":  "Valid as read against the code. The design it is a finding of is not shipped: 0.2.24 switches the votes off and the client part is replaced (council votes-determinism, operator\u0027s decision 2026-12-18).",
+                                             "evidence":  "",
+                                             "base_commit":  "ad576a0b4211c0f85d992f8133ae18e17be9a269",
+                                             "tree_sha256":  "1194c8fb5d3fc99c4ea97d699320a97260697159338ae9655146aedc35f43e89",
                                              "by_model":  ""
                                          }
                                      ],
@@ -8196,6 +8346,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797618928
+                    },
+                    {
+                        "n":  16,
+                        "consult_id":  "f10668ac-3fd0-4847-a904-bc6fcca928bb",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T19:36:53+01:00",
+                        "useful":  "yes",
+                        "note":  "Fifteen findings, all valid as read; together with three earlier passes they showed that the design does not converge, which led to the council and to switching the votes off.",
+                        "when":  "2026-12-18T21:10:01+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797624601
                     }
                 ]
 }
