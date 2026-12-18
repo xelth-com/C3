@@ -6692,5 +6692,13 @@ mod tests {
             let stream = format!("{}\n{record}\n", OK.trim_end());
             assert_eq!(vibe_attempt(&stream, false, Some(0)), "died", "{record}");
         }
+        // (F41-1) an error record that says nothing does not hide a usage limit named after it
+        let limit = format!(
+            "{}\n{}\n{}\n",
+            OK.trim_end(),
+            r#"{"type":"error","message":null}"#,
+            r#"{"type":"error","message":"quota limit"}"#
+        );
+        assert_eq!(vibe_attempt(&limit, false, Some(0)), "quota");
     }
 }

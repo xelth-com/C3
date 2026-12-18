@@ -629,6 +629,8 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
     // effects with neither `id` nor `toolCallId` that are still open (a terminal one closes the
     // oldest)
     let mut open_anon: VecDeque<usize> = VecDeque::new();
+    // an `error` record that said nothing was seen (F41-1)
+    let mut silent_error = false;
     let lines = stream_lines(events_text);
     let last_idx = last_record_line(&lines);
 
@@ -735,13 +737,17 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
             "effect" | "message" => {}
             "error" => {
                 // (F38-1 of release-0.2.24) an error record is an error whatever its fields hold: the
-                // first of them that says something, else a general text - never nothing
+                // first of them that says something. (F41-1) One that says nothing does not hide the
+                // cause a later record names: the general text is set after the pass
                 if r.error.is_empty() {
-                    r.error = ["message", "error", "content"]
+                    match ["message", "error", "content"]
                         .iter()
                         .filter_map(|k| obj.get(*k))
                         .find_map(error_text)
-                        .unwrap_or_else(|| "the vibe stream holds an error record".to_string());
+                    {
+                        Some(says) => r.error = says,
+                        None => silent_error = true,
+                    }
                 }
             }
             _ => {
@@ -752,6 +758,9 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
                 }
             }
         }
+    }
+    if r.error.is_empty() && silent_error {
+        r.error = "the vibe stream holds an error record".to_string();
     }
     // (0.2.16, F02-4) The answer is the committed text after the last COMPLETED READ: a denied,
     // failed, cancelled or skipped call, or Vibe's own bookkeeping (a todo, a tool discovery), after
@@ -1688,13 +1697,14 @@ mod tests {
             let e = read_vibe_events(record, false);
             assert!(e.error.contains(says), "{record}: {:?}", e.error);
         }
-        // the first error stays
-        let two =
-            "{\"type\":\"error\",\"message\":null}\n{\"type\":\"error\",\"message\":\"later\"}";
-        assert_eq!(
-            read_vibe_events(two, false).error,
-            "the vibe stream holds an error record"
+        // (F41-1) a record that says nothing does not hide the cause a later one names; the first
+        // that says something stays
+        let three = concat!(
+            "{\"type\":\"error\",\"message\":null}\n",
+            "{\"type\":\"error\",\"message\":\"later\"}\n",
+            "{\"type\":\"error\",\"message\":\"last\"}"
         );
+        assert_eq!(read_vibe_events(three, false).error, "later");
     }
 
     #[test]
