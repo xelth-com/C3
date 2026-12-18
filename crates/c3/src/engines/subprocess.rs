@@ -1100,7 +1100,8 @@ fn read_stream_growth(
         line_buf.push_str(&chunk);
         while let Some(nl) = line_buf.find('\n') {
             let line: String = line_buf.drain(..=nl).collect();
-            let line = line.trim();
+            // (F33-5) stripped as the final reader strips it
+            let line = crate::engines::stream::live_line(&line);
             if !line.is_empty() {
                 open_tools.apply(flight(line));
             }
@@ -1854,6 +1855,44 @@ mod tests {
             1,
             "the tool-call line after the discard is still parsed"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // (F33-5) The live reader strips what the final reader strips: an mcode tool call whose records
+    // carry a colour code or a BOM in front opens and closes as a clean one does.
+    #[test]
+    fn f33_5_a_prefixed_tool_call_opens_and_closes_live() {
+        let dir = std::env::temp_dir().join(format!("c3-sg-prefix-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("events.jsonl");
+        let mut f = File::create(&path).unwrap();
+        let flight = |line: &str| crate::engines::mcode::mcode_tool_flight(line);
+        let td: Option<&dyn Fn(&str) -> ToolFlight> = Some(&flight);
+        let mut offset = 0u64;
+        let mut line_buf = String::new();
+        let mut open = ToolCalls::default();
+        let mut oversized = 0u64;
+        let mut discarding = false;
+        let started = r#"{"type":"item.started","item":{"id":"c1","type":"tool_call","toolCall":{"id":"c1","name":"glob","status":4}}}"#;
+        let completed = r#"{"type":"item.completed","item":{"id":"c1","type":"tool_call","toolCall":{"id":"c1","name":"glob","status":2}}}"#;
+        let mut counts = Vec::new();
+        for prefix in ["\x1b[39m", "\u{feff}"] {
+            for record in [started, completed] {
+                writeln!(f, "{prefix}{record}").unwrap();
+                f.flush().unwrap();
+                read_stream_growth(
+                    &path,
+                    &mut offset,
+                    &mut line_buf,
+                    td,
+                    &mut open,
+                    &mut oversized,
+                    &mut discarding,
+                );
+                counts.push(open.count());
+            }
+        }
+        assert_eq!(counts, [1, 0, 1, 0]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

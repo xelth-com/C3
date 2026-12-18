@@ -526,22 +526,37 @@ fn votes_are_switched_off() {
     )
     .unwrap();
     let id = c3::telemetry::instance_id_in(&e.tel());
-    let o = e.c3_answering("on", &["forget-me"], "n\n");
-    let out = text(&o);
     let question = format!(
         "This asks {hub} to erase every event and complaint of instance {id}, then - once the intake confirmed it - deletes the local telemetry salt, spool and references under {}.",
         e.tel().display()
     );
-    if !out.contains(&question)
-        || !out.contains("Cancelled. Nothing was deleted.")
-        || o.status.code() != Some(0)
-        || has_vote(&out)
-    {
-        wrong.push(format!(
-            "forget-me with a reference, answered no: {:?}\n{out}\nexpected: {question}",
-            o.status.code()
-        ));
-    }
+    let mut answered_no = |what: &str, args: &[&str]| {
+        let o = e.c3_answering("on", args, "n\n");
+        let out = text(&o);
+        if !out.contains(&question)
+            || !out.contains("Cancelled. Nothing was deleted.")
+            || o.status.code() != Some(0)
+            || has_vote(&out)
+        {
+            wrong.push(format!(
+                "forget-me {what}, answered no: {:?}\n{out}\nexpected: {question}",
+                o.status.code()
+            ));
+        }
+    };
+    answered_no("with a reference", &["forget-me"]);
+    // (F33-3) a reference that is no public_ref is asked about as in 0.2.23 (the forget checks it
+    // once the answer is yes), and a stored one with spaces around it is not refused
+    answered_no(
+        "--public-ref bad/ref",
+        &["forget-me", "--public-ref", "bad/ref"],
+    );
+    std::fs::write(
+        &refs,
+        "{\"public_ref\":\" CC-7Q \",\"when\":\"2026-12-18T11:00:00Z\"}\n",
+    )
+    .unwrap();
+    answered_no("with the stored reference ' CC-7Q '", &["forget-me"]);
     std::fs::remove_file(&refs).unwrap();
     assert!(wrong.is_empty(), "{}", wrong.join("\n---\n"));
     let (code, out) = run(&["forget-me", "--local", "--yes"], &[]);
@@ -566,5 +581,57 @@ fn votes_are_switched_off() {
         .filter(|l| !l.contains("not switched on in this release"))
         .collect();
     assert!(votes.is_empty(), "{votes:#?}");
+    let _ = std::fs::remove_dir_all(&e.work);
+}
+
+// (F33-2) With the votes off the notice is decided as in 0.2.23: a marker that cannot be looked up is
+// not there, so the notice is shown - again on the next consultation, since no marker can be written
+// either - while telemetry works from a separate writable CODEX_HOME.
+#[test]
+fn the_notice_shows_when_its_marker_cannot_be_looked_up() {
+    let (hub, _log) = spawn_hub();
+    let e = Env::new("noticehome", &hub);
+    // the real home's .codex is a regular file (Linux: NotADirectory below it)
+    let file_home = e.work.join("filehome");
+    std::fs::create_dir_all(&file_home).unwrap();
+    std::fs::write(file_home.join(".codex"), "not a folder").unwrap();
+    let mut homes = vec![file_home.to_string_lossy().to_string()];
+    // Windows answers NotFound below a file; a name it refuses fails the lookup there
+    if cfg!(windows) {
+        homes.push(e.work.join("no|home").to_string_lossy().to_string());
+    }
+    let codex_home = e.home.join(".codex").to_string_lossy().to_string();
+    let no_engine = e.work.join("no-such-codex.exe");
+    let no_engine = no_engine.to_string_lossy().to_string();
+    let mut wrong: Vec<String> = Vec::new();
+    for home in &homes {
+        for round in 1..=2 {
+            let o = e.c3_with(
+                "on",
+                &["consult", "--task", "probe", "--prompt", "x"],
+                &[
+                    ("HOME", home.as_str()),
+                    ("USERPROFILE", home.as_str()),
+                    ("CODEX_HOME", codex_home.as_str()),
+                    ("CODEX_CONSULT_EXE", no_engine.as_str()),
+                    ("C3_CONFIG", "none"),
+                    ("C3_CI_CHECK", "off"),
+                    ("C3_BRANCH_CHECK", "off"),
+                    ("C3_UPDATE_CHECK", "off"),
+                    ("C3_MAINTAIN", "off"),
+                ],
+            );
+            let out = String::from_utf8_lossy(&o.stdout);
+            if !out.contains("C3 telemetry is on.")
+                || !out
+                    .contains("Run `c3 forget-me` to erase everything this installation ever sent.")
+                || out.contains("arena votes")
+            {
+                wrong.push(format!("home {home}, consultation {round}:\n{}", text(&o)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n---\n"));
+    assert!(file_home.join(".codex").is_file());
     let _ = std::fs::remove_dir_all(&e.work);
 }

@@ -830,7 +830,7 @@ fn seven_new_cli_engines_require_isolation_and_run_isolated() {
         "fake-vibe",
         "vibe-out.txt",
         &[
-            r#"{"sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","role":"assistant","content":"vibe done","outcome":"committed","generationStatus":"completed"}"#,
+            r#"{"type":"message","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","role":"assistant","content":"vibe done","outcome":"committed","generationStatus":"completed"}"#,
         ],
     );
     let vs = vibe_script.to_string_lossy().to_string();
@@ -860,7 +860,7 @@ fn seven_new_cli_engines_require_isolation_and_run_isolated() {
             "vibe-out.txt",
             "a3f84518-286a-6622-fa12-fbb16cafc223",
             &[
-                r#"{"sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","role":"assistant","content":"vibe worker ok","outcome":"committed","generationStatus":"completed"}"#,
+                r#"{"type":"message","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","role":"assistant","content":"vibe worker ok","outcome":"committed","generationStatus":"completed"}"#,
             ],
         ),
         (
@@ -7601,7 +7601,7 @@ fn r10_a_finished_live_run_keeps_no_private_storage() {
             "mistral",
             "CODEX_CONSULT_VIBE_EXE",
             "vibe-out",
-            r#"{"sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","role":"assistant","content":"ok","outcome":"committed","generationStatus":"completed"}"#,
+            r#"{"type":"message","sessionId":"a3f84518-286a-6622-fa12-fbb16cafc223","role":"assistant","content":"ok","outcome":"committed","generationStatus":"completed"}"#,
         ),
         (
             "minimax",

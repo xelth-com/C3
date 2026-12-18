@@ -33,8 +33,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - **A link between findings is an event of its own.** `c3 findings --id F02-1 --same-as F01-1` (and `none`) writes a
   history event with its time and the coordinator's model; the status stays. Before, a link left no trace of when it was made.
 - **The MiniMax CLI no longer uploads the steps of a session when C3 starts it.** `mcode` sends messages and tool calls
-  to its maker on its own ("eval capture", seen in 0.8.8). Every `mcode` started by C3, as a reviewer or as a worker,
-  now gets `MCODE_DISABLE_EVAL_CAPTURE=1`; a value you have set yourself stays. The requests to the model itself still
+  to its maker on its own ("eval capture", seen in 0.8.8). Every reviewer and worker turn C3 starts
+  with `mcode` now gets `MCODE_DISABLE_EVAL_CAPTURE=1`; a value you have set yourself stays, and the short
+  `mcode --version` probes of `c3 providers` and `c3 maintain`, which start no session, are left as they are. The requests to the model itself still
   go to MiniMax, of course.
 
 ### Fixed
@@ -54,9 +55,12 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   the answer. In the nine engines that read such a stream (agy, claude, grok, kimi, mcode, mimo, muse, vibe, zcode)
   a line that is not a record and does not start with `{` is now skipped, counted and named in a warning of the turn
   (how many and the number of the first, never the text); a record behind colour codes or a BOM is still read, in the
-  salvage of a killed turn too. A broken or cut record of the engine itself (a line that starts with `{`) still fails
+  salvage of a killed turn too, and the watcher of running tool calls and a worker's summary read it the same way. A broken or cut record of the engine itself (a line that starts with `{`) still fails
   the turn as before, and a cut last record followed by log lines is still the partial last one. With
   `C3_PLUGIN_COMPAT=1` the old strict rule stays.
+- **A worker whose stream broke off no longer ends `done` because its process exited 0.** A cut last record is
+  excused only in an attempt that was stopped or exited non-zero; one that exited 0 is read strictly. A Vibe worker,
+  whose stream has no end record, is `done` only when it committed an answer - before, any record was enough.
 
 ## [0.2.23] - 2026-12-17
 

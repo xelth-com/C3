@@ -2857,7 +2857,9 @@ fn classify_attempt(
     exit_code: Option<i32>,
 ) -> (String, String, Option<DateTime<Utc>>, String) {
     let (quota_text, reset_at) = engines::quota_evidence(engine, events_text, stderr_text);
-    let outcome = engines::terminal_outcome(engine, events_text);
+    // (F33-1) a cut last record is excused only for an attempt that was stopped or exited non-zero
+    let cut_allowed = timed_out || exit_code != Some(0);
+    let outcome = engines::terminal_outcome(engine, events_text, cut_allowed);
     // (0.2.4, F89-8) A rejecting rate-limit / quota wording takes precedence over exit 0 (so a run
     // resumes), UNLESS the engine also emitted a clean successful terminal. Otherwise success
     // requires BOTH exit 0 AND the engine's successful terminal event; an error terminal or an
@@ -6607,5 +6609,47 @@ mod tests {
             .unwrap_err()
             .contains("2 work runs"));
         assert!(only_run_id(ids(&[]), "01").is_err());
+    }
+
+    /// (F33-1) A running effect, a cut record and a vendor log line after it: what a Vibe worker
+    /// left when its stream broke off.
+    const F33_CUT_VIBE: &str =
+        "{\"type\":\"effect\",\"state\":{\"status\":\"running\"}}\n{\"type\":\nWARN disconnected\n";
+
+    fn vibe_attempt(events: &str, timed_out: bool, exit_code: Option<i32>) -> String {
+        classify_attempt(WorkerEngine::Vibe, events, "", timed_out, exit_code).0
+    }
+
+    /// (F33-1) An attempt that exited 0 is read strictly: its cut last record is damage, not the
+    /// end of a finished turn.
+    #[test]
+    fn f33_1_a_cut_vibe_stream_that_exited_0_died() {
+        assert_eq!(vibe_attempt(F33_CUT_VIBE, false, Some(0)), "died");
+    }
+
+    /// (F33-1) A stopped attempt or one that exited non-zero keeps its verdict.
+    #[test]
+    fn f33_1_a_cut_vibe_stream_of_a_failed_or_stopped_attempt_keeps_its_verdict() {
+        assert_eq!(vibe_attempt(F33_CUT_VIBE, false, Some(1)), "died");
+        assert_eq!(vibe_attempt(F33_CUT_VIBE, false, None), "died");
+        assert_eq!(vibe_attempt(F33_CUT_VIBE, true, None), "timeout");
+    }
+
+    /// (F33-1) Vibe has no terminal record: a worker is done on the committed answer of its main
+    /// session, not on records alone.
+    #[test]
+    fn f33_1_a_vibe_worker_is_done_only_on_a_committed_answer() {
+        assert_eq!(vibe_attempt("{\"type\":", false, Some(0)), "died");
+        let running = "{\"type\":\"effect\",\"state\":{\"status\":\"running\"}}\n";
+        assert_eq!(vibe_attempt(running, false, Some(0)), "died");
+        const OK: &str = include_str!("../engines/fixtures/vibe_ok.events.jsonl");
+        assert_eq!(vibe_attempt(OK, false, Some(0)), "done");
+        // log lines after a COMPLETE last record change nothing
+        let noisy = format!(
+            "{}\n{}",
+            OK.trim_end(),
+            crate::engines::stream::tests::LOG_LINES
+        );
+        assert_eq!(vibe_attempt(&noisy, false, Some(0)), "done");
     }
 }

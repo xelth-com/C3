@@ -231,22 +231,25 @@ pub fn notice_marker() -> PathBuf {
 /// before the arena votes (`1`): the short paragraph about them, once; either way the marker then
 /// says [`NOTICE_LEVEL`]. A marker that cannot be read shows nothing. The marker is written only
 /// after the text went out: what could not be printed was not shown, and the votes wait for it
-/// (F02-9 of release-0.2.24).
+/// (F02-9 of release-0.2.24). With the votes not switched on the decision is the one of 0.2.23: a
+/// marker that is there is enough, one that cannot be looked up is not there (F33-2).
 pub fn show_first_run_notice_in(dir: &Path, out: &mut dyn std::io::Write) {
-    // (0.2.24) votes not switched on: the notice without them, a marker of any level is enough, and
-    // the marker says 1 - the release that switches them on shows their paragraph to everyone
     let votes = votes::switched_on();
     let marker = dir.join("notice-shown");
-    let text = match std::fs::read_to_string(&marker) {
-        Ok(t) => {
-            if !votes || notice_level_of(&t) >= NOTICE_LEVEL {
-                return;
-            }
-            VOTES_NOTICE
+    let text = if !votes {
+        // (0.2.24) the notice without the votes, rather twice than never; the marker says 1, so the
+        // release that switches them on shows their paragraph to everyone
+        if marker.exists() {
+            return;
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && votes => NOTICE,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => NOTICE_WITHOUT_VOTES,
-        Err(_) => return,
+        NOTICE_WITHOUT_VOTES
+    } else {
+        match std::fs::read_to_string(&marker) {
+            Ok(t) if notice_level_of(&t) >= NOTICE_LEVEL => return,
+            Ok(_) => VOTES_NOTICE,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => NOTICE,
+            Err(_) => return,
+        }
     };
     if writeln!(out, "{text}").and_then(|()| out.flush()).is_err() {
         return;

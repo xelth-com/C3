@@ -8401,6 +8401,447 @@
 
                                              ],
                          "same_as":  "F30-1"
+                     },
+                     {
+                         "id":  "F33-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/stream.rs",
+                                               "line":  77
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  607
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1150
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2872
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2033
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  57
+                                           }
+                                       ],
+                         "claim":  "A Vibe worker can report done and qualify for application after a damaged record followed by vendor logs. The new last-record calculation makes the damaged record eligible for partial salvage even when the process exited successfully.",
+                         "trigger":  "Run an isolated Vibe worker with no check, no scope violations and exit 0 whose stdout is `{\"type\":\"effect\",\"state\":{\"status\":\"running\"}}\\n{\"type\":\\nWARN disconnected\\n`. There is no completed answer. The first object supplies a positive record count, the cut object is excused, and the warning is skipped.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/stream.rs:77-80 and engines/vibe.rs:606-631",
+                                              "observation":  "The last record excludes foreign lines. A damaged record at that position does not set malformed when allow_partial_last is true."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:1149-1157 and work/mod.rs:2859-2873,2028-2037",
+                                              "observation":  "Worker terminal classification always passes true, accepts any positive Vibe record count without an error, and maps success plus exit 0 to done. A clean isolated run without a check can then qualify for application."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "git show v0.2.23:crates/c3/src/engines/vibe.rs, lines 601-619",
+                                              "observation":  "The old parser used the last nonblank physical line. The cut object preceding the warning was malformed."
+                                          }
+                                      ],
+                         "verification":  "Exercise classify_attempt with the supplied stream, empty stderr, timed_out false and exit_code Some(0), and assert that it cannot return done.",
+                         "remedy":  "Require strict parsing for a successfully exited worker when determining terminal success. Reserve partial-last tolerance for salvage and interrupted attempts. Require positive completion evidence for Vibe and cover this sequence in a worker-level test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/33-codex-acceptance-votes-off.md",
+                                        "thread":  "01a28af6-33c2-78f2-9bf8-1310b3369688",
+                                        "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                        "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T22:07:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T22:41:46+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid (the trailing log lines widened a weakness 0.2.23 already had: any Vibe record counted as success). Rule: a cut last record is excused only in an attempt that was stopped or exited non-zero; a Vibe worker succeeds only on committed assistant text.",
+                                             "evidence":  "f33_1_a_cut_vibe_stream_that_exited_0_died and f33_1_a_vibe_worker_is_done_only_on_a_committed_answer were red before (done), green now; cargo test -p c3 --lib: 1426 passed; the two work_isolate tests with a fake Vibe worker pass",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "63360652979f5ef484ab1236c2eccd7a41f83bb14572c5927618402705c397a7",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F33-2",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  240
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/mod.rs",
+                                               "line":  249
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/consult/orchestrate/mod.rs",
+                                               "line":  1369
+                                           }
+                                       ],
+                         "claim":  "The first-run telemetry notice is silently suppressed when the real-home marker cannot be looked up for a reason other than NotFound, even though regular telemetry can operate from a separate writable CODEX_HOME.",
+                         "trigger":  "On Linux, use a fresh HOME with a regular file at `$HOME/.codex`, a separate writable CODEX_HOME and telemetry on. Run `c3 consult --task probe --prompt x` outside a child. Reading the marker fails with NotADirectory and returns without printing.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/mod.rs:214-222,235-256,449-469",
+                                              "observation":  "The marker uses HOME while the spool honors CODEX_HOME. The new read_to_string match silently returns for every error except NotFound."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "Supplied telemetry/mod.rs patch at old first_run_notice_in",
+                                              "observation":  "The previous marker.exists() check returned false on a failed metadata lookup, allowing the notice to be printed even when recording it failed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/consult/orchestrate/mod.rs:1358-1371",
+                                              "observation":  "The consultation proceeds after the notice function returns, regardless of whether it printed anything."
+                                          }
+                                      ],
+                         "verification":  "Use the two-home fixture in RC2 and compare stdout with 0.2.23 while checking that telemetry remains enabled.",
+                         "remedy":  "For the disabled-votes branch, preserve the old marker existence decision and print the old notice when existence cannot be established. Retain the improved write-and-flush-before-marking order.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/33-codex-acceptance-votes-off.md",
+                                        "thread":  "01a28af6-33c2-78f2-9bf8-1310b3369688",
+                                        "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                        "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T22:07:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T22:41:47+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid. With the votes off the decision is marker.exists() as in 0.2.23; the text is still written and flushed before the marker.",
+                                             "evidence":  "the_notice_shows_when_its_marker_cannot_be_looked_up (through the binary) was red before on the Windows case; cargo test -p c3-cli --test arena_votes: 2 passed, 3 ignored",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "63360652979f5ef484ab1236c2eccd7a41f83bb14572c5927618402705c397a7",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F33-3",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/cli/telemetry.rs",
+                                               "line":  230
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  611
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/complaint.rs",
+                                               "line":  1021
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  23
+                                           }
+                                       ],
+                         "claim":  "Unconditional early reference validation breaks the promised forget-me parity. It changes malformed-input prompts and exit codes and can prevent deletion with a stored reference that the previous release accepted after trimming.",
+                         "trigger":  "Run `c3 forget-me --public-ref bad/ref` and answer no. The old command prompted and returned 0 on cancellation, while the new command rejects immediately with exit 1. Separately, store a newest refs.ndjson entry with public_ref ` CC-7Q ` and run `c3 forget-me --yes` with a valid local identity. The old code trimmed the stored reference before validation, while the new code rejects it before reaching the intake.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "git show v0.2.23:crates/c3/src/cli/telemetry.rs, lines 168-205",
+                                              "observation":  "The old CLI passed the selected reference through confirmation before invoking telemetry::forget."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:190-198,229-246",
+                                              "observation":  "The new CLI validates the selected string before prompting. Only an explicit argument has already been trimmed."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/complaint.rs:168-174,611-616,1021-1043",
+                                              "observation":  "Complaint references are stored and retrieved verbatim. The underlying forget operation trims a supplied reference before validating it."
+                                          }
+                                      ],
+                         "verification":  "Compare the two releases using RC3, including the loopback intake\u0027s observed DELETE for the padded stored reference.",
+                         "remedy":  "Gate the new early validation behind switched_on() so the released CLI retains the original confirmation and downstream normalization path. Add both inputs to the disabled-votes integration test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/33-codex-acceptance-votes-off.md",
+                                        "thread":  "01a28af6-33c2-78f2-9bf8-1310b3369688",
+                                        "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                        "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T22:07:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T22:41:48+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid. With the votes off the early check does not run; the reference goes to the question and to the forget as in 0.2.23. Every other hunk of the three files since 0.2.23 was sorted: gated, intended (two), or one of these two.",
+                                             "evidence":  "votes_are_switched_off with --public-ref bad/ref answered n and a stored \u0027 CC-7Q \u0027 answered n: refused before, the 0.2.23 question and exit 0 now",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "63360652979f5ef484ab1236c2eccd7a41f83bb14572c5927618402705c397a7",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F33-4",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/mcode.rs",
+                                               "line":  67
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/providers.rs",
+                                               "line":  4480
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/maintain/engine.rs",
+                                               "line":  98
+                                           },
+                                           {
+                                               "path":  "CHANGELOG.md",
+                                               "line":  36
+                                           },
+                                           {
+                                               "path":  "plugin/skills/consult/engines.md",
+                                               "line":  106
+                                           }
+                                       ],
+                         "claim":  "The claim that every mcode process started by C3 gets the eval-capture default is broader than the implementation. The consultation harness and maintenance version probes omit it. No session upload from a version probe is established.",
+                         "trigger":  "Unset MCODE_DISABLE_EVAL_CAPTURE and run a consultation using mcode or a maintenance pass that checks its installed version. The mcode --version invocation inherits no default setting.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/mcode.rs:59-68,247-270 and work/mod.rs:1058",
+                                              "observation":  "Reviewer and worker turns use the new environment helper."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/providers.rs:3859-3890,4474-4481 and consult/orchestrate/mod.rs:2304",
+                                              "observation":  "The harness invokes --version through a generic command helper that only scrubs host markers."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/maintain/engine.rs:93-114 and maintain/env.rs:168-191",
+                                              "observation":  "The maintenance version probe supplies an empty environment override list."
+                                          }
+                                      ],
+                         "verification":  "Use a test launcher that records only argv and whether the capture switch is present, and compare the version probe and actual turn with no operator override.",
+                         "remedy":  "Apply the same default to mcode-specific probes, or limit both documentation claims to reviewer and worker session turns and state that operator overrides take precedence.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/33-codex-acceptance-votes-off.md",
+                                        "thread":  "01a28af6-33c2-78f2-9bf8-1310b3369688",
+                                        "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                        "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T22:07:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T22:41:49+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid. CHANGELOG and engines.md now say reviewer and worker turns; the --version probes start no session and are left alone.",
+                                             "evidence":  "read both texts after the edit; grep MCODE_DISABLE_EVAL_CAPTURE in README, plugin, docs: no other claim",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "63360652979f5ef484ab1236c2eccd7a41f83bb14572c5927618402705c397a7",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F33-5",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/stream.rs",
+                                               "line":  41
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mcode.rs",
+                                               "line":  139
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/agy.rs",
+                                               "line":  307
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/claude.rs",
+                                               "line":  1241
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/grok.rs",
+                                               "line":  85
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/kimi.rs",
+                                               "line":  117
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/muse.rs",
+                                               "line":  59
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  193
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/zcode.rs",
+                                               "line":  329
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1105
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  947
+                                           }
+                                       ],
+                         "claim":  "The new ANSI/BOM handling is inconsistent with live tool tracking. Prefixed tool-start records accepted by the final parser remain invisible to the stall timer, which can terminate a healthy long-running tool prematurely.",
+                         "trigger":  "Prefix the mcode item.started fixture at mcode.rs:1003 with ESC[39m, then leave the stream silent for longer than stall_sec but shorter than twice stall_sec before emitting item.completed. The live tracker misses the opening and uses the shorter timeout.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/stream.rs:34-63 and engines/mcode.rs:138-151,494-512",
+                                              "observation":  "The new event reader strips leading escape sequences, while mcode_tool_flight parses the original line directly. The other listed trackers also parse raw JSON or require an initial brace."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:925-952,1100-1106",
+                                              "observation":  "The live reader only trims whitespace before calling the tracker. An open tool receives twice the ordinary stall interval."
+                                          }
+                                      ],
+                         "verification":  "Extend the existing mcode tool-flight fixture with ANSI- and BOM-prefixed opening and closing records and assert the same open-call counts as the clean fixture.",
+                         "remedy":  "Share the release-mode prefix normalization with the affected live trackers while keeping plugin compatibility strict. Test both opening and closing events.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  19,
+                                        "reply":  "handoffs/33-codex-acceptance-votes-off.md",
+                                        "thread":  "01a28af6-33c2-78f2-9bf8-1310b3369688",
+                                        "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                        "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T22:07:36+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "c94b372d49de8acb3dc3c5647c7921402bb8319d184bddd4c7c46b3b45c4effd",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T22:41:50+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid. One function (stream::live_line) at the one place the live reader hands a line to a tracker; the Claude worker\u0027s summary and the Muse summary read through stream_line.",
+                                             "evidence":  "f33_5_a_prefixed_tool_call_opens_and_closes_live through read_stream_growth gave [0,0,0,0] before and [1,0,1,0] now; two summary tests red before",
+                                             "base_commit":  "d30779b6a4b6aa88c61e4d4aa384ba1385a89723",
+                                             "tree_sha256":  "63360652979f5ef484ab1236c2eccd7a41f83bb14572c5927618402705c397a7",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -8771,6 +9212,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797627628
+                    },
+                    {
+                        "n":  19,
+                        "consult_id":  "b0afaaaa-db5b-4778-8203-78fa105e4ab9",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T22:02:00+01:00",
+                        "useful":  "yes",
+                        "note":  "HOLD with five valid findings in the changes that run; it confirmed the switch itself.",
+                        "when":  "2026-12-18T22:41:51+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797630111
                     }
                 ]
 }

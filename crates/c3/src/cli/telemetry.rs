@@ -226,14 +226,22 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
         println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the local data (the intake keeps the events and complaints it was sent; arena votes, if any, are deleted at the hub as well).");
         return 1;
     }
-    // (F20-11) a reference that is no public_ref is refused before anything is asked or recorded
-    if let Some(r) = reference
-        .as_deref()
-        .filter(|r| !telemetry::is_public_ref(r))
-    {
-        println!("c3 forget-me: '{r}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
-        return 1;
-    }
+    // (F20-11) a reference that is no public_ref is refused before anything is asked or recorded,
+    // once trimmed as the forget trims it. (0.2.24, F33-3) Votes not switched on: as in 0.2.23, it
+    // goes to the question and to the forget, which trims and checks it
+    let reference = if telemetry::votes::switched_on() {
+        let reference = reference.map(|r| r.trim().to_string());
+        if let Some(r) = reference
+            .as_deref()
+            .filter(|r| !telemetry::is_public_ref(r))
+        {
+            println!("c3 forget-me: '{r}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
+            return 1;
+        }
+        reference
+    } else {
+        reference
+    };
     if reference.is_some() && !args.yes {
         let id = telemetry::pending_deletion_in(&dir)
             .map(|p| p.instance_id)

@@ -907,11 +907,10 @@ fn summarize_muse(events_text: &str) -> WorkSummary {
     let mut turns: Option<i64> = None;
     let mut usage: Option<Value> = None;
     for line in events_text.split(['\r', '\n']) {
-        let t = line.trim();
-        if !t.starts_with('{') {
-            continue;
-        }
-        let Ok(obj) = serde_json::from_str::<Value>(t) else {
+        // (F33-5) a record is what the final reader takes for one (a colour code or a BOM in front)
+        let crate::engines::stream::StreamLine::Record(obj) =
+            crate::engines::stream::stream_line(line)
+        else {
             continue;
         };
         let p_type = obj
@@ -1095,7 +1094,9 @@ pub enum Terminal {
 
 /// The terminal verdict of `engine`'s event stream (F89-8): success requires the engine's own
 /// successful terminal event, an error terminal is a failure, and an empty stream is `None`.
-pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
+/// `cut_allowed`: whether the last record may be cut - an attempt that was stopped or exited non-zero;
+/// one that exited 0 is read strictly, as the consult path reads it (F33-1 of release-0.2.24).
+pub fn terminal_outcome(engine: WorkerEngine, events_text: &str, cut_allowed: bool) -> Terminal {
     match engine {
         WorkerEngine::Claude => {
             let s = summarize_events(events_text);
@@ -1137,7 +1138,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Muse => {
-            let ev = crate::engines::muse::read_muse_events(events_text, true);
+            let ev = crate::engines::muse::read_muse_events(events_text, cut_allowed);
             if ev.terminal == "completed" {
                 Terminal::Success
             } else if !ev.error.is_empty() || !ev.terminal.is_empty() {
@@ -1147,17 +1148,19 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Vibe => {
-            let ev = crate::engines::vibe::read_vibe_events(events_text, true);
+            let ev = crate::engines::vibe::read_vibe_events(events_text, cut_allowed);
             if !ev.error.is_empty() || !ev.malformed.is_empty() {
                 Terminal::Error
-            } else if ev.records > 0 {
+            } else if !ev.text.trim().is_empty() {
+                // (F33-1) Vibe writes no terminal record: the committed answer of the main session is
+                // the evidence; records without it (a lone running effect) are not
                 Terminal::Success
             } else {
                 Terminal::None
             }
         }
         WorkerEngine::Zcode => {
-            let ev = crate::engines::zcode::read_zcode_events(events_text, true);
+            let ev = crate::engines::zcode::read_zcode_events(events_text, cut_allowed);
             if !ev.error.is_empty()
                 || (!ev.turn_result_type.is_empty() && ev.turn_result_type != "success")
             {
@@ -1169,7 +1172,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Mcode => {
-            let ev = crate::engines::mcode::read_mcode_events(events_text, true);
+            let ev = crate::engines::mcode::read_mcode_events(events_text, cut_allowed);
             if !ev.error.is_empty() || (!ev.exec_status.is_empty() && ev.exec_status != "succeeded")
             {
                 Terminal::Error
@@ -1180,7 +1183,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Mimo => {
-            let ev = crate::engines::mimo::read_mimo_events(events_text, true);
+            let ev = crate::engines::mimo::read_mimo_events(events_text, cut_allowed);
             if ev.error.is_some() {
                 Terminal::Error
             } else if ev.completed {
@@ -1190,7 +1193,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Kimi => {
-            let ev = crate::engines::kimi::read_kimi_events(events_text, true);
+            let ev = crate::engines::kimi::read_kimi_events(events_text, cut_allowed);
             if !ev.error.is_empty() {
                 Terminal::Error
             } else if ev.has_end {
@@ -1200,7 +1203,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Grok => {
-            let ev = crate::engines::grok::read_grok_events(events_text, true);
+            let ev = crate::engines::grok::read_grok_events(events_text, cut_allowed);
             if !ev.error.is_empty() {
                 Terminal::Error
             } else if ev.has_end {
@@ -1210,7 +1213,7 @@ pub fn terminal_outcome(engine: WorkerEngine, events_text: &str) -> Terminal {
             }
         }
         WorkerEngine::Agy => {
-            let ev = crate::engines::agy::read_agy_events(events_text, true);
+            let ev = crate::engines::agy::read_agy_events(events_text, cut_allowed);
             if !ev.has_result {
                 Terminal::None
             } else if ev.status == "success" && ev.error.is_empty() {
@@ -1344,30 +1347,49 @@ mod tests {
     fn terminal_outcome_reads_the_stream() {
         let ok = r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#;
         assert_eq!(
-            terminal_outcome(WorkerEngine::Claude, ok),
+            terminal_outcome(WorkerEngine::Claude, ok, false),
             Terminal::Success
         );
         let err = r#"{"type":"result","subtype":"error","is_error":true,"result":"boom"}"#;
-        assert_eq!(terminal_outcome(WorkerEngine::Claude, err), Terminal::Error);
+        assert_eq!(
+            terminal_outcome(WorkerEngine::Claude, err, false),
+            Terminal::Error
+        );
         // (F91-4) a result MISSING is_error is not success
         let bare = r#"{"type":"result","result":"done"}"#;
         assert_eq!(
-            terminal_outcome(WorkerEngine::Claude, bare),
+            terminal_outcome(WorkerEngine::Claude, bare, false),
             Terminal::Error
         );
         assert_eq!(
-            terminal_outcome(WorkerEngine::Claude, "{\"type\":\"system\"}"),
+            terminal_outcome(WorkerEngine::Claude, "{\"type\":\"system\"}", false),
             Terminal::None
         );
         // (F91-4) codex: an agent_message item alone is NOT success; turn.completed is
         let msg = r#"{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}"#;
-        assert_eq!(terminal_outcome(WorkerEngine::Codex, msg), Terminal::None);
+        assert_eq!(
+            terminal_outcome(WorkerEngine::Codex, msg, false),
+            Terminal::None
+        );
         let done = r#"{"type":"turn.completed","usage":{}}"#;
         assert_eq!(
-            terminal_outcome(WorkerEngine::Codex, done),
+            terminal_outcome(WorkerEngine::Codex, done, false),
             Terminal::Success
         );
-        assert_eq!(terminal_outcome(WorkerEngine::Codex, ""), Terminal::None);
+        assert_eq!(
+            terminal_outcome(WorkerEngine::Codex, "", false),
+            Terminal::None
+        );
+    }
+
+    // (F33-5) A Muse record with a colour code or a BOM in front counts as the final reader reads it.
+    #[test]
+    fn f33_5_the_muse_summary_reads_a_prefixed_record() {
+        let tool = r#"{"payload_type":"task.lifecycle.proposed","payload":{"event":{"task_kind":"tool.read_file"}}}"#;
+        for prefix in ["\x1b[39m", "\u{feff}"] {
+            let s = summarize(WorkerEngine::Muse, &format!("{prefix}{tool}\n"));
+            assert_eq!(s.tool_calls.get("read_file"), Some(&1), "{prefix:?}");
+        }
     }
 
     #[test]

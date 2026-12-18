@@ -104,7 +104,7 @@ a non-codex launcher (env `CODEX_CONSULT_AGY_EXE` / `CODEX_CONSULT_MUSE_EXE` / `
   `--config` restricts tools to `[read, grep, glob]` with `--no-ptc` inside a throwaway git worktree
   (`tree_check` fails any worktree or `.collab` modification). Enforces the zero-tool review guard plus
   `read-insist`. Also a worker, in a worktree of its own (`c3 work --isolate`). The CLI's own upload of session steps to MiniMax
-  is off in every run C3 starts (`MCODE_DISABLE_EVAL_CAPTURE=1`; a value you set yourself stays).
+  is off in every reviewer and worker turn C3 starts (`MCODE_DISABLE_EVAL_CAPTURE=1`; a value you set yourself stays; the `--version` probes start no session and are left alone).
 - **`zcode`** — ZCode GLM CLI (`zcode --mode plan --disallowed-tools Write,Edit,Bash,TodoWrite,Skill --output-format stream-json -p <pointer>`)
   on Z.ai GLM Coding Plan (`ZAI_API_KEY` or `~/.zcode/v2/credentials.json`). Models `GLM-5.4`,
   `GLM-5.3-Flash`. Prompt rides in a temp file referenced via `-p`; schema is `prompt-only`; model and

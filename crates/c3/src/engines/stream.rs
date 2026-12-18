@@ -46,6 +46,22 @@ pub(crate) fn stream_line_in(raw: &str, plugin: bool) -> StreamLine {
     }
 }
 
+/// The line the live reader hands a tracker of tool calls: stripped as [`stream_line`] strips it
+/// before a record, so whatever the final reader reads, the stall timer sees too (F33-5 of
+/// release-0.2.24). The plugin's spelling strips nothing but whitespace, as its strict rule has it.
+pub(crate) fn live_line(raw: &str) -> &str {
+    live_line_in(raw, c3_core::spelling::plugin())
+}
+
+/// [`live_line`] with the plugin mode given.
+pub(crate) fn live_line_in(raw: &str, plugin: bool) -> &str {
+    if plugin {
+        raw.trim()
+    } else {
+        strip_leading_noise(raw)
+    }
+}
+
 /// Surrounding whitespace, a leading BOM and leading ANSI CSI sequences (ESC `[` ... up to a final
 /// byte 0x40..=0x7e), repeatedly.
 fn strip_leading_noise(raw: &str) -> &str {
@@ -105,6 +121,21 @@ pub(crate) mod tests {
         assert_eq!(stream_lines(&events).iter().position(foreign), Some(1));
         let read = crate::engines::mcode::read_mcode_events(&events, true);
         assert_eq!((read.skipped, read.first_skipped), (1, 2));
+    }
+
+    // (F33-5) The live line is stripped as the final reader strips it; the plugin's spelling stays
+    // strict, so a prefixed record opens nothing there.
+    #[test]
+    fn f33_5_the_live_line_is_stripped_but_not_in_the_plugin_spelling() {
+        let started = r#"{"type":"item.started","item":{"id":"c1","type":"tool_call","toolCall":{"id":"c1","name":"glob","status":4}}}"#;
+        let opens = |l: &str| crate::engines::mcode::mcode_tool_flight(l).delta();
+        for prefix in ["\x1b[39m", "\u{feff}"] {
+            let raw = format!("{prefix}{started}\r\n");
+            assert_eq!(live_line_in(&raw, false), started, "{prefix:?}");
+            assert_eq!(opens(live_line_in(&raw, false)), 1, "{prefix:?}");
+            assert_eq!(opens(live_line_in(&raw, true)), 0, "{prefix:?}");
+        }
+        assert_eq!(live_line_in(&format!(" {started} \n"), true), started);
     }
 
     /// The real log lines mcode 0.8.8 printed into its event stream (real ESC bytes).

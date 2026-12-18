@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::engines::stream::{stream_line, StreamLine};
+
 /// The quota block of a work run that hit a provider usage limit (`docs/work-mode.md`, quota
 /// resume): the limit wording, when the window resets, when `c3 work` will resume the child, how
 /// many times it already has, and whether the resume cap is spent.
@@ -1460,11 +1462,8 @@ fn claude_usage(result_obj: &Value) -> Option<Value> {
 pub fn summarize_events(text: &str) -> EventSummary {
     let mut s = EventSummary::default();
     for line in text.split('\n') {
-        let t = line.trim();
-        if t.is_empty() || !t.starts_with('{') {
-            continue;
-        }
-        let Ok(obj) = serde_json::from_str::<Value>(t) else {
+        // (F33-5) a record is what the final reader takes for one (a colour code or a BOM in front)
+        let StreamLine::Record(obj) = stream_line(line) else {
             continue;
         };
         let ty = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -1717,6 +1716,17 @@ mod tests {
         assert!(!d.has_result);
         assert_eq!(d.last_assistant_text, "done");
         assert_eq!(d.num_turns, None);
+    }
+
+    // (F33-5) A record with a colour code or a BOM in front is read as the final reader reads it.
+    #[test]
+    fn f33_5_the_summary_reads_a_prefixed_record() {
+        let result = "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"final report\"}";
+        for prefix in ["\x1b[39m", "\u{feff}"] {
+            let s = summarize_events(&format!("{prefix}{result}\n"));
+            assert!(s.has_result && s.result_ok, "{prefix:?}");
+            assert_eq!(s.result_text, "final report", "{prefix:?}");
+        }
     }
 
     #[test]
