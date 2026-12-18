@@ -79,9 +79,10 @@ unlisted models with their counts.
 - Looked at after a decision was written (`c3 findings --status/--severity/--same-as`) for that task, and by `c3 arena` for what it read. A new revision
   becomes due at a random time within 24 hours and goes with the next flush after that; a later change before it was sent replaces it. Sent by the
   background sender, apart from the other events and under a lock of its own.
-- The votes of a state belong to the voter (key) and the hub of its first request: without that key, with another one, or with another hub nothing is
-  sent, no new key is made, and the reason is said. `c3 forget-me` ends it. A 200 counts only when it names the revision sent.
-- Files in the telemetry home (`~/.codex/c3/telemetry`): `arena.key` (made at the first vote), `arena-votes.json`. Nothing in the project.
+- The key file names its one hub (second line); the records name their voter. The three belong together: a key or records that are gone, do not read
+  or are another's, or another hub than the key's - nothing is sent, nothing is made anew (no key, no second id of a case), and the reason is said in
+  `c3 arena`. `c3 forget-me` settles it at the key's hub. A 200 counts only when it names the revision sent.
+- Files in the telemetry home (`~/.codex/c3/telemetry`): `arena.key` (made at the first request: a vote or a `link`), `arena-votes.json`. Nothing in the project.
 - `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent. The first-run notice names the votes; whoever saw the old one sees the new
   one once, and nothing of this kind is sent before it was shown.
 - `c3 arena --sent`: every vote word for word with its state. `c3 forget-me` (with `--local` too): the deletion is recorded first, so no vote is

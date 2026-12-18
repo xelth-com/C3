@@ -17,23 +17,25 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
   question (task, purpose, brief, tree, base commit, diff) with at least one duel becomes one case of this
   installation: its decided problems numbered 1..N and, per model, which of them it proved, lost or rated lower -
   model names and numbers only, word for word as `c3 arena --sent` shows them. Each message is signed with an
-  Ed25519 key made at the first vote (`arena.key` in the telemetry home, owner-only on Unix, never printed); the hub
+  Ed25519 key made at the first request to the hub, a vote or a GitHub confirmation (`arena.key` in the telemetry
+  home, owner-only on Unix, never printed; it also names its one hub); the hub
   sees the public key and keeps only a voter id derived from it. The state (`arena-votes.json`, beside it) keeps per
   case a random id, the newest outcome, what it rests on and every revision with its answer. A case is
   looked at when `c3 findings --status/--severity/--same-as` wrote a decision (also through the MCP tool) and by
   `c3 arena`; a new revision is made only when the outcome differs, and is due at a random time within 24 hours; a
   case read without a duel any more is withdrawn; a case whose records are gone stays as it is. Records that know less
   of a case than is known already (another worktree: a reply is missing, or the decision on one finding is older)
-  change nothing. The votes of one state belong to one key and one hub: with another key, without the key, or with
-  another intake address none is sent, and `c3 arena` says why. The
+  change nothing. The key, the hub it names and the records belong together: when one of them is gone, does not
+  read or is another's, or the intake address is another one, none is sent and nothing is made anew; `c3 arena` says
+  why and `c3 forget-me` settles it. The
   detached sender sends the due votes after the events, one request each, inside its time; 429, 502, 503 and no
   answer leave them for the next flush, a 400/401/403/413 is kept with the hub's words and not sent again, a 409
   sends the case again as the next revision. A model outside the closed lists of the telemetry classes (or the
   published set) is never sent: the whole case waits, with the reason, and so does a case whose Claude reviewer is
   recorded only as an alias (`opus`) - the arena now prefers the model the claude engine's stream named
   (`engine_run.model_resolved`). `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent. Every ledger
-  entry now says whether its run had telemetry on (`"telemetry": "on"` or `"off"`), and only one that says `on` enters a
-  vote: nothing recorded before this version votes. No vote is sent
+  entry now says whether its run had telemetry on (`"telemetry": "on"` or `"off"`; a `C3_PLUGIN_COMPAT=1` run writes
+  the plugin's entry without it), and only one that says `on` enters a vote: nothing recorded before this version votes. No vote is sent
   before the notice that names the votes was shown: the first-run notice has one sentence more, and whoever saw the
   old one sees a short paragraph once. `c3 arena` ends with one line about the votes (sent, due, waiting and why,
   off); `c3 arena --confirm-github` / `--forget-github` confirm the votes with a GitHub account at the hub or take it

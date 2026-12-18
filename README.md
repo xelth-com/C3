@@ -603,17 +603,20 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   ```
 
   The request is `{"key": <public key>, "payload": <that text>, "sig": <Ed25519 signature>}`. The case id is random,
-  made once per case; the key (`<codex home>/c3/telemetry/arena.key`, made at the first vote, owner-only on Unix) never
-  leaves the machine, the hub keeps only a voter id derived from its public key. A model is named only as the
+  made once per case; the key (`<codex home>/c3/telemetry/arena.key`, made at the first request to the hub - a vote
+  or a GitHub confirmation -, owner-only on Unix) never leaves the machine, the hub keeps only a voter id derived from its public key. A model is named only as the
   telemetry classes allow (the closed lists or the published set): with any other model, or a Claude reviewer
   recorded only as an alias (`opus`), the whole case waits and `c3 arena` says why. Nothing else of the case goes:
   no task, finding, text, path or time. A revision is made when the outcome changed and the records read know all
   that is known of the case: every reply and, finding by finding, no older decision. It becomes due at a random time
   within 24 hours and goes with the next flush after that, after the events, one request each; a case read without a
-  duel any more is withdrawn (a revision without players). The state is `arena-votes.json` beside the key; the votes
-  of one state belong to one key and one hub, and none is sent with another. Nothing of this while
+  duel any more is withdrawn (a revision without players). The state is `arena-votes.json` beside the key. The
+  key, the hub it names and these records belong together: when one of them is gone, does not read or is another's,
+  or the intake address is another one, nothing is sent and nothing is made anew - `c3 arena` says why, and
+  `c3 forget-me` settles it. Nothing of this while
   `CODEX_CONSULT_TELEMETRY=off` (no key, no record). Only a consultation whose ledger entry says that it ran with
-  telemetry on (`"telemetry": "on"`, written since 0.2.24) enters a vote, so nothing from before votes; none is sent
+  telemetry on (`"telemetry": "on"`, written since 0.2.24, not by a `C3_PLUGIN_COMPAT=1` run) enters a vote, so
+  nothing from before votes; none is sent
   before the notice that names the votes was shown. `c3 arena --confirm-github` shows an address
   and a code, so the hub can count your votes as those of a GitHub account (`--forget-github` takes it back).
 * **Complaints:** `c3 --complain "<text>"` prints the exact payload (your text plus the last

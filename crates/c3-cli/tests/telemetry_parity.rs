@@ -296,7 +296,9 @@ fn ledger_order_consult_ref_and_the_consultation_event() {
     let ledger = e.ledger();
     assert_eq!(ledger.len(), 2);
     // (0.6.1) the exact key order of the plugin's entry
-    assert_eq!(keys(&ledger[0]), LEDGER_ORDER);
+    // then C3's own member: whether the run had telemetry on (the plugin-compat run leaves it out)
+    assert_eq!(keys(&ledger[0]), format!("{LEDGER_ORDER},telemetry"));
+    assert_eq!(ledger[0]["telemetry"], "on");
     let r1 = ledger[0]["consult_ref"].as_str().unwrap();
     let r2 = ledger[1]["consult_ref"].as_str().unwrap();
     assert!(is_ref(r1) && is_ref(r2), "{r1} {r2}");

@@ -172,13 +172,11 @@ pub struct ForgetMark {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub v: u32,
-    /// The voter (the key) and the hub of the first request, for every later one: the votes of a state
-    /// belong to one voter at one hub, until `c3 forget-me` ends it. Empty: nothing was asked yet.
-    /// [`LOST_VOTER`]: an earlier state did not read, and its key is gone.
+    /// The voter these records belong to: whose key signed the first request. Empty: nothing was asked
+    /// yet.
+    /// [`UNREAD`]: the records before these are gone or did not read.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub voter: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub hub: String,
     /// Only cases decided after this time are voted (after a deletion, or a state that did not
     /// read); empty: every case.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -195,15 +193,15 @@ pub struct State {
     pub waiting: BTreeMap<String, Waiting>,
 }
 
-/// The voter of a state that did not read and whose key is gone: no key is this one's.
-pub const LOST_VOTER: &str = "?";
+/// The voter of records that came in the place of ones that are gone or did not read: nobody's, so
+/// nothing is sent until `c3 forget-me` settled what the hub may have.
+pub const UNREAD: &str = "?";
 
 impl Default for State {
     fn default() -> State {
         State {
             v: 1,
             voter: String::new(),
-            hub: String::new(),
             floor: String::new(),
             forgotten: BTreeMap::new(),
             forget: None,
@@ -286,9 +284,24 @@ pub fn present(dir: &Path) -> bool {
 /// place (in this order: at no moment there is a state without a floor); the second member says so.
 pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
     let path = state_path(dir);
+    let unread = || State {
+        floor: now.to_string(),
+        voter: UNREAD.into(),
+        ..State::default()
+    };
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((State::default(), None)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // a key is used only with records: they were here
+            return Ok(if super::key::key_present(dir) {
+                (
+                    unread(),
+                    Some(format!("the vote state {} is gone", path.display())),
+                )
+            } else {
+                (State::default(), None)
+            });
+        }
         Err(e) => {
             return Err(format!(
                 "the vote state {} cannot be read ({}): no vote is made or sent until it can",
@@ -301,14 +314,8 @@ pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
         Ok(s) => Ok((s, None)),
         Err(e) => {
             let stamp: String = now.chars().filter(char::is_ascii_alphanumeric).collect();
-            let aside = dir.join(format!("arena-votes.unreadable-{stamp}.json"));
-            // with a key there the votes sent before are its own; without one nobody knows whose
-            let lost = !super::key::key_present(dir);
-            let state = State {
-                floor: now.to_string(),
-                voter: if lost { LOST_VOTER } else { "" }.into(),
-                ..State::default()
-            };
+            let aside = dir.join(format!("{UNREAD_FILES}{stamp}.json"));
+            let state = unread();
             fs::copy(&path, &aside)
                 .map_err(|re| re.to_string())
                 .and_then(|_| save(dir, &state))
@@ -323,7 +330,7 @@ pub fn load(dir: &Path, now: &str) -> Result<(State, Option<String>), String> {
             Ok((
                 state,
                 Some(format!(
-                    "the vote state did not read ({}); it is kept as {} and only cases decided from now on are voted",
+                    "the vote state did not read ({}); it is kept as {}",
                     c3_core::one_line(&e.to_string()),
                     aside.display()
                 )),
@@ -355,8 +362,13 @@ pub fn peek(dir: &Path) -> Result<Option<State>, String> {
     }
 }
 
-/// The state files that did not read, kept aside.
-pub fn aside_files(dir: &Path) -> Vec<PathBuf> {
+/// The state files kept aside because they did not read, and those a deletion without the key left
+/// ([`super::forget_in`]): what their names begin with.
+pub const UNREAD_FILES: &str = "arena-votes.unreadable-";
+pub const LEFT_FILES: &str = "arena-votes.left-at-hub-";
+
+/// The state files kept aside under names that begin with `prefix`.
+pub fn aside_files(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = fs::read_dir(dir)
         .map(|rd| {
             rd.flatten()
@@ -364,7 +376,7 @@ pub fn aside_files(dir: &Path) -> Vec<PathBuf> {
                 .filter(|p| {
                     p.file_name()
                         .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with("arena-votes.unreadable-"))
+                        .is_some_and(|n| n.starts_with(prefix))
                 })
                 .collect()
         })

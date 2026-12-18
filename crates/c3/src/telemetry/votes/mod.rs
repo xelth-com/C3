@@ -3,7 +3,8 @@
 //! by the background sender to `<hub>/v2/arena`, one request each.
 //!
 //! - Two files in the telemetry home, nothing in the project: the key ([`key`], `arena.key`, made at
-//!   the first vote) and the state ([`state`], `arena-votes.json`).
+//!   the first request to the hub, which it names) and the state ([`state`], `arena-votes.json`, which
+//!   names its voter). The two and the hub belong together ([`not_ours`]).
 //! - Looked at after a decision was written (`c3 findings --status/--severity`, also through the MCP
 //!   tool) for that task, and by `c3 arena` for what it read ([`after_decision`], [`after_arena`]);
 //!   the plan ([`plan`]) makes the revisions, due at a random time within 24 hours.
@@ -84,39 +85,48 @@ fn test_mode_refuses(base: &str) -> Option<String> {
         .then(|| format!("test mode sends arena messages only to a loopback hub, not {base}"))
 }
 
-/// Why nothing may be sent with the key and to the hub at hand: the votes of a state belong to the
-/// voter and the hub of its first request. Another key would make a second voter whose deletion
-/// leaves the first one's votes behind; another hub would keep what it got. `base` `None`: the key
-/// alone is looked at.
-fn not_ours(s: &State, k: &key::KeyState, base: Option<&str>) -> Option<String> {
-    if s.voter.is_empty() {
-        return None;
-    }
-    let lost = "c3 forget-me sets the records of the votes aside and says what stays at the hub, after that votes start anew";
+/// Why nothing may be sent to the hub `base` with the key `k` and the records `s`. The three belong
+/// together: the records name the voter, the key its one hub. Where they part - a key or records
+/// gone, not read or another's, another hub - a request could make a second voter, a second id of a
+/// case, or votes a deletion never reaches. So nothing is sent, nothing is made anew, until
+/// `c3 forget-me` settled it ([`forget_in`]).
+fn not_ours(s: &State, k: &key::KeyState, base: &str) -> Option<String> {
+    let settle = "c3 forget-me settles what the hub has, and votes start anew after that";
     match k {
-        key::KeyState::Missing => Some(format!("the arena key of this installation is gone: {lost}")),
+        key::KeyState::Missing if s.voter.is_empty() => None,
+        key::KeyState::Missing => Some(format!("the arena key of this installation is gone: {settle}")),
         key::KeyState::Unreadable(why) => Some(why.clone()),
-        key::KeyState::Key(k) if k.voter() != s.voter => Some(format!(
-            "the arena key is not the one the votes were sent with: {lost}"
-        )),
-        key::KeyState::Key(_) => base.filter(|b| *b != s.hub).map(|b| {
+        key::KeyState::Key(k) if k.voter() == s.voter => (k.hub != base).then(|| {
             format!(
-                "the votes of this installation are at {}, not at {b}: one installation votes at one hub, until c3 forget-me deleted them there",
-                s.hub
+                "the votes of this installation are at {}, not at {base}: one key votes at one hub, until c3 forget-me deleted the votes there",
+                k.hub
             )
         }),
+        key::KeyState::Key(_) if s.voter.is_empty() || s.voter == state::UNREAD => Some(format!(
+            "the records of the votes sent with the arena key are gone or did not read: {settle}"
+        )),
+        key::KeyState::Key(_) => Some(format!(
+            "the arena key is not the one the votes were sent with: {settle}"
+        )),
     }
 }
 
-/// The key for a request to `base`, with the state bound to both (the caller holds the state's lock
-/// and saves it before the request); made when the state has none yet.
+/// [`not_ours`] for what `dir` holds and the configured hub, for the lines that say it.
+fn held_back(dir: &Path, s: &State, hub: &Hub) -> Option<String> {
+    if !hub.error.is_empty() {
+        return Some(hub.error.clone());
+    }
+    not_ours(s, &key::read_key(dir), &hub.base)
+}
+
+/// The key for a request to `base`, made when nothing was asked yet, and the records bound to it (the
+/// caller holds the state's lock and saves them before the request).
 fn bind(dir: &Path, s: &mut State, base: &str) -> Result<ArenaKey, String> {
-    if let Some(why) = not_ours(s, &key::read_key(dir), Some(base)) {
+    if let Some(why) = not_ours(s, &key::read_key(dir), base) {
         return Err(why);
     }
-    let k = key::key_or_make(dir)?;
+    let k = key::key_or_make(dir, base)?;
     s.voter = k.voter();
-    s.hub = base.to_string();
     Ok(k)
 }
 
@@ -196,22 +206,28 @@ pub fn after_decision(collab_root: &Path, task: &str, telemetry: Option<bool>) {
 }
 
 /// Whether a vote under `dir` is due now and may go: the notice that names the votes was shown
-/// (`notice_shown`), no deletion is under way or pending at the hub.
-pub fn sender_due(dir: &Path, notice_shown: bool, now: DateTime<Utc>) -> bool {
+/// (`notice_shown`), no deletion is under way or pending at the hub, nothing holds the votes back.
+pub fn sender_due(dir: &Path, hub: &Hub, notice_shown: bool, now: DateTime<Utc>) -> bool {
     if !notice_shown || deletion_blocks(dir).is_some() {
         return false;
     }
     state::peek(dir).ok().flatten().is_some_and(|s| {
         s.forget.is_none()
             && state::due_votes(&s).any(|(_, v)| due_now(&v.due, now))
-            && not_ours(&s, &key::read_key(dir), None).is_none()
+            && held_back(dir, &s, hub).is_none()
     })
 }
 
 /// After a plan (the caller is no child and telemetry is on): when a vote is due already, start
 /// the detached sender quietly - once per command; a vote due later starts nothing.
 fn start_sender_if_due(dir: &Path) {
-    if sender_due(dir, crate::telemetry::votes_notice_shown(), Utc::now()) {
+    let hub = crate::telemetry::hub();
+    if sender_due(
+        dir,
+        &hub,
+        crate::telemetry::votes_notice_shown(),
+        Utc::now(),
+    ) {
         crate::telemetry::start_sender_quietly();
     }
 }
@@ -238,6 +254,7 @@ pub fn after_arena(tasks: &[TaskRecords]) -> Option<String> {
     start_sender_if_due(&dir);
     Some(status_line(
         &dir,
+        &crate::telemetry::hub(),
         crate::telemetry::votes_notice_shown(),
         note,
     ))
@@ -254,9 +271,9 @@ fn short_time(t: &str) -> String {
         .unwrap_or_else(|_| t.to_string())
 }
 
-/// The one line about the votes under `dir`: sent, due (from when), waiting (and why), refused;
-/// what holds them back.
-pub fn status_line(dir: &Path, notice_shown: bool, note: Option<String>) -> String {
+/// The one line about the votes under `dir` for `hub`: sent, due (from when), waiting (and why),
+/// refused; what holds them back.
+pub fn status_line(dir: &Path, hub: &Hub, notice_shown: bool, note: Option<String>) -> String {
     let s = match state::peek(dir) {
         Ok(s) => s.unwrap_or_default(),
         Err(why) => return format!("votes: {why}"),
@@ -286,7 +303,7 @@ pub fn status_line(dir: &Path, notice_shown: bool, note: Option<String>) -> Stri
         ));
     } else if let Some(why) = deletion_blocks(dir) {
         line.push_str(&format!(" - none is planned or sent: {why}"));
-    } else if let Some(why) = not_ours(&s, &key::read_key(dir), None) {
+    } else if let Some(why) = held_back(dir, &s, hub) {
         line.push_str(&format!(" - none is sent: {why}"));
     } else if !notice_shown && due > 0 {
         line.push_str(" - none is sent before the telemetry notice that names them was shown (the next consultation shows it)");
@@ -347,8 +364,8 @@ struct Picked {
 }
 
 /// Under the state's lock: the next due vote not tried in this run, its attempt counted before it
-/// goes out (a revision tried is never replaced in place); the state bound to its key, made at the
-/// first vote, and to the hub `base`.
+/// goes out (a revision tried is never replaced in place); the state bound to its key, made for the
+/// hub `base` when nothing was asked yet ([`bind`]).
 fn pick(
     dir: &Path,
     base: &str,
@@ -674,15 +691,15 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
     if let Some(why) = test_mode_refuses(&hub.base) {
         return not_deleted(why);
     }
-    // another key in the place of the votes' own: it deletes what it may have sent itself, and what
-    // the records name stays at the hub
-    let foreign = !begun.voter.is_empty() && begun.voter != k.voter();
-    if !foreign && !begun.hub.is_empty() && begun.hub != hub.base {
+    if k.hub != hub.base {
         return not_deleted(format!(
             "the votes are at {}, not at {}: name that hub (CODEX_CONSULT_TELEMETRY_URL) and repeat it",
-            begun.hub, hub.base
+            k.hub, hub.base
         ));
     }
+    // another key in the place of the votes' own: it deletes what it may have sent itself, and what
+    // the records name stays at the hub
+    let foreign = !["", state::UNREAD, &k.voter()].contains(&begun.voter.as_str());
     let Ok(Some(_sender)) = lock_within(&dir.join(SEND_LOCK), Duration::from_secs(10)) else {
         return not_deleted("a vote is being sent at this moment".into());
     };
@@ -750,7 +767,7 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
     } else {
         format!("{cases} case(s)")
     };
-    let unread = match state::aside_files(dir).as_slice() {
+    let unread = match state::aside_files(dir, state::UNREAD_FILES).as_slice() {
         [] => String::new(),
         files => format!(
             "; what earlier did not read is still here and may be removed by hand: {}",
@@ -794,7 +811,7 @@ fn set_aside(dir: &Path, at: DateTime<Utc>) -> Result<PathBuf, String> {
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .collect();
-    let aside = dir.join(format!("arena-votes.left-at-hub-{stamp}.json"));
+    let aside = dir.join(format!("{}{stamp}.json", state::LEFT_FILES));
     fs::copy(state::state_path(dir), &aside)
         .map(|_| aside)
         .map_err(|e| c3_core::one_line(&e.to_string()))
@@ -829,7 +846,7 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>) -> ForgetVotes {
     if (known.as_ref()).is_some_and(|s| s.voter.is_empty() && state::tried_cases(s) == 0) {
         return match state::save(dir, &fresh) {
             Ok(()) => ForgetVotes::Deleted(
-                "the hub holds no arena vote of this installation; the vote records here are removed".into(),
+                "no arena vote was sent with these records; they are removed".into(),
             ),
             Err(why) => ForgetVotes::NotBegun(removed(why)),
         };
@@ -840,11 +857,11 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>) -> ForgetVotes {
         Err(why) => return ForgetVotes::NotBegun(removed(why)),
     };
     let cases = (known.as_ref())
-        .filter(|s| s.voter != state::LOST_VOTER)
+        .filter(|s| s.voter != state::UNREAD)
         .map(state::tried_cases);
     let mut files = vec![aside];
     if cases.is_none() {
-        files.extend(state::aside_files(dir)); // the ids are in the state that did not read
+        files.extend(state::aside_files(dir, state::UNREAD_FILES)); // the ids are in the state that did not read
     }
     ForgetVotes::KeyLost(format!(
         "the arena key is gone. {}",
@@ -905,20 +922,16 @@ pub fn print_sent() -> i32 {
             return 1;
         }
     };
-    let key = key::read_key(&dir);
-    let not_sent = not_ours(&s, &key, None);
-    let voter = match key {
-        key::KeyState::Key(k) => format!("voter {}", k.voter()),
+    let not_sent = held_back(&dir, &s, &crate::telemetry::hub());
+    let voter = match key::read_key(&dir) {
+        key::KeyState::Key(k) => format!("voter {} at {}", k.voter(), k.hub),
         key::KeyState::Missing if s.voter.is_empty() => {
-            "no arena key yet (made at the first vote sent)".into()
+            "no arena key yet (made at the first request to the hub)".into()
         }
         key::KeyState::Missing => "the arena key is gone".into(),
         key::KeyState::Unreadable(why) => why,
     };
     println!("arena votes ({}), {voter}:", path.display());
-    if !s.hub.is_empty() {
-        println!("they are at {}", s.hub);
-    }
     if let Some(why) = not_sent {
         println!("none is sent: {why}");
     }
@@ -963,21 +976,22 @@ pub fn print_sent() -> i32 {
 }
 
 /// The lines of `c3 telemetry --status` about the two files.
-pub fn status_lines(dir: &Path) -> Vec<String> {
+pub fn status_lines(dir: &Path, hub: &Hub) -> Vec<String> {
     let mut out = Vec::new();
     let kp = key::key_path(dir);
     let bound = state::peek(dir).is_ok_and(|s| s.is_some_and(|s| !s.voter.is_empty()));
     out.push(match key::read_key(dir) {
         key::KeyState::Missing if bound => format!("arena key  : gone ({})", kp.display()),
         key::KeyState::Missing => format!(
-            "arena key  : none yet ({} is made at the first vote sent)",
+            "arena key  : none yet ({} is made at the first request to the hub)",
             kp.display()
         ),
         key::KeyState::Unreadable(why) => format!("arena key  : {why}"),
         key::KeyState::Key(k) => format!(
-            "arena key  : {} (voter {}; the key never leaves it, the hub keeps the voter id)",
+            "arena key  : {} (voter {} at {}; the key never leaves it, the hub keeps the voter id)",
             kp.display(),
-            k.voter()
+            k.voter(),
+            k.hub
         ),
     });
     let sp = state::state_path(dir);
@@ -986,16 +1000,21 @@ pub fn status_lines(dir: &Path) -> Vec<String> {
         Ok(Some(_)) => format!(
             "arena votes: {} - {}",
             sp.display(),
-            status_line(dir, crate::telemetry::votes_notice_shown(), None)
+            status_line(dir, hub, crate::telemetry::votes_notice_shown(), None)
                 .trim_start_matches("votes: ")
         ),
         Err(why) => format!("arena votes: {why}"),
     });
-    for f in state::aside_files(dir) {
-        out.push(format!(
-            "arena votes: a state that did not read is kept as {}",
-            f.display()
-        ));
+    for (prefix, what) in [
+        (state::UNREAD_FILES, "a state that did not read is kept as"),
+        (
+            state::LEFT_FILES,
+            "votes of an earlier key stay at the hub, their ids are in",
+        ),
+    ] {
+        for f in state::aside_files(dir, prefix) {
+            out.push(format!("arena votes: {what} {}", f.display()));
+        }
     }
     out
 }
@@ -1168,9 +1187,13 @@ pub fn forget_github() -> i32 {
 /// Take the GitHub confirmation of the key under `dir` back at the hub `base` (`Err`: why there is
 /// no hub). No key: nothing was ever confirmed.
 pub fn unlink_in(dir: &Path, base: Result<String, String>, say: &mut dyn FnMut(String)) -> i32 {
-    let key = key::read_key(dir);
     let s = state::peek(dir).ok().flatten().unwrap_or_default();
-    if let Some(why) = not_ours(&s, &key, base.as_deref().ok()) {
+    let key = key::read_key(dir);
+    let apart = match &base {
+        Ok(b) => not_ours(&s, &key, b),
+        Err(_) => None,
+    };
+    if let Some(why) = apart {
         say(format!("{P}: {why}; nothing was sent."));
         return 1;
     }

@@ -146,11 +146,12 @@ fn a_plan_records_cases_and_makes_no_key() {
     assert_eq!(p.steps.len(), 1);
     assert!(state::present(&d));
     assert!(!key::key_present(&d));
-    let line = status_line(&d, true, None);
+    let line = status_line(&d, &hub_at(BASE), true, None);
     assert!(line.starts_with("votes: 0 sent, 1 due (from "), "{line}");
     assert!(line.contains(", 0 waiting"), "{line}");
     // before the notice that names the votes was shown, the line says none is sent
-    assert!(status_line(&d, false, None).contains("none is sent before the telemetry notice"));
+    assert!(status_line(&d, &hub_at(BASE), false, None)
+        .contains("none is sent before the telemetry notice"));
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -369,7 +370,9 @@ fn forget_deletes_the_key_only_after_the_hub_confirmed() {
     );
     assert_eq!(s.cases.len(), 1);
     assert!(plan_in(&d, &[], now()).is_err());
-    assert!(status_line(&d, true, None).contains("a deletion of the votes is pending"));
+    assert!(
+        status_line(&d, &hub_at(BASE), true, None).contains("a deletion of the votes is pending")
+    );
     // repeated, confirmed: the key goes, then the records
     let done = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":1}}"#)]);
     let r = forget_in(&d, &hub_at(BASE), &|b, t| done.post(b, t));
@@ -381,7 +384,7 @@ fn forget_deletes_the_key_only_after_the_hub_confirmed() {
     let s = state::peek(&d).unwrap().unwrap();
     assert!(s.forget.is_none() && s.cases.is_empty() && !s.floor.is_empty());
     // the hub's refused address: nothing asked, nothing deleted
-    key::key_or_make(&d).unwrap();
+    keyed(&d, BASE);
     let refused = Hub {
         error: "the intake URL 'x' is not an absolute URL".into(),
         ..hub_at("")
@@ -460,10 +463,10 @@ fn a_notice_that_did_not_go_out_was_not_shown() {
 #[test]
 fn the_status_names_the_files_and_never_the_key() {
     let d = temp("status");
-    let lines = status_lines(&d).join("\n");
+    let lines = status_lines(&d, &hub_at(BASE)).join("\n");
     assert!(lines.contains("arena key  : none yet"), "{lines}");
     assert!(lines.contains("arena votes: none yet"), "{lines}");
-    let k = key::key_or_make(&d).unwrap();
+    let k = keyed(&d, BASE);
     plan_in(
         &d,
         &[read(
@@ -475,7 +478,7 @@ fn the_status_names_the_files_and_never_the_key() {
     )
     .unwrap();
     let seed = fs::read_to_string(key::key_path(&d)).unwrap();
-    let lines = status_lines(&d).join("\n");
+    let lines = status_lines(&d, &hub_at(BASE)).join("\n");
     assert!(lines.contains(&k.voter()), "{lines}");
     assert!(lines.contains("1 waiting (why)"), "{lines}");
     assert!(!lines.contains(seed.trim()), "{lines}");
@@ -604,7 +607,7 @@ fn forget_local_keeps_the_key_unless_the_hub_confirmed() {
         yes: true,
     };
     let d = temp("local");
-    key::key_or_make(&d).unwrap();
+    keyed(&d, BASE);
     plan_in(
         &d,
         &[read(
@@ -617,6 +620,7 @@ fn forget_local_keeps_the_key_unless_the_hub_confirmed() {
     .unwrap();
     fs::write(d.join("salt"), "s").unwrap();
     let (base, bodies) = loopback_hub(503, "");
+    rehome(&d, &base);
     let out = crate::telemetry::forget_at(&hub_at(&base), &d, &req, |_| true);
     let text = out.lines.join("\n");
     assert_eq!(out.exit, 3, "{text}");
@@ -630,6 +634,7 @@ fn forget_local_keeps_the_key_unless_the_hub_confirmed() {
     assert!(state::peek(&d).unwrap().unwrap().forget.is_some());
     assert!(!d.join("salt").exists());
     let (base, _bodies) = loopback_hub(200, r#"{"ok":true,"deleted":{"cases":0}}"#);
+    rehome(&d, &base);
     let out = crate::telemetry::forget_at(&hub_at(&base), &d, &req, |_| true);
     let text = out.lines.join("\n");
     assert_eq!(out.exit, 0, "{text}");
@@ -658,10 +663,10 @@ fn no_vote_before_the_notice_names_them() {
     )
     .unwrap();
     // due later: the sender is not started for it
-    assert!(!sender_due(&d, true, now()));
+    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
     make_due(&d);
-    assert!(sender_due(&d, true, now()));
-    assert!(!sender_due(&d, false, now()));
+    assert!(sender_due(&d, &hub_at(BASE), true, now()));
+    assert!(!sender_due(&d, &hub_at(BASE), false, now()));
     let hub = FakeHub::new(vec![answer(200, r#"{"ok":true,"state":"stored","rev":1}"#)]);
     // no marker, then the old marker `1`: nothing is sent
     for marker in [None, Some("1")] {
@@ -698,7 +703,7 @@ fn no_vote_before_the_notice_names_them() {
         &|b, t| hub.post(b, t),
     );
     assert_eq!(r.sent, 1, "{r:?}");
-    assert!(!sender_due(&d, true, now()));
+    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
     let _ = fs::remove_dir_all(&d);
     let _ = fs::remove_dir_all(&home);
 }
@@ -711,8 +716,8 @@ fn forget_github_sends_a_signed_unlink() {
     let mut lines = Vec::new();
     assert_eq!(unlink_in(&d, Ok(BASE.into()), &mut |l| lines.push(l)), 0);
     assert!(lines[0].contains("there is no arena key"), "{lines:?}");
-    let k = key::key_or_make(&d).unwrap();
     let (base, bodies) = loopback_hub(200, r#"{"ok":true}"#);
+    let k = keyed(&d, &base);
     let mut lines = Vec::new();
     assert_eq!(unlink_in(&d, Ok(base), &mut |l| lines.push(l)), 0);
     assert!(
@@ -726,7 +731,12 @@ fn forget_github_sends_a_signed_unlink() {
         sent["sig"].as_str().unwrap(),
         k.sign_hex(r#"{"v":1,"kind":"unlink"}"#)
     );
+    // another hub than the key's gets nothing
+    let mut lines = Vec::new();
+    assert_eq!(unlink_in(&d, Ok(BASE.into()), &mut |l| lines.push(l)), 1);
+    assert!(lines[0].contains("one key votes at one hub"), "{lines:?}");
     let (base, _bodies) = loopback_hub(503, r#"{"ok":false,"error":"database"}"#);
+    rehome(&d, &base);
     let mut lines = Vec::new();
     assert_eq!(unlink_in(&d, Ok(base), &mut |l| lines.push(l)), 3);
     assert!(lines[0].contains("HTTP 503: database"), "{lines:?}");
@@ -757,8 +767,8 @@ fn a_case_that_waits_holds_its_due_revision_back() {
         hub.payloads()
     };
     assert!(send(&FakeHub::new(vec![answer(200, STORED)])).is_empty());
-    assert!(!sender_due(&d, true, now()));
-    let line = status_line(&d, true, None);
+    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
+    let line = status_line(&d, &hub_at(BASE), true, None);
     assert!(line.contains("0 sent, 0 due, 1 waiting"), "{line}");
     // another worktree still has the records of 09:00
     plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
@@ -824,7 +834,7 @@ fn the_second_of_a_deletion_is_forgotten_too() {
     let d = temp("floor");
     let decided = Utc::now();
     let text = decided.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    key::key_or_make(&d).unwrap();
+    keyed(&d, BASE);
     let done = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
     let r = forget_in(&d, &hub_at(BASE), &|b, t| done.post(b, t));
     assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
@@ -843,7 +853,7 @@ fn the_second_of_a_deletion_is_forgotten_too() {
 fn asking_the_hub_to_forget_holds_no_lock() {
     let d = temp("nolock");
     plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
-    key::key_or_make(&d).unwrap();
+    keyed(&d, BASE);
     let r = forget_in(&d, &hub_at(BASE), &|_, _| {
         assert!(state::lock(&d, Duration::ZERO).is_ok());
         let e = plan_in(&d, &[], now()).unwrap_err();
@@ -999,7 +1009,7 @@ fn a_forgotten_case_keeps_its_newest_time() {
     let at = |h: i64| (Utc::now() + chrono::Duration::hours(h)).to_rfc3339();
     let cases = || state::peek(&d).unwrap().unwrap().cases.len();
     let forget = || {
-        key::key_or_make(&d).unwrap();
+        keyed(&d, BASE);
         let done = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
         let r = forget_in(&d, &hub_at(BASE), &|b, t| done.post(b, t));
         assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
@@ -1030,7 +1040,7 @@ fn a_decision_ahead_of_the_clock_does_not_move_the_floor() {
     let at = |m: i64| (Utc::now() + chrono::Duration::minutes(m)).to_rfc3339();
     let ahead = at(24 * 60);
     plan_one(&d, &ahead, Kind::Counted(outcome(&[1])));
-    key::key_or_make(&d).unwrap();
+    keyed(&d, BASE);
     let done = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":0}}"#)]);
     let r = forget_in(&d, &hub_at(BASE), &|b, t| done.post(b, t));
     assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
@@ -1067,7 +1077,7 @@ fn an_unreadable_state_leaves_a_floor_on_disk() {
     let _ = state::load(&d, "2026-12-17T10:00:00.000Z").unwrap();
     let s = state::peek(&d).unwrap().unwrap();
     assert_eq!(s.floor, "2026-12-17T10:00:00.000Z");
-    assert_eq!(state::aside_files(&d).len(), 1);
+    assert_eq!(state::aside_files(&d, state::UNREAD_FILES).len(), 1);
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -1098,9 +1108,9 @@ fn a_hub_that_always_says_stale_is_not_asked_on() {
 #[test]
 fn votes_not_deleted_do_not_hold_up_the_events() {
     let d = temp("events");
-    key::key_or_make(&d).unwrap();
     fs::write(d.join("salt"), "s").unwrap();
     let (base, bodies) = loopback_hub(200, r#"{"ok":true}"#);
+    keyed(&d, &base);
     let req = crate::telemetry::ForgetRequest {
         public_ref: Some("T-7KQ4-M2XZ".into()),
         local: true,
@@ -1180,6 +1190,22 @@ fn taking(asked: &std::cell::Cell<usize>) -> impl Fn(&str, Duration) -> Answer +
 }
 
 /// A case sent to the hub `base` in a new home.
+/// The key under `d` names the hub `base` from now on (a loopback hub of a test has a new port).
+fn rehome(d: &Path, base: &str) {
+    let k = fs::read_to_string(key::key_path(d)).unwrap();
+    let seed = k.lines().next().unwrap();
+    fs::write(key::key_path(d), format!("{seed}\n{base}\n")).unwrap();
+}
+
+/// The key of a first request to `base`, with the records bound to it.
+fn keyed(d: &Path, base: &str) -> ArenaKey {
+    let _lock = state::lock(d, Duration::from_secs(5)).unwrap();
+    let (mut s, _) = state::load(d, &floor_text(now())).unwrap();
+    let k = bind(d, &mut s, base).unwrap();
+    state::save(d, &s).unwrap();
+    k
+}
+
 fn sent_home(tag: &str, base: &str) -> PathBuf {
     let d = temp(tag);
     plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
@@ -1226,13 +1252,13 @@ fn a_lost_key_is_never_replaced_in_silence() {
         &mut |_| {},
     );
     assert_eq!((code, asked.get(), key::key_present(&d)), (1, 0, false));
-    assert!(status_line(&d, true, None).contains("key"));
+    assert!(status_line(&d, &hub_at(BASE), true, None).contains("key"));
     let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
     assert!(matches!(r, ForgetVotes::KeyLost(_)), "{r:?}");
     // a key of another voter in its place deletes its own votes and does not pass for the first one
     let d = sent_home("otherkey", BASE);
     fs::remove_file(key::key_path(&d)).unwrap();
-    key::key_or_make(&d).unwrap();
+    key::key_or_make(&d, BASE).unwrap();
     make_due(&d);
     let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
     assert!(matches!(r, ForgetVotes::KeyLost(_)), "{r:?}");
@@ -1245,7 +1271,7 @@ fn a_later_reply_does_not_bring_a_forgotten_case_back() {
     let judged = || serde_json::json!([claimed("F01-1", "2026-12-16T09:00:00Z")]);
     plan_in(&d, &read::read_task(&folder(judged(), &[])), now()).unwrap();
     assert_eq!(units(&d), Some(1));
-    key::key_or_make(&d).unwrap();
+    keyed(&d, BASE);
     let asked = std::cell::Cell::new(0);
     let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
     assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
@@ -1298,7 +1324,7 @@ fn a_deletion_that_could_not_be_asked_stops_the_votes() {
     let d = temp("intent");
     plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
     make_due(&d);
-    key::key_or_make(&d).unwrap();
+    keyed(&d, BASE);
     let asked = std::cell::Cell::new(0);
     let mut bad = hub_at(BASE);
     bad.error = "the intake URL is refused".into();
@@ -1325,11 +1351,7 @@ fn a_finished_cleanup_still_settles_the_votes() {
         yes: true,
     };
     // the votes are at the hub that is asked
-    let at = |base: &str| {
-        let mut s = state::peek(&d).unwrap().unwrap();
-        s.hub = base.to_string();
-        state::save(&d, &s).unwrap();
-    };
+    let at = |base: &str| rehome(&d, base);
     let (down, _) = loopback_hub(503, "");
     at(&down);
     let busy = |_: &Path| Err(std::io::Error::other("busy"));
@@ -1467,8 +1489,10 @@ fn a_lost_key_and_an_unread_state_name_the_file_with_the_ids() {
     let asked = std::cell::Cell::new(0);
     let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
     assert_eq!((asked.get(), key::key_present(&d)), (0, false), "{r:?}");
-    assert!(status_lines(&d).join("\n").contains("arena key  : gone"));
-    let unread = state::aside_files(&d);
+    assert!(status_lines(&d, &hub_at(BASE))
+        .join("\n")
+        .contains("arena key  : gone"));
+    let unread = state::aside_files(&d, state::UNREAD_FILES);
     assert_eq!(unread.len(), 1);
     let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
     let name = unread[0].display().to_string();
@@ -1494,4 +1518,67 @@ fn a_case_that_waited_is_not_voted_from_older_records() {
     let s = state::peek(&d).unwrap().unwrap();
     assert_eq!(state::due_votes(&s).count(), 1);
     let _ = fs::remove_dir_all(&d);
+}
+
+// (F04-1 of release-0.2.24) The line of `c3 arena` says why nothing goes: another hub, a refused one.
+#[test]
+fn another_hub_is_said_in_the_line() {
+    const OTHER: &str = "http://127.0.0.1:10/T";
+    let d = sent_home("otherline", BASE);
+    plan_one(&d, "2026-12-16T10:00:00.000Z", Kind::Counted(outcome(&[])));
+    make_due(&d);
+    let line = status_line(&d, &hub_at(OTHER), true, None);
+    assert!(
+        line.contains(&format!("are at {BASE}, not at {OTHER}")),
+        "{line}"
+    );
+    assert!(!sender_due(&d, &hub_at(OTHER), true, now()));
+    let mut bad = hub_at("");
+    bad.error = "the intake URL is refused".into();
+    let line = status_line(&d, &bad, true, None);
+    assert!(line.contains("the intake URL is refused"), "{line}");
+    assert!(sender_due(&d, &hub_at(BASE), true, now()));
+    let line = status_line(&d, &hub_at(BASE), true, None);
+    assert!(!line.contains("none is"), "{line}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F04-2, F04-3) The records are gone or do not read while the key is there: the ids of the cases at
+// the hub are lost, so nothing is sent under new ones; the deletion goes to the hub the key names,
+// not to the one at hand, and then votes start anew.
+#[test]
+fn a_key_without_its_records_sends_nothing_until_the_deletion() {
+    const OTHER: &str = "http://127.0.0.1:10/T";
+    for gone in [false, true] {
+        let d = sent_home("norecords", BASE);
+        if gone {
+            fs::remove_file(state::state_path(&d)).unwrap();
+        } else {
+            fs::write(state::state_path(&d), "{").unwrap();
+        }
+        let asked = std::cell::Cell::new(0);
+        for _ in 0..2 {
+            plan_one(&d, "2099-12-16T10:00:00.000Z", Kind::Counted(outcome(&[1])));
+            make_due(&d);
+            let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+            assert!(asked.get() == 0 && r.stopped.contains("records"), "{r:?}");
+        }
+        let line = status_line(&d, &hub_at(BASE), true, None);
+        assert!(line.contains("gone or did not read"), "{line}");
+        let r = forget_in(&d, &hub_at(OTHER), &taking(&asked));
+        assert!(
+            matches!(&r, ForgetVotes::NotDeleted(l) if l.contains(BASE)),
+            "{r:?}"
+        );
+        assert!(asked.get() == 0 && key::key_present(&d));
+        let hub = FakeHub::new(vec![answer(200, r#"{"ok":true,"deleted":{"cases":1}}"#)]);
+        let r = forget_in(&d, &hub_at(BASE), &|b, t| hub.post(b, t));
+        assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
+        assert!(!key::key_present(&d) && !to_forget(&d));
+        plan_one(&d, "2099-12-17T10:00:00.000Z", Kind::Counted(outcome(&[1])));
+        make_due(&d);
+        let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+        assert_eq!((r.sent, asked.get()), (1, 1), "{r:?}");
+        let _ = fs::remove_dir_all(&d);
+    }
 }

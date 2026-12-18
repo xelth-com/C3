@@ -528,7 +528,7 @@ fn print_status() {
         None => println!("instance id: (none yet - the first event creates the salt)"),
     }
     // (arena, stage 2) the two files of the arena votes
-    for l in telemetry::votes::status_lines(&dir) {
+    for l in telemetry::votes::status_lines(&dir, &telemetry::hub()) {
         println!("{l}");
     }
     let notice = telemetry::notice_marker();
