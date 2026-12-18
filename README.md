@@ -602,14 +602,17 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   {"v":1,"kind":"case","case":"0123456789abcdef","rev":1,"rules":1,"units":3,"players":[{"m":"gpt-6-3-astra","proven":[1,2],"lost":[],"lower":[]},{"m":"grok-4-7","proven":[1],"lost":[3],"lower":[]},{"m":"minimax-m4","proven":[],"lost":[],"lower":[3]}]}
   ```
 
-  The request is `{"key": <public key>, "payload": <that text>, "sig": <Ed25519 signature>}`. The case id is random,
-  made once per case; the key (`<codex home>/c3/telemetry/arena.key`, made at the first request to the hub - a vote
+  The request is `{"key": <public key>, "payload": <that text>, "sig": <Ed25519 signature>}`. The case id is derived
+  from a random salt in the vote records and the case itself, so the same case always has the same id (also in records
+  put back from a copy); the key (`<codex home>/c3/telemetry/arena.key`, made at the first request to the hub - a vote
   or a GitHub confirmation -, owner-only on Unix) never leaves the machine, the hub keeps only a voter id derived from its public key. A model is named only as the
   telemetry classes allow (the closed lists or the published set): with any other model, or a Claude reviewer
   recorded only as an alias (`opus`), the whole case waits and `c3 arena` says why. Nothing else of the case goes:
   no task, finding, text, path or time. A revision is made when the outcome changed and the records read know all
-  that is known of the case: every reply and, finding by finding, no older decision (what is known of a case only
-  grows: a link that is cut forgets nothing). It becomes due at a random time
+  that is known of the case: every reply and, finding by finding, every event of its history that was seen before
+  (what is known of a case only grows: a link that is cut forgets nothing). No time decides it: where two copies of a
+  task's records (two worktrees) each hold a decision the other lacks, the one read first stands and the other
+  changes nothing until one copy holds both. It becomes due at a random time
   within 24 hours and goes with the next flush after that, after the events, one request each; a case read without a
   duel any more is withdrawn (a revision without players). The state is `arena-votes.json` beside the key; it names
   the voter and the hub, and is sealed by a sum of its content, so a file that lost a part does not read. The
@@ -617,8 +620,10 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   when key and records name different hubs, or the intake address is another one, nothing is sent and nothing is
   made anew - `c3 arena` says why, and `c3 forget-me` settles it at the key's hub (with another intake address
   configured, or a key file whose second line names another hub than the records, the command first says what to put
-  right). A decision whose votes could not be planned (the records stayed busy for 2 s, or the task's records did not
-  read) holds the votes of its task back until `c3 arena` or the next decision planned them from records as new. Nothing of this while
+  right). A plan that could not be made (the records stayed busy for 2 s, a write failed) is kept whole
+  (`arena-plan-owed/`) and made by the next plan or sender before any vote goes; a kept plan that does not read holds
+  every vote back until its file is removed by hand or `c3 forget-me` ran. After a decision, a case of that task which
+  the records no longer give is held back until it is read again (`c3 arena --sent` says so). Nothing of this while
   `CODEX_CONSULT_TELEMETRY=off` (no key, no record). Only a consultation whose ledger entry says that it ran with
   telemetry on (`"telemetry": "on"`, written since 0.2.24, not by a `C3_PLUGIN_COMPAT=1` run) enters a vote, so
   nothing from before votes; none is sent
@@ -637,11 +642,16 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   confirms. Without any public reference the intake cannot verify ownership:
   `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data, and
   says that the intake keeps the events and complaints. The arena votes need no reference (the key proves them), so
-  every `c3 forget-me`, with `--local` too, deletes them at the hub as well, and its question says so. The deletion is
+  every `c3 forget-me`, with `--local` too, deletes them at the hub as well, and every question it asks says so (also
+  when no vote exists yet: one may be sent before the answer; a reference that is no public reference is refused
+  before anything is asked). The deletion is
   recorded first - in a file of its own that needs no lock (`arena-forget-owed`), before anything else of the forget,
-  also when the intake address is refused -, and from then on no vote is made or sent (if not even that can be
+  also when the intake address is refused -, and from then on no vote is made or started (if not even that can be
   written, the forget stops there: nothing is asked or removed, and the command says that a vote which could go
-  before still can); the key and the vote records go only after the hub
+  before still can). The deletion itself is one step at a time: it waits for a vote that is on its way (and deletes
+  it with the rest), holds the votes' sender lock and the records' lock until it is done, and reads the key and the
+  records once under them; when it cannot get the locks the request stays recorded and `c3 forget-me` is run again.
+  The key and the vote records go only after the hub
   confirmed it; one the hub did not confirm keeps both (without the key the votes could no longer be deleted there)
   and is repeated by the next `c3 forget-me`; one that can never go through (the hub is gone, the key file does not
   read) ends when the key file is removed by hand, and the command says so. If the key is already lost, or another

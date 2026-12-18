@@ -67,11 +67,15 @@ unlisted models with their counts.
 
 ## C3
 - The case id belongs to the CONTENT, not to a folder: local key = SHA-256 of task, purpose, brief, tree, base commit and diff hashes. Two worktrees of
-  one project are one case.
+  one project are one case. The id the hub sees is derived: the first 16 hex digits of SHA-256 over the records' salt (32 random hex digits, made at the
+  first plan, gone with a deletion) and that local key - records put back from a copy give a case the id it was sent with.
 - Only a reply whose ledger entry says `"telemetry": "on"` enters a case (written since 0.2.24); every other one is left out before the cases are made.
-- What is known of a case: its replies, and of every finding it uses (links included) the newest time of its history and the number of its events. A
-  read is taken only when it knows all that: it holds every reply, and its folder is as far with each of those findings. Any other read changes
-  nothing. A read that is taken says what the case is: another outcome makes a revision. A case whose records are gone is left as it is; a case that
+- What is known of a case: its replies, and of every finding it uses (links included) the events of its history that were seen (an id per event:
+  SHA-256 over its time, status, model, severity, link and note). A read is taken only when it knows all that: it holds every reply, and its folder
+  has seen every one of those events. No time decides it: of two copies of a task's records that each hold a decision the other lacks, the one read
+  first stands, and the other changes nothing until one copy holds both. Any other read changes
+  nothing. A read that is taken says what the case is: another outcome makes a revision. A case whose records are gone is left as it is - but after a decision on its
+  task its vote not yet sent is held back until the case is read again (`c3 arena --sent` says so); a case that
   is read and no longer gives a duel is withdrawn. A link (`--same-as`) is an event of the finding. What is known of a case only grows: a
   finding that is no longer used keeps its mark, so an older copy that links it again is behind.
 - The time of a case (the floor after a deletion, the list of forgotten cases) is its newest decision of the coordinator; a later reply is none.
@@ -87,13 +91,19 @@ unlisted models with their counts.
   could not check them. A 200 counts only when it names the revision sent.
 - The records read only whole: this version, and a member `sum` (SHA-256 of the canonical JSON of the other members) that matches. Anything else is a
   state that does not read: kept aside, nothing sent until `c3 forget-me`.
-- A plan that could not be made (the records' lock, a read, a write) leaves its task owed one (`arena-plan-owed/`, one file per task and time): the votes of that
-  task are held back until a plan of it succeeds whose read is as new (an entry holds the task and the newest decision the failed plan had read of
-  it, never changes, and is removed only by such a plan or a deletion). A decision on a task that cannot be read or gives no records owes it too, without a time: such an entry is settled by any later read of the
-  task (also one taken just before that decision - accepted). A plan waits 2 s for the records. No sender is started after such a plan.
+- A plan that could not be made (the records' lock, a read, a write) is kept whole: one file in `arena-plan-owed/`, named by the SHA-256 of its
+  content (what was read, the task a decision was written on, the time), written under another name and renamed, never changed. Whoever next holds
+  the records' lock - a plan or the sender - first makes the kept plans in the order they were asked for, saves, and removes them; no vote goes while
+  one is there. A kept plan that does not read (or a directory that cannot be listed) holds every vote back until the file is removed by hand or
+  `c3 forget-me` ran; the lines name it. A plan waits 2 s for the records. No sender is started after a plan that was not made.
 - A deletion of the votes that was asked for is recorded first in `arena-forget-owed` (the time; written without any lock, before anything else of
-  the forget): while it is there nothing is planned or sent. It goes when the deletion is settled or its mark is in the records; when it cannot be
-  written the forget stops there.
+  the forget): while it is there nothing is planned and no request is started (the sender looks again before each request). It goes when the deletion
+  is settled or its mark is in the records; when it cannot be written the forget stops there.
+- The deletion is one critical section: the votes' sender lock (it waits up to 10 s for a vote on its way, which is then deleted with the rest), then
+  the records' lock, both held to the end - through the hub's request and the removal here. The key and the records are read once under them and
+  everything is decided on that read. A second `c3 forget-me` waits for the first. When the locks are not got the request stays recorded.
+- Every question of `c3 forget-me` names the arena votes and their hub, also while none exists; a reference that is no public reference is refused
+  before anything is asked.
 - Files in the telemetry home (`~/.codex/c3/telemetry`): `arena.key` (made at the first request: a vote or a `link`), `arena-votes.json`, `arena-plan-owed/`, `arena-forget-owed`. Nothing in the project.
 - `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent. The first-run notice names the votes; whoever saw the old one sees the new
   one once, and nothing of this kind is sent before it was shown.

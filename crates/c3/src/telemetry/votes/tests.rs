@@ -847,18 +847,24 @@ fn the_second_of_a_deletion_is_forgotten_too() {
     let _ = fs::remove_dir_all(&d);
 }
 
-// (F20-5) While the hub is asked to forget, another command is refused at once by the mark, not
-// held up by the state's lock.
+// (F20-5; K1) While the hub is asked to forget - the deletion holds both locks to its end - another
+// command is refused at once by the request, not held up by the state's lock.
 #[test]
-fn asking_the_hub_to_forget_holds_no_lock() {
+fn asking_the_hub_to_forget_refuses_a_plan_at_once() {
     let d = temp("nolock");
     plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
     keyed(&d, BASE);
     let r = forget_in(&d, &hub_at(BASE), &|_, _| {
-        assert!(state::lock(&d, Duration::ZERO).is_ok());
+        assert!(state::lock(&d, Duration::ZERO).is_err());
+        let t0 = Instant::now();
         let e = plan_in(&d, &[], now()).unwrap_err();
         // (F15-1) the request recorded before the mark refuses it first
         assert!(e.contains("arena votes was asked for"), "{e}");
+        assert!(
+            t0.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            t0.elapsed()
+        );
         answer(200, r#"{"ok":true,"deleted":{"cases":1}}"#)
     });
     assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
@@ -1627,7 +1633,7 @@ fn a_repeat_that_cannot_go_on_names_the_request_still_recorded() {
     let line = r.line().0.unwrap();
     assert!(matches!(&r, ForgetVotes::NotBegun(_, true)), "{r:?}");
     assert!(
-        line.contains("the request is recorded, so no vote is sent")
+        line.contains("the request is recorded, so no vote is started from now on")
             && !line.contains("could not be recorded"),
         "{line}"
     );
@@ -2282,11 +2288,10 @@ fn a_refused_url_with_a_reference_still_holds_the_votes_back() {
     let _ = fs::remove_dir_all(&d);
 }
 
-// (F13-8) A plan that could not run (the state's lock busy past its wait) leaves no vote it was to
-// withdraw reported as due: what `after_decision` asks next (`start_sender_if_due` ->
-// `sender_due`) starts no sender for it.
+// (F13-8; K3) A plan that could not run (the state's lock busy past its wait) lets no vote go that it
+// was to withdraw: it is kept whole, and the sender it starts makes it before any vote.
 #[test]
-fn a_plan_that_timed_out_starts_no_sender_for_the_vote_it_withdrew() {
+fn a_plan_that_timed_out_lets_no_vote_go_that_it_withdrew() {
     let d = temp("stalesender");
     plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
     make_due(&d);
@@ -2297,89 +2302,43 @@ fn a_plan_that_timed_out_starts_no_sender_for_the_vote_it_withdrew() {
         plan_in(&d, &[withdrawn], now())
     };
     assert!(planned.is_err(), "{planned:?}");
-    let s = state::peek(&d).unwrap().unwrap();
-    assert!(
-        !sender_due(&d, &hub_at(BASE), true, now()),
-        "the plan failed ({}) and the vote it withdrew is still due: {:?}",
-        planned.unwrap_err(),
-        state::due_votes(&s)
-            .map(|(_, v)| v.payload.clone())
-            .collect::<Vec<_>>()
-    );
-    // (R5) the status says why it is held back; the next plan of the task releases it - here as
-    // the withdrawal it was to be
+    // the status says that a plan is kept; a sender starts to make it
     let line = status_line(&d, &hub_at(BASE), true, None);
-    assert!(line.contains("is not planned yet"), "{line}");
-    let withdrawn = read("d1", "2026-12-16T10:00:00.000Z", Kind::NotCounted);
-    plan_in(&d, &[withdrawn], now()).unwrap();
+    assert!(
+        line.contains("1 plan(s) that could not be made are kept"),
+        "{line}"
+    );
+    assert!(sender_due(&d, &hub_at(BASE), true, now()));
+    let asked = std::cell::Cell::new(0);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    let s = state::peek(&d).unwrap().unwrap();
+    assert_eq!(asked.get(), 0, "{r:?}");
+    assert!(s.cases["d1"].outcome.is_withdrawal(), "{:?}", s.cases["d1"]);
     assert!(!d.join(OWED_DIR).read_dir().unwrap().any(|_| true));
+    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
     let _ = fs::remove_dir_all(&d);
 }
 
 // (F13-9) A deletion whose last step - the save that takes its mark off the records - failed is not
-// settled: no `Deleted`, the votes count as left.
+// settled, and the next `c3 forget-me` ends it. (K1) The deletion holds the state's lock to its end,
+// so no other holder can make that last save fail any more: the records it leaves are made here.
 #[test]
 fn a_mark_that_could_not_be_taken_off_leaves_the_deletion_open() {
-    use std::fs::TryLockError;
-    use std::sync::mpsc::channel;
     let d = sent_home("markstays", BASE);
-    let lock_path = d.join(state::STATE_LOCK);
-    let (go_tx, go_rx) = channel::<()>();
-    let (ready_tx, ready_rx) = channel::<()>();
-    let (held_tx, held_rx) = channel::<bool>();
-    let (free_tx, free_rx) = channel::<()>();
-    // another holder of the state's lock: once the hub answered, it waits until the deletion holds
-    // the lock to empty the records, queues behind it (a blocking lock is granted the moment that
-    // lets go - before the key is removed and the mark's save asks) and keeps it past that save's wait
-    let holder = std::thread::spawn(move || {
-        let f = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&lock_path)
-            .unwrap();
-        go_rx.recv().unwrap();
-        let _ = ready_tx.send(());
-        let t0 = Instant::now();
-        loop {
-            match f.try_lock() {
-                Ok(()) => f.unlock().unwrap(),
-                Err(TryLockError::WouldBlock) => break,
-                Err(e) => panic!("{e:?}"),
-            }
-            std::thread::yield_now();
-            if t0.elapsed() > Duration::from_secs(10) {
-                let _ = held_tx.send(false);
-                return;
-            }
-        }
-        f.lock().unwrap();
-        let _ = held_tx.send(true);
-        let _ = free_rx.recv_timeout(Duration::from_secs(30));
-        drop(f);
-    });
-    // the hub confirms once the holder is running (no wake-up latency decides the order)
-    let post = |_: &str, _: Duration| {
-        go_tx.send(()).unwrap();
-        ready_rx.recv().unwrap();
-        answer(200, r#"{"ok":true,"deleted":{"cases":1}}"#)
-    };
-    let r = forget_in(&d, &hub_at(BASE), &post);
-    let _ = free_tx.send(());
-    let hit = held_rx.recv().unwrap_or(false);
-    holder.join().unwrap();
-    // the trigger as the finding states it: records emptied, key removed, the mark still on disk
-    let s = state::peek(&d).unwrap().unwrap();
-    assert!(
-        hit && s.forget.is_some() && s.cases.is_empty() && !key::key_present(&d),
-        "the injected failure did not hit the last save: {r:?}"
-    );
-    assert!(
-        r.line().1 && !matches!(r, ForgetVotes::Deleted(_)),
-        "{r:?}; settled: {}",
-        !r.line().1
-    );
+    let at = now();
+    {
+        let _lock = state::lock(&d, Duration::ZERO).unwrap();
+        let (s, _) = state::load(&d, &floor_text(at)).unwrap();
+        let mut left = emptied(&s, at);
+        left.forget = Some(state::ForgetMark {
+            since: time_text(at),
+            attempts: 1,
+            ..Default::default()
+        });
+        state::save(&d, &left).unwrap();
+    }
+    fs::remove_file(key::key_path(&d)).unwrap();
+    assert!(forget_pending(&d) && to_forget(&d));
     // (R6) the next `c3 forget-me` ends it: no key, records with no voter and no tried case - the
     // mark goes, nothing is asked
     let asked = std::cell::Cell::new(0);
@@ -2409,6 +2368,12 @@ fn records_that_do_not_read_are_not_said_to_hold_the_ids() {
         let line = r.line().0.unwrap_or_default();
         if line.contains("The voter id and the case ids are in") {
             claimed_ids.push(format!("records {content:?}: {line}"));
+        }
+        // (F20-10) nor does the status of what was kept
+        for l in status_lines(&d, &hub_at(BASE)) {
+            if l.contains("ids are in") && !l.contains("where it reads") {
+                claimed_ids.push(format!("records {content:?}, status: {l}"));
+            }
         }
         let _ = fs::remove_dir_all(&d);
     }
@@ -2462,24 +2427,21 @@ fn a_deletion_beside_records_that_do_not_read_says_what_it_could_not_check() {
 
 // ---------------------------------------------------------------- release-0.2.24, handoff 15
 
-// (F15-2) An owed plan is settled only by a read as new as the one that owed it: a read taken before
-// the decision whose plan failed leaves the votes of its task held back.
+// (F15-2; K3) A plan that could not be made is kept whole and made before the next one: a read taken
+// before the decision whose plan failed does not undo it, and the vote of the newer outcome may go.
 #[test]
-fn an_older_read_does_not_settle_a_newer_owed_plan() {
+fn a_kept_plan_is_made_before_an_older_read() {
     let d = temp("owednewer");
     plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
     make_due(&d);
-    assert!(sender_due(&d, &hub_at(BASE), true, now()));
-    let newer = || {
-        read(
-            "d1",
-            "2026-12-16T10:00:00.000Z",
-            Kind::Counted(outcome(&[])),
-        )
-    };
+    let newer = read(
+        "d1",
+        "2026-12-16T10:00:00.000Z",
+        Kind::Counted(outcome(&[])),
+    );
     let planned = {
         let _held = state::lock(&d, Duration::ZERO).unwrap();
-        plan_in(&d, &[newer()], now())
+        plan_in(&d, &[newer], now())
     };
     assert!(planned.is_err(), "{planned:?}");
     // another process plans what it read before the decision
@@ -2489,58 +2451,274 @@ fn an_older_read_does_not_settle_a_newer_owed_plan() {
         Kind::Counted(outcome(&[1])),
     );
     plan_in(&d, &[older], now()).unwrap();
-    assert!(owed_tasks(&d).contains("t"));
-    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
-    // a plan that does not read the task leaves its entry alone
-    let other = ReadCase {
-        task: "u".into(),
-        ..read("d2", "2026-12-16T11:00:00.000Z", Kind::NotCounted)
-    };
-    plan_in(&d, &[other], now()).unwrap();
-    assert!(owed_tasks(&d).contains("t"));
-    // a read as new settles it, and the vote of the newer outcome may go
-    plan_in(&d, &[newer()], now()).unwrap();
-    assert!(owed_tasks(&d).is_empty());
+    assert!(!d.join(OWED_DIR).read_dir().unwrap().any(|_| true));
+    let s = state::peek(&d).unwrap().unwrap();
+    assert_eq!(s.cases["d1"].outcome, outcome(&[]));
     make_due(&d);
     assert!(sender_due(&d, &hub_at(BASE), true, now()));
     let _ = fs::remove_dir_all(&d);
 }
 
-// (F15-2) A decision on a task that gives no records to read plans nothing and owes the task: its
-// votes are held back until a plan reads it.
+// (F15-2; K3) A decision on a task that gives no records holds the due votes of that task back - not
+// those of another task - and the line says so; a read of the case taken ends it.
 #[test]
 fn a_decision_on_a_task_that_gives_no_read_holds_its_votes_back() {
     let d = temp("owedempty");
     plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    let other = ReadCase {
+        task: "u".into(),
+        ..read(
+            "d2",
+            "2026-12-16T09:30:00.000Z",
+            Kind::Counted(outcome(&[1])),
+        )
+    };
+    plan_in(&d, &[other], now()).unwrap();
     make_due(&d);
     let r = plan_decision(&d, "t", &[], now());
-    assert!(
-        matches!(&r, Err(why) if why.contains("gave no records to read")),
-        "{r:?}"
-    );
-    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
-    // a later failed plan owes the task an entry of its own: the one without a time stays as it is
-    {
+    assert!(r.is_ok(), "{r:?}");
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(!s.cases["d1"].unread.is_empty() && s.cases["d2"].unread.is_empty());
+    let due: Vec<&str> = state::due_votes(&s).map(|(d, _)| d.as_str()).collect();
+    assert_eq!(due, vec!["d2"]);
+    let line = status_line(&d, &hub_at(BASE), true, None);
+    assert!(line.contains("1 case(s) held back"), "{line}");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(s.cases["d1"].unread.is_empty());
+    assert_eq!(state::due_votes(&s).count(), 2);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// ---------------------------------------------------------------- release-0.2.24, handoff 20
+
+// (F20-5) A plan that could not be made is made before a later one: a later decision on another case
+// of the same task does not let the vote go that the first was to withdraw.
+#[test]
+fn a_later_decision_on_another_case_does_not_settle_a_plan_not_made() {
+    let d = temp("rc3");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let failed = {
         let _held = state::lock(&d, Duration::ZERO).unwrap();
-        let read = read(
-            "d1",
+        let withdrawn = read("d1", "2026-12-16T10:00:00.000Z", Kind::NotCounted);
+        plan_in(&d, &[withdrawn], now())
+    };
+    assert!(failed.is_err(), "{failed:?}");
+    // another worktree: X as it was, and a case Y of the task decided later
+    let x_old = read(
+        "d1",
+        "2026-12-16T09:00:00.000Z",
+        Kind::Counted(outcome(&[1])),
+    );
+    let y = read(
+        "d2",
+        "2026-12-16T11:00:00.000Z",
+        Kind::Counted(outcome(&[1])),
+    );
+    plan_in(&d, &[x_old, y], now()).unwrap();
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(s.cases["d1"].outcome.is_withdrawal(), "{:?}", s.cases["d1"]);
+    assert!(state::due_votes(&s).all(|(dg, _)| dg != "d1"));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-6) A kept plan that does not read holds every vote back, and the report names its file.
+#[test]
+fn a_kept_plan_that_does_not_read_holds_every_vote_back() {
+    let d = temp("owedbroken");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let failed = {
+        let _held = state::lock(&d, Duration::ZERO).unwrap();
+        let withdrawn = read("d1", "2026-12-16T10:00:00.000Z", Kind::NotCounted);
+        plan_in(&d, &[withdrawn], now())
+    };
+    assert!(failed.is_err(), "{failed:?}");
+    let entries: Vec<PathBuf> = fs::read_dir(d.join(OWED_DIR))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| !p.file_name().unwrap().to_string_lossy().starts_with('.'))
+        .collect();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    fs::write(&entries[0], "").unwrap();
+    let name = entries[0]
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let asked = std::cell::Cell::new(0);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert!(asked.get() == 0 && r.line().contains(&name), "{r:?}");
+    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
+    let lines = status_lines(&d, &hub_at(BASE)).join("\n");
+    assert!(
+        lines.contains(&name) && lines.contains("c3 forget-me"),
+        "{lines}"
+    );
+    // what the line advises ends it
+    forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(!d.join(OWED_DIR).exists() && asked.get() == 0);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-7) A decision on a task whose records give no read holds the task's due votes back until a
+// read of the case is taken.
+#[test]
+fn a_decision_whose_records_give_no_read_holds_the_tasks_votes() {
+    let d = temp("noread");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    assert!(sender_due(&d, &hub_at(BASE), true, now()));
+    let empty = TaskRecords {
+        name: "t".into(),
+        consults: Vec::new(),
+        findings: Vec::new(),
+        findings_file: true,
+    };
+    let planned = plan_decision(&d, "t", &[empty], now());
+    assert!(!sender_due(&d, &hub_at(BASE), true, now()), "{planned:?}");
+    let asked = std::cell::Cell::new(0);
+    send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert_eq!(asked.get(), 0);
+    // a read that holds the case ends it
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    assert!(sender_due(&d, &hub_at(BASE), true, now()));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-8) A copy of the records that never saw a severity taken back does not bring the judgment back
+// by a later event of another kind; a copy that saw both is taken.
+#[test]
+fn a_later_status_in_a_copy_that_missed_a_withdrawal_brings_nothing_back() {
+    let d = temp("rc4");
+    let (t1, t2, t3) = (
+        "2026-12-16T09:00:00Z",
+        "2026-12-16T10:00:00Z",
+        "2026-12-16T11:00:00Z",
+    );
+    let event = |when: &str, status: &str| serde_json::json!({"when": when, "status": status, "by": "coordinator", "by_model": "deepseek-v4"});
+    let major = claimed("F01-1", t1);
+    // folder A takes the severity back
+    let mut taken_back = major.clone();
+    taken_back.as_object_mut().unwrap().remove("judged");
+    let mut e = event(t2, "proposed");
+    e["severity"] = "none".into();
+    taken_back["history"].as_array_mut().unwrap().push(e);
+    // folder B keeps the judgment and later only sets the status
+    let mut wontfix = major.clone();
+    wontfix["status"] = "wontfix".into();
+    wontfix["history"]
+        .as_array_mut()
+        .unwrap()
+        .push(event(t3, "wontfix"));
+    let plan = |f: &Value| {
+        let read = read::read_task(&folder(serde_json::json!([f]), &[]));
+        plan_in(&d, &read, now()).unwrap();
+    };
+    plan(&major);
+    assert_eq!(units(&d), Some(1));
+    plan(&taken_back);
+    assert_eq!(units(&d), None);
+    plan(&wontfix);
+    let s = state::peek(&d).unwrap().unwrap();
+    let c = s.cases.values().next().unwrap();
+    assert_eq!(
+        units(&d),
+        None,
+        "the judgment taken back at {t2} came back from a copy that never saw it: {:?}",
+        c.votes
+            .iter()
+            .map(|v| (v.rev, v.state.as_str()))
+            .collect::<Vec<_>>()
+    );
+    // a copy that holds both events is taken
+    let mut both = taken_back.clone();
+    both["status"] = "wontfix".into();
+    both["history"]
+        .as_array_mut()
+        .unwrap()
+        .push(event(t3, "wontfix"));
+    plan(&both);
+    assert_eq!(units(&d), None);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-9) Records put back from an older copy give a case the id it was sent with.
+#[test]
+fn records_put_back_give_a_case_the_id_it_was_sent_with() {
+    let d = sent_home("restored", BASE);
+    let copy = fs::read(state::state_path(&d)).unwrap();
+    let c = || {
+        read(
+            "d2",
             "2026-12-16T10:00:00.000Z",
             Kind::Counted(outcome(&[1])),
-        );
-        assert!(plan_in(&d, &[read], now()).is_err());
-    }
-    let p = owed_path(&d, "t", "2026-12-16T10:00:00.000Z");
-    assert_eq!(
-        owed_of(&fs::read_to_string(&p).unwrap()),
-        ("t".to_string(), "2026-12-16T10:00:00.000Z".to_string())
-    );
-    assert!(owed_path(&d, "t", "").is_file());
-    // an older read of the task settles the entry without a time and leaves the newer one
-    plan_one(&d, "2026-12-16T09:30:00.000Z", Kind::Counted(outcome(&[1])));
-    assert!(!owed_path(&d, "t", "").is_file() && p.is_file());
-    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
-    // a read as new settles that one too
-    plan_one(&d, "2026-12-16T10:00:00.000Z", Kind::Counted(outcome(&[1])));
-    assert!(owed_tasks(&d).is_empty());
+        )
+    };
+    plan_in(&d, &[c()], now()).unwrap();
+    make_due(&d);
+    let asked = std::cell::Cell::new(0);
+    send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert_eq!(asked.get(), 1);
+    let first = state::peek(&d).unwrap().unwrap().cases["d2"].case.clone();
+    fs::write(state::state_path(&d), &copy).unwrap();
+    plan_in(&d, &[c()], now()).unwrap();
+    let again = state::peek(&d).unwrap().unwrap().cases["d2"].case.clone();
+    assert_eq!(again, first);
     let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-2; K1) A deletion that cannot get the votes' sender lock does not begin: nothing is asked of
+// the hub, the request stays recorded, so no vote is started after it.
+#[test]
+fn a_forget_while_a_vote_is_sent_does_not_begin() {
+    let d = sent_home("sendheld", BASE);
+    let _sending = lock_within(&d.join(SEND_LOCK), Duration::ZERO)
+        .unwrap()
+        .unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(matches!(&r, ForgetVotes::NotBegun(_, true)), "{r:?}");
+    assert_eq!(asked.get(), 0);
+    assert!(d.join(FORGET_OWED).is_file());
+    assert!(state::peek(&d).unwrap().unwrap().forget.is_none());
+    let line = r.line().0.unwrap();
+    assert!(line.contains("no vote is started from now on"), "{line}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F20-1; K1) The key that signs is the one in the file when both locks are got: a key put in its
+// place while a vote was being sent is not taken for the records' own.
+#[test]
+fn the_key_that_signs_is_the_one_there_when_the_locks_are_got() {
+    let d = sent_home("keyswap", BASE);
+    let other = temp("otherkey");
+    key::key_or_make(&other, BASE).unwrap();
+    let sending = lock_within(&d.join(SEND_LOCK), Duration::ZERO)
+        .unwrap()
+        .unwrap();
+    let (dd, oo) = (d.clone(), other.clone());
+    let swapper = std::thread::spawn(move || {
+        let t0 = Instant::now();
+        while !dd.join(FORGET_OWED).is_file() && t0.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // the forget is on its way to the locks
+        std::thread::sleep(Duration::from_millis(500));
+        fs::copy(key::key_path(&oo), key::key_path(&dd)).unwrap();
+        drop(sending);
+    });
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    swapper.join().unwrap();
+    assert_eq!(asked.get(), 0, "{r:?}");
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains("not the one these vote records were made with")),
+        "{r:?}"
+    );
+    assert_eq!(state::aside_files(&d, key::OTHER_KEY_FILES).len(), 1);
+    let _ = fs::remove_dir_all(&d);
+    let _ = fs::remove_dir_all(&other);
 }

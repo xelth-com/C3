@@ -519,7 +519,7 @@ pub(crate) fn run_local_cleanup(
 }
 
 /// `^[A-Za-z0-9._-]{1,128}$`.
-fn is_public_ref(r: &str) -> bool {
+pub(crate) fn is_public_ref(r: &str) -> bool {
     !r.is_empty()
         && r.len() <= 128
         && r.chars()

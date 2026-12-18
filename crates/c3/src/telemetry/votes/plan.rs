@@ -20,11 +20,12 @@
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 
 use c3_core::arena::{newer, Mark, Marks};
+use serde::{Deserialize, Serialize};
 
 use super::state::{case_payload, CaseState, Known, Outcome, State, Vote, Waiting, DUE, REPLACED};
 
 /// What one case read says.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
     /// A case with a duel: its outcome.
     Counted(Outcome),
@@ -35,7 +36,7 @@ pub enum Kind {
 }
 
 /// One case (or group) as read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadCase {
     pub task: String,
     pub digest: String,
@@ -135,22 +136,25 @@ fn behind(r: &ReadCase, k: &Known) -> bool {
     !k.replies.is_subset(&r.known.replies) || k.marks.iter().any(less)
 }
 
-/// (R4) What is known of a case only grows: every reply read, and of every finding the newest mark.
-/// A link cut later must not forget how far the decisions on its old target went, or an older copy
-/// of the records that links it again would pass for a newer one.
+/// (R4) What is known of a case only grows: every reply read, and of every finding every event seen
+/// (K2: the marks are joined). A link cut later must not forget how far the decisions on its old
+/// target went, or an older copy of the records that links it again would pass for a newer one.
 fn grown(old: &Known, new: &Known) -> Known {
     let mut k = old.clone();
     k.replies.extend(new.replies.iter().cloned());
     for (id, m) in &new.marks {
-        if k.marks.get(id).is_none_or(|had| had.older_than(m)) {
-            k.marks.insert(id.clone(), m.clone());
-        }
+        let joined = k
+            .marks
+            .get(id)
+            .map_or_else(|| m.clone(), |had| had.joined(m));
+        k.marks.insert(id.clone(), joined);
     }
     k
 }
 
 /// The read is taken: its decision and task, and what it knows grows what was known of the case
-/// (and of the wait it leaves, `waited`).
+/// (and of the wait it leaves, `waited`). A case held back because a decision's records did not
+/// give it is read again: it is held back no more.
 fn take(c: &mut CaseState, r: &ReadCase, waited: Option<&Known>) {
     if newer(&r.decided, &c.decided) {
         c.decided = r.decided.clone();
@@ -158,6 +162,7 @@ fn take(c: &mut CaseState, r: &ReadCase, waited: Option<&Known>) {
     let known = waited.map_or_else(|| c.known.clone(), |w| grown(&c.known, w));
     c.known = grown(&known, &r.known);
     c.task = r.task.clone();
+    c.unread.clear();
 }
 
 /// (R4) What a case made from a read knows: the read, and what the wait it leaves knew.
@@ -166,13 +171,13 @@ fn known_from(r: &ReadCase, waited: Option<&Known>) -> Known {
 }
 
 /// Plan the votes of what was read into `state`. `rnd` gives random numbers (a new case's id, a due
-/// time); `case_id` makes a new case's id.
+/// time); `case_id` makes the id of a new case from its digest.
 pub fn plan(
     state: &mut State,
     read: &[ReadCase],
     now: DateTime<Utc>,
     rnd: &mut dyn FnMut() -> u64,
-    case_id: &mut dyn FnMut() -> String,
+    case_id: &mut dyn FnMut(&str) -> String,
 ) -> Vec<Step> {
     let mut steps = Vec::new();
     for r in read {
@@ -214,7 +219,7 @@ pub fn plan(
             Kind::Counted(outcome) => {
                 let waited = state.waiting.remove(&r.digest).map(|w| w.known);
                 let Some(c) = state.cases.get_mut(&r.digest) else {
-                    let case = case_id();
+                    let case = case_id(&r.digest);
                     state.cases.insert(
                         r.digest.clone(),
                         CaseState {
@@ -231,6 +236,7 @@ pub fn plan(
                                 state: DUE.to_string(),
                                 ..Default::default()
                             }],
+                            ..Default::default()
                         },
                     );
                     steps.push(Step::New {
@@ -250,12 +256,13 @@ pub fn plan(
                     if waited.is_some() {
                         // known, and it stays known: an older copy of its records does not vote it
                         let case = CaseState {
-                            case: case_id(),
+                            case: case_id(&r.digest),
                             task: r.task.clone(),
                             decided: r.decided.clone(),
                             outcome: Outcome::withdrawn(),
                             known: known_from(r, waited.as_ref()),
                             votes: Vec::new(),
+                            ..Default::default()
                         };
                         state.cases.insert(r.digest.clone(), case);
                         steps.push(Step::Dropped {
@@ -319,8 +326,20 @@ pub(super) mod tests {
         }
     }
 
-    /// Replies, and one finding decided at `when`.
+    std::thread_local! {
+        /// The times of the decisions of this test so far: one history of the finding.
+        static TIMES: std::cell::RefCell<std::collections::BTreeSet<String>> =
+            Default::default();
+    }
+
+    /// Replies, and one finding decided at `when`: of the one history the test writes (K2), every
+    /// decision up to `when` is seen - a copy read at an earlier time misses the later ones.
     pub(in crate::telemetry::votes) fn known(replies: &[&str], when: &str) -> Known {
+        let seen = TIMES.with(|t| {
+            let mut t = t.borrow_mut();
+            t.insert(when.to_string());
+            t.iter().filter(|x| !newer(x, when)).cloned().collect()
+        });
         Known {
             replies: replies.iter().map(|r| r.to_string()).collect(),
             marks: [(
@@ -328,6 +347,7 @@ pub(super) mod tests {
                 Mark {
                     when: when.into(),
                     events: 2,
+                    seen,
                 },
             )]
             .into(),
@@ -356,7 +376,7 @@ pub(super) mod tests {
                 rng.0 += 3600;
                 rng.0
             },
-            &mut || "0123456789abcdef".to_string(),
+            &mut |_| "0123456789abcdef".to_string(),
         )
     }
 

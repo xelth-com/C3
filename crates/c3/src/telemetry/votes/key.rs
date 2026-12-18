@@ -175,9 +175,14 @@ pub fn random_bytes<const N: usize>() -> [u8; N] {
     out
 }
 
-/// Eight random bytes as 16 lowercase hex digits (a case id, a nonce).
+/// Eight random bytes as 16 lowercase hex digits (a nonce).
 pub fn random_hex8() -> String {
     hex(&random_bytes::<8>())
+}
+
+/// Sixteen random bytes as 32 lowercase hex digits (the salt of the case ids).
+pub fn random_hex16() -> String {
+    hex(&random_bytes::<16>())
 }
 
 /// A random number (the due time of a revision).

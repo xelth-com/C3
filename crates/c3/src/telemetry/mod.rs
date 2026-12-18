@@ -31,6 +31,7 @@ use c3_core::ledger::{LedgerEntry, SessionsFile};
 pub use classes::{
     close_judge, closed_judge, consult_ref_of, mark_judge, rating_actor, resolve_judge, Judge,
 };
+pub(crate) use complaint::is_public_ref;
 pub use complaint::{
     complain, complain_to, forget, forget_at, forget_with, newest_ref, pending_deletion_in,
     ForgetOutcome, ForgetRequest, PendingDeletion, PHASE_CLEANING, PHASE_CONFIRMED, PHASE_PENDING,

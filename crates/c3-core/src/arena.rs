@@ -193,12 +193,33 @@ pub fn content_digest(task: &str, key: &(String, String, String, String, String)
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// How far the decisions on one finding go: the newest time of its history, and its events (two
-/// decisions of one second are told apart by them).
+/// How far the decisions on one finding go: the events of its history that were seen (K2), and - as
+/// information only - the newest time of its history and the number of its events.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mark {
     pub when: String,
     pub events: usize,
+    /// One id per history event seen ([`event_id`]). Copies of the records that went different ways
+    /// are told apart by it, whatever their times say.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub seen: BTreeSet<String>,
+}
+
+/// The id of one history event: the first 16 hex digits of the SHA-256 over its stable members, each
+/// on its own line - `when`, the status as it is serialized, `by_model`, `severity`, `same_as` (an
+/// absent one empty) and `note`. What goes into it must never change: a change makes every recorded
+/// case stand behind every read for good.
+pub fn event_id(e: &crate::findings::HistoryEvent) -> String {
+    let members = [
+        e.when.as_str(),
+        e.status.as_str(),
+        e.by_model.as_deref().unwrap_or(""),
+        e.severity.as_deref().unwrap_or(""),
+        e.same_as.as_deref().unwrap_or(""),
+        e.note.as_str(),
+    ];
+    let digest = Sha256::digest(members.join("\n").as_bytes());
+    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 impl Mark {
@@ -209,13 +230,29 @@ impl Mark {
         Mark {
             when: newest(times.chain(judged)),
             events: f.history.len(),
+            seen: f.history.iter().map(event_id).collect(),
         }
     }
 
-    /// Whether `other` knows more of the finding than this one.
+    /// Whether `other` knows more of the finding than this one: it has seen an event this one has
+    /// not. No time decides it - a later event of another kind in a copy that missed an earlier one
+    /// does not make that copy newer.
     pub fn older_than(&self, other: &Mark) -> bool {
-        newer(&other.when, &self.when)
-            || (!newer(&self.when, &other.when) && self.events < other.events)
+        !other.seen.is_subset(&self.seen)
+    }
+
+    /// What two marks of a finding have seen together: every event of both, the newer time and the
+    /// larger count.
+    pub fn joined(&self, other: &Mark) -> Mark {
+        Mark {
+            when: if newer(&other.when, &self.when) {
+                other.when.clone()
+            } else {
+                self.when.clone()
+            },
+            events: self.events.max(other.events),
+            seen: self.seen.union(&other.seen).cloned().collect(),
+        }
     }
 }
 
@@ -1732,5 +1769,46 @@ mod tests {
         assert!(!ReplyRecord::from_value(&v).telemetry_on);
         v["telemetry"] = json!("on");
         assert!(ReplyRecord::from_value(&v).telemetry_on);
+    }
+
+    // (K2) A mark is behind another when the other saw an event it did not: no time decides it. Two
+    // copies with the same newest time and number of events that went different ways are each behind
+    // the other; their join has seen both.
+    #[test]
+    fn a_mark_is_behind_what_it_did_not_see() {
+        let mut base = finding_at("F01-1", "major", "2026-12-16T08:00:00Z");
+        judge_at(&mut base, "major", "2026-12-16T09:00:00Z");
+        let mut a = base.clone();
+        judge_at(&mut a, "none", "2026-12-16T10:00:00Z");
+        let mut b = base.clone();
+        judge_at(&mut b, "minor", "2026-12-16T10:00:00Z");
+        let (m0, ma, mb) = (Mark::of(&base), Mark::of(&a), Mark::of(&b));
+        assert_eq!((&ma.when, ma.events), (&mb.when, mb.events));
+        assert!(ma.older_than(&mb) && mb.older_than(&ma));
+        assert!(m0.older_than(&ma) && !ma.older_than(&m0));
+        assert!(!ma.older_than(&ma));
+        // a later event of another kind in a copy that missed one does not make it newer
+        let mut later = base.clone();
+        later.history.push(crate::findings::HistoryEvent {
+            when: "2026-12-16T11:00:00Z".into(),
+            status: FindingStatus::Wontfix,
+            by: "coordinator".into(),
+            ..Default::default()
+        });
+        assert!(Mark::of(&later).older_than(&ma));
+        let j = ma.joined(&mb);
+        assert!(!j.older_than(&ma) && !j.older_than(&mb));
+        assert_eq!(j.seen.len(), m0.seen.len() + 2);
+        assert_eq!((j.when.as_str(), j.events), (ma.when.as_str(), ma.events));
+        // the id rests on the stable members only
+        let mut e = a.history.last().unwrap().clone();
+        let id = event_id(&e);
+        assert_eq!(id.len(), 16);
+        e.evidence = "other words".into();
+        e.base_commit = "c".into();
+        e.by = "someone".into();
+        assert_eq!(event_id(&e), id);
+        e.note = "a note".into();
+        assert_ne!(event_id(&e), id);
     }
 }

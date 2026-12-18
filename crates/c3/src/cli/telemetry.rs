@@ -147,6 +147,21 @@ pub fn run_complain(args: ComplainArgs) -> i32 {
     }
 }
 
+/// (F20-3) The question of `c3 forget-me` with a reference (`hub`: the intake's, `id`: the instance).
+/// It always names the arena votes and their hub, as the `--local` question does (R7): a vote may be
+/// sent before the answer, and the yes covers it.
+fn forget_me_question(hub: &str, id: &str, dir: &std::path::Path) -> String {
+    use telemetry::votes::key;
+    let votes_hub = match key::read_key(dir) {
+        key::KeyState::Key(k) => k.hub,
+        _ => hub.to_string(),
+    };
+    format!(
+        "This asks {hub} to erase every event and complaint of instance {id}, and every arena vote of this installation, if it sent any by then (at {votes_hub}), then - once the intake confirmed it - deletes the local telemetry salt, spool and references, the arena key and the vote records under {}.",
+        dir.display()
+    )
+}
+
 /// `c3 forget-me`: the C3 one-step forget - the intake's DELETE (proved by `--public-ref`, else a
 /// pending deletion's reference, else the newest stored one) and, once the intake CONFIRMED it, the
 /// local files. A DELETE that is not confirmed deletes nothing and records the pending deletion
@@ -203,26 +218,20 @@ pub fn run_forget_me(args: ForgetMeArgs) -> i32 {
         println!("c3 forget-me: no public reference is stored (a delivered complaint's public_ref proves ownership of this instance), so the intake cannot be asked to delete anything; nothing was sent and nothing removed. --public-ref <ref> names one; --local removes the local data (the intake keeps the events and complaints it was sent; arena votes, if any, are deleted at the hub as well).");
         return 1;
     }
+    // (F20-11) a reference that is no public_ref is refused before anything is asked or recorded
+    if let Some(r) = reference
+        .as_deref()
+        .filter(|r| !telemetry::is_public_ref(r))
+    {
+        println!("c3 forget-me: '{r}' is not a public_ref (letters, digits, dot, dash, underscore); nothing was asked, sent or removed.");
+        return 1;
+    }
     if reference.is_some() && !args.yes {
         let id = telemetry::pending_deletion_in(&dir)
             .map(|p| p.instance_id)
             .or_else(telemetry::instance_id_if_exists)
             .unwrap_or_else(|| "(none)".into());
-        println!(
-            "This asks {} to erase every event and complaint of instance {id}{}, then - once the intake confirmed it - deletes the local telemetry salt, spool and references{} under {}.",
-            telemetry::hub().base,
-            if telemetry::votes::to_forget(&dir) {
-                " and every arena vote of this installation"
-            } else {
-                ""
-            },
-            if telemetry::votes::to_forget(&dir) {
-                ", the arena key and the vote records"
-            } else {
-                ""
-            },
-            dir.display()
-        );
+        println!("{}", forget_me_question(&telemetry::hub().base, &id, &dir));
         if !prompt_yes_no("Delete now? [y/N] ") {
             println!("Cancelled. Nothing was deleted.");
             return 0;
@@ -552,4 +561,28 @@ fn prompt_yes_no(prompt: &str) -> bool {
         return false;
     }
     matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // (F20-3) The question with a reference names the arena votes and their hub also when no arena
+    // file is there yet: a vote may be sent before the answer, and the yes covers it.
+    #[test]
+    fn the_forget_me_question_always_names_the_arena_votes() {
+        let d = std::env::temp_dir().join(format!(
+            "c3-forget-question-{}-{}",
+            std::process::id(),
+            telemetry::votes::key::random_hex8()
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        let q = forget_me_question("http://127.0.0.1:9/T", "i-1", &d);
+        assert!(
+            q.contains("every arena vote of this installation, if it sent any by then (at http://127.0.0.1:9/T)")
+                && q.contains("the arena key and the vote records"),
+            "{q}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

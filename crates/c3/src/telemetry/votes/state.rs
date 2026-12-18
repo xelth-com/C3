@@ -135,7 +135,8 @@ pub struct Known {
 /// One case the installation votes on, under the digest of its content.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaseState {
-    /// The case id the hub sees: 16 random hex digits, made once.
+    /// The case id the hub sees: 16 hex digits, derived from the records' salt and the digest
+    /// (K4) - records put back from a copy give a case the id it was sent with.
     pub case: String,
     /// The task folder it was read from (local only, for the lines).
     pub task: String,
@@ -149,6 +150,10 @@ pub struct CaseState {
     /// Every revision made, oldest first.
     #[serde(default)]
     pub votes: Vec<Vote>,
+    /// (K3) Since when the case is held back: a decision was written on its task and the records
+    /// read for it gave no such case. Empty: not held back; a read of the case taken ends it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unread: String,
 }
 
 /// A case that waits, and why.
@@ -198,6 +203,10 @@ pub struct State {
     pub forgotten: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forget: Option<ForgetMark>,
+    /// (K4) 32 random hex digits the case ids are derived from, made at the first plan. Records
+    /// emptied by a deletion have none: the next votes are another voter's, under other ids.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub salt: String,
     #[serde(default)]
     pub cases: BTreeMap<String, CaseState>,
     #[serde(default)]
@@ -217,6 +226,7 @@ impl Default for State {
             floor: String::new(),
             forgotten: BTreeMap::new(),
             forget: None,
+            salt: String::new(),
             cases: BTreeMap::new(),
             waiting: BTreeMap::new(),
         }
@@ -224,11 +234,12 @@ impl Default for State {
 }
 
 /// The votes to send, with their cases' digests. A case that waits sends nothing, also not what
-/// was due before it began to wait: that was decided before something the hub must not be told.
+/// was due before it began to wait: that was decided before something the hub must not be told. Nor
+/// does a case held back because a decision's records did not give it ([`CaseState::unread`]).
 pub fn due_votes(s: &State) -> impl Iterator<Item = (&String, &Vote)> {
     s.cases
         .iter()
-        .filter(|(d, _)| !s.waiting.contains_key(*d))
+        .filter(|(d, c)| !s.waiting.contains_key(*d) && c.unread.is_empty())
         .flat_map(|(d, c)| c.votes.iter().map(move |v| (d, v)))
         .filter(|(_, v)| v.state == DUE)
 }
