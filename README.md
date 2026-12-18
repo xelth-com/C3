@@ -633,7 +633,8 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data, and
   says that the intake keeps the events and complaints. The arena votes need no reference (the key proves them), so
   every `c3 forget-me`, with `--local` too, deletes them at the hub as well, and its question says so. The deletion is
-  recorded first, and from then on no vote is made or sent; the key and the vote records go only after the hub
+  recorded first, and from then on no vote is made or sent (if not even that can be written, the command says that
+  nothing was asked and that votes may still go); the key and the vote records go only after the hub
   confirmed it; one the hub did not confirm keeps both (without the key the votes could no longer be deleted there)
   and is repeated by the next `c3 forget-me`. If the key is already lost, or another one is in its place, the command says how many
   cases stay at the hub and sets the records aside: the case ids in them are what the operator of the hub needs to

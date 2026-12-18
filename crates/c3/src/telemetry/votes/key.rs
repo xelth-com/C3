@@ -102,8 +102,10 @@ impl ArenaKey {
 pub enum KeyState {
     /// No key file: nothing was ever voted (or it was deleted).
     Missing,
-    /// A key file that cannot be read or is no key: why (never its content).
+    /// A key file that cannot be read now: why. It may read again.
     Unreadable(String),
+    /// A key file that reads and holds no key: why (never its content). The key is lost.
+    Damaged(String),
     Key(ArenaKey),
 }
 
@@ -128,7 +130,7 @@ pub fn read_key(dir: &Path) -> KeyState {
             let hub = lines.next().filter(|h| !h.is_empty());
             match (seed, hub) {
                 (Some(seed), Some(hub)) => KeyState::Key(ArenaKey::from_seed(&seed, hub)),
-                _ => KeyState::Unreadable(format!(
+                _ => KeyState::Damaged(format!(
                     "the arena key {} is no key (64 lowercase hex digits, then the address of its hub)",
                     path.display()
                 )),
@@ -178,7 +180,7 @@ pub fn random_u64() -> u64 {
 pub fn key_or_make(dir: &Path, hub: &str) -> Result<ArenaKey, String> {
     match read_key(dir) {
         KeyState::Key(k) => Ok(k),
-        KeyState::Unreadable(why) => Err(why),
+        KeyState::Unreadable(why) | KeyState::Damaged(why) => Err(why),
         KeyState::Missing => {
             let seed = random_bytes::<32>();
             write_owner_only(
@@ -187,7 +189,7 @@ pub fn key_or_make(dir: &Path, hub: &str) -> Result<ArenaKey, String> {
             )?;
             match read_key(dir) {
                 KeyState::Key(k) => Ok(k),
-                KeyState::Unreadable(why) => Err(why),
+                KeyState::Unreadable(why) | KeyState::Damaged(why) => Err(why),
                 KeyState::Missing => Err(format!(
                     "the arena key {} could not be made",
                     key_path(dir).display()
@@ -292,7 +294,7 @@ mod tests {
         assert!(!shown.contains(&seed[..16]), "{shown}");
         // a key that names no hub is no key
         fs::write(key_path(&dir), format!("{seed}\n")).unwrap();
-        assert!(matches!(read_key(&dir), KeyState::Unreadable(_)));
+        assert!(matches!(read_key(&dir), KeyState::Damaged(_)));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

@@ -96,6 +96,7 @@ fn not_ours(s: &State, k: &key::KeyState, base: &str) -> Option<String> {
         key::KeyState::Missing if s.voter.is_empty() => None,
         key::KeyState::Missing => Some(format!("the arena key of this installation is gone: {settle}")),
         key::KeyState::Unreadable(why) => Some(why.clone()),
+        key::KeyState::Damaged(why) => Some(format!("{why}: {settle}")),
         key::KeyState::Key(k) if k.voter() == s.voter => (k.hub != base).then(|| {
             format!(
                 "the votes of this installation are at {}, not at {base}: one key votes at one hub, until c3 forget-me deleted the votes there",
@@ -649,10 +650,26 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
         Ok(l) => l,
         Err(why) => return ForgetVotes::NotBegun(why),
     };
-    let key = key::read_key(dir);
-    if matches!(key, key::KeyState::Missing) {
-        return forget_without_key(dir, at);
-    }
+    let key = match key::read_key(dir) {
+        key::KeyState::Missing => return forget_without_key(dir, at, "the arena key is gone"),
+        // a file that holds no key is a lost key: it is kept aside, and the deletion ends as one
+        // without a key does - else no `c3 forget-me` would ever lead out
+        key::KeyState::Damaged(why) => {
+            let aside = dir.join(format!("{}.no-key-{}", key::KEY_FILE, stamp(at)));
+            return match fs::rename(key::key_path(dir), &aside) {
+                Ok(()) => forget_without_key(
+                    dir,
+                    at,
+                    &format!("{why}; it is kept as {}", aside.display()),
+                ),
+                Err(e) => ForgetVotes::NotBegun(format!(
+                    "{why}, and it could not be set aside ({})",
+                    c3_core::one_line(&e.to_string())
+                )),
+            };
+        }
+        k => k,
+    };
     let begun = state::load(dir, &floor_text(at)).and_then(|(mut s, _)| {
         let mark = s.forget.get_or_insert_with(|| state::ForgetMark {
             since: time_text(at),
@@ -680,10 +697,10 @@ pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer)
         key::KeyState::Key(k) => k,
         key::KeyState::Unreadable(why) => {
             return not_deleted(format!(
-                "{why}: the votes cannot be deleted at the hub without it"
+                "{why}: the votes cannot be deleted at the hub without it; make it readable, or remove the file - then c3 forget-me says what stays at the hub"
             ))
         }
-        key::KeyState::Missing => unreachable!("handled above"),
+        key::KeyState::Missing | key::KeyState::Damaged(_) => unreachable!("handled above"),
     };
     if !hub.error.is_empty() {
         return not_deleted(hub.error.clone());
@@ -805,13 +822,17 @@ fn emptied(s: &State, at: DateTime<Utc>) -> State {
     }
 }
 
-/// A copy of the vote records beside them, for a deletion at `at` that leaves votes at the hub.
-fn set_aside(dir: &Path, at: DateTime<Utc>) -> Result<PathBuf, String> {
-    let stamp: String = floor_text(at)
+/// A time as a part of a file name.
+fn stamp(at: DateTime<Utc>) -> String {
+    floor_text(at)
         .chars()
         .filter(char::is_ascii_alphanumeric)
-        .collect();
-    let aside = dir.join(format!("{}{stamp}.json", state::LEFT_FILES));
+        .collect()
+}
+
+/// A copy of the vote records beside them, for a deletion at `at` that leaves votes at the hub.
+fn set_aside(dir: &Path, at: DateTime<Utc>) -> Result<PathBuf, String> {
+    let aside = dir.join(format!("{}{}.json", state::LEFT_FILES, stamp(at)));
     fs::copy(state::state_path(dir), &aside)
         .map(|_| aside)
         .map_err(|e| c3_core::one_line(&e.to_string()))
@@ -831,10 +852,10 @@ fn left_at_hub(cases: Option<usize>, files: &[PathBuf]) -> String {
     )
 }
 
-/// [`forget_in`] without an arena key; the caller holds the state's lock. Nothing was ever asked of the hub: the records go. Something
+/// [`forget_in`] without an arena key (`lost` says how it went); the caller holds the state's lock. Nothing was ever asked of the hub: the records go. Something
 /// was: it stays there, because only the key could delete it - said plainly, and the records are set
 /// aside, since the case ids in them are what its operator needs to remove them.
-fn forget_without_key(dir: &Path, at: DateTime<Utc>) -> ForgetVotes {
+fn forget_without_key(dir: &Path, at: DateTime<Utc>, lost: &str) -> ForgetVotes {
     let known = match state::peek(dir) {
         Ok(Some(s)) => Some(s),
         Ok(None) => return ForgetVotes::Nothing,
@@ -863,10 +884,7 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>) -> ForgetVotes {
     if cases.is_none() {
         files.extend(state::aside_files(dir, state::UNREAD_FILES)); // the ids are in the state that did not read
     }
-    ForgetVotes::KeyLost(format!(
-        "the arena key is gone. {}",
-        left_at_hub(cases, &files)
-    ))
+    ForgetVotes::KeyLost(format!("{lost}. {}", left_at_hub(cases, &files)))
 }
 
 /// Whether there is anything of the votes to forget: a key, records of cases, a request once made.
@@ -929,7 +947,7 @@ pub fn print_sent() -> i32 {
             "no arena key yet (made at the first request to the hub)".into()
         }
         key::KeyState::Missing => "the arena key is gone".into(),
-        key::KeyState::Unreadable(why) => why,
+        key::KeyState::Unreadable(why) | key::KeyState::Damaged(why) => why,
     };
     println!("arena votes ({}), {voter}:", path.display());
     if let Some(why) = not_sent {
@@ -986,7 +1004,9 @@ pub fn status_lines(dir: &Path, hub: &Hub) -> Vec<String> {
             "arena key  : none yet ({} is made at the first request to the hub)",
             kp.display()
         ),
-        key::KeyState::Unreadable(why) => format!("arena key  : {why}"),
+        key::KeyState::Unreadable(why) | key::KeyState::Damaged(why) => {
+            format!("arena key  : {why}")
+        }
         key::KeyState::Key(k) => format!(
             "arena key  : {} (voter {} at {}; the key never leaves it, the hub keeps the voter id)",
             kp.display(),
@@ -1204,7 +1224,7 @@ pub fn unlink_in(dir: &Path, base: Result<String, String>, say: &mut dyn FnMut(S
             ));
             return 0;
         }
-        key::KeyState::Unreadable(why) => {
+        key::KeyState::Unreadable(why) | key::KeyState::Damaged(why) => {
             say(format!("{P}: {why}; nothing was sent."));
             return 1;
         }

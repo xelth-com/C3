@@ -272,7 +272,7 @@ mod tests {
             "not real",
             "ran it: no crash",
             "2026-12-16T11:00:00Z",
-            "me",
+            "coordinator",
         )
         .unwrap();
         f.history.last_mut().unwrap().by_model = Some("deepseek-v4".into());

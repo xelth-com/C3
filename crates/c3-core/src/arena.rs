@@ -260,7 +260,7 @@ fn marks_of(group: &[&ReplyRecord], findings: &[Finding]) -> Marks {
 fn decided_of(group: &[&ReplyRecord], findings: &[Finding]) -> String {
     let used = used_findings(group, findings);
     newest(used.iter().flat_map(|f| {
-        let events = f.history.iter().filter(|e| e.by != "codex-consult");
+        let events = f.history.iter().filter(|e| e.by == "coordinator");
         events
             .map(|e| e.when.as_str())
             .chain(f.judged.iter().map(|j| j.when.as_str()))
@@ -1582,7 +1582,7 @@ mod tests {
                 "",
                 "ran it",
                 "2026-12-04T00:00:00Z",
-                "me",
+                "coordinator",
             )
             .unwrap();
         let t = task_cases("t", &replies, &fs, &Plain);

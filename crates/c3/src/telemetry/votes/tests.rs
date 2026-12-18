@@ -1332,12 +1332,40 @@ fn a_deletion_that_could_not_be_asked_stops_the_votes() {
     assert!(matches!(r, ForgetVotes::NotDeleted(_)), "{r:?}");
     send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
     assert_eq!(asked.get(), 0);
-    // an unreadable key as well
-    let d = sent_home("intentkey", BASE);
+}
+
+// (F06-1) A key file that holds no key is a lost key: nothing is sent, and `c3 forget-me` leads out -
+// the file and the records are kept aside, what stays at the hub is said, votes start anew.
+#[test]
+fn a_key_file_that_holds_no_key_is_a_lost_key() {
+    let d = sent_home("nokey", BASE);
     fs::write(key::key_path(&d), "not a key").unwrap();
+    plan_one(&d, "2026-12-16T10:00:00.000Z", Kind::Counted(outcome(&[])));
+    make_due(&d);
+    let asked = std::cell::Cell::new(0);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert!(asked.get() == 0 && r.stopped.contains("is no key"), "{r:?}");
     let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
-    assert!(matches!(r, ForgetVotes::NotDeleted(_)), "{r:?}");
-    assert!(state::peek(&d).unwrap().unwrap().forget.is_some());
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains("is no key") && l.contains("1 case stays") && !l.contains("not a key")),
+        "{r:?}"
+    );
+    assert_eq!(asked.get(), 0);
+    assert!(!key::key_present(&d) && !to_forget(&d));
+    let kept = fs::read_dir(&d).unwrap().flatten().find(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with("arena.key.no-key-")
+    });
+    assert_eq!(
+        fs::read_to_string(kept.unwrap().path()).unwrap(),
+        "not a key"
+    );
+    plan_one(&d, "2099-12-17T10:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
+    assert_eq!((r.sent, asked.get()), (1, 1), "{r:?}");
+    let _ = fs::remove_dir_all(&d);
 }
 
 // (F02-7) A local cleanup that is finished later does not hide that the votes are still there.

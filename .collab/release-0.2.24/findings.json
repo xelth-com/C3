@@ -2004,6 +2004,242 @@
                                         "base_commit":  "f5217563640baddacb23692f937d987154c863ec",
                                         "tree_sha256":  "504cfc8b5e21108a1d8977def4ca4fd206b916c6c3275f60d6607df257a0665d"
                                     }
+                     },
+                     {
+                         "id":  "F06-1",
+                         "status":  "verified",
+                         "severity":  "blocker",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/key.rs",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "Upgrading with a pre-0.2.24 single-line arena.key leaves the installation permanently blocked: the key now reads as Unreadable, every send is refused, and every forget-me returns NotDeleted/NotBegun without removing the key, so no sequence of forget-me leads out.",
+                         "trigger":  "Have arena.key with only the seed line from before this version (plus its arena-votes.json), then run c3 arena or c3 forget-me.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/key.rs + patch hunk key.rs",
+                                              "observation":  "read_key now requires two lines (64 hex digits plus hub); a one-line file falls to Unreadable, and the added test asserts a hub-less key is no key."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:not_ours/forget_in",
+                                              "observation":  "not_ours maps any Unreadable key to Some(blocked) even when voter is empty, and forget_in maps Unreadable to not_deleted (records the mark, never deletes the key); old states default voter to empty so the same arm is hit."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "patch hunks key.rs key_or_make and state.rs voter",
+                                              "observation":  "Old format wrote seed plus newline only, and old states have no voter field, so an existing voter upgrades exactly into the Unreadable-plus-empty-voter state."
+                                          }
+                                      ],
+                         "verification":  "Create that legacy key plus an old state, run c3 arena --cases and c3 forget-me twice, and confirm sends stay blocked with exit 3 and the key never replaced.",
+                         "remedy":  "Migrate a legacy one-line key (treat as Missing when state voter is empty, or append the current hub and bind) or make forget_in delete/replace an Unreadable key when nothing was ever sent with it.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-muse-answers-muse.md",
+                                        "thread":  "01a28685-0f9c-7703-8220-df6a1048588e",
+                                        "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                        "tree_sha256":  "b585a3b2823ba9b364135092dfa709f8b8350898a7d3940e6fdd127222e23f8b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T01:27:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                             "tree_sha256":  "b585a3b2823ba9b364135092dfa709f8b8350898a7d3940e6fdd127222e23f8b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T02:07:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "the trigger named does not exist: no released version wrote an arena key (v0.2.23 has no votes module). What is true in it: a key file that holds no key had no way out through c3 forget-me; now it is a lost key",
+                                             "evidence":  "git cat-file -e v0.2.23:crates/c3/src/telemetry/votes/key.rs fails; test a_key_file_that_holds_no_key_is_a_lost_key",
+                                             "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                             "tree_sha256":  "e1f3d43afb9e5381ef368782700ec3d44dff82c54e05f324e18b39790aeeedc6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T02:07:02+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "git cat-file -e v0.2.23:crates/c3/src/telemetry/votes/key.rs fails; test a_key_file_that_holds_no_key_is_a_lost_key",
+                                             "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                             "tree_sha256":  "e1f3d43afb9e5381ef368782700ec3d44dff82c54e05f324e18b39790aeeedc6",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "git cat-file -e v0.2.23:crates/c3/src/telemetry/votes/key.rs fails; test a_key_file_that_holds_no_key_is_a_lost_key",
+                                        "when":  "2026-12-18T02:07:02+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                        "tree_sha256":  "e1f3d43afb9e5381ef368782700ec3d44dff82c54e05f324e18b39790aeeedc6"
+                                    }
+                     },
+                     {
+                         "id":  "F06-2",
+                         "status":  "rejected",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-core/src/arena.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "decided_of counts every history event not written by codex-consult as a coordinator decision, so any other author with a newer timestamp moves Case.decided and the post-deletion floor.",
+                         "trigger":  "A finding carrying a non-coordinator history event newer than the last coordinator judgment, followed by a read, a vote, or a deletion floor.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-core/src/arena.rs:decided_of",
+                                              "observation":  "decided_of filters history with by != codex-consult only, then takes the newest event plus judged.when; the comment claims coordinator-only but the predicate admits any other by value."
+                                          }
+                                      ],
+                         "verification":  "Build a used finding with a newer foreign-by event and assert Case.decided/floor follows it.",
+                         "remedy":  "Filter to by == coordinator (plus judged), matching the documented coordinator newest decision.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-muse-answers-muse.md",
+                                        "thread":  "01a28685-0f9c-7703-8220-df6a1048588e",
+                                        "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                        "tree_sha256":  "b585a3b2823ba9b364135092dfa709f8b8350898a7d3940e6fdd127222e23f8b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T01:27:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                             "tree_sha256":  "b585a3b2823ba9b364135092dfa709f8b8350898a7d3940e6fdd127222e23f8b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T02:07:03+01:00",
+                                             "status":  "rejected",
+                                             "by":  "coordinator",
+                                             "note":  "no writer of another \u0027by\u0027 exists: every set_status, judge_severity, link, take_back and hand-over of the product passes \"coordinator\", the creation passes \"codex-consult\"; only two test fixtures said \"me\". The predicate now reads == coordinator, as its comment says",
+                                             "evidence":  "grep of the callers in crates/c3/src/findings_tool/mod.rs and consult/orchestrate/ledger.rs",
+                                             "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                             "tree_sha256":  "e1f3d43afb9e5381ef368782700ec3d44dff82c54e05f324e18b39790aeeedc6",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F06-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "README.md",
+                                               "line":  null
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  null
+                                           }
+                                       ],
+                         "claim":  "README/contract say no vote is made or sent once the deletion is recorded, but the new NotBegun path explicitly keeps sending when the mark could not be recorded; the exception is only in the CLI line, not the rule statement.",
+                         "trigger":  "forget_in fails to take the state lock or save the mark, then a due vote becomes due.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:ForgetVotes/forget_in",
+                                              "observation":  "ForgetVotes::NotBegun line says nothing was asked and votes may still be sent; plan/send only stop on forget.is_some, which NotBegun never sets."
+                                          }
+                                      ],
+                         "verification":  "Hold the state lock externally, run forget_in, and confirm the result is NotBegun while sender_due stays true.",
+                         "remedy":  "Add one sentence to README/contract that a deletion that did not begin (lock or disk error) sends on until repeated.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  3,
+                                        "reply":  "handoffs/06-muse-answers-muse.md",
+                                        "thread":  "01a28685-0f9c-7703-8220-df6a1048588e",
+                                        "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                        "tree_sha256":  "b585a3b2823ba9b364135092dfa709f8b8350898a7d3940e6fdd127222e23f8b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T01:27:15+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                             "tree_sha256":  "b585a3b2823ba9b364135092dfa709f8b8350898a7d3940e6fdd127222e23f8b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T02:07:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "README and contract name the case in which the mark cannot be written",
+                                             "evidence":  "read ForgetVotes::NotBegun and README",
+                                             "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                             "tree_sha256":  "e1f3d43afb9e5381ef368782700ec3d44dff82c54e05f324e18b39790aeeedc6",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T02:07:03+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "read ForgetVotes::NotBegun and README",
+                                             "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                             "tree_sha256":  "e1f3d43afb9e5381ef368782700ec3d44dff82c54e05f324e18b39790aeeedc6",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "read ForgetVotes::NotBegun and README",
+                                        "when":  "2026-12-18T02:07:03+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
+                                        "tree_sha256":  "e1f3d43afb9e5381ef368782700ec3d44dff82c54e05f324e18b39790aeeedc6"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -2052,6 +2288,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797553046
+                    },
+                    {
+                        "n":  3,
+                        "consult_id":  "f90c411c-77e2-4fba-81fe-a30b44ebb3a8",
+                        "lineage":  "meta :: muse-spark-1.3-contributor [muse]",
+                        "provider":  "meta",
+                        "model":  "muse-spark-1.3-contributor",
+                        "engine":  "muse",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T01:19:55+01:00",
+                        "useful":  "partly",
+                        "note":  "one real gap (a damaged key file had no way out) behind a blocker whose trigger does not exist; one false major",
+                        "when":  "2026-12-18T02:07:03+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797556023
                     }
                 ]
 }
