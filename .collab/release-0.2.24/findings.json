@@ -9138,6 +9138,404 @@
                          "reviewer_checks":  [
 
                                              ]
+                     },
+                     {
+                         "id":  "F38-1",
+                         "status":  "verified",
+                         "severity":  "major",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/vibe.rs",
+                                               "line":  724
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1153
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2874
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  2033
+                                           }
+                                       ],
+                         "claim":  "An explicit Vibe error event can be discarded when its preferred message field is null or empty, allowing a worker with earlier committed text to qualify as done and potentially eligible for application.",
+                         "trigger":  "Append {\"type\":\"error\",\"message\":null,\"error\":\"failed\"} on a new line after vibe_ok.events.jsonl. Classify with empty stderr, timed_out false and exit_code Some(0).",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/vibe.rs:724-734",
+                                              "observation":  "The parser selects the first present JSON field before converting it to a string. A present null message prevents selection of the nonempty error field and becomes an empty string."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:1152-1164 and crates/c3/src/work/mod.rs:2867-2887",
+                                              "observation":  "The worker accepts a nonblank answer when error and malformed are empty. A successful terminal with exit 0 becomes done."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "git grep -n -A 9 \u0027r.error = obj\u0027 v0.2.23 -- crates/c3/src/engines/vibe.rs",
+                                              "observation":  "The error extraction predates this delta, but the new worker guarantee still depends on it."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/mod.rs:2028-2038",
+                                              "observation":  "An isolated done run with no check, tampering or scope violations can qualify for application."
+                                          }
+                                      ],
+                         "verification":  "Run RC1 with the supplied JSON record and assert that the attempt cannot return done.",
+                         "remedy":  "Treat an explicit error event as failure independently of its message. Extract the first usable nonblank error description and retain a generic error when no description is available. Cover null, blank and structured error payloads.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/38-codex-acceptance-delta-votes-off.md",
+                                        "thread":  "01a28b59-907d-7f22-8601-c81d33a3a987",
+                                        "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                        "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T23:55:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T00:11:55+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid (the reading predates the delta; the worker\u0027s guarantee rests on it). A record of type error is an error whatever its fields hold: the first of message, error, content that says something, else a general text.",
+                                             "evidence":  "f38_1_an_error_record_is_an_error_whatever_it_holds and f38_1_a_vibe_worker_with_an_error_record_is_not_done: red on the old reading (left done, right died), green now; cargo test -p c3 --lib: 1429 passed; clippy -D warnings clean",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "3dd84ab38a3f153dae4a3b6224089496fa593991ada63c1bf6224905be558997",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F38-2",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1209
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/grok.rs",
+                                               "line":  486
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/grok.rs",
+                                               "line":  716
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/fixtures/grok_tools_maxturns.events.jsonl",
+                                               "line":  82
+                                           }
+                                       ],
+                         "claim":  "The inherited Grok worker verdict accepts an end event explicitly reporting maximum-turn exhaustion if the process exits 0.",
+                         "trigger":  "Classify grok_tools_maxturns.events.jsonl with exit_code Some(0), timed_out false and empty stderr.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "Grouped event types in grok_tools_maxturns.events.jsonl and inspected lines 81-82",
+                                              "observation":  "The fixture contains max_turns_reached followed by end with stopReason max_turn_requests and no error event."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:1209-1218 and crates/c3/src/engines/grok.rs:716-727",
+                                              "observation":  "The worker checks has_end while the reviewer rejects stop reasons other than end_turn."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "git grep -n -A 9 \u0027WorkerEngine::Grok =\u003e {\u0027 v0.2.23 -- crates/c3/src/work/engines.rs",
+                                              "observation":  "The same worker condition existed in 0.2.23."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/grok.rs:882-895",
+                                              "observation":  "The existing maximum-turns regression exercises exit 1. An actual exit 0 for this condition remains unconfirmed."
+                                          }
+                                      ],
+                         "verification":  "Run RC2 against the existing fixture.",
+                         "remedy":  "Require an affirmative successful Grok stop reason for worker success and cover maximum-turn exhaustion with both exit codes.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/38-codex-acceptance-delta-votes-off.md",
+                                        "thread":  "01a28b59-907d-7f22-8601-c81d33a3a987",
+                                        "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                        "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T23:55:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T00:11:56+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "As in 0.2.23 and outside what this release changes; whether Grok exits 0 on max turns is not known (the recorded case exits 1). In the tech debt (left by the release of 0.2.24).",
+                                             "evidence":  "",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "3dd84ab38a3f153dae4a3b6224089496fa593991ada63c1bf6224905be558997",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F38-3",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1089
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1104
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/stream.rs",
+                                               "line":  67
+                                           }
+                                       ],
+                         "claim":  "A UTF-8 BOM divided between live polling reads is corrupted before prefix normalization, so the final reader can recognize a tool opening that the live tracker missed.",
+                         "trigger":  "Write byte EF, poll read_stream_growth, then write BB BF followed by a valid mcode item.started record and newline. Leave the tool silent beyond stall_sec.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1087-1108",
+                                              "observation":  "Each newly read byte chunk is decoded lossily before being appended to the unfinished line."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/stream.rs:67-80",
+                                              "observation":  "Prefix stripping recognizes the intact BOM and cannot recover replacement characters."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "PowerShell UTF-8 decoding of EF BB BF together and split after EF",
+                                              "observation":  "The intact sequence begins with code point 65279. Separate decoding produces replacement code point 65533."
+                                          }
+                                      ],
+                         "verification":  "Extend the live growth test to write a BOM in two polling intervals and require one open tool after the record completes.",
+                         "remedy":  "Carry incomplete UTF-8 bytes between polls or retain the unfinished line as bytes until its delimiter arrives.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/38-codex-acceptance-delta-votes-off.md",
+                                        "thread":  "01a28b59-907d-7f22-8601-c81d33a3a987",
+                                        "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                        "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T23:55:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T00:11:56+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True as read and narrow: a BOM split between two polls makes the stall timer miss one tool opening; no verdict or reply changes. In the tech debt with F38-4 (carry the unfinished line as bytes).",
+                                             "evidence":  "",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "3dd84ab38a3f153dae4a3b6224089496fa593991ada63c1bf6224905be558997",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F38-4",
+                         "status":  "wontfix",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/engines/subprocess.rs",
+                                               "line":  1101
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/stream.rs",
+                                               "line":  85
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/engines/mcode.rs",
+                                               "line":  494
+                                           }
+                                       ],
+                         "claim":  "The live tracker still waits for LF where the final mcode reader accepts a lone CR as a record delimiter.",
+                         "trigger":  "Emit a valid prefixed mcode item.started record terminated solely by CR, then remain silent longer than stall_sec but shorter than twice that interval.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/subprocess.rs:1100-1109 and 947-950",
+                                              "observation":  "Only LF drains a live record. Without an open tool the shorter stall threshold applies."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/engines/stream.rs:83-89 and crates/c3/src/engines/mcode.rs:494",
+                                              "observation":  "The final reader splits records at lone CR as well as LF and CRLF."
+                                          }
+                                      ],
+                         "verification":  "Repeat the live opening and closing regression with CR-only delimiters and inspect the open-tool counts after each write.",
+                         "remedy":  "Use consistent incremental CR, LF and CRLF framing in the live reader, including its oversized-line discard path.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/38-codex-acceptance-delta-votes-off.md",
+                                        "thread":  "01a28b59-907d-7f22-8601-c81d33a3a987",
+                                        "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                        "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T23:55:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T00:11:56+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "True as read: the live reader frames by LF only, the final reader also takes a lone CR; no engine is known to end a record with a lone CR. In the tech debt with F38-3.",
+                                             "evidence":  "",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "3dd84ab38a3f153dae4a3b6224089496fa593991ada63c1bf6224905be558997",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F38-5",
+                         "status":  "wontfix",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/work/engines.rs",
+                                               "line":  1101
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/work/mod.rs",
+                                               "line":  20
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/lib.rs",
+                                               "line":  51
+                                           }
+                                       ],
+                         "claim":  "The delta changes a publicly reachable Rust function from two arguments to three, requiring downstream source changes.",
+                         "trigger":  "Compile an existing external caller of c3::work::engines::terminal_outcome(engine, events_text) against this revision.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "git grep of terminal_outcome and public module declarations at v0.2.23",
+                                              "observation":  "The previous public function accepted two arguments and its module hierarchy was public."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/work/engines.rs:1101",
+                                              "observation":  "The current signature requires cut_allowed as a third argument."
+                                          }
+                                      ],
+                         "verification":  "Compile a minimal downstream caller using the 0.2.23 signature if library compatibility is supported.",
+                         "remedy":  "Retain a two-argument wrapper and give the configurable implementation a separate name, or document the source change if this API is intentionally unstable.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  22,
+                                        "reply":  "handoffs/38-codex-acceptance-delta-votes-off.md",
+                                        "thread":  "01a28b59-907d-7f22-8601-c81d33a3a987",
+                                        "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                        "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T23:55:16+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "e6e4ab8821f23b2a408ef0db212d70ce61b2b7a4281df4d72cfb004063c9294b",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T00:11:57+01:00",
+                                             "status":  "wontfix",
+                                             "by":  "coordinator",
+                                             "note":  "The workspace\u0027s crates are not published and promise no stable Rust API; the one caller is in the crate.",
+                                             "evidence":  "",
+                                             "base_commit":  "d6820020df410538a9a65e1e8ae4b45d96a7cb71",
+                                             "tree_sha256":  "3dd84ab38a3f153dae4a3b6224089496fa593991ada63c1bf6224905be558997",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -9577,6 +9975,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797633695
+                    },
+                    {
+                        "n":  22,
+                        "consult_id":  "9e9e4c91-f9ba-4204-9f74-90e83710ba14",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "acceptance",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T23:50:30+01:00",
+                        "useful":  "yes",
+                        "note":  "HOLD on one major that was right: it checked the written guarantee and found an error record the reader passed over.",
+                        "when":  "2026-12-19T00:11:57+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797635517
                     }
                 ]
 }

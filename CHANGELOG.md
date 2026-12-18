@@ -9,7 +9,7 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 
 ## [Unreleased]
 
-## [0.2.24] - 2026-12-18
+## [0.2.24] - 2026-12-19
 
 ### Added
 
@@ -61,8 +61,9 @@ plugin's own waves. Each wave's details are in `docs/port/wave*.md`.
 - **A Vibe worker whose stream broke off no longer ends `done` because its process exited 0.** Vibe writes no end
   record, and any record used to be enough. Now a Vibe attempt that exited 0 is `done` only when no record of its
   stream is damaged (a cut last record is excused only in an attempt that was stopped or exited non-zero) and the turn
-  has an answer by the rule a Vibe reviewer's turn is read with: committed text after the last completed read. The
-  other engines need their own end record, as before.
+  has an answer by the rule a Vibe reviewer's turn is read with: committed text after the last completed read. An
+  error record in a Vibe stream counts whatever it holds (one whose `message` was `null` was passed over, for a
+  reviewer's turn too). The other engines need their own end record, as before.
 
 ## [0.2.23] - 2026-12-17
 

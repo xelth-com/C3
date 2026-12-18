@@ -6677,4 +6677,20 @@ mod tests {
             assert_eq!(vibe_attempt(whole, false, Some(0)), "done");
         }
     }
+
+    /// (F38-1) An error record after a complete answer fails the attempt, whatever the record
+    /// holds: a Vibe worker is never `done` on a stream that holds one.
+    #[test]
+    fn f38_1_a_vibe_worker_with_an_error_record_is_not_done() {
+        const OK: &str = include_str!("../engines/fixtures/vibe_ok.events.jsonl");
+        for record in [
+            r#"{"type":"error","message":null,"error":"failed"}"#,
+            r#"{"type":"error","message":""}"#,
+            r#"{"type":"error","error":{"code":500}}"#,
+            r#"{"type":"error"}"#,
+        ] {
+            let stream = format!("{}\n{record}\n", OK.trim_end());
+            assert_eq!(vibe_attempt(&stream, false, Some(0)), "died", "{record}");
+        }
+    }
 }

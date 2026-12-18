@@ -167,6 +167,18 @@ fn effect_kind(obj: &Value) -> &str {
         .unwrap_or("")
 }
 
+/// What a field of an error record says: a string that is not blank, or a structured value that is
+/// not empty, as its JSON. `None`: nothing (absent is the caller's, `null`, `""`, `{}`, `[]`).
+fn error_text(v: &Value) -> Option<String> {
+    match v {
+        Value::Null => None,
+        Value::String(s) => (!s.trim().is_empty()).then(|| s.trim().to_string()),
+        Value::Object(o) if o.is_empty() => None,
+        Value::Array(a) if a.is_empty() => None,
+        other => Some(other.to_string()),
+    }
+}
+
 /// (W2a-4) Whether an effect is a call that READ the repository: a file read (`read_file`, which
 /// also lists a directory), a file search or a shell command - and only one that COMPLETED. Vibe's
 /// own bookkeeping (tool-function discovery, a todo list, a sub-agent, a scratchpad) and a denied,
@@ -722,14 +734,14 @@ fn parse_vibe_stream(events_text: &str, allow_partial_last: bool) -> (VibeEvents
             }
             "effect" | "message" => {}
             "error" => {
+                // (F38-1 of release-0.2.24) an error record is an error whatever its fields hold: the
+                // first of them that says something, else a general text - never nothing
                 if r.error.is_empty() {
-                    r.error = obj
-                        .get("message")
-                        .or_else(|| obj.get("error"))
-                        .or_else(|| obj.get("content"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
+                    r.error = ["message", "error", "content"]
+                        .iter()
+                        .filter_map(|k| obj.get(*k))
+                        .find_map(error_text)
+                        .unwrap_or_else(|| "the vibe stream holds an error record".to_string());
                 }
             }
             _ => {
@@ -1648,6 +1660,41 @@ mod tests {
         assert!(t.outcome.contains("--max-turns"));
         assert_eq!(t.reply, "Found version 0.2.12.");
         assert_eq!(t.thread, "a3f84518-286a-6622-fa12-fbb16cafc223");
+    }
+
+    // (F38-1) An error record is an error whatever its fields hold: a null or blank first field does
+    // not hide the next, a structured one is taken as it is, and one that says nothing still counts.
+    #[test]
+    fn f38_1_an_error_record_is_an_error_whatever_it_holds() {
+        for (record, says) in [
+            (
+                r#"{"type":"error","message":null,"error":"failed"}"#,
+                "failed",
+            ),
+            (
+                r#"{"type":"error","message":"  ","error":"failed"}"#,
+                "failed",
+            ),
+            (r#"{"type":"error","message":"","content":"gone"}"#, "gone"),
+            (r#"{"type":"error","error":{"code":500}}"#, "500"),
+            (r#"{"type":"error","message":null}"#, "error record"),
+            (
+                r#"{"type":"error","message":{},"error":[]}"#,
+                "error record",
+            ),
+            (r#"{"type":"error"}"#, "error record"),
+            (r#"{"type":"error","message":"quota limit"}"#, "quota limit"),
+        ] {
+            let e = read_vibe_events(record, false);
+            assert!(e.error.contains(says), "{record}: {:?}", e.error);
+        }
+        // the first error stays
+        let two =
+            "{\"type\":\"error\",\"message\":null}\n{\"type\":\"error\",\"message\":\"later\"}";
+        assert_eq!(
+            read_vibe_events(two, false).error,
+            "the vibe stream holds an error record"
+        );
     }
 
     #[test]
