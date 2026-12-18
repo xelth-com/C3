@@ -1,5 +1,6 @@
 //! The voter's key (`arena.key` in the telemetry home): the 32-byte seed of an Ed25519 key, as 64
-//! lowercase hex digits, and on the second line the hub it votes at - one key, one hub. Made at the
+//! lowercase hex digits, and on the second line the hub it votes at - one key, one hub (read back
+//! also with a byte-order mark before it or with capital digits: an editor's spelling of the same key). Made at the
 //! first request to the hub (a vote, or `c3 arena --confirm-github`), written
 //! whole (a temporary file renamed into place; owner-only on Unix), never printed or logged: no
 //! message and no `Debug` output carries a byte of it. The hub sees the public key and keeps only
@@ -14,6 +15,9 @@ use sha2::{Digest, Sha256};
 
 /// The key file in the telemetry home.
 pub const KEY_FILE: &str = "arena.key";
+/// A key file that held no key, set aside by a deletion ([`super::forget_in`]): what its name begins
+/// with.
+pub const NO_KEY_FILES: &str = "arena.key.no-key-";
 /// What the signature covers before the payload (the contract's envelope).
 pub const SIG_DOMAIN: &[u8] = b"c3-arena-v1\n";
 /// What the voter id hashes before the public key.
@@ -125,13 +129,16 @@ pub fn read_key(dir: &Path) -> KeyState {
             c3_core::one_line(&e.to_string())
         )),
         Ok(t) => {
-            let mut lines = t.lines().map(str::trim);
-            let seed = lines.next().and_then(unhex::<32>);
+            // as C3 wrote it, or as an editor saved it: the same key
+            let mut lines = t.trim_start_matches('\u{feff}').lines().map(str::trim);
+            let seed = lines
+                .next()
+                .and_then(|l| unhex::<32>(&l.to_ascii_lowercase()));
             let hub = lines.next().filter(|h| !h.is_empty());
             match (seed, hub) {
                 (Some(seed), Some(hub)) => KeyState::Key(ArenaKey::from_seed(&seed, hub)),
                 _ => KeyState::Damaged(format!(
-                    "the arena key {} is no key (64 lowercase hex digits, then the address of its hub)",
+                    "the arena key {} is no key (64 hex digits, then the address of its hub)",
                     path.display()
                 )),
             }
@@ -292,6 +299,15 @@ mod tests {
         assert_eq!(text, format!("{seed}\nhttps://xelth.com/T\n"));
         let shown = format!("{k:?} {:?}", read_key(&dir));
         assert!(!shown.contains(&seed[..16]), "{shown}");
+        // another spelling of the same key is the key
+        fs::write(
+            key_path(&dir),
+            format!("\u{feff}{}\r\nhttps://xelth.com/T\r\n", seed.to_uppercase()),
+        )
+        .unwrap();
+        assert!(
+            matches!(read_key(&dir), KeyState::Key(r) if r.public_hex() == k.public_hex() && r.hub == k.hub)
+        );
         // a key that names no hub is no key
         fs::write(key_path(&dir), format!("{seed}\n")).unwrap();
         assert!(matches!(read_key(&dir), KeyState::Damaged(_)));

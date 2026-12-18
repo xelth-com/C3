@@ -2240,6 +2240,399 @@
                                         "base_commit":  "5b3379ca4a2e2878d33444dd45ccf1adc580deab",
                                         "tree_sha256":  "e1f3d43afb9e5381ef368782700ec3d44dff82c54e05f324e18b39790aeeedc6"
                                     }
+                     },
+                     {
+                         "id":  "F09-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  698
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/tests.rs",
+                                               "line":  1340
+                                           }
+                                       ],
+                         "claim":  "After this delta no test reaches `forget_in` with a key that cannot be read at all (`KeyState::Unreadable`). The only test that did used \"not a key\" as its stand-in; such a file is `Damaged` now and the test was rewritten into the new one. The reworded sentence \"make it readable, or remove the file - then c3 forget-me says what stays at the hub\" and the way out it names are unproven.",
+                         "trigger":  "A later change that makes the `Unreadable` arm return `NotBegun`, skip the mark, or post the `forget` passes the suite on every platform.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/release-0.2.24/handoffs/07-claude-small-delta.66041269686aa0e76eabf3cc1cf43ad96d69959d8e5f0c0f00c3400fc2f0ec69.patch, hunk tests.rs @@ -1332",
+                                              "observation":  "Removed: `fs::write(key::key_path(\u0026d), \"not a key\")`, then `forget_in` -\u003e `assert!(matches!(r, ForgetVotes::NotDeleted(_)))` and `forget.is_some()`. Kept in the new test for `Damaged` only (`KeyLost`)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "grep `Unreadable|set_permissions|cannot be read` over crates/c3/src/telemetry/votes",
+                                              "observation":  "No test builds an unreadable key for `forget_in`; key.rs:298-303 checks permissions in `read_key` only, under cfg(unix)."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "grep `cannot be read|is no key|without it|make it readable|arena\\.key` over crates/c3-cli/tests",
+                                              "observation":  "No arena-key case beyond reading the file or checking that it exists."
+                                          }
+                                      ],
+                         "verification":  "Add a test beside `a_key_file_that_holds_no_key_is_a_lost_key`: replace the key of `sent_home(..)` with a directory (`fs::create_dir(key::key_path(\u0026d))`; `read_to_string` fails on every platform); expect `NotDeleted` containing \"make it readable, or remove the file\", `asked == 0`, `forget.is_some()`; then `fs::remove_dir` and expect `KeyLost` containing \"1 case stays\" with the mark gone.",
+                         "remedy":  "Add that test.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/09-zcode-small-delta-glm.md",
+                                        "thread":  "sess_76b02f4a-2f76-4c9c-a845-20ee93d8645f",
+                                        "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                        "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T02:26:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T12:20:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid test gap: no test reached forget_in with a key file that cannot be read. Added a_key_that_cannot_be_read_keeps_the_deletion_waiting (the key path is a directory): NotDeleted twice, nothing asked, the mark counts both attempts, the line names the way out; removing it ends in KeyLost.",
+                                             "evidence":  "1387 c3 lib tests pass (cargo test -p c3 --lib -j 1), clippy -D warnings clean; the new test failed on d670da9 with only the time seam added (a_key_that_cannot_be_read_keeps_the_deletion_waiting)",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "baf6228973fa5aa3da04a029a14e64de16e3cd30a18d4327fba4de4a886ab390",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-2",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  861
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  869
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  878
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  1028
+                                           }
+                                       ],
+                         "claim":  "With a key file that holds no key and no `arena-votes.json`, `c3 forget-me` moves the file aside and returns `ForgetVotes::Nothing`: exit 0 and not one line, although a file named as the key was there and may have voted under records that are gone, and the prompt before it promised to ask the hub. The same flow says that cases may stay when the records exist but do not read (mod.rs:884-886); before this delta the state ended in `NotDeleted`, which said the votes could not be deleted. Two other outcomes of the new branch - `Deleted(\"no arena vote was sent with these records; they are removed\")` and `NotBegun` when the records could not be removed - drop the text that names the kept file, and `status_lines` lists only `arena-votes.unreadable-*` and `arena-votes.left-at-hub-*`: after them `arena.key.no-key-\u003ctime\u003e` is never named again.",
+                         "trigger":  "Telemetry home with `arena.key` = \"not a key\" and no `arena-votes.json` (removed by hand or by a cleaner after votes were sent); `c3 forget-me --yes` -\u003e exit 0, no line about votes. Variant: records that name no voter -\u003e \"...they are removed.\" and no word about the kept file.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:641-672",
+                                              "observation":  "`Damaged` -\u003e `fs::rename` to `arena.key.no-key-\u003cstamp\u003e` -\u003e `forget_without_key(dir, at, \"...; it is kept as \u003caside\u003e\")`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:859-878, 623",
+                                              "observation":  "`Ok(None) =\u003e return ForgetVotes::Nothing`; the `Deleted` branch (867-873) and both `NotBegun` branches (872, 878) return without `lost`; `Nothing =\u003e (None, false)`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/cli/telemetry.rs:182-199",
+                                              "observation":  "`to_forget` is true while the key file exists; the prompt says \"This asks ... to delete every arena vote of this installation ...\"; the code returned for `Nothing` is 0."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/state.rs:292-303",
+                                              "observation":  "The product\u0027s own rule: a key without a state file reads as voter `UNREAD` (\"a key is used only with records: they were here\")."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:1028-1038",
+                                              "observation":  "The listing of files kept aside knows two prefixes only."
+                                          }
+                                      ],
+                         "verification":  "Unit test: a temp home with `arena.key` = \"not a key\" and no state; `forget_in(\u0026d, \u0026hub_at(BASE), \u0026taking(\u0026asked))` returns `ForgetVotes::Nothing` while `!key::key_present(\u0026d)` and an `arena.key.no-key-*` file exists.",
+                         "remedy":  "Carry what happened to the key into every outcome: make this `Nothing` a `KeyLost` line (\"...it is kept as \u003caside\u003e; the records are gone, so any case sent earlier stays at the hub\"), prefix the `Deleted` and `NotBegun` outcomes of `forget_without_key` with `lost`, and list `arena.key.no-key-*` in `status_lines`.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/09-zcode-small-delta-glm.md",
+                                        "thread":  "sess_76b02f4a-2f76-4c9c-a845-20ee93d8645f",
+                                        "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                        "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T02:26:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T12:20:39+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: a key file that holds no key, without records, ended in Nothing (exit 0, no line); the Deleted and NotBegun outcomes dropped the name of the file set aside; the status did not list it. Now a key file without records is a lost key (said, floor written), every outcome of forget_without_key names the file set aside, c3 telemetry --status lists arena.key.no-key-*.",
+                                             "evidence":  "1387 c3 lib tests pass (cargo test -p c3 --lib -j 1), clippy -D warnings clean; the new test failed on d670da9 with only the time seam added (a_key_file_set_aside_is_named_in_every_outcome)",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "baf6228973fa5aa3da04a029a14e64de16e3cd30a18d4327fba4de4a886ab390",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-3",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  665
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  627
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  878
+                                           }
+                                       ],
+                         "claim":  "The `NotBegun` line says \"nothing was asked of the hub and votes may still be sent - run c3 forget-me again\". In the new branch - a damaged key that could not be set aside - no vote can be sent: `not_ours` refuses while the file reads as no key. When the cause stays (a home that does not let rename, an immutable file, on Windows a file held open without share-delete) every run ends the same way, and the step that leads out (remove the file, as the `Unreadable` arm says) is not named. The sentence is untrue as well once the key is set aside and the records that name a voter could not be removed.",
+                         "trigger":  "`arena.key` = \"not a key\" in a home where `rename` fails; `c3 forget-me` twice -\u003e the same `NotBegun` line and exit 3 both times, and on every later run.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:93-99, 125-128, 389, 503-505",
+                                              "observation":  "`Damaged`, and `Missing` with a voter, give `Some(why)` -\u003e `bind` is an `Err` -\u003e `pick` is an `Err` -\u003e `r.stopped`; nothing is posted."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:1346-1347",
+                                              "observation":  "With a damaged key the suite itself asserts `asked.get() == 0`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:665-668, 627",
+                                              "observation":  "The branch returns `NotBegun(the reason and the rename error)`; the line is the same for every `NotBegun`."
+                                          },
+                                          {
+                                              "kind":  "inferred",
+                                              "reference":  "filesystem rules of rename on Unix and Windows",
+                                              "observation":  "That a rename failure can persist is deduced, not observed."
+                                          }
+                                      ],
+                         "verification":  "In a test, build `ForgetVotes::NotBegun(\"x, and it could not be set aside (e)\".into()).line()` and read the text: it ends \"votes may still be sent - run c3 forget-me again\".",
+                         "remedy":  "Give the branch its own words: \"...and it could not be set aside (...): nothing was asked and no vote is sent - remove the file, then c3 forget-me says what stays at the hub\" (or fall through to the `Unreadable` outcome: mark written, same hint). In `forget_without_key`, where the records still name a voter, say that no vote is sent until `c3 forget-me` finished.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/09-zcode-small-delta-glm.md",
+                                        "thread":  "sess_76b02f4a-2f76-4c9c-a845-20ee93d8645f",
+                                        "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                        "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T02:26:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T12:20:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: NotBegun said that votes may still be sent where none could be, and a failed rename led nowhere. A key file that cannot be set aside now waits like one that does not read (the deletion is recorded, NotDeleted, the line names the way out); NotBegun says only that a vote which could be sent before still can be. README and contract follow.",
+                                             "evidence":  "1387 c3 lib tests pass (cargo test -p c3 --lib -j 1), clippy -D warnings clean; the new test failed on d670da9 with only the time seam added (a_key_file_that_cannot_be_set_aside_keeps_the_deletion_waiting)",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "baf6228973fa5aa3da04a029a14e64de16e3cd30a18d4327fba4de4a886ab390",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-4",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/key.rs",
+                                               "line":  128
+                                           },
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/key.rs",
+                                               "line":  40
+                                           }
+                                       ],
+                         "claim":  "`read_key` calls a file damaged when its first line is not exactly 64 lower-case hex digits, or its second line is empty. A key that is good in another spelling - a UTF-8 BOM before the seed (the state reader tolerates one), upper-case hex digits, or an intact seed whose hub line was lost - is therefore \"lost\": `c3 forget-me` sets it and the records aside and gives up the deletion at the hub, where before the delta it kept both and asked for a repair. The bytes survive whole in `arena.key.no-key-\u003ctime\u003e` (rename keeps the mode), so nothing is destroyed; nothing tells the user that the file and the records could be put back.",
+                         "trigger":  "`arena.key` with a BOM before the seed line, or the seed line in upper case, next to records naming that key\u0027s voter; `c3 forget-me` -\u003e `KeyLost`, \"N cases stay at the hub\".",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/key.rs:40-55, 127-137",
+                                              "observation":  "`unhex` takes `0-9a-f` at an exact length; the seed line is only trimmed of whitespace."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/state.rs:313, 353",
+                                              "observation":  "A leading BOM is trimmed for the state file only."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:653-672",
+                                              "observation":  "No question is asked and no repair is offered before the rename."
+                                          }
+                                      ],
+                         "verification":  "Unit test: write the key of `sent_home(..)` back with its seed line in upper case; `read_key` gives `Damaged`, `forget_in` gives `KeyLost` with \"1 case stays\".",
+                         "remedy":  "In `read_key`, trim a leading BOM and lower-case the seed line before `unhex`. Optional: when the seed line alone is intact, say that restoring the hub line and the records lets the deletion through, or sign the `forget` with that seed for the configured hub.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/09-zcode-small-delta-glm.md",
+                                        "thread":  "sess_76b02f4a-2f76-4c9c-a845-20ee93d8645f",
+                                        "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                        "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T02:26:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T12:20:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid in part: a byte-order mark or capital hex digits made a good key a lost one. read_key now reads both spellings. A seed whose hub line is lost stays a lost key on purpose: the hub it voted at cannot be known, and a forget sent elsewhere would end the deletion with the votes still there.",
+                                             "evidence":  "1387 c3 lib tests pass (cargo test -p c3 --lib -j 1), clippy -D warnings clean; the new test failed on d670da9 with only the time seam added (a_key_in_another_spelling_deletes_its_votes; key::tests::the_key_is_made_once_and_never_shown)",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "baf6228973fa5aa3da04a029a14e64de16e3cd30a18d4327fba4de4a886ab390",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
+                     },
+                     {
+                         "id":  "F09-5",
+                         "status":  "verified",
+                         "severity":  "note",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3/src/telemetry/votes/mod.rs",
+                                               "line":  711
+                                           }
+                                       ],
+                         "claim":  "Outside the delta: a valid key whose hub is not the configured one is answered \"the votes are at X, not at Y: name that hub (CODEX_CONSULT_TELEMETRY_URL) and repeat it\". When X no longer exists (the loopback hub of a test, an old address) no run can get its 200: the deletion stays pending, no vote is ever sent again, and no text names the way out - removing the key by hand, after which `forget_without_key` says what stays. The `Unreadable` arm got such a hint in this delta; this arm did not.",
+                         "trigger":  "`arena.key` names a hub that is gone (say `http://127.0.0.1:10/T`) while the records name its voter; `c3 forget-me` -\u003e `NotDeleted` naming that hub, every time, exit 3.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:711-716",
+                                              "observation":  "`k.hub != hub.base` -\u003e `not_deleted(\"... name that hub ... and repeat it\")`; nothing else ends it while the key reads as a key."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/mod.rs:653-654, 858-888",
+                                              "observation":  "Only a key that is gone, or no longer a key, ends in `forget_without_key`."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3/src/telemetry/votes/tests.rs:1400-1419 (F02-8)",
+                                              "observation":  "Covered for a hub that answers; not for one that is gone."
+                                          }
+                                      ],
+                         "verification":  "`rehome(\u0026d, \"http://127.0.0.1:10/T\")` on a `sent_home`, then `forget_in` with the configured hub twice: `NotDeleted` both times, key present, `asked == 0`.",
+                         "remedy":  "Add to that sentence: \"or, if that hub is gone, remove \u003ckey path\u003e - then c3 forget-me says what stays at the hub\".",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  4,
+                                        "reply":  "handoffs/09-zcode-small-delta-glm.md",
+                                        "thread":  "sess_76b02f4a-2f76-4c9c-a845-20ee93d8645f",
+                                        "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                        "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-18T02:26:00+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "22cbd69dcc5465b1aa98b71fb47edc37d2e3a3d6b6e7688c038f0b9f11453ff3",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-18T12:20:40+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: a deletion at a hub that is gone waited for ever and no text named the way out. The line of every unfinished deletion now names it (remove the arena key by hand, then c3 forget-me says what stays).",
+                                             "evidence":  "1387 c3 lib tests pass (cargo test -p c3 --lib -j 1), clippy -D warnings clean; the new test failed on d670da9 with only the time seam added (a_deletion_at_a_hub_that_is_gone_names_the_way_out)",
+                                             "base_commit":  "d670da91dd4ea94fdeecd675118bb12903106c43",
+                                             "tree_sha256":  "baf6228973fa5aa3da04a029a14e64de16e3cd30a18d4327fba4de4a886ab390",
+                                             "by_model":  ""
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ]
                      }
                  ],
     "ratings":  [
@@ -2311,6 +2704,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797556023
+                    },
+                    {
+                        "n":  4,
+                        "consult_id":  "71d32839-1160-4d7c-9cd9-5ab261c5e05b",
+                        "lineage":  "zai :: GLM-5.4 [zcode]",
+                        "provider":  "zai",
+                        "model":  "GLM-5.4",
+                        "engine":  "zcode",
+                        "purpose":  "diff-review",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-18T02:09:18+01:00",
+                        "useful":  "yes",
+                        "note":  "Five valid findings on the forget path, each with a trigger that held: a silent exit 0, an untrue sentence, an untested arm, a good key read as lost, a deletion with no way out.",
+                        "when":  "2026-12-18T12:20:45+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797592845
                     }
                 ]
 }

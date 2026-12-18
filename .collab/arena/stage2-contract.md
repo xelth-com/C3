@@ -86,8 +86,8 @@ unlisted models with their counts.
 - `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent. The first-run notice names the votes; whoever saw the old one sees the new
   one once, and nothing of this kind is sent before it was shown.
 - `c3 arena --sent`: every vote word for word with its state. `c3 forget-me` (with `--local` too): the deletion is recorded first, so no vote is
-  made or sent from then on (a record that cannot be written: nothing is asked, votes may still go, and that is said); then the signed `forget`; the key is deleted only after the hub confirmed; a half-done deletion says so and can be repeated; a
-  lost or foreign key is said, with the cases that stay. `c3 arena --confirm-github`, `--forget-github`.
+  made or sent from then on (a record that cannot be written: nothing is asked, a vote that could go before still can, and that is said); then the signed `forget`; the key is deleted only after the hub confirmed; a half-done deletion says so, can be repeated, and names the way out when it can never go through (the key file removed by hand); a
+  lost or foreign key - also a key file that holds no key, which is kept aside - is said, with the cases that stay. `c3 arena --confirm-github`, `--forget-github`.
 
 ## Test vectors
 `stage2-vectors.json` beside this file: seed, public key, voter id, payload, signature; both sides test against it.

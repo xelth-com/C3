@@ -367,7 +367,7 @@ pub fn peek(dir: &Path) -> Result<Option<State>, String> {
 pub const UNREAD_FILES: &str = "arena-votes.unreadable-";
 pub const LEFT_FILES: &str = "arena-votes.left-at-hub-";
 
-/// The state files kept aside under names that begin with `prefix`.
+/// The files kept aside under names that begin with `prefix`.
 pub fn aside_files(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = fs::read_dir(dir)
         .map(|rd| {

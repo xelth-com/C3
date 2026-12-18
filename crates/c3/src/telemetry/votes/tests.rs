@@ -625,7 +625,7 @@ fn forget_local_keeps_the_key_unless_the_hub_confirmed() {
     let text = out.lines.join("\n");
     assert_eq!(out.exit, 3, "{text}");
     assert!(
-        text.contains("the arena key and the vote records are kept"),
+        text.contains("no vote is sent and the arena key stays"),
         "{text}"
     );
     let sent: Value = serde_json::from_str(&bodies.try_recv().unwrap()).unwrap();
@@ -1365,6 +1365,175 @@ fn a_key_file_that_holds_no_key_is_a_lost_key() {
     make_due(&d);
     let r = send_due_in(&d, BASE, Duration::from_secs(30), &taking(&asked));
     assert_eq!((r.sent, asked.get()), (1, 1), "{r:?}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F09-1) A key file that cannot be read at all keeps the deletion waiting: nothing is asked, the
+// request is recorded, the line names the way out - and that way leads out.
+#[test]
+fn a_key_that_cannot_be_read_keeps_the_deletion_waiting() {
+    let d = sent_home("unreadkey", BASE);
+    fs::remove_file(key::key_path(&d)).unwrap();
+    fs::create_dir(key::key_path(&d)).unwrap(); // reading it fails on every platform
+    assert!(matches!(key::read_key(&d), key::KeyState::Unreadable(_)));
+    let asked = std::cell::Cell::new(0);
+    for _ in 0..2 {
+        let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+        let (line, left) = r.line();
+        let line = line.unwrap();
+        assert!(matches!(r, ForgetVotes::NotDeleted(_)), "{r:?}");
+        assert!(
+            left && line.contains("cannot be read")
+                && line.contains("remove the arena key by hand")
+                && line.contains("no vote is sent"),
+            "{line}"
+        );
+    }
+    let mark = state::peek(&d).unwrap().unwrap().forget.unwrap();
+    assert_eq!((asked.get(), mark.attempts), (0, 2));
+    assert!(mark.last_error.contains("cannot be read"), "{mark:?}");
+    fs::remove_dir(key::key_path(&d)).unwrap();
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains("1 case stays")),
+        "{r:?}"
+    );
+    assert!(asked.get() == 0 && !to_forget(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F09-2) A key file that holds no key is named in every outcome of the deletion that sets it aside,
+// also without records or with records that sent nothing, and `c3 telemetry --status` lists it.
+#[test]
+fn a_key_file_set_aside_is_named_in_every_outcome() {
+    let kept = |d: &Path| state::aside_files(d, key::NO_KEY_FILES);
+    let asked = std::cell::Cell::new(0);
+    // no records: they were here once, so what was sent with the key cannot be told
+    let d = temp("norecords");
+    fs::write(key::key_path(&d), "not a key").unwrap();
+    assert!(to_forget(&d));
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    let name = kept(&d)[0].display().to_string();
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains(&name) && l.contains("records beside it are gone")),
+        "{r:?}"
+    );
+    assert!(r.line().1);
+    // the next votes count from now on
+    let s = state::peek(&d).unwrap().unwrap();
+    assert!(!s.floor.is_empty() && s.forget.is_none() && s.voter.is_empty());
+    assert!(!to_forget(&d));
+    assert!(
+        status_lines(&d, &hub_at(BASE))
+            .iter()
+            .any(|l| l.contains("held no key") && l.contains(&name)),
+        "{:?}",
+        status_lines(&d, &hub_at(BASE))
+    );
+    let _ = fs::remove_dir_all(&d);
+    // records that sent nothing
+    let d = temp("nothingsent");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    fs::write(key::key_path(&d), "not a key").unwrap();
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    let name = kept(&d)[0].display().to_string();
+    assert!(
+        matches!(&r, ForgetVotes::Deleted(l) if l.contains(&name) && l.contains("No arena vote was sent")),
+        "{r:?}"
+    );
+    assert_eq!(asked.get(), 0);
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F09-3) A key file that holds no key and cannot be set aside stays in the way like one that does not
+// read: the deletion is recorded and waits (no sentence about votes that may go), and removing the
+// file leads out.
+#[test]
+fn a_key_file_that_cannot_be_set_aside_keeps_the_deletion_waiting() {
+    let d = sent_home("stuckkey", BASE);
+    fs::write(key::key_path(&d), "not a key").unwrap();
+    let at = now();
+    // the name it would get is taken by a directory: the rename fails on every platform
+    let taken = d.join(format!("{}{}", key::NO_KEY_FILES, stamp(at)));
+    fs::create_dir_all(taken.join("x")).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in_at(&d, &hub_at(BASE), &taking(&asked), at);
+    let line = r.line().0.unwrap();
+    assert!(
+        matches!(&r, ForgetVotes::NotDeleted(w) if w.contains("is no key") && w.contains("could not be set aside")),
+        "{r:?}"
+    );
+    assert!(
+        line.contains("remove the arena key by hand") && !line.contains("still can be"),
+        "{line}"
+    );
+    assert!(asked.get() == 0 && key::key_present(&d));
+    assert!(state::peek(&d).unwrap().unwrap().forget.is_some());
+    fs::remove_file(key::key_path(&d)).unwrap();
+    let r = forget_in_at(&d, &hub_at(BASE), &taking(&asked), at);
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains("1 case stays")),
+        "{r:?}"
+    );
+    assert!(asked.get() == 0 && !to_forget(&d));
+    // what could not even be recorded says nothing of votes it cannot know
+    let line = ForgetVotes::NotBegun("x".into()).line().0.unwrap();
+    assert!(
+        line.contains("a vote that could be sent before still can be")
+            && !line.contains("may still be sent"),
+        "{line}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F09-4) The key in an editor's spelling - a byte-order mark, capital digits - is the same key: its
+// votes are deleted at the hub, it is not set aside as lost.
+#[test]
+fn a_key_in_another_spelling_deletes_its_votes() {
+    let d = sent_home("spelling", BASE);
+    let text = fs::read_to_string(key::key_path(&d)).unwrap();
+    let (seed, hub) = text.trim_end().split_once('\n').unwrap();
+    fs::write(
+        key::key_path(&d),
+        format!("\u{feff}{}\r\n{hub}\r\n", seed.to_uppercase()),
+    )
+    .unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(
+        matches!(&r, ForgetVotes::Deleted(l) if l.contains("1 case(s)")),
+        "{r:?}"
+    );
+    assert!(asked.get() == 1 && !key::key_present(&d));
+    assert!(state::aside_files(&d, key::NO_KEY_FILES).is_empty());
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F09-5) The key names a hub that is gone for good: every repeat waits, the line names the way out,
+// and it leads out.
+#[test]
+fn a_deletion_at_a_hub_that_is_gone_names_the_way_out() {
+    const GONE: &str = "http://127.0.0.1:10/T";
+    let d = sent_home("gonehub", BASE);
+    rehome(&d, GONE);
+    let asked = std::cell::Cell::new(0);
+    for _ in 0..2 {
+        let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+        let line = r.line().0.unwrap();
+        assert!(
+            matches!(&r, ForgetVotes::NotDeleted(w) if w.contains(GONE)),
+            "{r:?}"
+        );
+        assert!(line.contains("remove the arena key by hand"), "{line}");
+    }
+    assert!(asked.get() == 0 && key::key_present(&d));
+    fs::remove_file(key::key_path(&d)).unwrap();
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert!(
+        matches!(&r, ForgetVotes::KeyLost(l) if l.contains("1 case stays")),
+        "{r:?}"
+    );
+    assert!(asked.get() == 0 && !to_forget(&d));
     let _ = fs::remove_dir_all(&d);
 }
 
