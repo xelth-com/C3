@@ -4,7 +4,9 @@
 //!
 //! - Two files in the telemetry home, nothing in the project: the key ([`key`], `arena.key`, made at
 //!   the first request to the hub, which it names) and the state ([`state`], `arena-votes.json`, which
-//!   names its voter). The two and the hub belong together ([`not_ours`]).
+//!   names its voter). The two and the hub belong together ([`not_ours`]). Beside them, while they
+//!   are owed: a deletion asked for ([`FORGET_OWED`]) and the tasks whose plan failed ([`OWED_DIR`]);
+//!   both hold votes back.
 //! - Looked at after a decision was written (`c3 findings --status/--severity`, also through the MCP
 //!   tool) for that task, and by `c3 arena` for what it read ([`after_decision`], [`after_arena`]);
 //!   the plan ([`plan`]) makes the revisions, due at a random time within 24 hours.
@@ -48,11 +50,17 @@ pub const FORGET_PAYLOAD: &str = r#"{"v":1,"kind":"forget"}"#;
 /// and events do not wait for each other.
 pub const SEND_LOCK: &str = "arena-send.lock";
 /// How long the sender waits for the state's lock, and a plan: no holder of the lock keeps it during
-/// a request, and a plan that still cannot run owes its tasks one (R5), which holds their votes back.
+/// a request, and a plan that still cannot run owes its tasks one (R5), which holds their votes back -
+/// so the command need not wait longer.
 const STATE_WAIT: Duration = Duration::from_secs(2);
-const PLAN_WAIT: Duration = Duration::from_secs(5);
-/// (R5) The tasks owed a plan, one file each (named by the SHA-256 of the task, holding its name).
+const PLAN_WAIT: Duration = STATE_WAIT;
+/// (R5) The tasks owed a plan, one file each (named by the SHA-256 of the task; it holds the task's
+/// name and the newest decision the plan that failed had read of it).
 pub const OWED_DIR: &str = "arena-plan-owed";
+/// A deletion of the votes was asked for and is not yet in the records (the file holds the time).
+/// Written without any lock before the deletion begins, so nothing can keep the request from holding
+/// the votes back; removed once the deletion is settled or its mark is in the records.
+pub const FORGET_OWED: &str = "arena-forget-owed";
 /// One request's bound, and the least time a request is started with.
 const REQUEST_BUDGET: Duration = Duration::from_secs(8);
 const REQUEST_FLOOR: Duration = Duration::from_millis(500);
@@ -69,11 +77,20 @@ fn kept_out() -> bool {
     c3_core::spelling::plugin() || crate::engines::child_or_reviewer_worktree().is_some()
 }
 
+/// Whether a deletion of the votes was asked for under `dir` and is not yet in the records
+/// ([`FORGET_OWED`]).
+fn forget_owed(dir: &Path) -> bool {
+    dir.join(FORGET_OWED).is_file()
+}
+
 /// Why nothing may be planned or sent in `dir` now: a deletion of this installation's telemetry is
-/// recorded (in any phase), or a forget is running.
+/// recorded (in any phase), one of its votes was asked for, or a forget is running.
 fn deletion_blocks(dir: &Path) -> Option<String> {
     if !matches!(deletion_state(dir), DeletionState::None) {
         return Some("a deletion of this installation's telemetry is under way".into());
+    }
+    if forget_owed(dir) {
+        return Some("a deletion of this installation's arena votes was asked for and is not finished: c3 forget-me repeats it".into());
     }
     if notspooled::forgetting_owner(&notspooled::local_paths(dir).marker).alive {
         return Some("c3 forget-me is running".into());
@@ -146,29 +163,58 @@ fn read_all(tasks: &[TaskRecords]) -> Vec<ReadCase> {
     tasks.iter().flat_map(read::read_task).collect()
 }
 
-/// (R5) The file that says the task `task` is owed a plan.
-fn owed_path(dir: &Path, task: &str) -> PathBuf {
-    dir.join(OWED_DIR).join(state::sha256_hex(task.as_bytes()))
+/// (R5) The file that says the task `task` is owed a plan by a read whose newest decision is
+/// `decided`: one file per task and time, named by both - an entry never changes, so settling one
+/// cannot take with it a newer one written at the same moment.
+fn owed_path(dir: &Path, task: &str, decided: &str) -> PathBuf {
+    let name = state::sha256_hex(format!("{task}\n{decided}").as_bytes());
+    dir.join(OWED_DIR).join(name)
 }
 
-fn tasks_of(read: &[ReadCase]) -> BTreeSet<&str> {
-    read.iter().map(|r| r.task.as_str()).collect()
+/// The newest decision among the reads of each task in `read` (empty: none bears a time).
+fn newest_by_task(read: &[ReadCase]) -> BTreeMap<&str, &str> {
+    let mut out: BTreeMap<&str, &str> = BTreeMap::new();
+    for r in read {
+        let t = out.entry(r.task.as_str()).or_insert("");
+        if c3_core::arena::newer(&r.decided, t) {
+            *t = r.decided.as_str();
+        }
+    }
+    out
 }
 
-/// (R5) A plan of `read` that could not be made (`why`): its tasks are owed one, recorded without
-/// the state's lock - their votes are held back until a plan of them succeeds. The text says why,
-/// and what could not be recorded.
-fn owe(dir: &Path, read: &[ReadCase], why: String) -> String {
-    let failed: Vec<String> = tasks_of(read)
-        .into_iter()
-        .filter_map(|t| {
-            let p = owed_path(dir, t);
-            fs::create_dir_all(dir.join(OWED_DIR))
-                .and_then(|()| fs::write(&p, t))
-                .err()
-                .map(|e| format!("{}: {}", p.display(), c3_core::one_line(&e.to_string())))
+/// What an owed file holds: the task, and the newest decision the failed plan had read of it.
+fn owed_of(text: &str) -> (String, String) {
+    let mut lines = text.lines();
+    let task = lines.next().unwrap_or("").to_string();
+    (task, lines.next().unwrap_or("").trim().to_string())
+}
+
+/// (R5) The task `task` is owed a plan, by a read whose newest decision is `decided` (may be empty):
+/// an entry of its own beside those already there. The error says what was not written.
+fn owe_task(dir: &Path, task: &str, decided: &str) -> Result<(), String> {
+    let p = owed_path(dir, task, decided);
+    fs::create_dir_all(dir.join(OWED_DIR))
+        .and_then(|()| fs::write(&p, format!("{task}\n{decided}\n")))
+        .map_err(|e| format!("{}: {}", p.display(), c3_core::one_line(&e.to_string())))
+}
+
+/// (R5) The entries under `dir`: the file, its task and its time.
+fn owed_entries(dir: &Path) -> Vec<(PathBuf, String, String)> {
+    fs::read_dir(dir.join(OWED_DIR))
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let (task, time) = owed_of(&fs::read_to_string(e.path()).ok()?);
+                    Some((e.path(), task, time))
+                })
+                .collect()
         })
-        .collect();
+        .unwrap_or_default()
+}
+
+/// `why`, and what could not be recorded as owed a plan.
+fn owed_said(why: String, failed: &[String]) -> String {
     if failed.is_empty() {
         why
     } else {
@@ -179,22 +225,35 @@ fn owe(dir: &Path, read: &[ReadCase], why: String) -> String {
     }
 }
 
-/// (R5) A plan of `read` was made: its tasks are owed none.
+/// (R5) A plan of `read` that could not be made (`why`): its tasks are owed one, recorded without
+/// the state's lock - their votes are held back until a plan of them succeeds. The text says why,
+/// and what could not be recorded.
+fn owe(dir: &Path, read: &[ReadCase], why: String) -> String {
+    let failed: Vec<String> = newest_by_task(read)
+        .into_iter()
+        .filter_map(|(t, decided)| owe_task(dir, t, decided).err())
+        .collect();
+    owed_said(why, &failed)
+}
+
+/// (R5) A plan of `read` was made: a task it read is owed none any more - when its read is as new as
+/// the one that owed it (F15-2): an older read, taken before the decision whose plan failed, does not
+/// know that decision. A task it did not read keeps its entries, and so does a newer entry.
 fn owed_settled(dir: &Path, read: &[ReadCase]) {
-    for t in tasks_of(read) {
-        let _ = fs::remove_file(owed_path(dir, t));
+    let newest = newest_by_task(read);
+    for (p, task, time) in owed_entries(dir) {
+        let settled = (newest.get(task.as_str())).is_some_and(|n| !c3_core::arena::newer(&time, n));
+        if settled {
+            let _ = fs::remove_file(&p);
+        }
     }
 }
 
 /// (R5) The tasks owed a plan under `dir`.
 fn owed_tasks(dir: &Path) -> BTreeSet<String> {
-    fs::read_dir(dir.join(OWED_DIR))
-        .map(|rd| {
-            rd.flatten()
-                .filter_map(|e| fs::read_to_string(e.path()).ok())
-                .collect()
-        })
-        .unwrap_or_default()
+    (owed_entries(dir).into_iter())
+        .map(|(_, task, _)| task)
+        .collect()
 }
 
 /// (R5) A deletion took the votes: no plan is owed for them any more.
@@ -284,7 +343,7 @@ pub fn after_decision(collab_root: &Path, task: &str, telemetry: Option<bool>) {
         }
     };
     let dir = telemetry_dir();
-    match plan_in(&dir, &read_all(&tasks), Utc::now()) {
+    match plan_decision(&dir, task, &tasks, Utc::now()) {
         Ok(p) => {
             if let Some(n) = p.note {
                 debug_log(&format!("arena votes: {n}"));
@@ -294,6 +353,25 @@ pub fn after_decision(collab_root: &Path, task: &str, telemetry: Option<bool>) {
         // (R5) no sender after a plan that did not happen: what it was to change would go out
         Err(why) => debug_log(&format!("arena votes: {why}")),
     }
+}
+
+/// The plan after a decision on `task`, of what was read of it (`tasks`). (F15-2) A task that gave no
+/// records to read (its ledger does not parse, say) is owed a plan with no time, and nothing is
+/// planned: a plan of nothing would settle nothing, and the sender after it would let the vote go
+/// that the decision was to change.
+fn plan_decision(
+    dir: &Path,
+    task: &str,
+    tasks: &[TaskRecords],
+    now: DateTime<Utc>,
+) -> Result<Planned, String> {
+    if tasks.is_empty() {
+        let why =
+            format!("the task {task} gave no records to read, so its decision is not planned");
+        let failed: Vec<String> = owe_task(dir, task, "").err().into_iter().collect();
+        return Err(owed_said(why, &failed));
+    }
+    plan_in(dir, &read_all(tasks), now)
 }
 
 /// Whether a vote under `dir` is due now and may go: the notice that names the votes was shown
@@ -482,6 +560,10 @@ fn pick(
     let (mut s, _) = state::load(dir, &floor_text(now))?;
     if s.forget.is_some() {
         return Err("a deletion of the votes is pending at the hub".into());
+    }
+    // a deletion asked for while this sender was under way: no request after it
+    if forget_owed(dir) {
+        return Err("a deletion of the votes was asked for".into());
     }
     let owed = owed_tasks(dir);
     let next = sendable(&s, &owed)
@@ -717,9 +799,9 @@ pub enum ForgetVotes {
     /// The hub confirmed, and what follows here did not finish: what. The deletion stays pending (no
     /// vote is planned or sent); the next `c3 forget-me` finishes it.
     Unfinished(String),
-    /// Nothing was asked and nothing new recorded: why, and whether a request of an earlier run is
-    /// recorded still (`None`: the records do not say).
-    NotBegun(String, Option<bool>),
+    /// Nothing was asked of the hub: why, and whether the request is recorded ([`FORGET_OWED`]
+    /// written - then no vote is planned or sent until it is repeated).
+    NotBegun(String, bool),
     /// The arena key is gone, so nobody can ask the hub to delete what was sent: what to say. Records
     /// that hold what was sent are set aside (the case ids are in them), the rest of a deletion goes
     /// on.
@@ -737,11 +819,11 @@ impl ForgetVotes {
             ForgetVotes::KeyLost(l) => (Some(format!("{l}.")), true),
             ForgetVotes::NotDeleted(why) => (Some(format!("the deletion of this installation's arena votes is not finished ({why}); c3 forget-me repeats it, and until it went through no vote is sent and the arena key stays - without it the votes could no longer be deleted at the hub. If it can never go through, remove the arena key by hand (c3 telemetry --status names the file): c3 forget-me then says what stays at the hub.")), true),
             ForgetVotes::Unfinished(what) => (Some(format!("the deletion of this installation's arena votes is not finished here ({what}); the next c3 forget-me finishes it, and until then no vote is sent.")), true),
-            ForgetVotes::NotBegun(why, pending) => {
-                let recorded = match pending {
-                    Some(true) => " this time; the request of an earlier run is still recorded, so no vote is sent",
-                    Some(false) => " and the request is not recorded, so a vote that could be sent before still can be",
-                    None => "",
+            ForgetVotes::NotBegun(why, recorded) => {
+                let recorded = if *recorded {
+                    "; the request is recorded, so no vote is sent"
+                } else {
+                    " and the request could not be recorded, so a vote that could be sent before still can be"
                 };
                 (Some(format!("the deletion of this installation's arena votes did not begin ({why}): nothing was asked of the hub{recorded} - run c3 forget-me again.")), true)
             }
@@ -749,35 +831,62 @@ impl ForgetVotes {
     }
 }
 
-/// [`ForgetVotes::NotBegun`] for `why`, with what the records say of a request made earlier.
-fn not_begun(dir: &Path, why: String) -> ForgetVotes {
-    let pending = state::peek(dir)
-        .ok()
-        .map(|s| s.is_some_and(|s| s.forget.is_some()));
-    ForgetVotes::NotBegun(why, pending)
+/// [`ForgetVotes::NotBegun`] inside a deletion whose request is recorded ([`forget_in_at`]).
+fn not_begun(why: String) -> ForgetVotes {
+    ForgetVotes::NotBegun(why, true)
 }
 
-/// The votes' part of a deletion. The state records it FIRST, before anything can refuse it, so from
-/// then on no vote is planned or sent; then the sender lock of the votes (one on its way ends), the
-/// signed `forget` to the hub the votes are at, and only once the hub confirmed the records, the key,
-/// and last the mark of the deletion (the state keeps the time from which cases count again, so
-/// nothing forgotten is voted anew). The state's lock is not held while the hub is asked. Without a
-/// key see [`forget_without_key`].
+/// The votes' part of a deletion. Its request is recorded FIRST, without a lock ([`FORGET_OWED`]),
+/// then in the state, before anything can refuse it, so from then on no vote is planned or sent;
+/// then the sender lock of the votes (one on its way ends), the signed `forget` to the hub the votes
+/// are at, and only once the hub confirmed the records, the key, and last the mark of the deletion
+/// (the state keeps the time from which cases count again, so nothing forgotten is voted anew). The
+/// state's lock is not held while the hub is asked. Without a key see [`forget_without_key`].
 pub fn forget_in(dir: &Path, hub: &Hub, post: &dyn Fn(&str, Duration) -> Answer) -> ForgetVotes {
     forget_in_at(dir, hub, post, Utc::now())
 }
 
-/// [`forget_in`] at the time `at`.
+/// [`forget_in`] at the time `at`. (F15-1, F15-4) The request is recorded first, without any lock
+/// ([`FORGET_OWED`]): whatever keeps the deletion from beginning - a lock, a file - no vote is planned
+/// or sent after the yes until it is repeated. The record goes once the deletion is settled or its
+/// mark is in the records; one that cannot be written ends it there, said.
 fn forget_in_at(
     dir: &Path,
     hub: &Hub,
     post: &dyn Fn(&str, Duration) -> Answer,
     at: DateTime<Utc>,
 ) -> ForgetVotes {
-    const WAIT: Duration = Duration::from_secs(5);
+    let owed = dir.join(FORGET_OWED);
     if !state::present(dir) && !key::key_present(dir) {
+        // a request left with nothing behind it is owed nothing
+        let _ = fs::remove_file(&owed);
         return ForgetVotes::Nothing;
     }
+    if let Err(e) = fs::write(&owed, time_text(at)) {
+        return ForgetVotes::NotBegun(
+            format!(
+                "{} could not be written ({})",
+                owed.display(),
+                c3_core::one_line(&e.to_string())
+            ),
+            false,
+        );
+    }
+    let r = forget_begun(dir, hub, post, at);
+    if !matches!(r, ForgetVotes::NotBegun(..)) {
+        let _ = fs::remove_file(&owed);
+    }
+    r
+}
+
+/// [`forget_in_at`] once its request is recorded.
+fn forget_begun(
+    dir: &Path,
+    hub: &Hub,
+    post: &dyn Fn(&str, Duration) -> Answer,
+    at: DateTime<Utc>,
+) -> ForgetVotes {
+    const WAIT: Duration = Duration::from_secs(5);
     let open = || -> Result<(crate::telemetry::spool::FileLock, State), String> {
         let l = state::lock(dir, WAIT)?;
         Ok((l, state::load(dir, &floor_text(at))?.0))
@@ -785,7 +894,7 @@ fn forget_in_at(
     // the key is read under the state's lock, under which the sender makes it
     let held = match state::lock(dir, WAIT) {
         Ok(l) => l,
-        Err(why) => return not_begun(dir, why),
+        Err(why) => return not_begun(why),
     };
     // the key file kept aside under `prefix`: the deletion ends as one without a key does - else no
     // `c3 forget-me` would ever lead out. One that cannot be moved stays in the way like one that does
@@ -809,12 +918,15 @@ fn forget_in_at(
         }
         // (R1) records that name another voter: nothing is signed with this key - its deletion would
         // take another installation's votes and leave these. Records that name none, or did not
-        // read, have no other voter: the key deletes what it sent
+        // read, have no other voter: the key is the only witness left and deletes what it sent
+        // (refusing it would leave the votes of a damaged installation at the hub for good), and
+        // the closing line says what could not be checked (F16-1)
         key::KeyState::Key(k) => {
             let voter = state::peek(dir).ok().flatten().map(|s| s.voter);
             match voter {
                 Some(v) if !v.is_empty() && v != state::UNREAD && v != k.voter() => {
-                    let why = "the arena key here is not the one the votes were sent with";
+                    // (F15-5) which side was replaced is not known here
+                    let why = "the arena key here is not the one these vote records were made with (the key or the records were replaced)";
                     match key_aside(key::OTHER_KEY_FILES, why) {
                         Ok(done) => return done,
                         Err(why) => Err(why),
@@ -844,7 +956,7 @@ fn forget_in_at(
     drop(held);
     let begun = match begun {
         Ok(s) => s,
-        Err(why) => return not_begun(dir, why),
+        Err(why) => return not_begun(why),
     };
     let not_deleted = |why: String| {
         if let Ok((_lock, mut s)) = open() {
@@ -942,19 +1054,18 @@ fn forget_in_at(
     } else {
         format!("{cases} case(s)")
     };
-    let unread = match state::aside_files(dir, state::UNREAD_FILES).as_slice() {
-        [] => String::new(),
-        files => format!(
-            "; what earlier did not read is still here and may be removed by hand: {}",
-            files
-                .iter()
-                .map(|f| f.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    };
+    // (F16-1) records that did not read name no voter, so the key was the only witness of what was
+    // sent: it deleted what IT sent, and whether those records were its own nobody can tell
+    let unread = state::aside_files(dir, state::UNREAD_FILES);
+    if unread.is_empty() {
+        return ForgetVotes::Deleted(format!(
+            "the hub deleted this installation's arena votes ({counted}); the arena key and the vote records are removed"
+        ));
+    }
+    let files: Vec<String> = unread.iter().map(|f| f.display().to_string()).collect();
     ForgetVotes::Deleted(format!(
-        "the hub deleted this installation's arena votes ({counted}); the arena key and the vote records are removed{unread}"
+        "the hub deleted what the arena key here had sent ({counted}); the arena key and the vote records are removed. Records that did not read are still here ({}): whether they were made with this key cannot be told - if they were not, their cases stay at the hub; they may be removed by hand",
+        files.join(", ")
     ))
 }
 
@@ -1068,14 +1179,25 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>, lost: &str, moved: bool) ->
         format!("{key}the vote records could not be removed ({why})")
     };
     if (known.as_ref()).is_some_and(|s| s.voter.is_empty() && state::tried_cases(s) == 0) {
-        return match saved(&fresh) {
-            Ok(()) if moved => ForgetVotes::Deleted(format!(
+        // (F15-7) a mark on such records is of a deletion the hub may have confirmed (the records
+        // were emptied before it was to go): nothing claims that no vote was sent
+        let mark = (known.as_ref()).and_then(|s| s.forget.as_ref());
+        return match (saved(&fresh), mark) {
+            (Ok(()), Some(m)) if moved => ForgetVotes::Deleted(format!(
+                "{lost}. The mark of the deletion begun {} is taken off; the records left name no vote",
+                m.since
+            )),
+            (Ok(()), Some(m)) => ForgetVotes::Deleted(format!(
+                "the mark of the deletion begun {} is taken off; the records left name no vote",
+                m.since
+            )),
+            (Ok(()), None) if moved => ForgetVotes::Deleted(format!(
                 "{lost}. No arena vote was sent with the records beside it; they are removed"
             )),
-            Ok(()) => ForgetVotes::Deleted(
+            (Ok(()), None) => ForgetVotes::Deleted(
                 "no arena vote was sent with these records; they are removed".into(),
             ),
-            Err(why) => not_begun(dir, removed(why)),
+            (Err(why), _) => not_begun(removed(why)),
         };
     }
     // records made after the key's own were gone or did not read: no id of a case at the hub is in
@@ -1085,13 +1207,13 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>, lost: &str, moved: bool) ->
         return match saved(&fresh) {
             Ok(()) if unread.is_empty() => ForgetVotes::KeyLost(nothing_says(lost)),
             Ok(()) => ForgetVotes::KeyLost(format!("{lost}. {}", left_at_hub(None, &unread))),
-            Err(why) => not_begun(dir, removed(why)),
+            Err(why) => not_begun(removed(why)),
         };
     }
     // the copy first, then the fresh state over the old one: never a moment without a floor
     let aside = match set_aside(dir, at).and_then(|p| saved(&fresh).map(|()| p)) {
         Ok(p) => p,
-        Err(why) => return not_begun(dir, removed(why)),
+        Err(why) => return not_begun(removed(why)),
     };
     // records that do not read now may still hold the ids, and so may those that did not earlier
     let counts = (known.as_ref()).map(|s| (state::sent_cases(s), state::open_cases(s)));
@@ -1105,6 +1227,7 @@ fn forget_without_key(dir: &Path, at: DateTime<Utc>, lost: &str, moved: bool) ->
 /// Whether there is anything of the votes to forget: a key, records of cases, a request once made.
 pub fn to_forget(dir: &Path) -> bool {
     key::key_present(dir)
+        || forget_owed(dir)
         || match state::peek(dir) {
             Ok(s) => s.is_some_and(|s| {
                 !(s.cases.is_empty() && s.waiting.is_empty() && s.voter.is_empty())
@@ -1114,9 +1237,21 @@ pub fn to_forget(dir: &Path) -> bool {
         }
 }
 
-/// Whether a deletion of the votes was begun and is not finished (or its record does not read).
+/// Whether a deletion of the votes was asked for or begun and is not finished (or its record does not
+/// read).
 pub fn forget_pending(dir: &Path) -> bool {
-    state::peek(dir).map_or(true, |s| s.is_some_and(|s| s.forget.is_some()))
+    forget_owed(dir) || state::peek(dir).map_or(true, |s| s.is_some_and(|s| s.forget.is_some()))
+}
+
+/// What the line says of a deletion asked for and not in the records yet ([`FORGET_OWED`]).
+fn forget_owed_line(dir: &Path) -> Option<String> {
+    let p = dir.join(FORGET_OWED);
+    let since = fs::read_to_string(&p).ok()?;
+    Some(format!(
+        "a deletion of the votes was asked for at {} and is not in the records yet ({}): none is planned or sent - c3 forget-me repeats it",
+        since.trim(),
+        p.display()
+    ))
 }
 
 /// `c3 forget-me` without a public reference: the votes alone (they need none - the key proves
@@ -1140,6 +1275,9 @@ pub fn print_sent() -> i32 {
             "{P}: telemetry is off ({}): no vote is recorded or sent.",
             sw.source
         );
+    }
+    if let Some(l) = forget_owed_line(&dir) {
+        println!("{P}: {l}.");
     }
     let s = match state::peek(&dir) {
         Ok(Some(s)) => s,
@@ -1242,6 +1380,9 @@ pub fn status_lines(dir: &Path, hub: &Hub) -> Vec<String> {
         ),
         Err(why) => format!("arena votes: {why}"),
     });
+    if let Some(l) = forget_owed_line(dir) {
+        out.push(format!("arena votes: {l}"));
+    }
     for (prefix, what) in [
         (state::UNREAD_FILES, "a state that did not read is kept as"),
         (

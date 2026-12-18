@@ -615,8 +615,10 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   the voter and the hub, and is sealed by a sum of its content, so a file that lost a part does not read. The
   key, the hub it names and these records belong together: when one of them is gone, does not read or is another's,
   when key and records name different hubs, or the intake address is another one, nothing is sent and nothing is
-  made anew - `c3 arena` says why, and `c3 forget-me` settles it. A decision whose votes could not be planned (the
-  records were busy) holds the votes of its task back until `c3 arena` or the next decision planned them. Nothing of this while
+  made anew - `c3 arena` says why, and `c3 forget-me` settles it (a key file whose second line names another hub
+  than the records is put right by hand first; the command says so). A decision whose votes could not be planned (the
+  records were busy, or the task's records did not read) holds the votes of its task back until `c3 arena` or the next
+  decision planned them from records as new. Nothing of this while
   `CODEX_CONSULT_TELEMETRY=off` (no key, no record). Only a consultation whose ledger entry says that it ran with
   telemetry on (`"telemetry": "on"`, written since 0.2.24, not by a `C3_PLUGIN_COMPAT=1` run) enters a vote, so
   nothing from before votes; none is sent
@@ -636,13 +638,15 @@ from uses it. Everything collected is shown in the open, as counts, on <https://
   `c3 forget-me --local` (or `c3 telemetry --forget --local`) removes the local data, and
   says that the intake keeps the events and complaints. The arena votes need no reference (the key proves them), so
   every `c3 forget-me`, with `--local` too, deletes them at the hub as well, and its question says so. The deletion is
-  recorded first - also when the intake address is refused -, and from then on no vote is made or sent (if not even
-  that can be written, the command says that nothing was asked and that a vote which could go before still can, and
-  the next `c3 forget-me` asks again); the key and the vote records go only after the hub
+  recorded first - in a file of its own that needs no lock (`arena-forget-owed`), before anything else of the forget,
+  also when the intake address is refused -, and from then on no vote is made or sent (if not even that can be
+  written, the forget stops there: nothing is asked or removed, and the command says that a vote which could go
+  before still can); the key and the vote records go only after the hub
   confirmed it; one the hub did not confirm keeps both (without the key the votes could no longer be deleted there)
   and is repeated by the next `c3 forget-me`; one that can never go through (the hub is gone, the key file does not
   read) ends when the key file is removed by hand, and the command says so. If the key is already lost, or another
-  one is in its place (nothing is ever signed with a key that is not the records' own: it is kept aside), the command
+  one is in its place (a key is never used against records that name another voter: it is kept aside; beside records
+  that do not read, the key deletes what it sent and the command says that it could not check them), the command
   says how many cases the hub took, how many more it may hold, and sets the records aside: where they read, the voter id
   and the case ids in them are what the operator of the hub needs to
   remove them, and a GitHub confirmation made with that key stays there as well (exit code 3). A key file that holds

@@ -640,8 +640,10 @@ pub fn forget_with(
             if !hub.error.is_empty() {
                 // (R6) the deletion was asked for: the votes' part records it, so no vote goes out
                 // before it is repeated, and says that it did not go through
+                let said = out.lines.len();
                 votes_part(&mut out, hub, dir);
                 out.exit = 1;
+                let nothing = else_nothing(&out, said, nothing);
                 out.lines.push(format!("{P}: {}; {nothing}.", hub.error));
                 return out;
             }
@@ -676,6 +678,19 @@ pub fn forget_with(
         }
     }
     out.confirmed = true;
+    // (arena, stage 2; F15-1, F15-4) the votes first, before every lock and record of the events, for
+    // a new forget and a resumed one alike: from here on their deletion is settled or recorded, so no
+    // flush or sender lets a vote go after this yes, whatever stops the rest. A hub that does not
+    // confirm does not hold up the events and complaints: the key and the records stay, the exit code
+    // says that something is left. One that cannot even be recorded stops the forget here
+    let said = out.lines.len();
+    if !votes_part(&mut out, hub, dir) {
+        out.exit = 1;
+        out.lines.push(format!("{P}: nothing else was asked or removed - the forget goes on once the deletion of the arena votes can be recorded; run c3 forget-me again."));
+        return out;
+    }
+    // what the returns below say of the events and complaints: the votes' part may have acted
+    let nothing = else_nothing(&out, said, nothing);
     // (F09-2) the sender lock and the spool lock for the whole forget: no sender passes its
     // deletion check and no producer appends while the transaction is written, the intake asked
     // and the local files removed
@@ -729,13 +744,11 @@ pub fn forget_with(
                 format!("the intake confirmed its deletion; the local cleanup did not finish (phase {})", txn.phase)
             }
         ));
-        settle_votes(&mut out, hub, dir);
         finish_cleanup(&mut out, dir, txn, true, remove);
         return out;
     }
     if resume {
         // finished by another process meanwhile
-        settle_votes(&mut out, hub, dir);
         out.done();
         out.lines.push(format!(
             "{P}: the local deletion was finished meanwhile (by a flush or another forget); nothing left to do."
@@ -765,8 +778,6 @@ pub fn forget_with(
     out.instance_id = instance_id.clone();
     out.public_ref = reference.clone();
     let Some(r) = reference else {
-        // (arena, stage 2) the votes first: deleted at the hub, or kept (key and records) and said
-        votes_part(&mut out, hub, dir);
         // -Local alone: a pending deletion keeps its record (the retry's identity); otherwise the
         // cleanup is its own local-only transaction
         match current {
@@ -810,10 +821,6 @@ pub fn forget_with(
         ));
         return out;
     }
-    // (arena, stage 2) the votes first, inside this deletion. A hub that does not confirm their
-    // deletion does not hold up the events and complaints: those need only the reference. The key
-    // and the records stay, the exit code says that something is left, and it can be repeated
-    votes_part(&mut out, hub, dir);
     // (F09-3) the transaction BEFORE the remote call: a process that dies during or after the DELETE
     // leaves a pending deletion that blocks spooling and sending until a retry is confirmed
     let mut txn = PendingDeletion {
@@ -899,24 +906,26 @@ pub fn forget_with(
     out
 }
 
+/// `nothing` ("nothing was sent ...") of a forget's early return, once the votes' part ran: where it
+/// said something (a line after the first `said` ones), the rest is "nothing else".
+fn else_nothing(out: &ForgetOutcome, said: usize, nothing: &'static str) -> &'static str {
+    match (out.lines.len() > said, nothing) {
+        (false, _) => nothing,
+        (true, "nothing was sent") => "nothing else was sent",
+        (true, _) => "nothing else was sent and nothing else removed",
+    }
+}
+
 /// (arena, stage 2) The votes' part of a forget ([`votes::forget_in`]) at the forget's hub, said in
-/// `out`; what stays at the hub makes the exit code 3 ([`ForgetOutcome::done`]).
-fn votes_part(out: &mut ForgetOutcome, hub: &crate::telemetry::Hub, dir: &Path) {
-    let (line, left) =
-        votes::forget_in(dir, hub, &|b, t| votes::send::post(&hub.base, b, t)).line();
+/// `out`; what stays at the hub makes the exit code 3 ([`ForgetOutcome::done`]). Whether their
+/// deletion is settled or at least recorded (not: its request could not even be written).
+fn votes_part(out: &mut ForgetOutcome, hub: &crate::telemetry::Hub, dir: &Path) -> bool {
+    let r = votes::forget_in(dir, hub, &|b, t| votes::send::post(&hub.base, b, t));
+    let (line, left) = r.line();
     out.lines
         .extend(line.map(|l| format!("codex-telemetry: {l}")));
     out.votes_left |= left;
-}
-
-/// A deletion of the votes that was begun and is not finished is asked again whenever a forget only
-/// finishes an earlier one's local part (F02-7 of release-0.2.24). (R6) So are votes whose deletion
-/// could not even be recorded the first time: a forget that finishes a cleanup is a forget, and it
-/// includes the votes.
-fn settle_votes(out: &mut ForgetOutcome, hub: &crate::telemetry::Hub, dir: &Path) {
-    if votes::forget_pending(dir) || votes::to_forget(dir) {
-        votes_part(out, hub, dir);
-    }
+    !matches!(r, votes::ForgetVotes::NotBegun(_, false))
 }
 
 /// Run [`run_local_cleanup`] for a forget and report it in `out` (exit 0 when it finished, else 1

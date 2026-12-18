@@ -857,7 +857,8 @@ fn asking_the_hub_to_forget_holds_no_lock() {
     let r = forget_in(&d, &hub_at(BASE), &|_, _| {
         assert!(state::lock(&d, Duration::ZERO).is_ok());
         let e = plan_in(&d, &[], now()).unwrap_err();
-        assert!(e.contains("pending at the hub"), "{e}");
+        // (F15-1) the request recorded before the mark refuses it first
+        assert!(e.contains("arena votes was asked for"), "{e}");
         answer(200, r#"{"ok":true,"deleted":{"cases":1}}"#)
     });
     assert!(matches!(r, ForgetVotes::Deleted(_)), "{r:?}");
@@ -1490,10 +1491,7 @@ fn a_key_file_that_cannot_be_set_aside_keeps_the_deletion_waiting() {
     );
     assert!(asked.get() == 0 && !to_forget(&d));
     // what could not even be recorded says nothing of votes it cannot know
-    let line = ForgetVotes::NotBegun("x".into(), Some(false))
-        .line()
-        .0
-        .unwrap();
+    let line = ForgetVotes::NotBegun("x".into(), false).line().0.unwrap();
     assert!(
         line.contains("a vote that could be sent before still can be")
             && !line.contains("may still be sent"),
@@ -1627,9 +1625,10 @@ fn a_repeat_that_cannot_go_on_names_the_request_still_recorded() {
     let asked = std::cell::Cell::new(0);
     let r = forget_in_at(&d, &hub_at(BASE), &taking(&asked), at);
     let line = r.line().0.unwrap();
-    assert!(matches!(&r, ForgetVotes::NotBegun(_, Some(true))), "{r:?}");
+    assert!(matches!(&r, ForgetVotes::NotBegun(_, true)), "{r:?}");
     assert!(
-        line.contains("still recorded, so no vote is sent") && !line.contains("is not recorded"),
+        line.contains("the request is recorded, so no vote is sent")
+            && !line.contains("could not be recorded"),
         "{line}"
     );
     assert!(forget_pending(&d));
@@ -1640,12 +1639,8 @@ fn a_repeat_that_cannot_go_on_names_the_request_still_recorded() {
         "{r:?}"
     );
     assert!(asked.get() == 0 && !to_forget(&d));
-    // records that do not say: nothing is claimed of them
-    let line = ForgetVotes::NotBegun("x".into(), None).line().0.unwrap();
-    assert!(
-        line.ends_with("(x): nothing was asked of the hub - run c3 forget-me again."),
-        "{line}"
-    );
+    // (A) the request that was recorded is taken off with the deletion
+    assert!(!d.join(FORGET_OWED).exists());
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -1931,6 +1926,10 @@ fn a_retried_cleanup_does_not_skip_votes_whose_deletion_never_began() {
         local: true,
         yes: true,
     };
+    // a vote due when the deletion is asked for
+    plan_one(&d, "2026-12-16T10:00:00.000Z", Kind::Counted(outcome(&[])));
+    make_due(&d);
+    assert!(sender_due(&d, &hub_at(&base), true, now()));
     let busy = |_: &Path| Err(std::io::Error::other("busy"));
     let first = {
         // another holder keeps the vote state's lock through the whole first attempt
@@ -1938,18 +1937,74 @@ fn a_retried_cleanup_does_not_skip_votes_whose_deletion_never_began() {
         crate::telemetry::forget_with(&hub_at(&base), &d, &req, |_| true, &busy)
     };
     assert_ne!(first.exit, 0, "{:?}", first.lines);
-    // the trigger as the finding states it: nothing asked, no mark, a cleanup left to finish
+    // the trigger as the finding states it: nothing asked, no mark, a cleanup left to finish - and
+    // (A) the request recorded without the lock
     assert!(bodies.try_recv().is_err(), "{:?}", first.lines);
     assert!(state::peek(&d).unwrap().unwrap().forget.is_none());
     assert!(crate::telemetry::pending_deletion_in(&d).is_some_and(|p| p.cleanup_due()));
-    let out = crate::telemetry::forget_at(&hub_at(&base), &d, &req, |_| true);
-    let asked = bodies.try_recv().is_ok();
-    let text = out.lines.join("\n");
+    assert!(d.join(FORGET_OWED).is_file(), "{:?}", first.lines);
+    // (F15-1) a flush finishes the cleanup: no vote goes, neither by it nor by a sender after it
+    let flushed = crate::telemetry::spool::Spool::new(&d, base.clone()).flush_recorded();
     assert!(
-        !(out.exit == 0 && key::key_present(&d) && !asked),
-        "exit {}, key kept: {}, forget posted: {asked}\n{text}",
+        crate::telemetry::pending_deletion_in(&d).is_none(),
+        "{flushed:?}"
+    );
+    let asked = std::cell::Cell::new(0);
+    assert!(!sender_due(&d, &hub_at(&base), true, now()));
+    let r = send_due_in(&d, &base, Duration::from_secs(30), &taking(&asked));
+    assert!(r.sent == 0 && asked.get() == 0, "{r:?}");
+    // the retry asks the hub and ends settled
+    let out = crate::telemetry::forget_at(&hub_at(&base), &d, &req, |_| true);
+    let text = out.lines.join("\n");
+    let forget = bodies
+        .try_recv()
+        .ok()
+        .map(|b| serde_json::from_str::<Value>(&b).unwrap()["payload"].clone());
+    assert_eq!(
+        forget,
+        Some(Value::String(FORGET_PAYLOAD.into())),
+        "exit {}\n{text}",
+        out.exit
+    );
+    assert!(
+        out.exit == 0 && !key::key_present(&d) && !to_forget(&d),
+        "exit {}, key kept: {}\n{text}",
         out.exit,
         key::key_present(&d)
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F15-1, F15-4) A request that cannot even be recorded stops the forget: nothing is asked or removed,
+// and it says so.
+#[test]
+fn a_request_that_cannot_be_recorded_stops_the_forget() {
+    let d = sent_home("unrecorded", BASE);
+    fs::write(d.join("salt"), "s").unwrap();
+    fs::create_dir_all(d.join(FORGET_OWED).join("x")).unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    let line = r.line().0.unwrap();
+    assert!(matches!(&r, ForgetVotes::NotBegun(_, false)), "{r:?}");
+    assert!(
+        line.contains("could not be recorded") && line.contains(FORGET_OWED),
+        "{line}"
+    );
+    assert!(asked.get() == 0 && state::peek(&d).unwrap().unwrap().forget.is_none());
+    let req = crate::telemetry::ForgetRequest {
+        public_ref: None,
+        local: true,
+        yes: true,
+    };
+    let out =
+        crate::telemetry::forget_with(&hub_at(BASE), &d, &req, |_| true, &|p| fs::remove_file(p));
+    let text = out.lines.join("\n");
+    assert_eq!(out.exit, 1, "{text}");
+    assert!(text.contains("nothing else was asked or removed"), "{text}");
+    assert!(d.join("salt").exists(), "{text}");
+    assert!(
+        crate::telemetry::pending_deletion_in(&d).is_none(),
+        "{text}"
     );
     let _ = fs::remove_dir_all(&d);
 }
@@ -2284,8 +2339,10 @@ fn a_mark_that_could_not_be_taken_off_leaves_the_deletion_open() {
     let asked = std::cell::Cell::new(0);
     let again = forget_in(&d, &hub_at(BASE), &taking(&asked));
     let s = state::peek(&d).unwrap().unwrap();
+    // (F15-7) and says what it did: the mark goes, nothing claims that no vote was sent
     assert!(
-        matches!(again, ForgetVotes::Deleted(_)) && !again.line().1,
+        matches!(&again, ForgetVotes::Deleted(l) if l.starts_with("the mark of the deletion begun") && l.ends_with("is taken off; the records left name no vote"))
+            && !again.line().1,
         "{again:?}"
     );
     assert!(s.forget.is_none() && s.voter.is_empty() && asked.get() == 0 && !to_forget(&d));
@@ -2330,5 +2387,114 @@ fn a_refused_case_is_not_said_to_stay_at_the_hub() {
     let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
     let line = r.line().0.unwrap_or_default();
     assert!(!line.contains("1 case stays"), "{line}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+// ---------------------------------------------------------------- release-0.2.24, handoff 16
+
+// (F16-1) Records that do not read name no voter: the key here is the only witness of what was sent
+// and still deletes it - but the line does not call that this installation's votes, and says what
+// could not be checked.
+#[test]
+fn a_deletion_beside_records_that_do_not_read_says_what_it_could_not_check() {
+    let d = sent_home("unreadkey", BASE);
+    fs::write(state::state_path(&d), "{").unwrap();
+    let asked = std::cell::Cell::new(0);
+    let r = forget_in(&d, &hub_at(BASE), &taking(&asked));
+    assert_eq!(asked.get(), 1, "the key deletes what it sent");
+    let (line, left) = r.line();
+    let line = line.unwrap_or_default();
+    assert!(matches!(r, ForgetVotes::Deleted(_)) && !left, "{line}");
+    assert!(!line.contains("this installation's arena votes"), "{line}");
+    assert!(
+        line.contains("whether they were made with this key cannot be told"),
+        "{line}"
+    );
+    assert!(!key::key_present(&d));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// ---------------------------------------------------------------- release-0.2.24, handoff 15
+
+// (F15-2) An owed plan is settled only by a read as new as the one that owed it: a read taken before
+// the decision whose plan failed leaves the votes of its task held back.
+#[test]
+fn an_older_read_does_not_settle_a_newer_owed_plan() {
+    let d = temp("owednewer");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    assert!(sender_due(&d, &hub_at(BASE), true, now()));
+    let newer = || {
+        read(
+            "d1",
+            "2026-12-16T10:00:00.000Z",
+            Kind::Counted(outcome(&[])),
+        )
+    };
+    let planned = {
+        let _held = state::lock(&d, Duration::ZERO).unwrap();
+        plan_in(&d, &[newer()], now())
+    };
+    assert!(planned.is_err(), "{planned:?}");
+    // another process plans what it read before the decision
+    let older = read(
+        "d1",
+        "2026-12-16T09:00:00.000Z",
+        Kind::Counted(outcome(&[1])),
+    );
+    plan_in(&d, &[older], now()).unwrap();
+    assert!(owed_tasks(&d).contains("t"));
+    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
+    // a plan that does not read the task leaves its entry alone
+    let other = ReadCase {
+        task: "u".into(),
+        ..read("d2", "2026-12-16T11:00:00.000Z", Kind::NotCounted)
+    };
+    plan_in(&d, &[other], now()).unwrap();
+    assert!(owed_tasks(&d).contains("t"));
+    // a read as new settles it, and the vote of the newer outcome may go
+    plan_in(&d, &[newer()], now()).unwrap();
+    assert!(owed_tasks(&d).is_empty());
+    make_due(&d);
+    assert!(sender_due(&d, &hub_at(BASE), true, now()));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// (F15-2) A decision on a task that gives no records to read plans nothing and owes the task: its
+// votes are held back until a plan reads it.
+#[test]
+fn a_decision_on_a_task_that_gives_no_read_holds_its_votes_back() {
+    let d = temp("owedempty");
+    plan_one(&d, "2026-12-16T09:00:00.000Z", Kind::Counted(outcome(&[1])));
+    make_due(&d);
+    let r = plan_decision(&d, "t", &[], now());
+    assert!(
+        matches!(&r, Err(why) if why.contains("gave no records to read")),
+        "{r:?}"
+    );
+    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
+    // a later failed plan owes the task an entry of its own: the one without a time stays as it is
+    {
+        let _held = state::lock(&d, Duration::ZERO).unwrap();
+        let read = read(
+            "d1",
+            "2026-12-16T10:00:00.000Z",
+            Kind::Counted(outcome(&[1])),
+        );
+        assert!(plan_in(&d, &[read], now()).is_err());
+    }
+    let p = owed_path(&d, "t", "2026-12-16T10:00:00.000Z");
+    assert_eq!(
+        owed_of(&fs::read_to_string(&p).unwrap()),
+        ("t".to_string(), "2026-12-16T10:00:00.000Z".to_string())
+    );
+    assert!(owed_path(&d, "t", "").is_file());
+    // an older read of the task settles the entry without a time and leaves the newer one
+    plan_one(&d, "2026-12-16T09:30:00.000Z", Kind::Counted(outcome(&[1])));
+    assert!(!owed_path(&d, "t", "").is_file() && p.is_file());
+    assert!(!sender_due(&d, &hub_at(BASE), true, now()));
+    // a read as new settles that one too
+    plan_one(&d, "2026-12-16T10:00:00.000Z", Kind::Counted(outcome(&[1])));
+    assert!(owed_tasks(&d).is_empty());
     let _ = fs::remove_dir_all(&d);
 }

@@ -82,17 +82,22 @@ unlisted models with their counts.
   background sender, apart from the other events and under a lock of its own.
 - The key file names its one hub (second line); the records name their voter and the same hub. The three belong together: a key or records that are
   gone, do not read or are another's, a key and records that name different hubs, or another hub than the key's - nothing is sent, nothing is made anew
-  (no key, no second id of a case), and the reason is said in `c3 arena`. `c3 forget-me` settles it at the key's hub; nothing is ever signed with a key
-  that is not the records' own (it is kept aside). A 200 counts only when it names the revision sent.
+  (no key, no second id of a case), and the reason is said in `c3 arena`. `c3 forget-me` settles it at the key's hub (a key whose second line names another hub than the records is put right by hand first); a key is never used against
+  records that name another voter (it is kept aside); beside records that do not read the key deletes what it sent, and the command says that it
+  could not check them. A 200 counts only when it names the revision sent.
 - The records read only whole: this version, and a member `sum` (SHA-256 of the canonical JSON of the other members) that matches. Anything else is a
   state that does not read: kept aside, nothing sent until `c3 forget-me`.
-- A plan that could not be made (the records' lock, a read, a write) leaves its task owed one (`arena-plan-owed/`, one file per task): the votes of that
-  task are held back until a plan of it succeeds. No sender is started after such a plan.
-- Files in the telemetry home (`~/.codex/c3/telemetry`): `arena.key` (made at the first request: a vote or a `link`), `arena-votes.json`, `arena-plan-owed/`. Nothing in the project.
+- A plan that could not be made (the records' lock, a read, a write) leaves its task owed one (`arena-plan-owed/`, one file per task and time): the votes of that
+  task are held back until a plan of it succeeds whose read is as new (an entry holds the task and the newest decision the failed plan had read of
+  it, never changes, and is removed only by such a plan or a deletion). A decision on a task that gives no records to read owes it too. No sender is started after such a plan.
+- A deletion of the votes that was asked for is recorded first in `arena-forget-owed` (the time; written without any lock, before anything else of
+  the forget): while it is there nothing is planned or sent. It goes when the deletion is settled or its mark is in the records; when it cannot be
+  written the forget stops there.
+- Files in the telemetry home (`~/.codex/c3/telemetry`): `arena.key` (made at the first request: a vote or a `link`), `arena-votes.json`, `arena-plan-owed/`, `arena-forget-owed`. Nothing in the project.
 - `CODEX_CONSULT_TELEMETRY=off`: no key, no record, nothing sent. The first-run notice names the votes; whoever saw the old one sees the new
   one once, and nothing of this kind is sent before it was shown.
 - `c3 arena --sent`: every vote word for word with its state. `c3 forget-me` (with `--local` too): the deletion is recorded first, so no vote is
-  made or sent from then on (a record that cannot be written: nothing is asked, a vote that could go before still can, and that is said); then the signed `forget`; the key is deleted only after the hub confirmed; a half-done deletion says so, can be repeated, and names the way out when it can never go through (the key file removed by hand); a
+  made or sent from then on (a record that cannot be written: the forget stops, nothing is asked or removed, a vote that could go before still can, and that is said); then the signed `forget`; the key is deleted only after the hub confirmed; a half-done deletion says so, can be repeated, and names the way out when it can never go through (the key file removed by hand); a
   lost or foreign key - also a key file that holds no key, which is kept aside (one that cannot be moved waits like one that does not read) - is said, with the cases that stay (a GitHub confirmation made with it stays too). `c3 arena --confirm-github`, `--forget-github`.
 
 ## Test vectors
