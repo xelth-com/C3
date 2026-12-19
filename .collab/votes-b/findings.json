@@ -10990,6 +10990,99 @@
                                         "base_commit":  "32f517def2e3151fbd07e8dcbbc0bfd797ea181a",
                                         "tree_sha256":  "faf8f363692333639a72cd0c71ce49ca12ef407a14900b8d89fbf05f2de88bbb"
                                     }
+                     },
+                     {
+                         "id":  "F30-1",
+                         "status":  "verified",
+                         "severity":  "minor",
+                         "locations":  [
+                                           {
+                                               "path":  "crates/c3-votes/vectors/hub.json",
+                                               "line":  4516
+                                           },
+                                           {
+                                               "path":  ".collab/votes-b/tools/vectors.py",
+                                               "line":  1381
+                                           }
+                                       ],
+                         "claim":  "The restart vector\u0027s explanation gives min(609, 600), but inclusive expiry makes the uncapped value 610. The expected answer of 600 and the implementation are correct.",
+                         "trigger":  "The stored attempt has until = 1797336599 and the repeated link uses at = 1797335990.",
+                         "evidence":  [
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  "crates/c3-votes/vectors/hub.json:4516,4533,4572,4586",
+                                              "observation":  "The explanation says 609 while the fixture supplies the stated timestamps and expects 600."
+                                          },
+                                          {
+                                              "kind":  "read-code",
+                                              "reference":  ".collab/votes-b/tools/vectors.py:1381,2064",
+                                              "observation":  "The generator contains the same typo in its explanation and correctly computes the inclusive formula in its simulator."
+                                          },
+                                          {
+                                              "kind":  "ran-command",
+                                              "reference":  "PowerShell calculation over the hub-r10-* sequences in crates/c3-votes/vectors/hub.json",
+                                              "observation":  "For the restart repeat, until - at + 1 was 610, the capped value and expected value were both 600, and the stored state was unchanged."
+                                          }
+                                      ],
+                         "verification":  "From the repository root, evaluate `1797336599 - 1797335990 + 1` in PowerShell and compare the result with the restart vector\u0027s explanation.",
+                         "remedy":  "Change the generator\u0027s explanation to `min(610, 600)` and regenerate the fixture. Leave its expected answer unchanged.",
+                         "supersedes":  [
+
+                                        ],
+                         "superseded_by":  [
+
+                                           ],
+                         "source":  {
+                                        "consult":  18,
+                                        "reply":  "handoffs/30-codex-crate-closure.md",
+                                        "thread":  "01a28f60-ec66-7902-9abc-e9732068ccaf",
+                                        "base_commit":  "01f81285663ecc0a43fd82f4e1d04d0059a65085",
+                                        "tree_sha256":  "a8a646e4ac2c2c04649d5717f8dcbc6e00144ae197351228d116a788202f7c68"
+                                    },
+                         "history":  [
+                                         {
+                                             "when":  "2026-12-19T18:39:59+01:00",
+                                             "status":  "proposed",
+                                             "by":  "codex-consult",
+                                             "note":  "",
+                                             "evidence":  "",
+                                             "base_commit":  "01f81285663ecc0a43fd82f4e1d04d0059a65085",
+                                             "tree_sha256":  "a8a646e4ac2c2c04649d5717f8dcbc6e00144ae197351228d116a788202f7c68",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T18:48:55+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "Valid: the explanation of hub-r10-restart-lower-clock said min(609, 600); the uncapped value is 610. Corrected in the generator, the expected answer is unchanged.",
+                                             "evidence":  "generator run again: only one why line of hub.json changes; cargo test -p c3-votes --test vectors -j 1: 7 passed",
+                                             "base_commit":  "01f81285663ecc0a43fd82f4e1d04d0059a65085",
+                                             "tree_sha256":  "5ba574fb7b038e4be65d9d7b6b143d3959218abd4549dd0bf341e0bf0eea47f2",
+                                             "by_model":  ""
+                                         },
+                                         {
+                                             "when":  "2026-12-19T18:48:55+01:00",
+                                             "status":  "verified",
+                                             "by":  "coordinator",
+                                             "note":  "severity judged: minor",
+                                             "evidence":  "generator run again: only one why line of hub.json changes; cargo test -p c3-votes --test vectors -j 1: 7 passed",
+                                             "base_commit":  "01f81285663ecc0a43fd82f4e1d04d0059a65085",
+                                             "tree_sha256":  "5ba574fb7b038e4be65d9d7b6b143d3959218abd4549dd0bf341e0bf0eea47f2",
+                                             "by_model":  "",
+                                             "severity":  "minor"
+                                         }
+                                     ],
+                         "reviewer_checks":  [
+
+                                             ],
+                         "judged":  {
+                                        "severity":  "minor",
+                                        "evidence":  "generator run again: only one why line of hub.json changes; cargo test -p c3-votes --test vectors -j 1: 7 passed",
+                                        "when":  "2026-12-19T18:48:55+01:00",
+                                        "by_model":  "",
+                                        "base_commit":  "01f81285663ecc0a43fd82f4e1d04d0059a65085",
+                                        "tree_sha256":  "5ba574fb7b038e4be65d9d7b6b143d3959218abd4549dd0bf341e0bf0eea47f2"
+                                    }
                      }
                  ],
     "ratings":  [
@@ -11337,6 +11430,29 @@
                                       "source":  "rating_actor"
                                   },
                         "telemetry_sent":  1797701624
+                    },
+                    {
+                        "n":  18,
+                        "consult_id":  "9891c4da-c810-4394-b67a-af89f11c1e37",
+                        "lineage":  "openai :: gpt-6.3-astra",
+                        "provider":  "openai",
+                        "model":  "gpt-6.3-astra",
+                        "engine":  "codex",
+                        "purpose":  "core-contract",
+                        "topics":  [
+
+                                   ],
+                        "consult_when":  "2026-12-19T18:37:03+01:00",
+                        "useful":  "yes",
+                        "note":  "Closure pass: confirmed the fix with her own targeted test runs and arithmetic, kept R10 with the sentences it rests on, one wrong number in a vector\u0027s explanation",
+                        "when":  "2026-12-19T18:48:56+01:00",
+                        "rating_rev":  1,
+                        "judge":  {
+                                      "provider":  "other",
+                                      "model":  "other",
+                                      "source":  "rating_actor"
+                                  },
+                        "telemetry_sent":  1797702536
                     }
                 ]
 }

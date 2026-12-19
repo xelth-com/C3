@@ -4513,7 +4513,7 @@
   },
   {
    "name": "hub-r10-restart-lower-clock",
-   "why": "ruling R10, state.md (\"the acceptor's decision pass on the crate\"): the rows are functions of the clock value they are given and of nothing else about time; the time left a link answers is min(until - now + 1, 600) and the stored until is not moved; what a row answers for an older sample is what the function gives - a restart is the same stored state with a clock that starts lower: the initial state holds an attempt issued at T0 (until T0 + 599) and the first step's clock is T0 - 10, below the issue second; link_status says pending and a repeated link with the same nonce gets the same code with expires_in 600 (min(609, 600)); until is not moved",
+   "why": "ruling R10, state.md (\"the acceptor's decision pass on the crate\"): the rows are functions of the clock value they are given and of nothing else about time; the time left a link answers is min(until - now + 1, 600) and the stored until is not moved; what a row answers for an older sample is what the function gives - a restart is the same stored state with a clock that starts lower: the initial state holds an attempt issued at T0 (until T0 + 599) and the first step's clock is T0 - 10, below the issue second; link_status says pending and a repeated link with the same nonce gets the same code with expires_in 600 (min(610, 600)); until is not moved",
    "params": {
     "accepted_rules": [
      1,

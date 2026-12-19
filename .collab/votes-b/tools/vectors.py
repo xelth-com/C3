@@ -1378,7 +1378,7 @@ def build_hub():
         confirm(T0 + 599, K1, ACCT1, YES(VA), H(A=live(conf(ACCT1, X1)))),
         rq(T0 + 600, VA, P_status(X1), ok(P_status(X1), state='confirmed'), H(A=live(conf(ACCT1, X1)))),
     ])
-    seq('hub-r10-restart-lower-clock', R10 + ' - a restart is the same stored state with a clock that starts lower: the initial state holds an attempt issued at T0 (until T0 + 599) and the first step\'s clock is T0 - 10, below the issue second; link_status says pending and a repeated link with the same nonce gets the same code with expires_in 600 (min(609, 600)); until is not moved', [
+    seq('hub-r10-restart-lower-clock', R10 + ' - a restart is the same stored state with a clock that starts lower: the initial state holds an attempt issued at T0 (until T0 + 599) and the first step\'s clock is T0 - 10, below the issue second; link_status says pending and a repeated link with the same nonce gets the same code with expires_in 600 (min(610, 600)); until is not moved', [
         rq(T0 - 10, VA, P_status(X1), ok(P_status(X1), state='pending'), A0),
         rq(T0 - 10, VA, P_link(X1), ok(P_link(X1), code=K1, expires_in=600), A0, code=K2),
     ], initial=A0)

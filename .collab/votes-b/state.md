@@ -163,3 +163,17 @@ gpt-6.3-astra: C 0, D 0, M 1. All rulings retained (R2, R3 revised, R4 named; R1
 
 Her line for the vectors: the clock handed across H6, the sweep and a restart, with an older sample after the
 expiry was already seen. By the stopping rule the next pass on the crate is the closure pass, on this fix alone.
+
+## 2026-12-19 - the crate is accepted (closure pass, brief 29, reply 30)
+
+gpt-6.3-astra: **ACCEPT - C 0, D 0, M 0.** F28-1 is closed; R10 is retained without a replacement sentence
+("neither sentence requires the pure row to remember an earlier observation of expiry"). One minor (F30-1, a
+wrong number in a vector's explanation) is corrected. **`crates/c3-votes` is the reference for the layer below the
+frozen text.** The passes on this object: decision 0/1/0 (blocker/major/minor), closure 0/0/1 - against 15, 10, 11
+blocker+major on the text before the method changed.
+
+What she leaves for the hub's review, in her words: "Durable application, crash recovery and the actual hub clock",
+and "the hub must atomically persist voter, case and code-index changes before answering"; the running hub must
+supply nondecreasing clock samples; R10 does not promise a durable clock maximum across restarts.
+
+Next object: the hub (xelth.com). Then the client.
